@@ -1,4 +1,4 @@
-import {chooseNextAdventure, renderNextAdventure, tierSelect, tierRewards, type NextAdventure} from './nextAdventureView';
+import {tierSelect, tierRewards} from './nextAdventureView';
 import { HeroAssetLoadError } from './world/tripoHeroRuntime';
 import { RPG_BOONS, rpgWeaponGlow, type RpgShrineResult, type RpgDoorResult } from '@institute/shared';
 import type { RpgTraderWareId, RpgTraderResult, Problem, Branches, RpgState, RpgSchoolId, RpgSpellId, RpgReward, RpgChestResult, RpgBreakResult, Reward, State, RpgCampState, RpgEconomyResult, RpgGoal } from '@institute/shared';
@@ -226,10 +226,6 @@ export class RpgGame {
         this.el('rpg-dialog-content').querySelectorAll<HTMLButtonElement>('[data-region]').forEach(button => { button.dataset.tier = String(this.selectedTier); });
         this.el('rpg-dialog-content').querySelector('.rpg-tier-reward')!.textContent = `${tierRewards(this.selectedTier)} Lower tiers have easier enemies and weaker item rolls.`;
       }
-      if (select.id === 'rpg-next-tier' && this.nextAdventure && this.state) {
-        this.nextAdventure.tier = Number(select.value);
-        this.el('rpg-next-adventure').querySelector('.rpg-tier-reward')!.textContent = tierRewards(this.nextAdventure.tier);
-      }
     }, { signal: this.abort.signal });
     this.el<HTMLFormElement>('rpg-answer-form').addEventListener('submit', e => { e.preventDefault(); void this.submit(); }, { signal: this.abort.signal });
     this.el<HTMLInputElement>('rpg-answer').addEventListener('input', e => {
@@ -268,7 +264,7 @@ export class RpgGame {
     await this.runSafely(async () => {
       await (modelsReady ??= this.world.load().catch(error => { modelsReady = undefined; throw error; }));
       this.state = await getRpgState();
-      this.selectedTier = this.state.dungeonTier ?? 1;
+      this.selectedTier = this.state.expedition?.tier ?? this.state.dungeonTier ?? 1;
       const [camp, legacy] = await Promise.all([getRpgCamp().catch(() => null), fetchState()]);
       this.campState = camp; this.legacyState = legacy;
       this.restoreSession(); this.renderState(); this.busy = false; this.showCamp();
@@ -467,7 +463,7 @@ export class RpgGame {
     this.busy = true;
     await this.runSafely(async () => {
       this.state = await mutateRpg('start', { ...(regionId ? { regionId } : {}), tier: tier ?? this.selectedTier });
-      this.selectedTier = this.state.dungeonTier ?? 1;
+      this.selectedTier = this.state.expedition?.tier ?? this.state.dungeonTier ?? 1;
       this.closeDialog(true); this.playing = true; this.el('rpg-controls').hidden = false;
       dungeonSound.startAmbience();
       this.restoreSession(); this.renderState();
@@ -854,13 +850,11 @@ export class RpgGame {
     }
     this.healthFrame = requestAnimationFrame(this.updateEnemyHealth);
   };
-  private nextAdventure: NextAdventure | null = null;
   private showVictory(reward: RpgReward): void {
     const s = this.state!; const region = RPG_REGIONS.find(r => r.id === s.expedition?.regionId)!;
-    this.nextAdventure = chooseNextAdventure(s);
     // The way down opens where the guardian fell. No treasure screen: the relic
     // already lies on the floor, and the hero walks on when he is ready.
-    if (!this.world.openDescent()) { this.showDialog('victory', renderVictoryView(s, reward, region.bossName, this.campState, this.nextAdventure)); return; }
+    if (!this.world.openDescent()) { this.showDialog('victory', renderVictoryView(s, reward, region.bossName)); return; }
     // Real-world bonus treasure is still named, after the room-cleared message.
     const bonus = [reward.bossCrazyCoins ? '+1 Crazy Coin' : '', reward.bossDimes ? '+1 dime' : ''].filter(Boolean).join(' · ');
     if (bonus) setTimeout(() => { if (!this.disposed) this.toast(`Bonus treasure! ${bonus}. Saved in the parent journal.`, 4200, 'Bonus treasure!'); }, 2800);
@@ -893,6 +887,7 @@ export class RpgGame {
       try {
         await veil.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 380, easing: 'ease-in', fill: 'forwards' }).finished;
         this.state = await mutateRpg('descend', { expeditionId });
+        this.selectedTier = this.state.expedition?.tier ?? this.state.dungeonTier ?? 1;
         this.closeDialog(true); this.playing = true; this.el('rpg-controls').hidden = false;
         this.restoreSession(); this.renderState(); this.setEncounter();
         // Hold the light until the new level draws at an even pace (at most ~1 s).
@@ -1221,11 +1216,12 @@ export class RpgGame {
   }
   private async retreat(): Promise<void> {
     if (this.busy || this.session?.pending || !this.state?.expedition || this.state.expedition.cleared) return;
+    const departedTier = this.state.expedition.tier ?? 1;
     await this.runSafely(async () => {
       this.state = await mutateRpg('retreat');
       this.session = null; this.branches = null; this.entered = ''; this.saveSession();
       this.playing = false; this.el('rpg-controls').hidden = true;
-      this.selectedTier = Math.max(1, (this.state.dungeonTier ?? 1) - 1);
+      this.selectedTier = Math.max(1, departedTier - 1);
       this.renderState(); this.showMap(); this.toast('Treasure kept. Choose a comfortable dungeon tier.');
     });
   }
@@ -1557,12 +1553,6 @@ export class RpgGame {
         this.showSkills(); if (!this.muted) dungeonSound.levelUp();
       }); return;
     }
-    if (button.dataset.nextRegion && this.nextAdventure && this.state) {
-      this.nextAdventure.regionId = button.dataset.nextRegion;
-      this.el('rpg-next-adventure').outerHTML = renderNextAdventure(this.state, this.nextAdventure);
-      this.root.querySelector<HTMLButtonElement>('[data-action="next-adventure"]')!.textContent = `Go to ${RPG_REGIONS.find(region=>region.id===this.nextAdventure!.regionId)!.name} →`;
-      this.root.querySelector<HTMLButtonElement>(`[data-next-region="${this.nextAdventure.regionId}"]`)?.focus(); return;
-    }
     if (button.dataset.selectTier) { this.selectedTier = Number(button.dataset.selectTier); this.showMap(); return; }
     if (button.dataset.trader) { void this.traderClick(button); return; }
     if (button.dataset.buyItem) { void this.economyAction('shop/buy', { itemId: button.dataset.buyItem }); return; }
@@ -1599,7 +1589,7 @@ export class RpgGame {
     if (this.seeking && ['hear','help','explain','walkthrough'].includes(action ?? '')) return;
     switch (action) {
       case 'go-deeper': void this.goDeeper(); break;
-      case 'next-adventure': if (this.nextAdventure && this.state?.expedition?.cleared) void this.begin(this.nextAdventure.regionId, this.nextAdventure.tier); break;
+      case 'next-floor': if (this.state?.expedition?.cleared) void this.descend(this.state.expedition.id); break;
       case 'begin': void this.begin(); break;
       case 'close': this.closeDialog(); break;
       case 'tutorial': this.launchTutorial(); break;

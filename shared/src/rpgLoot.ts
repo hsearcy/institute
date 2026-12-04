@@ -46,6 +46,10 @@ export function rpgTier(value?: number): number {
 export function rpgUnlockedTier(state: Pick<RpgState, 'bestTier'>): number {
   return rpgTier((state.bestTier ?? 0) + 1);
 }
+/** The next floor follows the actual expedition, not an old camp preference. */
+export function rpgDescentTier(state: Pick<RpgState, 'expedition' | 'dungeonTier' | 'bestTier'>): number {
+  return Math.min(rpgUnlockedTier(state), rpgTier(state.expedition ? state.expedition.tier : state.dungeonTier) + 1);
+}
 export function rpgRoomForgeDust(tier: number, boss = false): number {
   return boss ? 10 + 3 * rpgTier(tier) : 2 + rpgTier(tier);
 }

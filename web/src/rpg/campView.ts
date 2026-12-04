@@ -144,11 +144,12 @@ export function renderLootCards(state: RpgState, gems?: number, forge = false): 
   }).join('');
 }
 export function renderNextDungeonReward(state: RpgState, camp?: RpgCampState | null): string {
-  const tier = Math.min(rpgUnlockedTier(state), (state.dungeonTier ?? 1) + 1);
+  const currentTier = state.expedition?.tier ?? state.dungeonTier ?? 1;
+  const tier = Math.min(rpgUnlockedTier(state), currentTier + 1);
   const region = RPG_REGIONS.find(region => region.id === state.expedition?.regionId) ?? RPG_REGIONS[0];
   const hunt = rpgNextRelicHunt(state, region.id);
   const item = RPG_ITEMS.find(item => item.id === hunt?.itemId);
-  return `<section class="rpg-next-dungeon" aria-label="Your next adventure reward"><small>BEYOND THE NEXT GATE · TIER ${tier}</small><h3>${tier > (state.dungeonTier ?? 1) ? 'A deeper vault is open' : 'Another treasure awaits'}</h3><p><strong>${rpgDungeonForgeDust(tier)} forge dust</strong> for a full clear · Two fresh relic rolls with a chance of stronger power. Boss loot can change a spell.</p>${item ? `<p>${hunt?.duplicate ? 'Another roll on' : 'Next relic discovery:'} <strong>${esc(item.name)}</strong></p>` : ''}${renderPinnedGoal(state, camp)}<button class="rpg-primary" data-region="${region.id}" data-tier="${tier}">Explore tier ${tier} →</button><small>Your reward is saved. Come back whenever you like.</small></section>`;
+  return `<section class="rpg-next-dungeon" aria-label="Your next adventure reward"><small>BEYOND THE NEXT GATE · TIER ${tier}</small><h3>${tier > currentTier ? 'A deeper vault is open' : 'Another treasure awaits'}</h3><p><strong>${rpgDungeonForgeDust(tier)} forge dust</strong> for a full clear · Two fresh relic rolls with a chance of stronger power. Boss loot can change a spell.</p>${item ? `<p>${hunt?.duplicate ? 'Another roll on' : 'Next relic discovery:'} <strong>${esc(item.name)}</strong></p>` : ''}${renderPinnedGoal(state, camp)}<button class="rpg-primary" data-region="${region.id}" data-tier="${tier}">Explore tier ${tier} →</button><small>Your reward is saved. Come back whenever you like.</small></section>`;
 }
 
 /** The merchant's ladder of weapon glows: always one marked as the next to save for. */

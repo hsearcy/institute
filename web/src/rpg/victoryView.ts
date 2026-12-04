@@ -1,11 +1,10 @@
-import { chooseNextAdventure, renderNextAdventure, type NextAdventure } from './nextAdventureView';
-import { RPG_REGIONS, RPG_DUPLICATE_ITEM_XP, rpgDepth, type RpgReward, type RpgState, type RpgCampState } from '@institute/shared';
+import { RPG_DUPLICATE_ITEM_XP, rpgDepth, rpgDescentTier, type RpgReward, type RpgState } from '@institute/shared';
 import { lootStats } from './campView';
 import { escapeHtml as esc, relicArt, spellArt } from './icons';
 
 /** Reward presentation consumes the recorded receipt, never infers another drop. */
-/** `deeper` offers the way down into another unlocked region at the next depth. */
-export function renderVictoryView(state: RpgState, reward: RpgReward, bossName: string, _camp?: RpgCampState | null, next: NextAdventure = chooseNextAdventure(state), deeper = false): string {
+/** Fallback when the physical well cannot open; uses the same saved descent. */
+export function renderVictoryView(state: RpgState, reward: RpgReward, bossName: string): string {
   const depth = rpgDepth(state.expedition?.depth);
   const item = reward.item, converted = !!item && reward.duplicateItem && !reward.loot;
   const label = reward.loot ? 'BOSS RELIC ROLL' : converted ? 'DUPLICATE RELIC' : item ? `${item.rarity.toUpperCase()} RELIC DISCOVERED` : 'GUARDIAN REWARD';
@@ -25,7 +24,7 @@ export function renderVictoryView(state: RpgState, reward: RpgReward, bossName: 
       <div class="rpg-treasure-level"><div><b>${reward.levelUp ? 'LEVEL UP · ' : ''}Level ${state.level}</b><span>${state.xpIntoLevel} / ${state.xpForNextLevel} XP</span></div><div class="rpg-treasure-progress" role="progressbar" aria-label="Experience toward next level" aria-valuemin="0" aria-valuemax="${state.xpForNextLevel}" aria-valuenow="${state.xpIntoLevel}"><i style="width:${progress}%"></i></div><small>${state.xpForNextLevel - state.xpIntoLevel} XP to level ${state.level + 1}</small></div>
     </section>
     ${state.skillPoints ? `<button class="rpg-treasure-skill" data-action="skills"><span class="rpg-treasure-point">${state.skillPoints}</span><span><strong>Shape your next spell</strong><small>Spend ${state.skillPoints} skill point${state.skillPoints > 1 ? 's' : ''}</small></span><span aria-hidden="true">→</span></button>` : ''}
-    ${renderNextAdventure(state, next)}
-    <footer class="rpg-treasure-actions">${deeper ? `<button class="rpg-primary rpg-go-deeper" data-action="go-deeper"><span>Go deeper · Depth ${depth + 1}</span><small>Discover another dungeon.</small></button>` : ''}<button class="${deeper ? '' : 'rpg-primary '}rpg-next-start" data-action="next-adventure">Go to ${esc(RPG_REGIONS.find(region=>region.id===next.regionId)?.name??'next area')} →</button><div><button data-action="inventory">Inspect loot</button><button data-action="camp">Save & leave</button></div><small>Adventure saved</small></footer>
+    <section class="rpg-next-adventure" aria-label="Next floor"><h3>Next floor · Tier ${rpgDescentTier(state)}</h3><p>Discover another unlocked dungeon. Tier sets the challenge; depth tracks your journey.</p></section>
+    <footer class="rpg-treasure-actions"><button class="rpg-primary rpg-next-start" data-action="next-floor">Next floor →</button><div><button data-action="map">Choose area & tier at camp</button><button data-action="inventory">Inspect loot</button><button data-action="camp">Save & leave</button></div><small>Adventure saved</small></footer>
   </div>`;
 }

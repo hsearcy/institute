@@ -147,8 +147,12 @@ export interface RpgCombatResult {
   damage: number; coverage: number; powerPercent?: number;
 }
 /** `depth` starts at 1 and increases after each guardian and descent in this run;
+ * New floors use depth only to track the journey, not to scale difficulty.
  * `previousId` names the cleared expedition this depth went deeper from. */
 export interface RpgExpedition { id: string; regionId: string; encounterIndex: number; encountersTotal: number; cleared: boolean; startedAt: number; combat?: RpgCombatState; tier?: number; depth?: number; previousId?: string; boon?: RpgBoon;
+  /** Absent on old saves: retain region/depth scaling for that entire floor.
+   * Set only when creating a new floor, never while loading an existing one. */
+  difficultyModel?: 'tier-only';
   /** Packs beaten this expedition. Packs never run out; enough of them wake the guardian. */
   packsCleared?: number;
   /** Chests opened this expedition (paying or empty). */
@@ -156,7 +160,12 @@ export interface RpgExpedition { id: string; regionId: string; encounterIndex: n
   /** Of those, the chests that paid; missing on expeditions from before the budget grew with fights. */
   chestsPaid?: number }
 
-/** Deeper levels grow gently: a few steps, then the same challenge again. */
+/** Only unmarked legacy floors use depth for combat and reward scaling. */
+export function rpgDifficultyDepth(expedition?: RpgExpedition | null): number {
+  return expedition?.difficultyModel === 'tier-only' ? 1 : rpgDepth(expedition?.depth);
+}
+
+/** Legacy depth scaling, retained until an existing floor ends. */
 export const RPG_MAX_DEPTH_STEPS = 3;
 export const RPG_MAX_DEPTH = 99;
 export function rpgDepth(value?: number): number {
@@ -362,7 +371,8 @@ export function rpgEncounterCombat(state: Pick<RpgState, 'expedition'> & Partial
   if (saved?.version === 1 && saved.encounterIndex === room) {
     return { ...saved, enemies: saved.enemies.map(enemy => ({ ...enemy })) };
   }
-  const difficulty = RPG_REGIONS.find(entry => entry.id === state.expedition?.regionId)?.combatDifficulty ?? 0;
+  const difficulty = state.expedition?.difficultyModel === 'tier-only' ? 0
+    : RPG_REGIONS.find(entry => entry.id === state.expedition?.regionId)?.combatDifficulty ?? 0;
   // Ease new heroes into a horde: three enemies at level one, then one more
   // per level. Saved rooms above return untouched, even after a level-up.
   const levelCap = state.level !== undefined && Number.isFinite(state.level)
@@ -375,7 +385,7 @@ export function rpgEncounterCombat(state: Pick<RpgState, 'expedition'> & Partial
     const baseHp = (boss ? 36 : index % 7 === 0 ? 12 : [6, 6, 8, 8, 10][index % 5]) + difficulty * (boss ? 8 : 2) + Math.floor(room / 2) * (boss ? 0 : 2);
     const tier = rpgTier(state.expedition?.tier);
     // Health and item power grow together; broad loot rolls can beat the next step.
-    const normalHp = rpgDepthHealth(Math.ceil(baseHp * (tier + 3) / 4), state.expedition?.depth);
+    const normalHp = rpgDepthHealth(Math.ceil(baseHp * (tier + 3) / 4), rpgDifficultyDepth(state.expedition));
     if (index === elite) { const maxHp = rpgEliteMaxHp(normalHp); return { id: `enemy-${index}`, hp: maxHp, maxHp, elite: true }; }
     return { id: `enemy-${index}`, hp: normalHp, maxHp: normalHp };
   }) };

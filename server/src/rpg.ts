@@ -2,7 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import {
-  rpgRollBossBonus, rpgLootSpellShape, rpgPayingChests, RPG_CHEST_XP, rpgEquippedLoot, RPG_ITEMS, RPG_REGIONS, RPG_SKILLS, RPG_SPELL_IDS, RPG_DUPLICATE_ITEM_XP, RPG_APPEARANCES, RPG_APPEARANCE_IDS, rpgAppearanceUnlocked, rpgLevel, rpgSpellAvailable, rpgEncounterCombat, rpgApplyCombat, rpgAnswerPower, rpgRelicDrop, rpgNormalizeLoot, rpgCreateLoot, rpgRoomForgeDust, rpgTier, rpgUnlockedTier, RPG_MAX_DUNGEON_TIER, rpgDepth, rpgDepthSteps, rpgDepthXp, rpgChestStory, RPG_FURY_DAMAGE, RPG_GUARDIAN_ENCOUNTER, rpgGuardianAwake, rpgNextPackIndex, rpgPacksCleared,
+  rpgRollBossBonus, rpgLootSpellShape, rpgPayingChests, RPG_CHEST_XP, rpgEquippedLoot, RPG_ITEMS, RPG_REGIONS, RPG_SKILLS, RPG_SPELL_IDS, RPG_DUPLICATE_ITEM_XP, RPG_APPEARANCES, RPG_APPEARANCE_IDS, rpgAppearanceUnlocked, rpgLevel, rpgSpellAvailable, rpgEncounterCombat, rpgApplyCombat, rpgAnswerPower, rpgRelicDrop, rpgNormalizeLoot, rpgCreateLoot, rpgRoomForgeDust, rpgTier, rpgUnlockedTier, rpgDescentTier, rpgDifficultyDepth, RPG_MAX_DUNGEON_TIER, rpgDepth, rpgDepthSteps, rpgDepthXp, rpgChestStory, RPG_FURY_DAMAGE, RPG_GUARDIAN_ENCOUNTER, rpgGuardianAwake, rpgNextPackIndex, rpgPacksCleared,
   rpgCreateGear, rpgPickGearBase, rpgRollGearRarity, rpgGearStats, rpgWardMax, rpgWardCounterstrike, rpgSteadyDust, rpgDustFindBonus, rpgStoreGear, rpgNormalizeGear, RPG_WARD_TONIC, RPG_GEAR_PACK_CHANCE, RPG_GEAR_CHEST_CHANCE,
   rpgCreateEliteLoot, RPG_BREAKABLE_DUST, RPG_BREAKABLE_DUST_CHANCE, RPG_BREAKABLE_DUST_PER_EXPEDITION, RPG_BREAKABLE_DUST_PER_DAY, RPG_BREAKABLES_PER_EXPEDITION,
   type RpgBreakResult, type RpgBreakReward, type RpgState, type RpgReward, type RpgResolveResult, type RpgChestResult, type RpgChestReward,
@@ -109,7 +109,7 @@ export function startRpgExpedition(db: Database, profileId: string, regionId?: s
     if (!Number.isInteger(selectedTier) || selectedTier < 1 || selectedTier > rpgUnlockedTier(state)) throw new RpgError('Clear your highest dungeon tier to unlock the next one.');
     state.dungeonTier = selectedTier;
     if (state.expeditionsCompleted < region.requiredClears) throw new RpgError('Finish more adventures to unlock this dungeon.');
-    state.expedition = { id: crypto.randomUUID(), regionId: region.id, tier: selectedTier, encounterIndex: 0, encountersTotal: 6, cleared: false, startedAt: Date.now() };
+    state.expedition = { id: crypto.randomUUID(), regionId: region.id, tier: selectedTier, difficultyModel: 'tier-only', encounterIndex: 0, encountersTotal: 6, cleared: false, startedAt: Date.now() };
     state.expedition.combat = rpgEncounterCombat(state);
     saveRpgState(db, state);
     return state;
@@ -118,7 +118,7 @@ export function startRpgExpedition(db: Database, profileId: string, regionId?: s
 
 /**
  * After a guardian falls, the hero goes one depth deeper into another unlocked
- * region at the same tier. A retry returns the saved expedition without rerolling.
+ * region one tier higher (up to the unlocked cap). Retries reuse the saved floor.
  */
 export function descendRpgExpedition(db: Database, profileId: string, expeditionId: string): RpgState {
   return db.transaction(() => {
@@ -130,7 +130,9 @@ export function descendRpgExpedition(db: Database, profileId: string, expedition
     if (!region) throw new RpgError('Unknown dungeon.');
     const choices = RPG_REGIONS.filter(r => r.id !== region.id && r.requiredClears <= state.expeditionsCompleted);
     const destination = choices[Math.floor(Math.random() * choices.length)] ?? region;
-    state.expedition = { id: crypto.randomUUID(), regionId: destination.id, tier: rpgTier(current.tier), depth: rpgDepth(rpgDepth(current.depth) + 1), previousId: current.id, encounterIndex: 0, encountersTotal: 6, cleared: false, startedAt: Date.now() };
+    const tier = rpgDescentTier(state);
+    state.dungeonTier = tier;
+    state.expedition = { id: crypto.randomUUID(), regionId: destination.id, tier, difficultyModel: 'tier-only', depth: rpgDepth(rpgDepth(current.depth) + 1), previousId: current.id, encounterIndex: 0, encountersTotal: 6, cleared: false, startedAt: Date.now() };
     state.expedition.combat = rpgEncounterCombat(state);
     saveRpgState(db, state);
     return state;
@@ -219,12 +221,12 @@ export function resolveRpgEncounter(db: Database, input: z.infer<typeof ResolveS
     // Only a cast lets the monsters still standing strike back, once each.
     const worn = rpgGearStats(state);
     const ward = rpgWardCounterstrike({ ward: before.ward, max: rpgWardMax(state, before), survivors: cast.combat.enemies, encounterIndex: before.encounterIndex,
-      tier: expedition.tier, depth: expedition.depth, warding: worn.warding, wardMend: worn.wardMend });
+      tier: expedition.tier, depth: rpgDifficultyDepth(expedition), warding: worn.warding, wardMend: worn.wardMend });
     cast.combat.ward = ward.value;
     expedition.combat = cast.combat;
     const bossDefeated = cast.result.encounterCleared && expedition.encounterIndex === expedition.encountersTotal - 1;
     const kills = cast.result.defeatedIds.length;
-    let xp = rpgDepthXp(bossDefeated, expedition.depth);
+    let xp = rpgDepthXp(bossDefeated, rpgDifficultyDepth(expedition));
     const oldLevel = state.level;
     // Relic forecasts use progress at the room's start, even when several
     // casts were needed. In particular, the first-room gift cannot disappear
@@ -243,10 +245,10 @@ export function resolveRpgEncounter(db: Database, input: z.infer<typeof ResolveS
     const bountyDust = boon?.id === 'bounty' && cast.result.encounterCleared ? rpgRoomForgeDust(tier, bossDefeated) : 0;
     if (bountyDust) delete expedition.boon;
     rpgPauseBoon(expedition, body.answerMs);
-    const foughtDust = (cast.result.encounterCleared ? rpgRoomForgeDust(tier, bossDefeated) + rpgDepthSteps(expedition.depth) : 0) + bountyDust;
+    const foughtDust = (cast.result.encounterCleared ? rpgRoomForgeDust(tier, bossDefeated) + rpgDepthSteps(rpgDifficultyDepth(expedition)) : 0) + bountyDust;
     const dustFound = rpgDustFindBonus(state, foughtDust);
     // Ending a fight with more than half the ward pays a little more.
-    const steadyDust = cast.result.encounterCleared ? rpgSteadyDust(ward.value, ward.max, expedition.depth) : 0;
+    const steadyDust = cast.result.encounterCleared ? rpgSteadyDust(ward.value, ward.max, rpgDifficultyDepth(expedition)) : 0;
     const forgeDust = foughtDust + dustFound + steadyDust;
     state.forgeDust = (state.forgeDust ?? 0) + forgeDust;
     if (item && !duplicateItem) state.inventory.push(item.id);

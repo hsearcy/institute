@@ -670,7 +670,7 @@ describe('going deeper after the guardian', () => {
     finally { random.mockRestore(); }
   };
 
-  test('each descent chooses another unlocked dungeon without changing tier or starting over', async () => {
+  test('each descent chooses another unlocked dungeon one tier higher without starting over', async () => {
     const db = legacyDb(); ensureRpgSchema(db);
     try {
       const first = startRpgExpedition(db, 'sam', 'embercrypt').expedition!;
@@ -681,8 +681,8 @@ describe('going deeper after the guardian', () => {
       expect(boss.state.expeditionsCompleted).toBe(1);
       const learning = snapshot(db);
       const deeper = descendWithRoll(db, first.id, .25);
-      expect(deeper).toEqual({ ...boss.state, expedition: deeper.expedition });
-      expect(deeper.expedition).toMatchObject({ regionId: 'mosswood', tier: 1, depth: 2, previousId: first.id, encounterIndex: 0, encountersTotal: 6, cleared: false });
+      expect(deeper).toEqual({ ...boss.state, dungeonTier: 2, expedition: deeper.expedition });
+      expect(deeper.expedition).toMatchObject({ regionId: 'mosswood', tier: 2, difficultyModel: 'tier-only', depth: 2, previousId: first.id, encounterIndex: 0, encountersTotal: 6, cleared: false });
       expect(deeper.expedition!.id).not.toBe(first.id);
       // A lost response and a state reload keep the saved dungeon as well as the depth.
       expect(descendWithRoll(db, first.id, .9)).toEqual(deeper);
@@ -696,10 +696,10 @@ describe('going deeper after the guardian', () => {
       // The new depth plays all six packs and pays its own guardian once.
       const second = clearExpedition(db, 'd2');
       expect(second.reward.bossDefeated).toBe(true);
-      expect(second.reward.xp).toBeGreaterThanOrEqual(rpgDepthXp(true, 2));
+      expect(second.reward.xp).toBeGreaterThanOrEqual(rpgDepthXp(true, 1));
       expect(second.state).toMatchObject({ expeditionsCompleted: 2, expedition: { depth: 2, cleared: true } });
       const third = descendWithRoll(db, second.state.expedition!.id, .9);
-      expect(third.expedition).toMatchObject({ regionId: 'kingsgarden', tier: 1, depth: 3, previousId: second.state.expedition!.id });
+      expect(third.expedition).toMatchObject({ regionId: 'kingsgarden', tier: 3, depth: 3, previousId: second.state.expedition!.id });
       // The return to camp still works from any depth, and a new start begins at the top.
       expect((await call(db, '/retreat', { profileId: 'sam' })).status).toBe(200);
       expect(getRpgState(db, 'sam').expedition).toBeNull();
@@ -723,7 +723,7 @@ describe('going deeper after the guardian', () => {
         for (const [index, regionId] of expected.entries()) {
           saveRpgState(db, state);
           const next = descendWithRoll(db, current.id, (index + .5) / expected.length);
-          expect(next.expedition).toMatchObject({ regionId, tier, depth: 2 });
+          expect(next.expedition).toMatchObject({ regionId, tier: tier + 1, depth: 2 });
         }
       }
     } finally { db.close(); }
@@ -763,7 +763,7 @@ describe('going deeper after the guardian', () => {
     } finally { db.close(); }
   });
 
-  test('deeper packs are a little tougher and pay a little more, within a cap', () => {
+  test('new floors ignore depth scaling while the old formulas remain available for legacy floors', () => {
     const db = legacyDb(); ensureRpgSchema(db);
     try {
       expect(rpgDepthHealth(10, 1)).toBe(10);
@@ -778,11 +778,10 @@ describe('going deeper after the guardian', () => {
       const shallow = rpgEncounterCombat({ level: deeper.level, expedition: { ...deeper.expedition!, depth: 1, combat: undefined } }).enemies.map(enemy => enemy.maxHp);
       const deep = deeper.expedition!.combat!.enemies.map(enemy => enemy.maxHp);
       expect(deep).toHaveLength(shallow.length);
-      deep.forEach((hp, i) => { expect(hp).toBeGreaterThanOrEqual(shallow[i]!); expect(hp).toBeLessThanOrEqual(Math.ceil(shallow[i]! * 1.1)); });
-      expect(deep.some((hp, i) => hp > shallow[i]!)).toBe(true);
+      expect(deep).toEqual(shallow);
       const room = clearRoom(db, 'sam', 'h2-0');
-      expect(room.reward.xp).toBeGreaterThanOrEqual(rpgDepthXp(false, 2));
-      expect(room.reward.forgeDust).toBe(rpgRoomForgeDust(1) + 1);
+      expect(room.reward.xp).toBeGreaterThanOrEqual(rpgDepthXp(false, 1));
+      expect(room.reward.forgeDust).toBe(rpgRoomForgeDust(2) + (room.reward.steadyDust ?? 0));
     } finally { db.close(); }
   });
 });

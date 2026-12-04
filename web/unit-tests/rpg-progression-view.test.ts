@@ -224,21 +224,19 @@ test('unequipping a borrowed spell previews the fallback attack on the candidate
   expect(state.selectedSpellId).toBe('tempest');
 });
 
-test('victory offers unlocked destinations, one selected area, and all lower tiers', () => {
-  const state=fixture();state.bestTier=5;state.dungeonTier=5;
-  const reward={xp:30,kills:1,levelUp:false,levelsGained:0,item:null,newItems:[],duplicateItem:false,bossDefeated:true,spellId:'ember' as const};
-  const html=renderVictoryView(state,reward,'Guardian',null,{regionId:'mosswood',tier:3});
-  expect(html).toContain('data-next-region="mosswood" aria-pressed="true"');
-  expect(html).toContain('id="rpg-next-tier"');
-  expect(html).toContain('value="1"');
-  expect(html).toContain('value="3" selected');
-  expect(html).not.toContain('value="7"');
-  expect(html).toContain('data-action="next-adventure"');
-  expect(html).toContain('3%');
+test('fallback victory offers server-selected next floor and a separate camp choice', () => {
+  const state=fixture(); state.bestTier=20; state.dungeonTier=1;
+  state.expedition={id:'done',regionId:'embercrypt',tier:2,encounterIndex:5,encountersTotal:6,startedAt:0,cleared:true};
+  const reward={xp:90,kills:1,levelUp:false,levelsGained:0,item:null,newItems:[],duplicateItem:false,bossDefeated:true,spellId:'ember' as const};
+  const html=renderVictoryView(state,reward,'Guardian');
+  expect(html).toContain('Next floor · Tier 3');
+  expect(html).toContain('data-action="next-floor"');
+  expect(html).toContain('Choose area & tier at camp');
+  expect(html).not.toContain('data-next-region');
+  expect(html).not.toContain('rpg-next-tier');
 });
 
-
-test('the default next area changes with the random draw, excludes the cleared area, and selects the highest unlocked tier', async () => {
+test('the default next area changes with the random draw, excludes the cleared area, and advances the actual tier', async () => {
   const {chooseNextAdventure}=await import('../src/rpg/nextAdventureView');
   const state=fixture();state.expedition={id:'done',regionId:'embercrypt',tier:1,encounterIndex:5,encountersTotal:6,startedAt:0,cleared:true};
   const first=chooseNextAdventure(state,()=>0),last=chooseNextAdventure(state,()=>.99999);
@@ -246,28 +244,27 @@ test('the default next area changes with the random draw, excludes the cleared a
   expect(first.tier).toBe(2);expect(last.tier).toBe(2);expect(state.expedition.regionId).toBe('embercrypt');
 });
 
-test('next dungeon defaults to the highest unlocked tier after a lower-tier clear and caps at 100', async () => {
+test('next dungeon advances the actual played tier after a lower-tier clear and caps at 100', async () => {
   const {chooseNextAdventure}=await import('../src/rpg/nextAdventureView');
   const state=fixture();state.bestTier=20;state.dungeonTier=2;
   state.expedition={id:'done',regionId:'embercrypt',tier:2,encounterIndex:5,encountersTotal:6,startedAt:0,cleared:true};
-  expect(chooseNextAdventure(state).tier).toBe(21);
-  state.bestTier=100;
+  expect(chooseNextAdventure(state).tier).toBe(3);
+  state.bestTier=100; state.expedition.tier=100;
   expect(chooseNextAdventure(state).tier).toBe(100);
 });
 
-test('victory offers the way down to the next depth, and names a deeper clear', () => {
+test('victory names a deeper clear without treating depth as difficulty', () => {
   const state = fixture();
-  const reward = { xp: 100, kills: 1, levelUp: false, levelsGained: 0, item: null, newItems: [], duplicateItem: false, bossDefeated: true, spellId: 'ember' as const };
-  state.expedition = { id: 'e', regionId: 'mosswood', encounterIndex: 5, encountersTotal: 6, cleared: true, startedAt: 0, depth: 2 };
-  const deeper = renderVictoryView(state, reward, 'Guardian', null, { regionId: 'tidebreak', tier: 1 }, true);
-  expect(deeper).toContain('DEPTH 2 COMPLETE');
-  expect(deeper).toContain('data-action="go-deeper"');
-  expect(deeper).toContain('Go deeper · Depth 3');
-  // The way down leads; the other area remains a choice.
-  expect(deeper.indexOf('go-deeper')).toBeLessThan(deeper.indexOf('data-action="next-adventure"'));
-  state.expedition.depth = undefined;
-  const plain = renderVictoryView(state, reward, 'Guardian', null, { regionId: 'tidebreak', tier: 1 });
-  expect(plain).toContain('EXPEDITION COMPLETE');
-  expect(plain).not.toContain('go-deeper');
-  expect(plain).toContain('class="rpg-primary rpg-next-start"');
+  const reward = { xp: 90, kills: 1, levelUp: false, levelsGained: 0, item: null, newItems: [], duplicateItem: false, bossDefeated: true, spellId: 'ember' as const };
+  state.expedition = { id: 'e', regionId: 'mosswood', encounterIndex: 5, encountersTotal: 6, cleared: true, startedAt: 0, depth: 99 };
+  const html = renderVictoryView(state, reward, 'Guardian');
+  expect(html).toContain('DEPTH 99 COMPLETE');
+  expect(html).toContain('Next floor · Tier 2');
+  expect(html).not.toContain('Depth 100');
+});
+
+test('camp reward suggestion follows the actual expedition instead of stale camp preference', () => {
+  const state=fixture(); state.bestTier=20; state.dungeonTier=1;
+  state.expedition={id:'done',regionId:'mosswood',tier:6,encounterIndex:5,encountersTotal:6,startedAt:0,cleared:true};
+  expect(renderNextDungeonReward(state)).toContain('data-tier="7"');
 });

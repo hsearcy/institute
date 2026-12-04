@@ -4,7 +4,7 @@ import { lootStats } from './campView';
 import { escapeHtml as esc, relicArt, spellArt } from './icons';
 
 /** Reward presentation consumes the recorded receipt, never infers another drop. */
-/** `deeper` offers the way down into the next depth of the same region. */
+/** `deeper` offers the way down into another unlocked region at the next depth. */
 export function renderVictoryView(state: RpgState, reward: RpgReward, bossName: string, _camp?: RpgCampState | null, next: NextAdventure = chooseNextAdventure(state), deeper = false): string {
   const depth = rpgDepth(state.expedition?.depth);
   const item = reward.item, converted = !!item && reward.duplicateItem && !reward.loot;
@@ -26,6 +26,6 @@ export function renderVictoryView(state: RpgState, reward: RpgReward, bossName: 
     </section>
     ${state.skillPoints ? `<button class="rpg-treasure-skill" data-action="skills"><span class="rpg-treasure-point">${state.skillPoints}</span><span><strong>Shape your next spell</strong><small>Spend ${state.skillPoints} skill point${state.skillPoints > 1 ? 's' : ''}</small></span><span aria-hidden="true">→</span></button>` : ''}
     ${renderNextAdventure(state, next)}
-    <footer class="rpg-treasure-actions">${deeper ? `<button class="rpg-primary rpg-go-deeper" data-action="go-deeper"><span>Go deeper · Depth ${depth + 1}</span><small>A way down has opened. Tougher monsters, bigger rewards.</small></button>` : ''}<button class="${deeper ? '' : 'rpg-primary '}rpg-next-start" data-action="next-adventure">Go to ${esc(RPG_REGIONS.find(region=>region.id===next.regionId)?.name??'next area')} →</button><div><button data-action="inventory">Inspect loot</button><button data-action="camp">Save & leave</button></div><small>Adventure saved</small></footer>
+    <footer class="rpg-treasure-actions">${deeper ? `<button class="rpg-primary rpg-go-deeper" data-action="go-deeper"><span>Go deeper · Depth ${depth + 1}</span><small>Discover another dungeon.</small></button>` : ''}<button class="${deeper ? '' : 'rpg-primary '}rpg-next-start" data-action="next-adventure">Go to ${esc(RPG_REGIONS.find(region=>region.id===next.regionId)?.name??'next area')} →</button><div><button data-action="inventory">Inspect loot</button><button data-action="camp">Save & leave</button></div><small>Adventure saved</small></footer>
   </div>`;
 }

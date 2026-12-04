@@ -146,7 +146,7 @@ export interface RpgCombatResult {
   defeatedIds: string[]; encounterCleared: boolean; remainingEnemies: number;
   damage: number; coverage: number; powerPercent?: number;
 }
-/** `depth` counts the guardians felled in a row in this region (1 = first descent);
+/** `depth` starts at 1 and increases after each guardian and descent in this run;
  * `previousId` names the cleared expedition this depth went deeper from. */
 export interface RpgExpedition { id: string; regionId: string; encounterIndex: number; encountersTotal: number; cleared: boolean; startedAt: number; combat?: RpgCombatState; tier?: number; depth?: number; previousId?: string; boon?: RpgBoon;
   /** Packs beaten this expedition. Packs never run out; enough of them wake the guardian. */

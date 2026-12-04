@@ -230,8 +230,7 @@ export class DungeonWorld {
   onBreak?: (id: string) => void;
   /** The way down that opens where a guardian fell; its waiters resolve when the hero steps in. */
   private descent?: { portal: DescentPortal; at: THREE.Vector3; openedAt: number; waiters: ((entered: boolean) => void)[]; entered: boolean };
-  /** The next level of this region, built a chunk at a time while the way down stands open. */
-  private nextLevel?: { level: Level; regionId: string; chunks: Map<string, BuiltChunk> };
+
   /** When each door opened or shrine woke, for their animations. */
   private readonly lockOpenings = new Map<string, number>();
   private readonly boonAura: BoonAura;
@@ -672,7 +671,6 @@ export class DungeonWorld {
     const at = new THREE.Vector3(spot.x, 0, spot.z);
     portal.group.position.copy(at); this.scene.add(portal.group);
     this.descent = { portal, at, openedAt: this.elapsed, waiters: [], entered: false };
-    this.prepareNextLevel();
     this.emit(at.clone().setY(.6), color, 40, 2.4, 1.2);
     this.burstLight.position.copy(at).setY(2); this.burstLight.color.setHex(color); this.burstLight.intensity = 50;
     this.renderer.shadowMap.needsUpdate = true;
@@ -700,29 +698,6 @@ export class DungeonWorld {
     this.onSound?.('relic-drop');
     const waiters = descent.waiters; descent.waiters = [];
     waiters.forEach(resolve => resolve(true));
-  }
-
-  /** Starts the next level now, so stepping into it does not wait on its floor. */
-  private prepareNextLevel(): void {
-    this.discardNextLevel();
-    const level = new Level(Math.floor(Math.random() * 2 ** 30), outdoorKind(this.regionId) ?? 'vault');
-    level.guardianDistance = GUARDIAN_DISTANCE;
-    level.expandAround(level.start.x, level.start.z, 30); level.takeChanges();
-    this.nextLevel = { level, regionId: this.regionId, chunks: new Map() };
-  }
-
-  /** One chunk per call, nearest the next level's entry first. */
-  private prebuildNextLevel(): void {
-    const next = this.nextLevel; if (!next) return;
-    const start = next.level.start, near = (rect: Rect) => Math.hypot(Math.max(rect.minX - start.x, 0, start.x - rect.maxX), Math.max(rect.minZ - start.z, 0, start.z - rect.maxZ));
-    const chunk = next.level.chunks.filter(candidate => !next.chunks.has(candidate.key) && near(candidate.bounds) < 36)
-      .sort((a, b) => near(a.bounds) - near(b.bounds))[0];
-    if (chunk) next.chunks.set(chunk.key, buildChunk({ ...this.chunkContext, level: next.level }, chunk));
-  }
-
-  private discardNextLevel(): void {
-    this.nextLevel?.chunks.forEach(disposeChunk);
-    this.nextLevel = undefined;
   }
 
   private closeDescent(): void {
@@ -1317,10 +1292,7 @@ export class DungeonWorld {
     for (const built of this.chunks.values()) disposeChunk(built);
     this.chunks.clear(); this.torches.length = 0; this.floatingRunes.length = 0;
     const biome = outdoorKind(this.regionId) ?? 'vault';
-    const next = this.nextLevel?.regionId === this.regionId ? this.nextLevel : undefined;
-    if (!next) this.discardNextLevel();
-    this.nextLevel = undefined;
-    this.level = next?.level ?? new Level(Math.floor(Math.random() * 2 ** 30), biome);
+    this.level = new Level(Math.floor(Math.random() * 2 ** 30), biome);
     this.level.guardianDistance = GUARDIAN_DISTANCE;
     const start = this.level.start;
     this.hero.position.set(start.x, 0, start.z); this.cameraTarget.copy(this.hero.position);
@@ -1328,11 +1300,6 @@ export class DungeonWorld {
     this.packArea = undefined; this.packSeenAt = -Infinity; this.heroArea = this.level.areas[0];
     this.floorLoot.clear(); this.breakableDebris.clear(); this.breakTarget = undefined;
     this.setEnvironment();
-    // A level prepared behind the way down arrives already built.
-    if (next) {
-      for (const [key, built] of next.chunks) { this.floorGroup.add(built.group); this.chunks.set(key, built); this.torches.push(...built.torches); this.floatingRunes.push(...built.runes); }
-      this.renderer.shadowMap.needsUpdate = true; this.lastLightsAt = -9;
-    }
     this.streamLevel(Infinity);
     this.onAreaEnter?.(this.level.areas[0]!.name);
   }
@@ -1355,7 +1322,6 @@ export class DungeonWorld {
     this.updateLocks();
     this.updateBreakables(delta);
     this.updateDescent(delta);
-    this.prebuildNextLevel();
     if (this.elapsed - this.lastLightsAt > .5) { this.lastLightsAt = this.elapsed; this.updateLights(); }
     this.easeFraming(delta);
     // The wide ground moves in whole texture repeats, so its pattern stays put.
@@ -3202,7 +3168,7 @@ export class DungeonWorld {
     this.gearDrops.forEach(drop => drop.visual.dispose()); this.gearDrops.length = 0;
     this.inputAbort.abort(); this.finishEngage(); this.floorLoot.dispose(); this.ward.dispose(); this.damageNumbers.dispose(); this.releaseCharge(true);
     for (const built of this.chunks.values()) disposeChunk(built);
-    this.discardNextLevel(); this.closeDescent();
+    this.closeDescent();
     this.chunks.clear(); this.outdoorKit?.dispose(); this.outdoorGround?.geometry.dispose();
     for (const effect of this.effects) if (effect.mesh instanceof THREE.InstancedMesh) effect.mesh.dispose();
     this.releaseEnemyInstances();

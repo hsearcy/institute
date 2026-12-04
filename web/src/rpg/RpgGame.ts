@@ -868,14 +868,14 @@ export class RpgGame {
   }
   /** True while the way down is open and waits for the hero to walk in. */
   private awaitingDescent = false;
-  /** Walk into the way down: the next depth of this region starts at once. */
+  /** Walk into the way down: the next depth starts in another unlocked dungeon. */
   private async goDeeper(): Promise<void> {
     const cleared = this.state?.expedition;
     if (!cleared?.cleared || this.busy) return;
     this.closeDialog(true); this.playing = true; this.el('rpg-controls').hidden = false;
     this.el('rpg-room').textContent = 'Step into the way down';
     this.root.classList.add('rpg-exploring');
-    this.showExploreBanner('A way down!', 'Walk into the glowing well to go deeper.', true);
+    this.showExploreBanner('A way down!', 'Walk into the glowing well to discover the next dungeon.', true);
     this.awaitingDescent = true;
     const entered = await this.world.waitForDescent().finally(() => { this.awaitingDescent = false; });
     this.el('rpg-explore').hidden = true; this.root.classList.remove('rpg-exploring');
@@ -902,7 +902,8 @@ export class RpgGame {
         }
       } finally { reveal(); }
       const depth = rpgDepth(this.state.expedition?.depth);
-      this.toast(`Depth ${depth}. The monsters are a little stronger here, and so are the rewards.`, 3600, `Depth ${depth}`);
+      const destination = RPG_REGIONS.find(region => region.id === this.state!.expedition?.regionId);
+      this.toast(destination ? `Depth ${depth} · ${destination.name}` : `Depth ${depth}`, 3600);
       if (matchMedia('(pointer: coarse)').matches) this.el('rpg-keypad').hidden = false;
       await this.showProblem(await request<Problem>('/tutor/first', {}));
     });

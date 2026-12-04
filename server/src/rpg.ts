@@ -117,9 +117,8 @@ export function startRpgExpedition(db: Database, profileId: string, regionId?: s
 }
 
 /**
- * After a guardian falls, the hero may go deeper into the same region at once:
- * a new expedition (new id, new receipts, new six packs) one depth lower, at
- * the same tier. A retry after success returns the depth already entered.
+ * After a guardian falls, the hero goes one depth deeper into another unlocked
+ * region at the same tier. A retry returns the saved expedition without rerolling.
  */
 export function descendRpgExpedition(db: Database, profileId: string, expeditionId: string): RpgState {
   return db.transaction(() => {
@@ -129,7 +128,9 @@ export function descendRpgExpedition(db: Database, profileId: string, expedition
     if (!current || !current.cleared || current.id !== expeditionId) throw new RpgError('Defeat this guardian before going deeper.', 409);
     const region = RPG_REGIONS.find(r => r.id === current.regionId);
     if (!region) throw new RpgError('Unknown dungeon.');
-    state.expedition = { id: crypto.randomUUID(), regionId: region.id, tier: rpgTier(current.tier), depth: rpgDepth(rpgDepth(current.depth) + 1), previousId: current.id, encounterIndex: 0, encountersTotal: 6, cleared: false, startedAt: Date.now() };
+    const choices = RPG_REGIONS.filter(r => r.id !== region.id && r.requiredClears <= state.expeditionsCompleted);
+    const destination = choices[Math.floor(Math.random() * choices.length)] ?? region;
+    state.expedition = { id: crypto.randomUUID(), regionId: destination.id, tier: rpgTier(current.tier), depth: rpgDepth(rpgDepth(current.depth) + 1), previousId: current.id, encounterIndex: 0, encountersTotal: 6, cleared: false, startedAt: Date.now() };
     state.expedition.combat = rpgEncounterCombat(state);
     saveRpgState(db, state);
     return state;

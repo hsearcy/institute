@@ -35,6 +35,8 @@ Use `rpg-archmage` instead to preview all spells and upgrades. Neither preview c
 
 Answer and press Enter or **Unleash**. Use Q/W/E for favorites, B for the spellbook, K for skills, I for equipment, and Escape to pause. Touch controls are available. **Help me** provides a hint or worked example; progress is saved at checkpoints.
 
+After defeating a guardian, walk into the glowing well to go one floor deeper in a randomly chosen unlocked dungeon, at the same tier. The well never picks the dungeon you just cleared.
+
 ## Suggestions
 
 Choose **💡 Idea**, speak or type, edit, then **Send** or **Cancel**. Speech uses local [Bark](speech/README.md) by default and requires its separate worker plus HTTPS or localhost. Audio is not saved, there is no automatic external fallback, and typing remains available.

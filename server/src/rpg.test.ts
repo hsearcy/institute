@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite';
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -664,7 +664,13 @@ describe('going deeper after the guardian', () => {
     return last!;
   };
 
-  test('a cleared expedition descends once into a new depth of the same region, tier and six packs', async () => {
+  const descendWithRoll = (db: Database, expeditionId: string, roll: number) => {
+    const random = spyOn(Math, 'random').mockReturnValue(roll);
+    try { return descendRpgExpedition(db, 'sam', expeditionId); }
+    finally { random.mockRestore(); }
+  };
+
+  test('each descent chooses another unlocked dungeon without changing tier or starting over', async () => {
     const db = legacyDb(); ensureRpgSchema(db);
     try {
       const first = startRpgExpedition(db, 'sam', 'embercrypt').expedition!;
@@ -673,14 +679,18 @@ describe('going deeper after the guardian', () => {
       const boss = clearExpedition(db, 'd1');
       expect(boss.reward.bossDefeated).toBe(true);
       expect(boss.state.expeditionsCompleted).toBe(1);
-      const deeper = descendRpgExpedition(db, 'sam', first.id);
-      expect(deeper.expedition).toMatchObject({ regionId: 'embercrypt', tier: 1, depth: 2, previousId: first.id, encounterIndex: 0, encountersTotal: 6, cleared: false });
+      const learning = snapshot(db);
+      const deeper = descendWithRoll(db, first.id, .25);
+      expect(deeper).toEqual({ ...boss.state, expedition: deeper.expedition });
+      expect(deeper.expedition).toMatchObject({ regionId: 'mosswood', tier: 1, depth: 2, previousId: first.id, encounterIndex: 0, encountersTotal: 6, cleared: false });
       expect(deeper.expedition!.id).not.toBe(first.id);
-      // A lost response retried returns the same depth, not a third one.
+      // A lost response and a state reload keep the saved dungeon as well as the depth.
+      expect(descendWithRoll(db, first.id, .9)).toEqual(deeper);
       const retried = await call(db, '/descend', { profileId: 'sam', expeditionId: first.id });
       expect(retried.status).toBe(200);
-      expect(((await retried.json()) as any).expedition.id).toBe(deeper.expedition!.id);
-      expect(getRpgState(db, 'sam').expedition!.depth).toBe(2);
+      expect(await retried.json()).toEqual(deeper);
+      expect(getRpgState(db, 'sam')).toEqual(deeper);
+      expect(snapshot(db)).toBe(learning);
       // An unknown or stale expedition cannot descend.
       expect((await call(db, '/descend', { profileId: 'sam', expeditionId: 'nope' })).status).toBe(409);
       // The new depth plays all six packs and pays its own guardian once.
@@ -688,13 +698,34 @@ describe('going deeper after the guardian', () => {
       expect(second.reward.bossDefeated).toBe(true);
       expect(second.reward.xp).toBeGreaterThanOrEqual(rpgDepthXp(true, 2));
       expect(second.state).toMatchObject({ expeditionsCompleted: 2, expedition: { depth: 2, cleared: true } });
-      const third = descendRpgExpedition(db, 'sam', second.state.expedition!.id);
-      expect(third.expedition).toMatchObject({ depth: 3, previousId: second.state.expedition!.id });
+      const third = descendWithRoll(db, second.state.expedition!.id, .9);
+      expect(third.expedition).toMatchObject({ regionId: 'kingsgarden', tier: 1, depth: 3, previousId: second.state.expedition!.id });
       // The return to camp still works from any depth, and a new start begins at the top.
       expect((await call(db, '/retreat', { profileId: 'sam' })).status).toBe(200);
       expect(getRpgState(db, 'sam').expedition).toBeNull();
       expect(() => descendRpgExpedition(db, 'sam', third.expedition!.id)).toThrow('Defeat this guardian');
       expect(startRpgExpedition(db, 'sam', 'embercrypt').expedition!.depth).toBeUndefined();
+    } finally { db.close(); }
+  });
+
+  test('descent uses the current unlocks, with every eligible dungeon represented in the draw', () => {
+    const db = legacyDb(); ensureRpgSchema(db);
+    try {
+      const state = startRpgExpedition(db, 'sam', 'embercrypt');
+      const current = state.expedition!;
+      current.cleared = true;
+      for (const [clears, tier, expected] of [
+        [1, 1, ['frostvault', 'mosswood', 'tidebreak', 'old-quarry', 'kingsgarden']],
+        [3, 2, ['frostvault', 'stormspire', 'mosswood', 'tidebreak', 'old-quarry', 'kingsgarden']],
+      ] as const) {
+        state.expeditionsCompleted = clears;
+        current.tier = state.dungeonTier = state.bestTier = tier;
+        for (const [index, regionId] of expected.entries()) {
+          saveRpgState(db, state);
+          const next = descendWithRoll(db, current.id, (index + .5) / expected.length);
+          expect(next.expedition).toMatchObject({ regionId, tier, depth: 2 });
+        }
+      }
     } finally { db.close(); }
   });
 

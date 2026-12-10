@@ -296,6 +296,67 @@ export const StateSchema = z.object({
 });
 export type State = z.infer<typeof StateSchema>;
 
+// ---- Parent topic timeline (how long on each topic) -------------------------
+
+/** One player-calendar day of activity on a single topic. */
+export const TopicTimelineDaySchema = z.object({
+  day: z.string(),
+  attempts: z.number().int(),
+  correct: z.number().int(),
+  skips: z.number().int(),
+  practiceMs: z.number().int(),
+  /** True when this day is a spaced review strictly after the day the topic was mastered. */
+  review: z.boolean(),
+});
+export type TopicTimelineDay = z.infer<typeof TopicTimelineDaySchema>;
+
+/** Duration and chronological activity summary for one started math topic. */
+export const TopicTimelineEntrySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  kidLabel: z.string(),
+  domain: z.string(),
+  state: z.enum(["practicing", "mastered"]),
+  attempts: z.number().int(),
+  correct: z.number().int(),
+  skips: z.number().int(),
+  startedAt: z.number().int(),
+  startedDay: z.string(),
+  lastAttemptAt: z.number().int(),
+  lastAttemptDay: z.string(),
+  masteredAt: z.number().int().nullable(),
+  masteredDay: z.string().nullable(),
+  /** Inclusive calendar days: startedDay..today while practicing; startedDay..masteredDay once mastered. */
+  spanDays: z.number().int(),
+  /** Whole calendar days elapsed since lastAttemptDay (0 = practiced today). */
+  idleDays: z.number().int(),
+  /** Distinct calendar days with logged practice (excluding post-mastery reviews). */
+  activeDays: z.number().int(),
+  /** Sum of capped per-attempt solve times across all attempts on this topic. */
+  activePracticeMs: z.number().int(),
+  /** Count of attempts whose raw solve_ms exceeded attemptCapMs. */
+  cappedAttempts: z.number().int(),
+  /** Median capped solve time (ms) across valid correct attempts, or null if none. */
+  medianSolveMs: z.number().int().nullable(),
+  /** Chronological per-day activity buckets (oldest first). */
+  days: z.array(TopicTimelineDaySchema),
+  /** True when topic_mastery has more attempts than topic-tagged attempt rows (e.g. legacy grants). */
+  incompleteHistory: z.boolean(),
+});
+export type TopicTimelineEntry = z.infer<typeof TopicTimelineEntrySchema>;
+
+/** Full payload for GET /mastery/timeline. */
+export const TopicTimelineSchema = z.object({
+  profileId: z.string(),
+  timeZone: z.string(),
+  today: z.string(),
+  attemptCapMs: z.number().int(),
+  rangeStart: z.string().nullable(),
+  rangeEnd: z.string(),
+  topics: z.array(TopicTimelineEntrySchema),
+});
+export type TopicTimeline = z.infer<typeof TopicTimelineSchema>;
+
 // ---- Curated skill graph (Marble taxonomy) ---------------------------------
 export * from "./topics.ts";
 

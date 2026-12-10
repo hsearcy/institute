@@ -1,10 +1,10 @@
 import {tierSelect, tierRewards} from './nextAdventureView';
 import { HeroAssetLoadError } from './world/tripoHeroRuntime';
 import { RPG_BOONS, rpgWeaponGlow, type RpgShrineResult, type RpgDoorResult } from '@institute/shared';
-import type { RpgTraderWareId, RpgTraderResult, Problem, Branches, RpgState, RpgSchoolId, RpgSpellId, RpgReward, RpgChestResult, RpgBreakResult, Reward, State, RpgCampState, RpgEconomyResult, RpgGoal } from '@institute/shared';
+import type { RpgTraderWareId, RpgTraderResult, Problem, Branches, RpgState, RpgSchoolId, RpgSpellId, RpgReward, RpgChestResult, RpgBreakResult, Reward, State, RpgCampState, RpgEconomyResult, RpgGoal, TopicTimeline } from '@institute/shared';
 import { RPG_ITEMS, RPG_REGIONS, RPG_SKILLS, RPG_SPELLS, RPG_SCHOOLS, rpgSpellSchool, rpgItemApplies, rpgSpellModifiers, rpgSpellUnlocked, rpgSpellAvailable, rpgEncounterCombat, rpgNextRelicHunt, rpgSalvageValue, rpgAnswerPower, rpgDepth, rpgGuardianAwake, rpgPacksCleared, RPG_GUARDIAN_PACKS, RPG_GUARDIAN_ENCOUNTER, ProblemSchema } from '@institute/shared';
 import { renderGuardianTrack } from './guardianTrack';
-import { fetchState, fetchMastery, redeemCrazyCoin, redeemDime, type Demo } from './tutor';
+import { fetchState, fetchMastery, fetchTopicTimeline, redeemCrazyCoin, redeemDime, type Demo } from './tutor';
 import { speak } from './voice';
 import * as dungeonSound from './sound';
 import { API, PROFILE } from './config';
@@ -22,9 +22,12 @@ import './victory-v3.css';
 import { renderParentJournal } from './parentJournalView';
 import './parent-journal.css';
 import './mastery-map.css';
+import './topic-timeline.css';
 import { buildVoyage } from './masteryMapModel';
-import { renderVoyageDetail, renderVoyagePanel } from './masteryMapView';
+import { renderVoyageDetail, renderVoyageIslandSkills, renderVoyagePanel } from './masteryMapView';
 import type { MasteryMapScene } from './masteryMap';
+import type { TimelineFilter, TimelineOptions, TimelineSort, TimelineWindow } from './topicTimelineModel';
+import { renderTopicTimelineDetail, renderTopicTimelinePanel } from './topicTimelineView';
 import { renderEquipmentView } from './equipmentView';
 import { GearSheet } from './gearSheet';
 import './gear-sheet.css';
@@ -190,7 +193,7 @@ export class RpgGame {
       </section>
       <div class="rpg-ladder rpg-ladder-side" id="rpg-ladder-side" hidden></div>
       <div class="rpg-connection" id="rpg-connection" hidden role="alert"><span>Reconnecting to your adventure…</span><button data-action="retry">Try again</button></div>
-      <div id="rpg-overlay" class="rpg-overlay" hidden><section class="rpg-dialog" role="dialog" aria-modal="true" aria-labelledby="rpg-dialog-title" tabindex="-1"><button class="rpg-dialog-idea rpg-camp-idea" data-action="suggestions" aria-label="Idea">💡 Idea</button><button class="rpg-dialog-close" data-action="close" aria-label="Close">×</button><div id="rpg-dialog-content"></div></section></div>
+      <div id="rpg-overlay" class="rpg-overlay" hidden><section class="rpg-dialog" role="dialog" aria-modal="true" aria-labelledby="rpg-dialog-title" tabindex="-1"><button class="rpg-dialog-idea" data-action="suggestions" title="Suggest an idea" aria-label="Idea">${icon('idea')}<span>Idea</span></button><button class="rpg-dialog-close" data-action="close" aria-label="Close">×</button><div id="rpg-dialog-content"></div></section></div>
       <button class="rpg-parent" data-action="parent">Parent journal</button><span id="rpg-save-status" class="rpg-save-status">◆ Adventure saved on your server</span>`;
     this.minimap = new Minimap(this.root, () => this.world.scout, {
       visible: () => this.playing && !this.panel && !this.tutorialState,
@@ -1232,7 +1235,7 @@ export class RpgGame {
   }
   private showSuggestions(): void {
     this.suggestionOrigin = this.panel === 'inventory' ? 'inventory' : this.panel === 'pause' ? 'pause' : this.playing ? 'game' : 'camp';
-    this.showDialog('suggestions', '<h2 id="rpg-dialog-title">Suggest a change</h2>', true);
+    this.showDialog('suggestions', '<h2 id="rpg-dialog-title">Suggest a change</h2>', false);
     // Preserve prior inert values so closing never enables an already-disabled UI.
     for (const element of this.root.children) {
       if (!(element instanceof HTMLElement) || element.id === 'rpg-overlay') continue;
@@ -1265,10 +1268,84 @@ export class RpgGame {
     const stage = content.querySelector<HTMLElement>('[data-voyage-stage]');
     if (!voyage || !stage) return;
     const detail = content.querySelector<HTMLElement>('[data-voyage-detail]')!;
-    this.voyageMap = new MasteryMapScene(stage, voyage, { onSelect: topic => { detail.innerHTML = renderVoyageDetail(topic, voyage); } });
+    const skillsHost = content.querySelector<HTMLElement>('[data-voyage-island-skills]')!;
+    const clearButton = content.querySelector<HTMLButtonElement>('[data-voyage-action="clear"]');
+    let focusedIslandIndex: number | null = voyage.frontier;
+    let selectedTopicId: string | null = null;
+    const syncIslandSkills = () => {
+      const island = focusedIslandIndex !== null ? voyage.islands[focusedIslandIndex] ?? null : voyage.islands[voyage.frontier] ?? null;
+      skillsHost.innerHTML = renderVoyageIslandSkills(island, selectedTopicId);
+      content.querySelectorAll<HTMLButtonElement>('[data-voyage-island]').forEach(btn => {
+        btn.classList.toggle('focused', Number(btn.dataset.voyageIsland) === focusedIslandIndex);
+      });
+    };
+    this.voyageMap = new MasteryMapScene(stage, voyage, {
+      onSelect: topic => {
+        selectedTopicId = topic?.id ?? null;
+        detail.innerHTML = renderVoyageDetail(topic, voyage);
+        if (clearButton) clearButton.hidden = !topic;
+        if (topic) focusedIslandIndex = topic.island;
+        syncIslandSkills();
+      },
+      onFocusIsland: index => {
+        focusedIslandIndex = index;
+        syncIslandSkills();
+      },
+    });
+    syncIslandSkills();
     content.querySelectorAll<HTMLButtonElement>('[data-voyage-island]').forEach(button => button.addEventListener('click', () => this.voyageMap?.focusIsland(Number(button.dataset.voyageIsland))));
+    skillsHost.addEventListener('click', event => {
+      const btn = (event.target as Element).closest<HTMLButtonElement>('[data-voyage-topic]');
+      if (!btn?.dataset.voyageTopic) return;
+      if (selectedTopicId === btn.dataset.voyageTopic) this.voyageMap?.clearSelection();
+      else this.voyageMap?.focusTopic(btn.dataset.voyageTopic);
+    });
+    content.querySelectorAll<HTMLButtonElement>('[data-voyage-action]').forEach(button => button.addEventListener('click', () => {
+      switch (button.dataset.voyageAction) {
+        case 'overview': this.voyageMap?.resetView(); break;
+        case 'ship': this.voyageMap?.focusShip(); break;
+        case 'zoom-in': this.voyageMap?.zoomBy(0.76); break;
+        case 'zoom-out': this.voyageMap?.zoomBy(1.32); break;
+        case 'clear': this.voyageMap?.clearSelection(); break;
+      }
+    }));
   }
   private disposeMasteryMap(): void { this.voyageMap?.dispose(); this.voyageMap = null; }
+
+  private topicTimelineData: TopicTimeline | null = null;
+  private timelineOptions: TimelineOptions = { filter: 'all', sort: 'longest', window: 'all' };
+  private timelineSelectedId: string | null = null;
+  private async showTopicTimeline(): Promise<void> {
+    this.showDialog('topic-timeline', '<h2 id="rpg-dialog-title">Topic timeline</h2><p>Charting time on each topic…</p>', true);
+    const timeline = await fetchTopicTimeline();
+    if (this.panel !== 'topic-timeline') return;
+    this.topicTimelineData = timeline;
+    if (timeline && (!this.timelineSelectedId || !timeline.topics.some(t => t.id === this.timelineSelectedId))) {
+      this.timelineSelectedId = timeline.topics[0]?.id ?? null;
+    }
+    this.renderTopicTimeline();
+  }
+  private renderTopicTimeline(): void {
+    if (this.panel !== 'topic-timeline') return;
+    this.el('rpg-dialog-content').innerHTML = renderTopicTimelinePanel(
+      PROFILE, this.topicTimelineData, this.timelineOptions, this.timelineSelectedId,
+    );
+  }
+  private selectTimelineTopic(id: string): void {
+    if (this.panel !== 'topic-timeline' || !this.topicTimelineData) return;
+    this.timelineSelectedId = id;
+    const content = this.el('rpg-dialog-content');
+    content.querySelectorAll<HTMLButtonElement>('[data-timeline-topic]').forEach(row => {
+      const active = row.dataset.timelineTopic === id;
+      row.classList.toggle('selected', active);
+      row.setAttribute('aria-pressed', String(active));
+    });
+    const detail = content.querySelector<HTMLElement>('[data-timeline-detail]');
+    if (detail) {
+      const entry = this.topicTimelineData.topics.find(t => t.id === id) ?? null;
+      detail.innerHTML = renderTopicTimelineDetail(entry, this.topicTimelineData);
+    }
+  }
 
   private parentRedemptionBusy = false;
   private async redeemParentReward(currency: 'coin' | 'dime'): Promise<void> {
@@ -1413,7 +1490,7 @@ export class RpgGame {
   private closeDialog(force = false): void {
     if (this.panel === 'suggestions' && !force) {
       if (this.suggestionOrigin === 'game') { this.closeDialog(true); } else if (this.suggestionOrigin === 'inventory') this.showInventory(); else if (this.suggestionOrigin === 'pause') this.showPause(); else this.showCamp();
-      this.root.querySelector<HTMLButtonElement>(this.suggestionOrigin === 'game' ? '.rpg-idea-button' : '.rpg-camp-idea')?.focus({ preventScroll: true });
+      this.root.querySelector<HTMLButtonElement>(this.suggestionOrigin === 'game' ? '.rpg-idea-button' : '.rpg-dialog-idea')?.focus({ preventScroll: true });
       return;
     }
     if (this.suggestions) this.disposeSuggestions();
@@ -1582,6 +1659,28 @@ export class RpgGame {
       const loot = this.state ? collectionLootChoice(this.state, button.dataset.item) : undefined;
       void this.changeLoadout('equip', loot ? { lootId: loot.id } : { itemId: button.dataset.item }, () => { this.showInventory(); this.toast('Equipped. Try your new magic!'); }); return;
     }
+    if (button.dataset.timelineFilter) {
+      this.timelineOptions = { ...this.timelineOptions, filter: button.dataset.timelineFilter as TimelineFilter };
+      this.renderTopicTimeline();
+      this.root.querySelector<HTMLButtonElement>(`[data-timeline-filter="${this.timelineOptions.filter}"]`)?.focus();
+      return;
+    }
+    if (button.dataset.timelineSort) {
+      this.timelineOptions = { ...this.timelineOptions, sort: button.dataset.timelineSort as TimelineSort };
+      this.renderTopicTimeline();
+      this.root.querySelector<HTMLButtonElement>(`[data-timeline-sort="${this.timelineOptions.sort}"]`)?.focus();
+      return;
+    }
+    if (button.dataset.timelineWindow) {
+      this.timelineOptions = { ...this.timelineOptions, window: button.dataset.timelineWindow as TimelineWindow };
+      this.renderTopicTimeline();
+      this.root.querySelector<HTMLButtonElement>(`[data-timeline-window="${this.timelineOptions.window}"]`)?.focus();
+      return;
+    }
+    if (button.dataset.timelineTopic) {
+      this.selectTimelineTopic(button.dataset.timelineTopic);
+      return;
+    }
     if (button.dataset.region) { void this.begin(button.dataset.region, Number(button.dataset.tier) || this.selectedTier); return; }
     const action = button.dataset.action;
     if (this.busy && !['retry','sound','demo-go','demo-hear'].includes(action ?? '')) return;
@@ -1609,6 +1708,7 @@ export class RpgGame {
       case 'camp': this.showCamp(); break;
       case 'parent': void this.showParent(); break;
       case 'mastery-map': void this.showMasteryMap(); break;
+      case 'topic-timeline': void this.showTopicTimeline(); break;
       case 'help': void this.help(); break;
       case 'hear': if (this.session) void this.say(((this.session.lock?.kind === 'chest' || this.session.lock?.kind === 'shrine') && this.session.chestStory?.spoken) || this.session.problem.spoken); break;
       case 'explain': void this.explain(); break;

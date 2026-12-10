@@ -1,5 +1,5 @@
 // Talks to the tutor server. The shared schema types flow across the boundary.
-import type { State } from '@institute/shared';
+import type { State, TopicTimeline } from '@institute/shared';
 import { API, PROFILE } from './config';
 
 async function post<T>(path: string, body: unknown): Promise<T> {
@@ -68,6 +68,17 @@ export async function fetchMastery(): Promise<Mastery | null> {
     const r = await fetch(`${API}/mastery?profileId=${encodeURIComponent(PROFILE)}&name=${encodeURIComponent(name)}`);
     if (!r.ok) return null;
     return (await r.json()) as Mastery;
+  } catch {
+    return null;
+  }
+}
+
+/** Fetch the chronological topic-duration timeline for the parent dashboard. Never throws. */
+export async function fetchTopicTimeline(): Promise<TopicTimeline | null> {
+  try {
+    const r = await fetch(`${API}/mastery/timeline?profileId=${encodeURIComponent(PROFILE)}`);
+    if (!r.ok) return null;
+    return (await r.json()) as TopicTimeline;
   } catch {
     return null;
   }

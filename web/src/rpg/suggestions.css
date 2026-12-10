@@ -1,34 +1,51 @@
+#rpg-ui[data-panel="suggestions"] .rpg-dialog { max-width: 480px; padding: 22px 24px 20px; }
 .rpg-suggestions { text-align: left; }
-.rpg-suggestions > h2, .rpg-suggestions > .rpg-eyebrow { text-align: center; }
-.rpg-suggestions textarea { display: block; box-sizing: border-box; width: 100%; resize: vertical; min-height: 6rem; margin: .6rem 0; padding: .85rem; border: 1px solid #817052; border-radius: .65rem; background: #10171b; color: #f4ebd8; font: inherit; line-height: 1.5; }
-.rpg-suggestions textarea:focus-visible, .rpg-suggestions button:focus-visible { outline: 3px solid #e7bd68; outline-offset: 3px; }
-.rpg-suggestions label { display: block; color: #f1dfb5; font-weight: 700; }
-.rpg-suggestions p { line-height: 1.55; }
-.rpg-suggestion-voice { margin: 1.2rem 0; padding: 1rem; border: 1px solid #64563c; border-radius: .8rem; background: #cbaa6010; }
-.rpg-suggestion-voice > p:first-child { margin-top: 0; }
-.rpg-suggestion-voice .rpg-button-row { flex-wrap: wrap; }
-.rpg-suggestions .rpg-suggestion-privacy, .rpg-suggestion-draft-meta, .rpg-suggestion-history small { font-size: .8rem; color: #b9b3a5; }
-.rpg-suggestion-draft-meta, .rpg-suggestion-history-heading { display: flex; justify-content: space-between; align-items: center; gap: .75rem; flex-wrap: wrap; }
-.rpg-suggestion-draft-meta { align-items: start; }
-.rpg-suggestions [data-suggestion-notice] { min-height: 1.5em; color: #f0d795; overflow-wrap: anywhere; }
-.rpg-suggestions audio { width: 100%; margin-top: .8rem; }
-.rpg-suggestion-history { margin-top: 1.7rem; border-top: 1px solid #5c503b; padding-top: 1rem; }
-.rpg-suggestion-history h3 { margin: .4rem 0; }
-.rpg-suggestion-history ol { list-style: none; padding: 0; margin: .8rem 0 0; }
-.rpg-suggestion-history li { padding: 1rem 0; border-top: 1px solid #cbaa6029; }
-.rpg-suggestion-history time { color: #b9b3a5; font-size: .8rem; }
-.rpg-suggestion-words, .rpg-suggestion-parent-note { white-space: pre-wrap; overflow-wrap: anywhere; }
-.rpg-suggestion-history strong { color: #e7ca8d; }
-.rpg-suggestion-parent-note { border-left: 2px solid #9e8150; padding-left: .7rem; }
-.rpg-suggestions [hidden] { display: none !important; }
-@media (max-width: 520px) { .rpg-suggestion-voice { padding: .75rem; } .rpg-suggestions .rpg-button-row > button { flex: 1 1 10rem; } }
+.rpg-dialog .rpg-suggestions > h2 { text-align: left; font-size: 21px; margin: 0 36px 4px 0; }
+.rpg-dialog .rpg-suggestions > #rpg-suggestion-intro { margin: 0 0 14px; font-size: 13px; color: #aeb8b0; line-height: 1.45; }
+.rpg-suggestions textarea { display: block; box-sizing: border-box; width: 100%; resize: vertical; min-height: 82px; margin: 6px 0 8px; padding: 10px 12px; border: 1px solid #6b5f49; border-radius: 6px; background: #10171b; color: #f4ebd8; font: 14px/1.5 'Nunito', sans-serif; }
+.rpg-suggestions textarea:focus-visible, .rpg-suggestions button:focus-visible { outline: 2px solid #e7bd68; outline-offset: 2px; }
+.rpg-suggestions label { display: block; color: #dfd2b2; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.rpg-suggestions p { line-height: 1.45; }
 
-#rpg-ui .rpg-suggestions .idea-talk { width:100%; min-height:64px; font-size:1.2rem; }
-#rpg-ui .rpg-suggestions .rpg-button-row button { min-height:52px; flex:1; font-size:1.1rem; }
-.rpg-suggestions [data-voice-help] { font-size:1.05rem; font-weight:700; color:#ffe29c; }
-.rpg-suggestions summary { cursor:pointer; padding:12px 0; }
-#rpg-ui .rpg-camp-idea { min-height:48px; font-size:1.1rem; color:#fff0b8; background:#70521d; border:2px solid #e6c775; }
-#rpg-ui .rpg-dialog-idea { position:absolute; top:8px; right:58px; z-index:2; min-width:80px; min-height:44px; padding:6px 10px; font-size:16px; border-radius:8px; }
-#rpg-ui[data-panel="camp"] .rpg-dialog-idea { right:12px; }
-#rpg-ui[data-panel="suggestions"] .rpg-dialog-idea, #rpg-ui[data-panel="loading"] .rpg-dialog-idea, #rpg-ui[data-panel="demo"] .rpg-dialog-idea, #rpg-ui[data-panel="walkthrough"] .rpg-dialog-idea { display:none; }
-#rpg-ui .rpg-top nav .rpg-idea-button { order:10; }
+.rpg-suggestion-voice { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; padding: 9px 11px; border: 1px solid #594d37; border-radius: 6px; background: #cbaa600d; }
+#rpg-ui .rpg-suggestions .idea-talk { width: auto; flex: none; margin: 0; min-height: 36px; padding: 7px 14px; font-size: 13px; letter-spacing: .05em; }
+.rpg-dialog .rpg-suggestions [data-voice-help] { margin: 0; flex: 1 1 160px; font-size: 12.5px; font-weight: 600; color: #ebd29a; line-height: 1.4; }
+
+.rpg-dialog .rpg-suggestions [data-suggestion-notice] { margin: 0 0 8px; min-height: 1.3em; font-size: 12.5px; color: #f0d795; overflow-wrap: anywhere; }
+.rpg-suggestions .rpg-button-row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+#rpg-ui .rpg-suggestions .rpg-button-row button { width: auto; flex: none; margin: 0; min-height: 36px; padding: 7px 18px; font-size: 13px; }
+
+#rpg-ui .rpg-suggestion-history { margin-top: 14px; border: 0; border-top: 1px solid #4c4333; padding: 6px 0 0; background: transparent; border-radius: 0; }
+#rpg-ui .rpg-suggestions summary { cursor: pointer; padding: 4px 0; font-size: 12.5px; font-weight: 600; color: #c7bfa8; background: transparent; border: 0; }
+.rpg-suggestions summary:hover { color: #f0dfa8; }
+.rpg-suggestion-history-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 4px; }
+.rpg-suggestion-history h3 { margin: 0; font-size: 13px; color: #dfd2b2; }
+#rpg-ui .rpg-suggestion-history [data-suggestion="refresh"] { width: auto; margin: 0; min-height: 28px; padding: 4px 10px; font-size: 11px; }
+.rpg-dialog .rpg-suggestion-history [data-history-notice] { margin: 4px 0 6px; font-size: 11.5px; color: #9ea8a0; }
+.rpg-suggestion-history ol { list-style: none; padding: 0; margin: 6px 0 0; max-height: 180px; overflow: auto; }
+.rpg-suggestion-history li { padding: 8px 0; border-top: 1px solid #cbaa6022; font-size: 12.5px; }
+.rpg-suggestion-history time { color: #9ea8a0; font-size: 11px; }
+.rpg-suggestion-history small { display: block; margin-top: 3px; font-size: 11px; color: #9ea8a0; }
+.rpg-suggestion-words, .rpg-suggestion-parent-note { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; }
+.rpg-suggestion-history strong { color: #e7ca8d; font-size: 12px; }
+.rpg-suggestion-parent-note { border-left: 2px solid #9e8150; padding-left: 8px; }
+.rpg-suggestions [hidden] { display: none !important; }
+
+/* Compact dialog Idea button for in-dungeon modals only (hidden on camp and parent journal screens). */
+#rpg-ui .rpg-dialog-idea { position: absolute; top: 10px; right: 54px; z-index: 2; display: inline-flex; align-items: center; gap: 5px; width: auto; min-width: 0; min-height: 34px; margin: 0; padding: 5px 10px; font-size: 12px; font-weight: 600; color: #e7d8b3; background: #192226; border: 1px solid #6a5b40; border-radius: 5px; }
+#rpg-ui .rpg-dialog-idea .rpg-icon { width: 14px; height: 14px; }
+#rpg-ui .rpg-dialog-idea:hover { color: #fff0c2; border-color: #d7b66e; background: #262e29; }
+#rpg-ui[data-panel="camp"] .rpg-dialog-idea,
+#rpg-ui[data-panel="parent"] .rpg-dialog-idea,
+#rpg-ui[data-panel="mastery-map"] .rpg-dialog-idea,
+#rpg-ui[data-panel="topic-timeline"] .rpg-dialog-idea,
+#rpg-ui[data-panel="suggestions"] .rpg-dialog-idea,
+#rpg-ui[data-panel="loading"] .rpg-dialog-idea,
+#rpg-ui[data-panel="demo"] .rpg-dialog-idea,
+#rpg-ui[data-panel="walkthrough"] .rpg-dialog-idea { display: none; }
+#rpg-ui .rpg-top nav .rpg-idea-button { order: 10; }
+
+@media (max-width: 520px) {
+  #rpg-ui[data-panel="suggestions"] .rpg-dialog { padding: 18px 16px 16px; }
+  .rpg-suggestions .rpg-button-row > button { flex: 1 1 0; }
+}

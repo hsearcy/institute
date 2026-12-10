@@ -879,3 +879,70 @@ test("boss money is credited once and parent redemptions are safe to retry", asy
     expect((await call('GET', `/mastery?profileId=${profileId}`)).dimes).toBe(0);
   }
 });
+
+describe("parent topic timeline endpoint", () => {
+  const at = (y: number, m: number, d: number, h = 17, min = 0) =>
+    new Date(Date.UTC(y, m - 1, d, h, min));
+
+  test("GET /mastery/timeline tracks practicing span, mastery day, and post-mastery reviews", async () => {
+    const profileId = "timeline-e2e";
+    const topicId = "mt_M5PPDJStGm"; // Counting (no fluency gate)
+    try {
+      setSystemTime(at(2029, 9, 1));
+      for (let i = 0; i < 4; i++) {
+        await call("POST", "/tutor/attempt", {
+          profileId, problemId: `tl-a-${i}`, skill: "skip_counting",
+          topicId, correct: true, solveMs: 4_000, difficulty: 0.4,
+        });
+      }
+      setSystemTime(at(2029, 9, 5));
+      const mid = await call("GET", `/mastery/timeline?profileId=${profileId}`);
+      expect(mid.today).toBe("2029-09-05");
+      expect(mid.topics).toHaveLength(1);
+      expect(mid.topics[0]).toMatchObject({
+        id: topicId,
+        state: "practicing",
+        startedDay: "2029-09-01",
+        lastAttemptDay: "2029-09-01",
+        masteredDay: null,
+        spanDays: 5,
+        idleDays: 4,
+        activeDays: 1,
+        activePracticeMs: 16_000,
+      });
+
+      // Earn mastery on Sep 5 (4 more correct solves -> 8/8).
+      for (let i = 0; i < 4; i++) {
+        await call("POST", "/tutor/attempt", {
+          profileId, problemId: `tl-b-${i}`, skill: "skip_counting",
+          topicId, correct: true, solveMs: 5_000, difficulty: 0.5,
+        });
+      }
+      // Later spaced review on Sep 10.
+      setSystemTime(at(2029, 9, 10));
+      await call("POST", "/tutor/attempt", {
+        profileId, problemId: "tl-rev-1", skill: "skip_counting",
+        topicId, correct: true, solveMs: 3_000, difficulty: 0.5,
+      });
+
+      const after = await call("GET", `/mastery/timeline?profileId=${profileId}`);
+      expect(after.topics[0]).toMatchObject({
+        id: topicId,
+        state: "mastered",
+        startedDay: "2029-09-01",
+        masteredDay: "2029-09-05",
+        lastAttemptDay: "2029-09-10",
+        spanDays: 5,
+        activeDays: 2,
+        activePracticeMs: 39_000,
+      });
+      expect(after.topics[0].days.map((d: any) => [d.day, d.review])).toEqual([
+        ["2029-09-01", false],
+        ["2029-09-05", false],
+        ["2029-09-10", true],
+      ]);
+    } finally {
+      setSystemTime();
+    }
+  });
+});

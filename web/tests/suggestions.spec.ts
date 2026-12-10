@@ -1,10 +1,15 @@
 import { test, expect, type Page } from '@playwright/test';
 const idea = (page: Page) => page.getByRole('textbox', { name: 'My idea' });
 const send = (page: Page) => page.getByRole('button', { name: 'Send', exact: true });
+async function openIdea(page: Page) {
+  await page.getByRole('button', { name: 'Equipment', exact: true }).click({ timeout: 60_000 });
+  await page.locator('.rpg-dialog-idea').click();
+  await expect(page.getByRole('dialog', { name: '💡 Your idea' })).toBeVisible();
+}
 async function open(page: Page) {
   await page.goto('/');
-  await page.locator('.rpg-camp-idea').click({ timeout: 60_000 });
-  await expect(page.getByRole('dialog', { name: '💡 Your idea' })).toBeVisible();
+  await expect(page.locator('.rpg-dialog-idea')).toBeHidden();
+  await openIdea(page);
 }
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -40,7 +45,7 @@ test('live words are editable, stop flushes before sending, and history survives
   expect(await page.evaluate(() => (window as any).__tracks.every((t: MediaStreamTrack) => t.readyState === 'ended'))).toBe(true);
   await idea(page).fill('Make a dragon friend please'); await send(page).click();
   await expect(page.locator('[data-suggestion-notice]')).toHaveText('Idea saved. Dad will check it.');
-  await page.reload(); await page.locator('.rpg-camp-idea').click(); await page.getByText('My saved ideas').click();
+  await page.reload(); await openIdea(page); await page.getByText('My saved ideas').click();
   await expect(page.locator('[data-suggestion-history]')).toContainText('Make a dragon friend please');
   expect(await page.evaluate(() => (window as any).__messages)).toBeUndefined();
 });
@@ -50,7 +55,7 @@ test('cancel discards speech and releases microphone; failure never sends', asyn
   await page.evaluate(() => (window as any).__socket.message({type:'transcript', text:'unsent speech', isFinal:false}));
   await expect(idea(page)).toHaveValue('typed words unsent speech'); await page.getByRole('button', { name: 'Cancel' }).click();
   expect(await page.evaluate(() => (window as any).__tracks.every((t: MediaStreamTrack) => t.readyState === 'ended'))).toBe(true);
-  await page.locator('.rpg-camp-idea').click(); await expect(idea(page)).toHaveValue('typed words');
+  await page.locator('.rpg-dialog-idea').click(); await expect(idea(page)).toHaveValue('typed words');
   await page.getByRole('button', { name: /Tap to talk/ }).click(); await expect(page.getByText(/Listening now/)).toBeVisible();
   await page.evaluate(() => (window as any).__socket.message({type:'error', message:'unavailable'}));
   await expect(page.locator('[data-suggestion-notice]')).toContainText('Voice is not working'); await expect(idea(page)).toHaveValue('typed words');
@@ -62,7 +67,7 @@ test('live words keep updating while the draft is read only and cancel discards 
   await expect(idea(page)).toHaveAttribute('readonly', '');
   await page.evaluate(() => (window as any).__socket.message({type:'transcript', text:'late speech', isFinal:false}));
   await expect(idea(page)).toHaveValue('typed late speech');
-  await page.getByRole('button', {name:'Cancel'}).click(); await page.locator('.rpg-camp-idea').click();
+  await page.getByRole('button', {name:'Cancel'}).click(); await page.locator('.rpg-dialog-idea').click();
   await expect(idea(page)).toHaveValue('typed');
 });
 test('server done finishes listening and preserves words without sending', async ({ page }) => {
@@ -84,7 +89,7 @@ test('server limit requests a client audio flush before final words and never su
 test('edits after done survive cancel and saving locks editing and talk', async ({ page }) => {
   await open(page); await page.getByRole('button', {name:/Tap to talk/}).click(); await expect(page.getByText(/Listening now/)).toBeVisible();
   await page.getByRole('button', {name:'Done talking'}).click(); await expect(send(page)).toBeEnabled();
-  await idea(page).fill('edited after done'); await page.getByRole('button', {name:'Cancel'}).click(); await page.locator('.rpg-camp-idea').click();
+  await idea(page).fill('edited after done'); await page.getByRole('button', {name:'Cancel'}).click(); await page.locator('.rpg-dialog-idea').click();
   await expect(idea(page)).toHaveValue('edited after done');
   let release!: () => void; const waiting = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/rpg/suggestions', async route => { if (route.request().method() === 'POST') await waiting; await route.continue(); });

@@ -8,6 +8,8 @@ export const VOYAGE_COLORS = { mastered: 0xe8c27a, practicing: 0x7fd6cf, ready: 
 const SHEATH_OPACITY = .16;
 /** Within this camera distance every skill shows its name; further out only mastered and practicing skills do. */
 const LABEL_NEAR = 95;
+/** Distance hysteresis band so labels near the threshold never flicker during camera damping. */
+const LABEL_HYSTERESIS = 14;
 const LINK_STYLE: Record<LinkKind, { color: number; opacity: number }> = {
   walked: { color: 0xf0c470, opacity: .85 }, open: { color: 0x86ece3, opacity: .95 }, ahead: { color: 0xc4d0cb, opacity: .3 },
 };
@@ -29,7 +31,7 @@ const rng = (seed: number) => () => (seed = (seed * 16807) % 2147483647) / 21474
 type Island = VoyageIsland & { center: THREE.Vector3; size: number; height: number; seed: number; arrive?: THREE.QuadraticBezierCurve3 };
 type Placed = { topic: VoyageTopic; pos: THREE.Vector3; group: THREE.Group; tag: HTMLElement };
 type DrawnLink = { link: VoyageLink; material: THREE.MeshBasicMaterial; sheath: THREE.MeshBasicMaterial | null; pathSheath: THREE.Mesh<THREE.TubeGeometry, THREE.MeshBasicMaterial>; base: number; motes: THREE.Sprite[] };
-type Tag = { el: HTMLElement; pos: THREE.Vector3; always: boolean; box?: { w: number; h: number } };
+type Tag = { el: HTMLElement; pos: THREE.Vector3; always: boolean; order: number; shown: boolean; lastX?: number; lastY?: number; box?: { w: number; h: number } };
 
 /** Lower ranks are placed first and never hide behind higher ranks. */
 function labelRank(cls: DOMTokenList): number {
@@ -40,7 +42,10 @@ function labelRank(cls: DOMTokenList): number {
   return cls.contains('ready') ? 4 : 5;
 }
 
-export type MasteryMapOptions = { onSelect: (topic: VoyageTopic) => void };
+export type MasteryMapOptions = {
+  onSelect: (topic: VoyageTopic | null) => void;
+  onFocusIsland?: (index: number | null) => void;
+};
 
 /** The voyage map: one island per math domain, prerequisite arcs between skills, the ship at the current island. */
 export class MasteryMapScene {
@@ -68,7 +73,10 @@ export class MasteryMapScene {
   private puffTexture!: THREE.Texture;
   private frame = 0;
   private selected: VoyageTopic | null = null;
+  private hoveredId: string | null = null;
   private fly: { from: THREE.Vector3; to: THREE.Vector3; camFrom: THREE.Vector3; camTo: THREE.Vector3; t: number } | null = null;
+  private overviewTarget = new THREE.Vector3();
+  private overviewCamera = new THREE.Vector3();
 
   constructor(private readonly stage: HTMLElement, private readonly voyage: Voyage, private readonly options: MasteryMapOptions) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -81,7 +89,9 @@ export class MasteryMapScene {
     stage.prepend(this.renderer.domElement);
     this.labels = stage.querySelector<HTMLElement>('.rpg-voyage-labels')!;
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    Object.assign(this.controls, { enableDamping: true, dampingFactor: .08, maxPolarAngle: Math.PI * .46, minDistance: 18, maxDistance: 340 });
+    Object.assign(this.controls, { enableDamping: true, dampingFactor: .1, rotateSpeed: .65, zoomSpeed: .75, panSpeed: .8, maxPolarAngle: Math.PI * .46, minDistance: 16, maxDistance: 320 });
+    // Any manual drag/scroll immediately takes control instead of fighting an in-progress camera flight.
+    this.controls.addEventListener('start', () => { this.fly = null; });
 
     this.makeTextures();
     this.islands = this.layoutIslands();
@@ -109,6 +119,55 @@ export class MasteryMapScene {
     if (!island) return;
     const target = island.center.clone().setY(island.height * .4);
     this.fly = { from: this.controls.target.clone(), to: target, camFrom: this.camera.position.clone(), camTo: target.clone().add(new THREE.Vector3(island.size * 1.2, island.size * 1.9 + 14, island.size * 2.6 + 12)), t: 0 };
+    this.options.onFocusIsland?.(index);
+  }
+
+  /** Flies the camera smoothly back to the full-voyage overview. */
+  resetView(): void {
+    if (!this.islands.length) return;
+    this.fly = { from: this.controls.target.clone(), to: this.overviewTarget.clone(), camFrom: this.camera.position.clone(), camTo: this.overviewCamera.clone(), t: 0 };
+    this.options.onFocusIsland?.(null);
+  }
+
+  /** Flies straight to the island where the ship currently rests. */
+  focusShip(): void {
+    this.focusIsland(this.voyage.frontier);
+  }
+
+  /** Smoothly zooms in (<1) or out (>1) around the current target. */
+  zoomBy(factor: number): void {
+    const offset = this.camera.position.clone().sub(this.controls.target);
+    const dist = Math.max(this.controls.minDistance, Math.min(this.controls.maxDistance, offset.length() * factor));
+    offset.setLength(dist);
+    this.fly = { from: this.controls.target.clone(), to: this.controls.target.clone(), camFrom: this.camera.position.clone(), camTo: this.controls.target.clone().add(offset), t: 0 };
+  }
+
+  /** Selects a skill and glides the camera to frame its island cleanly. */
+  focusTopic(id: string): void {
+    const placed = this.placed.get(id);
+    if (!placed) return;
+    this.pinned = id;
+    this.select(id);
+    const island = this.islands[placed.topic.island];
+    if (island) {
+      const target = placed.pos.clone().lerp(island.center.clone().setY(island.height * .4), .45);
+      this.fly = { from: this.controls.target.clone(), to: target, camFrom: this.camera.position.clone(), camTo: target.clone().add(new THREE.Vector3(island.size * 1.0, island.size * 1.6 + 12, island.size * 2.2 + 10)), t: 0 };
+      this.options.onFocusIsland?.(island.index);
+    }
+  }
+
+  /** Clears the pinned skill chain. */
+  clearSelection(): void {
+    this.pinned = null;
+    this.select(null);
+  }
+
+  /** Hover only highlights the tag visually — never mutates layout, rank, or chain dimming (prevents hover oscillation). */
+  private setHover(id: string | null): void {
+    if (this.hoveredId === id) return;
+    if (this.hoveredId) this.placed.get(this.hoveredId)?.tag.classList.remove('hovered');
+    this.hoveredId = id;
+    if (id) this.placed.get(id)?.tag.classList.add('hovered');
   }
 
   /** Highlights one skill and its whole chain: every skill under it (gold) and every skill it leads to (teal). */
@@ -140,7 +199,7 @@ export class MasteryMapScene {
     this.labels.classList.toggle('has-selection', !!self);
     this.selectionRing.visible = !!placed;
     if (placed) this.selectionRing.position.copy(placed.pos).setY(placed.pos.y + .15);
-    if (this.selected) this.options.onSelect(this.selected);
+    this.options.onSelect(this.selected);
   }
 
   dispose(): void {
@@ -348,15 +407,23 @@ export class MasteryMapScene {
     this.scene.add(g);
     const tag = document.createElement('div');
     tag.className = `rpg-voyage-tag ${topic.status}`; tag.textContent = topic.kidLabel;
-    // Names are targets too: point to preview the chain, click to keep it lit.
-    tag.addEventListener('pointerenter', () => this.select(topic.id));
-    tag.addEventListener('pointerleave', () => this.select(this.pinned));
-    tag.addEventListener('click', () => { this.pinned = topic.id; this.select(topic.id); });
+    // Click to select/toggle a skill's chain; hover only adds a calm highlight without moving labels.
+    tag.addEventListener('pointerenter', () => this.setHover(topic.id));
+    tag.addEventListener('pointerleave', () => { if (this.hoveredId === topic.id) this.setHover(null); });
+    tag.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const next = this.pinned === topic.id ? null : topic.id;
+      this.pinned = next;
+      this.select(next);
+    });
     this.addTag(tag, pos.clone().setY(pos.y + (topic.status === 'mastered' ? 4.2 : 3.2)), topic.status === 'mastered' || topic.status === 'practicing');
     this.placed.set(topic.id, { topic, pos, group: g, tag });
   }
 
-  private addTag(el: HTMLElement, pos: THREE.Vector3, always: boolean): void { this.labels.append(el); this.tags.push({ el, pos, always }); }
+  private addTag(el: HTMLElement, pos: THREE.Vector3, always: boolean): void {
+    this.labels.append(el);
+    this.tags.push({ el, pos, always, order: this.tags.length, shown: false });
+  }
 
   // ---------- the sea route and the ship ----------
   private buildRoute(): void {
@@ -434,6 +501,8 @@ export class MasteryMapScene {
     const aspect = this.stage.clientWidth / Math.max(1, this.stage.clientHeight);
     const pullBack = Math.min(2.2, Math.max(1, 1.4 / (aspect || 1)));
     this.camera.position.copy(this.controls.target).add(first.clone().sub(this.controls.target).add(new THREE.Vector3(-70, 70, 95)).multiplyScalar(pullBack));
+    this.overviewTarget.copy(this.controls.target);
+    this.overviewCamera.copy(this.camera.position);
     this.controls.update();
   }
   private resize(): void {
@@ -458,8 +527,7 @@ export class MasteryMapScene {
     if (event.pointerType !== 'mouse') return;
     const id = this.pick(event);
     this.renderer.domElement.style.cursor = id || this.pickIsland(event) !== null ? 'pointer' : 'grab';
-    const want = id ?? this.pinned;
-    if (want !== (this.selected?.id ?? null)) this.select(want);
+    this.setHover(id);
   };
   private pinned: string | null = null;
   private readonly onPointerDown = (event: PointerEvent): void => { this.down = { x: event.clientX, y: event.clientY }; };
@@ -467,7 +535,12 @@ export class MasteryMapScene {
   private readonly onPointerUp = (event: PointerEvent): void => {
     if (!this.down || Math.hypot(event.clientX - this.down.x, event.clientY - this.down.y) > 6) return;
     const id = this.pick(event);
-    if (id) { this.pinned = id; this.select(id); return; }
+    if (id) {
+      const next = this.pinned === id ? null : id;
+      this.pinned = next;
+      this.select(next);
+      return;
+    }
     const island = this.pickIsland(event);
     if (island !== null) this.focusIsland(island);
     else { this.pinned = null; this.select(null); }
@@ -484,7 +557,7 @@ export class MasteryMapScene {
     }
     this.animators.forEach(step => step(t));
     if (this.fly) {
-      const f = this.fly; f.t = Math.min(1, f.t + .022);
+      const f = this.fly; f.t = Math.min(1, f.t + .03);
       const e = this.reduceMotion ? 1 : f.t * f.t * (3 - 2 * f.t);
       this.controls.target.lerpVectors(f.from, f.to, e); this.camera.position.lerpVectors(f.camFrom, f.camTo, e);
       if (f.t >= 1 || this.reduceMotion) this.fly = null;
@@ -496,27 +569,38 @@ export class MasteryMapScene {
       this.v.copy(tag.pos).project(this.camera);
       const cls = tag.el.classList, distance = this.camera.position.distanceTo(tag.pos);
       const inChain = cls.contains('selected') || cls.contains('chain-below') || cls.contains('chain-above');
-      const near = cls.contains('rpg-voyage-banner') || cls.contains('rpg-voyage-here') || inChain || distance < LABEL_NEAR || (tag.always && distance < 200);
-      if (near && this.v.z < 1 && Math.abs(this.v.x) < 1.05 && Math.abs(this.v.y) < 1.05) visible.push({ tag, x: (this.v.x + 1) / 2 * w, y: (1 - this.v.y) / 2 * h, rank: labelRank(cls) });
-      else tag.el.hidden = true;
+      const nearLimit = tag.shown ? LABEL_NEAR + LABEL_HYSTERESIS : LABEL_NEAR;
+      const alwaysLimit = tag.shown ? 200 + LABEL_HYSTERESIS : 200;
+      const near = cls.contains('rpg-voyage-banner') || cls.contains('rpg-voyage-here') || inChain || distance < nearLimit || (tag.always && distance < alwaysLimit);
+      if (near && this.v.z < 1 && Math.abs(this.v.x) < 1.05 && Math.abs(this.v.y) < 1.05) {
+        visible.push({ tag, x: (this.v.x + 1) / 2 * w, y: (1 - this.v.y) / 2 * h, rank: labelRank(cls) });
+      } else {
+        tag.shown = false;
+        if (!tag.el.hidden) tag.el.hidden = true;
+      }
     }
-    // Declutter: the more important name wins any overlap; names outside the chain give way to it.
-    visible.sort((a, b) => a.rank - b.rank);
+    // Declutter: deterministic order (rank then creation order) so overlapping labels never trade places frame-to-frame.
+    visible.sort((a, b) => a.rank - b.rank || a.tag.order - b.tag.order);
     const placed: { l: number; r: number; t: number; b: number }[] = [];
     for (const { tag, x, y, rank } of visible) {
-      // Measure once while shown; a hidden label has no size yet, so estimate it from its text.
-      const box = tag.box ?? (tag.el.hidden ? { w: (tag.el.textContent?.length ?? 10) * 7 + 16, h: 20 } : (tag.box = { w: tag.el.offsetWidth, h: tag.el.offsetHeight }));
+      const box = tag.box ?? (tag.el.hidden ? { w: (tag.el.textContent?.length ?? 10) * 7 + 16, h: 22 } : (tag.box = { w: tag.el.offsetWidth, h: tag.el.offsetHeight }));
       const lift = tag.el.classList.contains('rpg-voyage-banner') ? 0 : 1.5;
       const at = (dy: number) => ({ l: x - box.w / 2 - 2, r: x + box.w / 2 + 2, t: y + dy - box.h * lift - 1, b: y + dy - box.h * lift + box.h + 1 });
       const free = (rect: ReturnType<typeof at>) => !placed.some(o => rect.l < o.r && rect.r > o.l && rect.t < o.b && rect.b > o.t);
-      // Slide a crowded name up or down a step at a time; chain names always find a place.
       const steps = rank <= 1 ? [0, -1, 1, -2, 2, -3, 3, -4, 4] : [0, -1, 1];
       const dy = steps.map(step => step * (box.h + 3)).find(offset => free(at(offset)));
-      if (dy === undefined && rank > 1) { tag.el.hidden = true; continue; }
+      if (dy === undefined && rank > 1) {
+        tag.shown = false;
+        if (!tag.el.hidden) tag.el.hidden = true;
+        continue;
+      }
       const offset = dy ?? 0;
-      tag.el.hidden = false;
+      tag.shown = true;
+      if (tag.el.hidden) tag.el.hidden = false;
       placed.push(at(offset));
-      tag.el.style.left = `${x}px`; tag.el.style.top = `${y + offset}px`;
+      const rx = Math.round(x), ry = Math.round(y + offset);
+      if (tag.lastX !== rx) { tag.lastX = rx; tag.el.style.left = `${rx}px`; }
+      if (tag.lastY !== ry) { tag.lastY = ry; tag.el.style.top = `${ry}px`; }
     }
   };
 }

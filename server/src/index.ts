@@ -37,6 +37,7 @@ import {
   PLAYER_TIME_ZONE, acknowledgeRecordEvent, dailyProgress, dailyRecordState,
   ensureDailyRecordSchema, playerDay, recordDailySolve,
 } from "./dailyRecord.ts";
+import { ensureTopicTimelineSchema, topicTimelineState } from "./topicTimeline.ts";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const TUTOR_MODEL = process.env.TUTOR_MODEL ?? "claude-sonnet-5-5";
@@ -168,6 +169,7 @@ try {
 // log can prove — recording how far back that count is actually complete.
 // Restart-safe: an interrupted backfill simply runs again next boot.
 ensureDailyRecordSchema(db);
+ensureTopicTimelineSchema(db);
 ensureRpgSchema(db);
 console.log(`[institute] daily record days are ${PLAYER_TIME_ZONE} calendar days`);
 // Seed the skill ladder (categories + descent order) from the shared schema.
@@ -233,11 +235,12 @@ function recordTopicMastery(profileId: string, topicId: string, correct: boolean
   const topic = topicById(topicId);
   if (!topic) return;
   const row = db.query(
-    `SELECT attempts, correct, state, review_interval_days, mastery_difficulty
+    `SELECT attempts, correct, state, review_interval_days, mastery_difficulty, mastered_at
      FROM topic_mastery WHERE profile_id = ? AND topic_id = ?`,
   ).get(profileId, topicId) as
     { attempts: number; correct: number; state: string; review_interval_days: number | null;
-      mastery_difficulty: number | null } | null;
+      mastery_difficulty: number | null; mastered_at: number | null } | null;
+  const now = Date.now();
   const wasMastered = row?.state === "mastered";
   const attempts = (row?.attempts ?? 0) + 1;
   const corr = (row?.correct ?? 0) + (correct ? 1 : 0);
@@ -272,24 +275,26 @@ function recordTopicMastery(profileId: string, topicId: string, correct: boolean
   // Foundational (age-start ≤ 5) skills can graduate out of review once durable.
   let schedule: { intervalDays: number; dueAt: number | null } | null = null;
   const foundational = topic.ageRange[0] <= 5;
-  if (wasMastered) schedule = nextReview(row?.review_interval_days ?? null, correct, Date.now(), foundational);
-  else if (state === "mastered") schedule = nextReview(null, correct, Date.now(), foundational);
+  if (wasMastered) schedule = nextReview(row?.review_interval_days ?? null, correct, now, foundational);
+  else if (state === "mastered") schedule = nextReview(null, correct, now, foundational);
   // When there's a schedule we WRITE it (incl. a null due-date = retired); when
   // there isn't (an ordinary non-mastered attempt) we leave the schedule intact.
   // COALESCE can't express "set null on retire", so gate the write with a flag.
   const hasSchedule = schedule ? 1 : 0;
+  const masteredAt = state !== "mastered" ? null : (wasMastered && row?.mastered_at != null ? row.mastered_at : now);
   db.query(
-    `INSERT INTO topic_mastery (profile_id, topic_id, attempts, correct, last_difficulty, state, mastery_difficulty, review_interval_days, review_due_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO topic_mastery (profile_id, topic_id, attempts, correct, last_difficulty, state, mastery_difficulty, review_interval_days, review_due_at, mastered_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(profile_id, topic_id) DO UPDATE SET
        attempts = excluded.attempts, correct = excluded.correct,
        last_difficulty = excluded.last_difficulty, state = excluded.state,
        mastery_difficulty = excluded.mastery_difficulty,
        review_interval_days = CASE WHEN ? THEN excluded.review_interval_days ELSE topic_mastery.review_interval_days END,
        review_due_at = CASE WHEN ? THEN excluded.review_due_at ELSE topic_mastery.review_due_at END,
+       mastered_at = excluded.mastered_at,
        updated_at = excluded.updated_at`,
   ).run(profileId, topicId, attempts, corr, difficulty, state, masteryDifficulty,
-    schedule?.intervalDays ?? null, schedule?.dueAt ?? null, Date.now(),
+    schedule?.intervalDays ?? null, schedule?.dueAt ?? null, masteredAt, now,
     hasSchedule, hasSchedule);
 }
 
@@ -1131,6 +1136,12 @@ app.get("/mastery", (c) => {
     };
   });
   return c.json({ profileId, topics, crazyCoins: getProfileState(profileId).crazy_coins, dimes: getProfileState(profileId).dimes });
+});
+
+// Chronological duration view for the parent Topic Timeline screen.
+app.get("/mastery/timeline", (c) => {
+  const profileId = c.req.query("profileId") ?? "sam";
+  return c.json(topicTimelineState(db, profileId, Date.now()));
 });
 
 // ---- Explain (the 🎓 button) ------------------------------------------------

@@ -25,7 +25,7 @@ export class SuggestionPanel {
     root.innerHTML = `<div class="rpg-suggestions"><h2 id="rpg-dialog-title">💡 Your idea</h2>
       <p id="rpg-suggestion-intro">Tell us your idea. Dad will see it first.</p>
       <section class="rpg-suggestion-voice"><button type="button" class="rpg-primary idea-talk" data-suggestion="record">🎤 Tap to talk</button><button type="button" class="rpg-primary idea-talk" data-suggestion="stop" hidden>Done talking</button><p data-voice-help role="status" aria-live="polite">Tap to talk, or type below.</p></section>
-      <label for="rpg-suggestion-text">My idea</label><textarea id="rpg-suggestion-text" rows="5" maxlength="4000" placeholder="My idea is…"></textarea>
+      <label for="rpg-suggestion-text">My idea</label><textarea id="rpg-suggestion-text" rows="3" maxlength="4000" placeholder="My idea is…"></textarea>
       <p data-suggestion-notice role="status" aria-live="polite"></p>
       <div class="rpg-button-row"><button type="button" class="rpg-primary" data-suggestion="send">Send</button><button type="button" data-action="close">Cancel</button></div>
       <details class="rpg-suggestion-history"><summary>My saved ideas</summary><div class="rpg-suggestion-history-heading"><h3>My recent ideas</h3><button type="button" data-suggestion="refresh">Refresh status</button></div><p data-history-notice role="status" aria-live="polite">Loading saved ideas…</p><ol data-suggestion-history></ol></details></div>`;

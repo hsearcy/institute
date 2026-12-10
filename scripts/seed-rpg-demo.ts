@@ -32,16 +32,22 @@ export async function seedRpgDemo() {
         for (let i = 0; i < 4; i++) {
           const topic = roots[i]!;
           const mastered = i < 2;
-          db.query(`INSERT INTO topic_mastery (profile_id,topic_id,attempts,correct,last_difficulty,state,review_interval_days,review_due_at,updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(profileId, topic.id, mastered ? 20 : 4, mastered ? 19 : 2, mastered ? 0.7 : 0.35,
-            mastered ? 'mastered' : 'practicing', mastered ? 2 : null, mastered ? now - 3_600_000 : null, now - 86_400_000);
-          db.query('INSERT INTO topic_demos (profile_id,topic_id,seen_at) VALUES (?, ?, ?)').run(profileId, topic.id, now - 7 * 86_400_000);
-          for (let j = 0; j < (mastered ? 20 : 4); j++) {
+          const startOffsetDays = [18, 12, 10, 4][i]!;
+          const endOffsetDays = [13, 6, 3, 1][i]!;
+          const masteredAt = mastered ? now - endOffsetDays * 86_400_000 : null;
+          const total = mastered ? 20 : 4;
+          db.query(`INSERT INTO topic_mastery (profile_id,topic_id,attempts,correct,last_difficulty,state,review_interval_days,review_due_at,mastered_at,updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(profileId, topic.id, total, mastered ? 19 : 2, mastered ? 0.7 : 0.35,
+            mastered ? 'mastered' : 'practicing', mastered ? 2 : null, mastered ? now - 3_600_000 : null, masteredAt, now - endOffsetDays * 86_400_000);
+          db.query('INSERT INTO topic_demos (profile_id,topic_id,seen_at) VALUES (?, ?, ?)').run(profileId, topic.id, now - startOffsetDays * 86_400_000);
+          for (let j = 0; j < total; j++) {
             const correct = mastered ? j !== 0 : j > 1;
             const problemId = `seed-${profileId}-${i}-${j}`;
-            const created = now - 86_400_000 - j * 30_000;
+            const frac = total > 1 ? j / (total - 1) : 1;
+            const dayOffset = Math.round(startOffsetDays - frac * (startOffsetDays - endOffsetDays));
+            const created = now - dayOffset * 86_400_000 + j * 15_000;
             db.query(`INSERT INTO attempts (profile_id,problem_id,skill,topic_id,correct,solve_ms,difficulty,created_at)
-              VALUES (?, ?, ?, ?, ?, 5000, 0.5, ?)`).run(profileId, problemId, topic.legacySkill, topic.id, correct ? 1 : 0, created);
+              VALUES (?, ?, ?, ?, ?, ?, 0.5, ?)`).run(profileId, problemId, topic.legacySkill, topic.id, correct ? 1 : 0, 5000 + (j % 4) * 2500, created);
             if (correct) db.query(`INSERT INTO daily_solves (profile_id,problem_id,day,solved_at) VALUES (?, ?, ?, ?)`).run(profileId, problemId, new Date(created).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }), created);
           }
         }

@@ -4,47 +4,63 @@
 .rpg-voyage{flex:1;min-height:0;display:flex;flex-direction:column;gap:14px;}
 .rpg-voyage-heading .rpg-eyebrow{font-size:10px;letter-spacing:2px;margin:0 0 6px;}
 .rpg-dialog .rpg-voyage-heading h2{margin:0;font-size:26px;}
-.rpg-voyage-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 320px;border:1px solid #6d5d3b;}
+.rpg-voyage-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 336px;border:1px solid #6d5d3b;}
 .rpg-voyage-stage{position:relative;min-height:0;overflow:hidden;background:#0d1a20;}
 .rpg-voyage-canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab;}
 .rpg-voyage-labels{position:absolute;inset:0;pointer-events:none;overflow:hidden;}
 .rpg-voyage-labels>div{position:absolute;white-space:nowrap;}
-.rpg-voyage-tag{pointer-events:auto;cursor:pointer;transform:translate(-50%,-150%);font:600 11px/1.2 'DM Sans',sans-serif;color:#efe6d2;background:#0b1416d9;border:1px solid #4d5f52;padding:3px 7px;border-radius:3px;}
+/* Keep tag bounding box constant on hover/select so labels never jump under the mouse. */
+.rpg-voyage-tag{pointer-events:auto;cursor:pointer;transform:translate(-50%,-150%);font:600 11px/1.25 'DM Sans',sans-serif;color:#efe6d2;background:#0b1416e0;border:1px solid #4d5f52;padding:3px 7px;border-radius:3px;transition:opacity .15s,border-color .15s,background-color .15s,box-shadow .15s;}
 .rpg-voyage-tag.mastered{border-color:#e8c27a99;color:#e8c27a;}
-.rpg-voyage-tag.practicing{border-color:#7fd6cf;color:#7fd6cf;font-size:12px;}
+.rpg-voyage-tag.practicing{border-color:#7fd6cf;color:#7fd6cf;}
 .rpg-voyage-tag.ready{color:#efe6d2;}
-.rpg-voyage-tag.locked{color:#aeb8b3;background:#0b1416b3;border-color:#4d5f5299;font-weight:500;}
-.rpg-voyage-tag{transition:opacity .15s,transform .15s;}
+.rpg-voyage-tag.locked{color:#aeb8b3;background:#0b1416b8;border-color:#4d5f5299;font-weight:500;}
+.rpg-voyage-tag.hovered:not(.selected){z-index:2;border-color:#f4dfa4;background:#192c30f5;color:#fff7e2;box-shadow:0 0 10px #f4dfa455;}
 .has-selection .rpg-voyage-tag.faded{opacity:.18;}
-.rpg-voyage-tag.chain-below,.rpg-voyage-tag.chain-above{z-index:2;font-size:12px;opacity:1;transform:translate(-50%,-150%) scale(1.12);}
+.rpg-voyage-tag.chain-below,.rpg-voyage-tag.chain-above{z-index:2;opacity:1;}
 .rpg-voyage-tag.chain-below{background:#2b2210f2;border-color:#ffcf6e;color:#ffdf9e;box-shadow:0 0 12px #ffcf6e66;}
 .rpg-voyage-tag.chain-above{background:#0e2a28f2;border-color:#7ff5ea;color:#aefaf3;box-shadow:0 0 12px #7ff5ea66;}
-.rpg-voyage-tag.selected{z-index:3;font-size:13px;background:#efe6d2;color:#0b1416;border-color:#fff;box-shadow:0 0 16px #ffffffaa;transform:translate(-50%,-150%) scale(1.2);}
+.rpg-voyage-tag.selected{z-index:3;background:#efe6d2;color:#0b1416;border-color:#fff;box-shadow:0 0 14px #ffffffaa;}
 .rpg-voyage-banner{pointer-events:auto;cursor:pointer;transform:translate(-50%,0);text-align:center;text-shadow:0 1px 8px #000,0 0 2px #000;}
 .rpg-voyage-banner:hover b{color:#e8c27a;}
 .rpg-voyage-banner b{display:block;font:700 14px/1.15 'Cinzel',Georgia,serif;letter-spacing:.08em;color:#efe6d2;}
 .rpg-voyage-banner span{font:600 11px/1.4 'DM Sans',sans-serif;letter-spacing:.06em;color:#9fb0a6;}
 .rpg-voyage-banner.explored span{color:#e8c27a;}
 .rpg-voyage-here{transform:translate(-50%,-160%);font:700 10px/1 'DM Sans',sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#0b1416;background:#7fd6cf;padding:5px 8px;border-radius:3px;}
+
+.rpg-voyage-toolbar{position:absolute;top:12px;left:12px;z-index:5;display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+#rpg-ui .rpg-voyage-toolbar button{width:auto;min-height:30px;margin:0;padding:5px 10px;border-radius:5px;border:1px solid #596c60;background:#0e1c20e0;color:#e7e0cc;font:600 12px/1.2 'Nunito',sans-serif;cursor:pointer;backdrop-filter:blur(4px);}
+#rpg-ui .rpg-voyage-toolbar button:hover{border-color:#e8c27a;color:#fff4d4;background:#172a2ff0;}
+#rpg-ui .rpg-voyage-toolbar button[data-voyage-action="clear"]{border-color:#7fd6cf88;color:#aef7f0;}
+#rpg-ui .rpg-voyage-toolbar button[hidden]{display:none;}
+
 .rpg-dialog .rpg-voyage-hint{position:absolute;left:14px;bottom:10px;margin:0;font-size:12px;color:#c4cfc8;text-shadow:0 1px 4px #000;pointer-events:none;}
-.rpg-voyage-log{min-width:0;overflow:auto;display:flex;flex-direction:column;gap:18px;padding:18px 16px;background:#14211ef2;border-left:1px solid #6d5d3b;scrollbar-width:thin;}
+.rpg-voyage-log{min-width:0;overflow:auto;display:flex;flex-direction:column;gap:16px;padding:16px;background:#14211ef2;border-left:1px solid #6d5d3b;scrollbar-width:thin;}
 .rpg-voyage-log .rpg-eyebrow{font-size:10px;letter-spacing:2px;margin:0 0 8px;}
 .rpg-voyage-log h3{font:600 17px/1.3 'Cinzel',Georgia,serif;color:#efe2c3;margin:0 0 6px;}
-.rpg-dialog .rpg-voyage-log p{margin:0 0 8px;font-size:13px;line-height:1.6;color:#aebdb2;}
-.rpg-dialog .rpg-voyage-log .rpg-voyage-now{color:#7fd6cf;}
+.rpg-dialog .rpg-voyage-log p{margin:0 0 8px;font-size:13px;line-height:1.55;color:#aebdb2;}
+.rpg-dialog .rpg-voyage-log .rpg-voyage-now{color:#7fd6cf;margin-bottom:0;}
 .rpg-voyage-islands{list-style:none;margin:0;padding:0;display:grid;gap:6px;}
-#rpg-ui .rpg-voyage-islands button{width:100%;display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:3px 10px;align-items:center;text-align:left;background:#182826;border:1px solid #4d5f52;border-radius:5px;padding:9px 10px;color:#efe6d2;font:500 13px/1.3 'DM Sans',sans-serif;cursor:pointer;}
+#rpg-ui .rpg-voyage-islands button{width:100%;margin:0;min-height:0;display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:3px 10px;align-items:center;text-align:left;background:#182826;border:1px solid #4d5f52;border-radius:5px;padding:8px 10px;color:#efe6d2;font:500 13px/1.3 'DM Sans',sans-serif;cursor:pointer;}
 #rpg-ui .rpg-voyage-islands button:hover{border-color:#e8c27a;}
 #rpg-ui .rpg-voyage-islands button.current{border-color:#7fd6cf;}
+#rpg-ui .rpg-voyage-islands button.focused{background:#213631;border-color:#e8c27a;}
 .rpg-voyage-step{grid-row:span 2;text-align:center;font:700 13px/1 'Cinzel',Georgia,serif;color:#9fb0a6;}
 .explored .rpg-voyage-step{color:#e8c27a;}.current .rpg-voyage-step{color:#7fd6cf;}
 .rpg-voyage-count{font-size:12px;color:#9fb0a6;font-variant-numeric:tabular-nums;}
 .rpg-voyage-bar{grid-column:2/4;display:flex;height:4px;border-radius:2px;overflow:hidden;background:#ffffff14;}
 .rpg-voyage-bar i{display:block;height:100%;}
-.rpg-voyage-bar .mastered,.rpg-voyage-key .mastered{background:#e8c27a;}
-.rpg-voyage-bar .practicing,.rpg-voyage-key .practicing{background:#7fd6cf;}
-.rpg-voyage-bar .ready,.rpg-voyage-key .ready{background:#efe6d266;}
-.rpg-voyage-key .locked{background:#6b7470;}
+.rpg-voyage-bar .mastered,.rpg-voyage-key .mastered,.rpg-voyage-skill-list .mastered{background:#e8c27a;}
+.rpg-voyage-bar .practicing,.rpg-voyage-key .practicing,.rpg-voyage-skill-list .practicing{background:#7fd6cf;}
+.rpg-voyage-bar .ready,.rpg-voyage-key .ready,.rpg-voyage-skill-list .ready{background:#efe6d299;}
+.rpg-voyage-key .locked,.rpg-voyage-skill-list .locked{background:#6b7470;}
+
+.rpg-voyage-skill-list{display:flex;flex-wrap:wrap;gap:5px;}
+#rpg-ui .rpg-voyage-skill-list button{width:auto;min-height:0;margin:0;padding:4px 8px;display:inline-flex;align-items:center;gap:6px;background:#12201f;border:1px solid #425449;border-radius:4px;color:#ddd7c5;font:500 11.5px/1.3 'Nunito',sans-serif;cursor:pointer;}
+#rpg-ui .rpg-voyage-skill-list button i{width:7px;height:7px;border-radius:50%;flex:none;}
+#rpg-ui .rpg-voyage-skill-list button:hover{border-color:#e8c27a;color:#fff6dc;}
+#rpg-ui .rpg-voyage-skill-list button.active{background:#243b34;border-color:#7fd6cf;color:#ffffff;}
+
 .rpg-voyage-card{border:1px solid #4d5f52;border-radius:6px;padding:13px;background:#132227;}
 .rpg-voyage-card .rpg-eyebrow{text-transform:uppercase;line-height:1.5;}
 .rpg-voyage-card h4{margin:0 0 3px;font:600 17px/1.3 'DM Sans',sans-serif;color:#efe6d2;}

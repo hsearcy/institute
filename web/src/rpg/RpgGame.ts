@@ -113,6 +113,7 @@ export class RpgGame {
   private disposed = false;
   private playing = false;
   private muted = false;
+  private backgroundEnabled = true;
   private panel = '';
   private suggestions: SuggestionPanel | null = null;
   private suggestionOrigin: 'camp' | 'pause' | 'game' | 'inventory' = 'camp';
@@ -244,6 +245,9 @@ export class RpgGame {
     }, { signal: this.abort.signal });
     window.addEventListener('pagehide', () => { this.stopClock(); this.saveSession(); }, { signal: this.abort.signal });
     window.addEventListener('resize', () => { this.world.resize(); updateCombatSafeArea(); this.drawSkillLinks(); if (this.tutorialState) this.showTutorialPage(); }, { signal: this.abort.signal });
+    try { this.backgroundEnabled = localStorage.getItem('institute:rpg:background') !== 'off'; }
+    catch { /* Keep the default when storage is unavailable. */ }
+    dungeonSound.setBackgroundEnabled(this.backgroundEnabled);
     this.muted = localStorage.getItem('institute:rpg:muted') === 'true';
     try {
       const favorites = JSON.parse(localStorage.getItem(`${sessionKey}:favorites`) ?? '{}');
@@ -1231,7 +1235,7 @@ export class RpgGame {
   private showPause(): void {
     if (!this.state || this.busy) return;
     this.saveSession();
-    this.showDialog('pause', `<div class="rpg-seal">${icon('shield')}</div><p class="rpg-eyebrow">A MOMENT BY THE FIRE</p><h2 id="rpg-dialog-title">Adventure saved</h2><p>Your spells, treasures, and progress will be here.</p><div class="rpg-button-row"><button class="rpg-primary" data-action="close">Keep exploring</button><button data-action="camp">Save & leave</button></div><button class="rpg-text-button" data-action="tutorial">${icon('help')} How to play · Story & tour</button><button class="rpg-text-button" data-action="retreat">Leave dungeon & choose area or tier</button><button class="rpg-text-button" data-action="parent">Open parent journal</button>`);
+    this.showDialog('pause', `<div class="rpg-seal">${icon('shield')}</div><p class="rpg-eyebrow">A MOMENT BY THE FIRE</p><h2 id="rpg-dialog-title">Adventure saved</h2><p>Your spells, treasures, and progress will be here.</p><button class="rpg-text-button" data-action="background" role="switch" aria-checked="${this.backgroundEnabled}" aria-label="Background Sounds">Background Sounds: ${this.backgroundEnabled ? 'On' : 'Off'}</button><div class="rpg-button-row"><button class="rpg-primary" data-action="close">Keep exploring</button><button data-action="camp">Save & leave</button></div><button class="rpg-text-button" data-action="tutorial">${icon('help')} How to play · Story & tour</button><button class="rpg-text-button" data-action="retreat">Leave dungeon & choose area or tier</button><button class="rpg-text-button" data-action="parent">Open parent journal</button>`);
   }
   private showSuggestions(): void {
     this.suggestionOrigin = this.panel === 'inventory' ? 'inventory' : this.panel === 'pause' ? 'pause' : this.playing ? 'game' : 'camp';
@@ -1714,6 +1718,14 @@ export class RpgGame {
       case 'explain': void this.explain(); break;
       case 'walkthrough': if (!this.busy) void this.runSafely(() => this.walkthrough()); break;
       case 'keypad': this.el('rpg-keypad').hidden = !this.el('rpg-keypad').hidden; break;
+      case 'background':
+        this.backgroundEnabled = !this.backgroundEnabled;
+        dungeonSound.setBackgroundEnabled(this.backgroundEnabled);
+        button.setAttribute('aria-checked', String(this.backgroundEnabled));
+        button.textContent = `Background Sounds: ${this.backgroundEnabled ? 'On' : 'Off'}`;
+        try { localStorage.setItem('institute:rpg:background', this.backgroundEnabled ? 'on' : 'off'); }
+        catch { /* The switch still works for this session. */ }
+        break;
       case 'sound': this.muted = !this.muted; localStorage.setItem('institute:rpg:muted', String(this.muted)); this.updateSound(); break;
       case 'demo-go': this.panelResolve?.(); this.panelResolve = null; break;
       case 'demo-hear': void this.say(this.root.querySelector('.rpg-teaching-text')?.textContent ?? ''); break;

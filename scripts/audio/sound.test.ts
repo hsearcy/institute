@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
+import { soundscape } from '../../web/src/rpg/soundscape';
 import * as sound from '../../web/src/rpg/sound';
 
 const originalWindow = globalThis.window;
@@ -13,6 +14,7 @@ let fetches = 0;
 const played: unknown[] = [];
 class Param {
   value = 0;
+  linearRampToValueAtTime(value: number) { this.value = value; }
   cancelScheduledValues() {}
   setTargetAtTime(value: number) { this.value = value; }
   setValueAtTime(value: number) { this.value = value; }
@@ -23,7 +25,7 @@ class Node {
   loop = false; buffer: unknown; onended?: () => void;
   connect(node: Node) { return node; }
   disconnect() {}
-  start() { started++; played.push(this.buffer); }
+  start() { expect(this.loop).toBe(false); started++; played.push(this.buffer); }
   stop() { stopped++; this.onended?.(); }
 }
 class Context {
@@ -36,7 +38,7 @@ class Context {
   resume() { this.state = 'running'; return Promise.resolve(); }
   close() { this.state = 'closed'; closedContexts++; return Promise.resolve(); }
   // The decoded buffer remembers its file, so a test can see which take played.
-  decodeAudioData(data: ArrayBuffer) { return Promise.resolve({ file: new TextDecoder().decode(data) }); }
+  decodeAudioData(data: ArrayBuffer) { return Promise.resolve({ duration: 22, file: new TextDecoder().decode(data) }); }
 }
 class Document extends EventTarget { hidden = false; }
 
@@ -61,7 +63,7 @@ function install(fetchGate?: Promise<void>): Document {
   }) as typeof fetch;
   return document;
 }
-const settle = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 
 afterEach(() => {
   sound.dispose();
@@ -151,4 +153,64 @@ test('a new environment crossfades to its own room tone, once', async () => {
   sound.setAmbience('forest');
   await settle();
   expect(played.map(buffer => (buffer as { file: string }).file)).toEqual(['amb-forest.mp3']);
+});
+test('background off survives loading, ducking and region changes without silencing spells', async () => {
+  install();
+  const before = started;
+  sound.setAmbience('vault');
+  const loading = sound.unlock();
+  sound.setBackgroundEnabled(false);
+  await loading; await settle();
+  sound.setAmbience('forest'); sound.setDucked(true); sound.setDucked(false);
+  await settle();
+  expect(started).toBe(before);
+  clock++; sound.cast('ember');
+  expect(started).toBe(before + 1);
+  sound.setBackgroundEnabled(true); await settle();
+  expect(played.at(-1)).toMatchObject({ file: 'amb-forest.mp3' });
+  const stops = stopped;
+  sound.setBackgroundEnabled(false);
+  expect(stopped).toBe(stops + 1);
+  sound.setBackgroundEnabled(true); await settle();
+  expect(started).toBe(before + 3);
+});
+
+test('coast delays surf, varies slices, and cancels the next wave on stop', () => {
+  install();
+  const pending = new Map<number, () => void>();
+  const realSet = globalThis.setTimeout, realClear = globalThis.clearTimeout;
+  const slices: number[][] = [];
+  const c = new Context();
+  const sources: Node[] = [];
+  let delay = 0;
+  try {
+    globalThis.setTimeout = ((fn: () => void, ms: number) => {
+      delay = ms; pending.set(1, fn); return 1;
+    }) as unknown as typeof setTimeout;
+    globalThis.clearTimeout = ((id: number) => pending.delete(id)) as unknown as typeof clearTimeout;
+    c.createBufferSource = () => {
+      const node = new Node(); sources.push(node);
+      node.start = (...args: number[]) => { if (!node.loop) slices.push(args); };
+      return node;
+    };
+    const audio = Object.assign(c, { sampleRate: 8000, createBuffer: () => ({ getChannelData: () => new Float32Array(48000) }) });
+    const scene = soundscape(audio as unknown as AudioContext, c.destination as unknown as AudioNode, 'coast', { duration: 22 } as AudioBuffer);
+    expect(sources.length).toBe(1);
+    expect(sources[0]!.loop).toBe(true);
+    expect(delay).toBeGreaterThanOrEqual(3500);
+    for (let i = 0; i < 4; i++) {
+      const next = pending.get(1)!; pending.clear(); next();
+      expect(pending.size).toBe(0);
+      sources.at(-1)!.onended!();
+      expect(delay).toBeGreaterThanOrEqual(9000);
+      expect(delay).toBeLessThanOrEqual(23000);
+    }
+    expect(slices.length).toBe(4);
+    const halves = slices.map(([, offset, length]) => offset! >= (22 - length!) / 2);
+    expect(halves).toEqual([halves[0], !halves[0], halves[0], !halves[0]]);
+    scene.stop(.12);
+    expect(pending.size).toBe(0);
+  } finally {
+    globalThis.setTimeout = realSet; globalThis.clearTimeout = realClear;
+  }
 });

@@ -4,6 +4,8 @@
  */
 import type { RpgEnvironment, RpgSchoolId, RpgSpellId } from '@institute/shared';
 
+import { soundscape } from './soundscape';
+
 const BASE = '/assets/rpg/audio/sfx/';
 type Manifest = { clips: Record<string, { kind: 'sfx' | 'ui' | 'loop'; files: { file: string }[] }> };
 
@@ -18,7 +20,7 @@ const VOLUME: Record<string, number> = {
   'break-wood': .62, 'break-pottery': .6, 'dust-pickup': .5, 'elite-alert': .7, 'elite-defeat': .75,
   'ui-click': .45, 'ui-select': .5, 'ui-open': .35, 'answer-correct': .55, 'answer-wrong': .5,
 };
-const CAST_VOLUME = .72, AMBIENCE_VOLUME = .38;
+const CAST_VOLUME = .72, AMBIENCE_VOLUME = 1;
 /** Frequent events: never stack the same clip closer than this. */
 const MIN_GAP: Record<string, number> = { 'break-wood': .05, 'break-pottery': .05, step: .16, 'hit-fire': .05, 'hit-frost': .05, 'hit-storm': .05, 'hit-blade': .05, soul: .05, 'ui-click': .06 };
 const SPELL_CAST: Record<RpgSpellId, string> = {
@@ -37,7 +39,8 @@ let controller: AbortController | null = null;
 let manifest: Promise<Manifest | null> | null = null;
 let clips: Manifest['clips'] | null = null;
 let ambienceWanted: RpgEnvironment | null = null;
-let ambience: { environment: RpgEnvironment; source: AudioBufferSourceNode; gain: GainNode } | null = null;
+let backgroundEnabled = true;
+let ambience: ReturnType<typeof soundscape> | null = null;
 const buffers = new Map<string, AudioBuffer>();
 const loading = new Map<string, Promise<AudioBuffer | null>>();
 const voices = new Set<AudioBufferSourceNode>();
@@ -223,25 +226,25 @@ export const chargeSound = (school: RpgSchoolId): WorldSound => `charge-${school
 /** The room tone for an environment; crossfades when the environment changes. Safe before unlock(). */
 export function setAmbience(environment: RpgEnvironment): void {
   ambienceWanted = environment;
-  if (!context || !master || ambience?.environment === environment) return;
+  if (!backgroundEnabled || !context || !master || ambience?.environment === environment) return;
   const c = context, epoch = generation;
   void loadManifest().then(data => {
     const file = data?.clips[`amb-${environment}`]?.files[0]?.file;
     return file ? load(file) : null;
   }).then(buffer => {
-    if (!buffer || epoch !== generation || ambienceWanted !== environment || ambience?.environment === environment || !master || context !== c) return;
-    const old = ambience;
-    if (old) {
-      ramp(old.gain, 0, .5);
-      setTimeout(() => { try { old.source.stop(); } catch { /* Already stopped. */ } old.source.disconnect(); old.gain.disconnect(); }, 2500);
-    }
-    const source = c.createBufferSource(); source.buffer = buffer; source.loop = true;
-    const gain = c.createGain(); gain.gain.value = 0;
-    source.connect(gain).connect(master);
-    ambience = { environment, source, gain };
-    source.start();
-    ramp(gain, ducked ? AMBIENCE_VOLUME * .35 : AMBIENCE_VOLUME, .8);
+    if (!backgroundEnabled || !buffer || epoch !== generation || ambienceWanted !== environment || ambience?.environment === environment || !master || context !== c) return;
+    ambience?.stop(1.5);
+    ambience = soundscape(c, master, environment, buffer);
+    ramp(ambience.gain, ducked ? .35 : 1, .5);
   });
+}
+
+export function setBackgroundEnabled(enabled: boolean): void {
+  backgroundEnabled = enabled;
+  if (!enabled) {
+    ambience?.stop(.12);
+    ambience = null;
+  } else if (ambienceWanted) setAmbience(ambienceWanted);
 }
 
 /** Starts the room tone of the last environment set, or the vault. */
@@ -253,10 +256,8 @@ export function dispose(): void {
   controller?.abort(); controller = null;
   document.removeEventListener('visibilitychange', onVisibility);
   stopVoices();
-  if (ambience) {
-    try { ambience.source.stop(); } catch { /* Already stopped. */ }
-    ambience.source.disconnect(); ambience.gain.disconnect(); ambience = null;
-  }
+  ambience?.stop(0); ambience = null;
+  backgroundEnabled = true;
   master?.disconnect(); master = null;
   compressor?.disconnect(); compressor = null;
   const c = context; context = null;

@@ -33,3 +33,6 @@ __pycache__/
 /artifacts/next-adventure/
 
 /artifacts/tier-balance.json
+
+# Disposable Ink Studio intermediate PBR bake folders (maps are embedded in GLBs)
+poc/inkwell-target/renders/*-bake/

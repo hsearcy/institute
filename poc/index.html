@@ -1,0 +1,723 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Institute Monsters · 7 Art-Style Mockups (Ink Studio)</title>
+    <style>
+      :root {
+        --bg: #0c1018;
+        --panel: #131a27;
+        --panel-2: #192234;
+        --border: #26334d;
+        --text: #e6edf7;
+        --muted: #8ea0bc;
+        --accent: #f6b756;
+        --accent-2: #58d5b3;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: Inter, system-ui, -apple-system, sans-serif;
+        min-height: 100vh;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 16px 24px;
+        border-bottom: 1px solid var(--border);
+        background: rgba(12, 16, 24, 0.92);
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        backdrop-filter: blur(8px);
+      }
+      .brand h1 {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+      .brand p {
+        margin: 3px 0 0;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .mode-tabs {
+        display: flex;
+        gap: 8px;
+      }
+      button {
+        background: var(--panel-2);
+        color: var(--text);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 8px 13px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: border-color 0.15s, background 0.15s, transform 0.1s;
+      }
+      button:hover {
+        border-color: #4b6189;
+        background: #202c42;
+      }
+      button.active {
+        background: #2a2417;
+        border-color: var(--accent);
+        color: #ffe3ae;
+      }
+
+      /* Overview Grid Mode */
+      #overview {
+        max-width: 1480px;
+        margin: 0 auto;
+        padding: 24px;
+      }
+      .overview-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+        gap: 20px;
+      }
+      .style-card {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        overflow: hidden;
+        cursor: pointer;
+        transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+        display: flex;
+        flex-direction: column;
+      }
+      .style-card:hover {
+        transform: translateY(-3px);
+        border-color: var(--accent);
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      }
+      .style-card .thumb {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 16 / 10;
+        background: #070a10;
+        overflow: hidden;
+      }
+      .style-card .thumb img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      .style-card .thumb img.pixelated {
+        image-rendering: pixelated;
+      }
+      .style-card .badge {
+        position: absolute;
+        top: 10px;
+        left: 10px;
+        background: rgba(12, 16, 24, 0.82);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        color: var(--accent);
+        padding: 4px 9px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 700;
+        backdrop-filter: blur(4px);
+      }
+      .style-card .body {
+        padding: 15px 16px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .style-card h2 {
+        margin: 0;
+        font-size: 16px;
+      }
+      .style-card .sub {
+        margin: 0;
+        font-size: 13px;
+        color: #c2cfe3;
+        line-height: 1.45;
+      }
+      .style-card .meta {
+        margin-top: 6px;
+        font-size: 11px;
+        color: var(--muted);
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        border-top: 1px solid #1f2a3f;
+        padding-top: 8px;
+      }
+
+      /* Live 3D Stage Mode */
+      #stage-view {
+        display: none;
+        max-width: 1560px;
+        margin: 0 auto;
+        padding: 18px 24px 28px;
+      }
+      .stage-layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 310px;
+        gap: 20px;
+        align-items: start;
+      }
+      .viewport-shell {
+        background: #070a10;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        overflow: hidden;
+        position: relative;
+      }
+      .scene-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 10px 12px;
+        background: var(--panel);
+        border-bottom: 1px solid var(--border);
+        align-items: center;
+      }
+      .canvas-wrap {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 16 / 10;
+        background: #06090f;
+      }
+      canvas#view {
+        width: 100%;
+        height: 100%;
+        display: block;
+        touch-action: none;
+        cursor: grab;
+      }
+      canvas#view:active {
+        cursor: grabbing;
+      }
+      canvas#view.pixelated {
+        image-rendering: pixelated;
+      }
+      #loading-overlay {
+        position: absolute;
+        inset: 0;
+        display: none;
+        place-items: center;
+        background: rgba(7, 10, 16, 0.84);
+        font: 600 13px monospace;
+        color: var(--accent);
+        z-index: 8;
+      }
+      .status-bar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 9px 14px;
+        background: var(--panel);
+        border-top: 1px solid var(--border);
+        font: 11px monospace;
+        color: var(--muted);
+      }
+
+      /* Optional Mock Battle Math HUD */
+      #battle-hud {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        display: none;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 14px;
+        z-index: 5;
+      }
+      #battle-hud.visible {
+        display: flex;
+      }
+      .hud-top {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .mon-card {
+        background: rgba(12, 17, 28, 0.82);
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        border-radius: 10px;
+        padding: 8px 12px;
+        min-width: 175px;
+        backdrop-filter: blur(6px);
+      }
+      .mon-card .row {
+        display: flex;
+        justify-content: space-between;
+        font-size: 12px;
+        font-weight: 700;
+      }
+      .hp-track {
+        margin-top: 6px;
+        height: 7px;
+        background: rgba(255, 255, 255, 0.14);
+        border-radius: 999px;
+        overflow: hidden;
+      }
+      .hp-fill {
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #3fd187, #84f29b);
+      }
+      .hp-fill.foe {
+        background: linear-gradient(90deg, #f39c4b, #ffd166);
+      }
+      .hud-bottom {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-end;
+        gap: 12px;
+      }
+      .math-gate {
+        background: rgba(12, 17, 28, 0.88);
+        border: 1px solid rgba(246, 183, 86, 0.55);
+        border-radius: 12px;
+        padding: 10px 14px;
+        backdrop-filter: blur(8px);
+        max-width: 390px;
+      }
+      .math-gate .eyebrow {
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--accent);
+        font-weight: 700;
+      }
+      .math-gate .q {
+        font-size: 18px;
+        font-weight: 800;
+        margin: 4px 0 8px;
+      }
+      .math-choices {
+        display: flex;
+        gap: 8px;
+      }
+      .choice-pill {
+        padding: 5px 12px;
+        border-radius: 7px;
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        font-size: 13px;
+        font-weight: 700;
+      }
+      .action-pills {
+        display: flex;
+        gap: 8px;
+      }
+      .act-pill {
+        padding: 8px 12px;
+        border-radius: 10px;
+        font-size: 12px;
+        font-weight: 700;
+        background: rgba(12, 17, 28, 0.85);
+        border: 1px solid rgba(255, 255, 255, 0.2);
+      }
+      .act-pill.orb {
+        border-color: var(--accent-2);
+        color: #a8ffe8;
+      }
+
+      /* Right Inspector Panel */
+      .inspector {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .inspector h2 {
+        margin: 0;
+        font-size: 17px;
+      }
+      .inspector .desc {
+        margin: 0;
+        font-size: 13px;
+        color: #c2cfe3;
+        line-height: 1.5;
+      }
+      .kv {
+        background: var(--panel-2);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 10px 12px;
+        font-size: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .kv span.label {
+        font-size: 10px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .controls {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      label.toggle {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        cursor: pointer;
+        user-select: none;
+      }
+      .hint-box {
+        font-size: 11px;
+        color: var(--muted);
+        line-height: 1.5;
+        border-top: 1px solid var(--border);
+        padding-top: 10px;
+      }
+      @media (max-width: 980px) {
+        .stage-layout {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <h1>Institute Monsters · Art Style Mockup Gallery</h1>
+        <p>Same 3D math-battle diorama (Emberkit vs. Mossling + Capture Orb) rendered in 7 Ink Studio directions</p>
+      </div>
+      <div class="mode-tabs">
+        <button id="btn-overview" class="active">All 7 Side-by-Side</button>
+        <button id="btn-live">Live 3D Orbit Stage</button>
+      </div>
+    </header>
+
+    <section id="overview">
+      <div class="overview-grid" id="overview-grid"></div>
+    </section>
+
+    <section id="stage-view">
+      <div class="stage-layout">
+        <div class="viewport-shell">
+          <div class="scene-bar" id="scene-bar"></div>
+          <div class="canvas-wrap">
+            <canvas id="view" width="800" height="500"></canvas>
+            <div id="loading-overlay">Baking 3D Ink Studio scene…</div>
+            <div id="battle-hud">
+              <div class="hud-top">
+                <div class="mon-card">
+                  <div class="row"><span>Emberkit</span><span>Lv. 7</span></div>
+                  <div class="hp-track"><div class="hp-fill" style="width: 84%"></div></div>
+                </div>
+                <div class="mon-card">
+                  <div class="row"><span>Wild Mossling</span><span>Lv. 6</span></div>
+                  <div class="hp-track"><div class="hp-fill foe" style="width: 46%"></div></div>
+                </div>
+              </div>
+              <div class="hud-bottom">
+                <div class="math-gate">
+                  <div class="eyebrow">Solve to Throw Capture Orb · 2× Catch Boost</div>
+                  <div class="q">7 × 8 = ?</div>
+                  <div class="math-choices">
+                    <span class="choice-pill">54</span>
+                    <span class="choice-pill">56</span>
+                    <span class="choice-pill">63</span>
+                    <span class="choice-pill">48</span>
+                  </div>
+                </div>
+                <div class="action-pills">
+                  <span class="act-pill">🔥 Ember Dash</span>
+                  <span class="act-pill orb">✦ Capture Orb</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="status-bar">
+            <span id="status-left">DRAG: ORBIT · SHIFT+DRAG: PAN · SCROLL: ZOOM · KEYS 1–7: SWITCH STYLE</span>
+            <span id="status-right">—</span>
+          </div>
+        </div>
+
+        <aside class="inspector">
+          <div>
+            <h2 id="info-title">—</h2>
+          </div>
+          <p class="desc" id="info-subtitle">—</p>
+          <div class="kv">
+            <span class="label">Art Direction Reference</span>
+            <span id="info-inspiration">—</span>
+          </div>
+          <div class="kv">
+            <span class="label">Ink Studio Technique</span>
+            <span id="info-tech">—</span>
+          </div>
+          <div class="controls">
+            <label class="toggle"><input type="checkbox" id="chk-hud" checked />Show Mock Battle Math HUD</label>
+            <label class="toggle"><input type="checkbox" id="chk-turntable" />Slow Camera Turntable</label>
+            <label class="toggle"><input type="checkbox" id="chk-pause" />Pause Creature Animation</label>
+            <button id="btn-reset-cam">Reset Camera</button>
+          </div>
+          <div class="hint-box">
+            Each scene is baked live in the browser from pure SDF/Ink Studio code — zero external GLB meshes or textures.
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <script src="/ink-studio/dist/ink-studio.browser.js"></script>
+    <script src="/manifest.js"></script>
+    <script src="/scenes/01-pixel-hd2d.js"></script>
+    <script src="/scenes/02-gouache-storybook.js"></script>
+    <script src="/scenes/03-crystal-faceted.js"></script>
+    <script src="/scenes/04-manga-halftone.js"></script>
+    <script src="/scenes/05-plush-toybox.js"></script>
+    <script src="/scenes/06-starlight-arcane.js"></script>
+    <script src="/scenes/07-inkwell-painterly.js"></script>
+
+    <script type="module">
+      import { createRenderer } from '/ink-studio/webgl.mjs';
+
+      const manifest = window.POC_MANIFEST || [];
+      const scenesRegistry = window.POC_SCENES || {};
+      const kit = {
+        KIT,
+        PixelLook,
+        makeBuilder,
+        makeSculpt,
+        SpriteSurface,
+        TexturedSurface,
+        ContributionRules,
+        RenderStages,
+        TargetSelectors,
+        SplatProvenance,
+        ScreenPrint,
+        Engraving,
+        SurfaceBrush,
+        SplatFootprints,
+        Stippling,
+        RenderGrid,
+        VOX,
+        PALETTES,
+        PAL_HEX,
+        basis,
+        flame,
+        motes
+      };
+
+      const $ = id => document.getElementById(id);
+      const canvas = $('view');
+      const renderer = createRenderer(canvas, { toolkit: kit });
+
+      let activeMode = 'overview';
+      let activeId = manifest[0]?.id;
+      let activeWorld = null;
+      let activeEntry = null;
+      let cam = { target: [0, 1, 0], dist: 10, yaw: 0.4, pitch: 0.3 };
+      let baseCam = { ...cam, target: [...cam.target] };
+      let worldCache = new Map();
+      let simTime = 0;
+      let lastNow;
+      let frames = 0;
+      let fpsStamp;
+
+      function setMode(mode) {
+        activeMode = mode;
+        $('overview').style.display = mode === 'overview' ? 'block' : 'none';
+        $('stage-view').style.display = mode === 'live' ? 'block' : 'none';
+        $('btn-overview').classList.toggle('active', mode === 'overview');
+        $('btn-live').classList.toggle('active', mode === 'live');
+        if (mode === 'live' && !activeWorld && activeId) {
+          selectScene(activeId);
+        }
+      }
+
+      $('btn-overview').onclick = () => setMode('overview');
+      $('btn-live').onclick = () => setMode('live');
+
+      // Populate Overview Cards
+      const grid = $('overview-grid');
+      for (const [idx, entry] of manifest.entries()) {
+        const card = document.createElement('article');
+        card.className = 'style-card';
+        card.innerHTML = `
+          <div class="thumb">
+            <img src="/renders/${entry.id}-hero.png" alt="${entry.title}" class="${entry.renderOpts?.pixelated ? 'pixelated' : ''}" onerror="this.style.opacity=0.2" />
+            <span class="badge">Style ${idx + 1} · Click to Orbit in 3D</span>
+          </div>
+          <div class="body">
+            <h2>${entry.title}</h2>
+            <p class="sub">${entry.subtitle}</p>
+            <div class="meta">
+              <span>${entry.inspiration}</span>
+            </div>
+          </div>
+        `;
+        card.onclick = () => {
+          setMode('live');
+          selectScene(entry.id);
+        };
+        grid.appendChild(card);
+      }
+
+      // Populate Scene Switcher Buttons
+      const bar = $('scene-bar');
+      for (const [idx, entry] of manifest.entries()) {
+        const btn = document.createElement('button');
+        btn.dataset.id = entry.id;
+        btn.textContent = `${idx + 1}. ${entry.shortName}`;
+        btn.onclick = () => selectScene(entry.id);
+        bar.appendChild(btn);
+      }
+
+      function resetCamera() {
+        cam = {
+          target: [...(baseCam.target || [0, 1, 0])],
+          dist: baseCam.dist ?? 10,
+          yaw: baseCam.yaw ?? 0.4,
+          pitch: baseCam.pitch ?? 0.3,
+          fov: baseCam.fov
+        };
+      }
+
+      function selectScene(id) {
+        const entry = manifest.find(m => m.id === id);
+        const factory = scenesRegistry[id];
+        if (!entry || !factory) return;
+        activeId = id;
+        activeEntry = entry;
+
+        document.querySelectorAll('#scene-bar button').forEach(b => b.classList.toggle('active', b.dataset.id === id));
+        $('info-title').textContent = entry.title;
+        $('info-subtitle').textContent = entry.subtitle;
+        $('info-inspiration').textContent = entry.inspiration;
+        $('info-tech').textContent = entry.tech;
+
+        const opts = entry.renderOpts || {};
+        canvas.width = opts.width || 640;
+        canvas.height = opts.height || 400;
+        canvas.classList.toggle('pixelated', Boolean(opts.pixelated));
+
+        $('loading-overlay').style.display = 'grid';
+        requestAnimationFrame(() => {
+          try {
+            let built = worldCache.get(id);
+            if (!built) {
+              const sceneDef = factory(kit);
+              const world = sceneDef.build(sceneDef.seed ?? 7);
+              if (world.anim && typeof world.anim.update === 'function') {
+                world.anim.update(0, 0);
+              }
+              built = { sceneDef, world };
+              worldCache.set(id, built);
+            }
+            activeWorld = built.world;
+            const c = built.world.cam || built.sceneDef.camera || { target: [0, 1, 0], dist: 10, yaw: 0.4, pitch: 0.3 };
+            baseCam = { target: [...c.target], dist: c.dist, yaw: c.yaw, pitch: c.pitch, fov: c.fov };
+            resetCamera();
+            simTime = 0;
+            lastNow = undefined;
+          } finally {
+            $('loading-overlay').style.display = 'none';
+          }
+        });
+      }
+
+      // HUD & Controls
+      const syncHud = () => $('battle-hud').classList.toggle('visible', $('chk-hud').checked);
+      $('chk-hud').onchange = syncHud;
+      syncHud();
+      $('btn-reset-cam').onclick = resetCamera;
+
+      // Orbit / Pan / Zoom
+      let drag = null;
+      canvas.onpointerdown = e => {
+        drag = [e.clientX, e.clientY];
+        canvas.setPointerCapture(e.pointerId);
+      };
+      canvas.onpointermove = e => {
+        if (!drag) return;
+        const dx = e.clientX - drag[0];
+        const dy = e.clientY - drag[1];
+        drag = [e.clientX, e.clientY];
+        if (e.shiftKey) {
+          const right = [Math.cos(cam.yaw), 0, -Math.sin(cam.yaw)];
+          const s = cam.dist * 0.0014;
+          cam.target[0] -= right[0] * dx * s;
+          cam.target[2] -= right[2] * dx * s;
+          cam.target[1] += dy * s;
+        } else {
+          cam.yaw -= dx * 0.006;
+          cam.pitch = Math.max(-0.2, Math.min(1.25, cam.pitch + dy * 0.005));
+        }
+      };
+      canvas.onpointerup = canvas.onpointercancel = () => {
+        drag = null;
+      };
+      canvas.addEventListener(
+        'wheel',
+        e => {
+          e.preventDefault();
+          cam.dist = Math.max(3.5, Math.min(26, cam.dist * (1 + e.deltaY * 0.001)));
+        },
+        { passive: false }
+      );
+
+      window.addEventListener('keydown', e => {
+        const idx = Number(e.key) - 1;
+        if (idx >= 0 && idx < manifest.length) {
+          if (activeMode !== 'live') setMode('live');
+          selectScene(manifest[idx].id);
+        }
+      });
+
+      window.pocGallery = { selectScene, setMode, resetCamera };
+
+      function tick(now) {
+        if (activeMode === 'live' && activeWorld) {
+          const dt = lastNow === undefined ? 0 : Math.min(0.05, (now - lastNow) / 1000);
+          lastNow = now;
+          if (!$('chk-pause').checked) {
+            simTime += dt;
+            if (activeWorld.anim && typeof activeWorld.anim.update === 'function') {
+              activeWorld.anim.update(dt, simTime);
+            }
+          }
+          if ($('chk-turntable').checked && !drag) {
+            cam.yaw += dt * 0.35;
+          }
+          const opts = activeEntry?.renderOpts || {};
+          renderer.render(activeWorld, {
+            width: canvas.width,
+            height: canvas.height,
+            time: simTime,
+            camera: cam,
+            colored: opts.colored !== undefined ? opts.colored : undefined
+          });
+          frames++;
+          fpsStamp ??= now;
+          if (now - fpsStamp > 600) {
+            const fps = Math.round((frames * 1000) / (now - fpsStamp));
+            $('status-right').textContent = `${fps} FPS · ${activeWorld.count.toLocaleString()} splats`;
+            frames = 0;
+            fpsStamp = now;
+          }
+        } else {
+          lastNow = undefined;
+        }
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    </script>
+  </body>
+</html>

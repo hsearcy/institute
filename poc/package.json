@@ -1,0 +1,13 @@
+{
+  "name": "institute-monsters-poc",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Ink Studio 3D art-style mockups for the monster-battler math game",
+  "scripts": {
+    "dev": "node server.mjs",
+    "render": "node render-all.mjs"
+  },
+  "dependencies": {
+    "@shapeshift-labs/ink-studio": "github:siliconjungle/shapeshift-labs-ink-studio"
+  }
+}

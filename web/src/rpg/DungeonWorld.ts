@@ -23,9 +23,9 @@ import { iceShardGeometry, iceShardMaterial } from './world/ice';
 import { createDirectedFlight, directionalFlightDuration, sampleGroundBranch, targetHeading } from './world/directional';
 import { createIceLanceWake, arcLanceGeometry, arcLanceMaterial } from './world/directionalVisuals';
 import { lightningGeometry, lightningMaterial } from './world/lightning';
-import { createBallLightning, createBallLightningCharge, ballLightningReleasePosition, createBallLightningContacts, ballLightningVolumeMaterial, ballLightningFilamentMaterial, ballLightningContactMaterial } from './world/ballLightning';
-import { createFireNova, createFireNovaContacts, createNovaIgnition, fireNovaFrontMaterial, fireNovaVolumeMaterial } from './world/fireNova';
-import { frostFault, createFrostfallCrystal, createFrostfallContact, frostfallCrystalMaterial, frostfallContactMaterial, sampleFrostfallFlight } from './world/frostfall';
+import { createBallLightning, createBallLightningCharge, ballLightningReleasePosition, createBallLightningContacts } from './world/ballLightning';
+import { createFireNova, createFireNovaContacts, createNovaIgnition } from './world/fireNova';
+import { frostFault, createFrostfallCrystal, createFrostfallContact, frostfallContactMaterial, sampleFrostfallFlight } from './world/frostfall';
 import { phoenixWingGeometry, phoenixTailGeometry, stormEye, stormFilamentsGeometry } from './world/spellShapes';
 import { actorRim, phoenixFeatherMaterial, stormWispMaterial } from './world/materials';
 import { enemyRoster } from './world/enemyRoster';
@@ -169,15 +169,37 @@ export class DungeonWorld {
   private readonly lootLight = new THREE.PointLight(0xffffff, 0, 5, 1.6);
   private readonly warmLights = [new THREE.PointLight(0xff9c45, 70, 14, 2), new THREE.PointLight(0xff822b, 60, 14, 2)];
   private readonly recessLights = [new THREE.PointLight(0x0c7bb1, 56, 12, 2), new THREE.PointLight(0x0b749f, 50, 12, 2)];
+  private readonly roomLights: THREE.PointLight[];
+  private readonly ambient: THREE.HemisphereLight;
+  private readonly moon: THREE.DirectionalLight;
   private readonly lightAnchors = Array.from({ length: 4 }, () => new THREE.Vector3());
   private readonly rune: THREE.Mesh;
   private readonly footprints = actorShadows();
   private readonly tintPaving: (region: string) => void;
   private readonly materials: Record<string, THREE.MeshStandardMaterial>;
   private readonly models = new Map<string, THREE.Group>();
+  private readonly modelPending = new Map<string, Promise<THREE.Group | undefined>>();
+  private readonly modelBounds = new Map<string, { minY: number; sizeY: number; hasSkin: boolean }>();
+  private readonly gltfLoader = new GLTFLoader();
   private readonly preparedMaterials: THREE.Material[] = [];
   private drawWarmup?: { programs: number; durationMs: number };
   private readonly particles: Particle[] = [];
+  private particlesActive = false;
+  private readonly _v1 = new THREE.Vector3();
+  private readonly _v2 = new THREE.Vector3();
+  private readonly _v3 = new THREE.Vector3();
+  private readonly _right = new THREE.Vector3(20, 0, -17).normalize();
+  private readonly _down = new THREE.Vector3(17, 0, 20).normalize();
+  private readonly _frustum = new THREE.Frustum();
+  private readonly _shadowFrustum = new THREE.Frustum();
+  private readonly _projScreen = new THREE.Matrix4();
+  private readonly _chunkBox = new THREE.Box3();
+  private readonly _livingEnemies: Enemy[] = [];
+  private readonly _enemyRoots = new Set<THREE.Group>();
+  private canvasObserver?: ResizeObserver;
+  private canvasClientWidth = 0;
+  private canvasClientHeight = 0;
+  private separateControls = false;
   private readonly fragments: Fragment[] = [];
   private readonly fragmentTransform = new THREE.Object3D();
   private readonly stoneFragments = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .86, flatShading: true }), 420);
@@ -285,6 +307,8 @@ export class DungeonWorld {
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+    // Skip synchronous gl.getProgramInfoLog() pipeline stalls in production builds.
+    this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
     const gl = this.renderer.getContext();
     const debug = gl.getExtension('WEBGL_debug_renderer_info');
     this.softwareRenderer = debug ? /swiftshader|llvmpipe|software/i.test(String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL))) : false;
@@ -319,12 +343,13 @@ export class DungeonWorld {
     this.tintPaving = engravePaving(this.materials.floor);
     this.scene.add(this.footprints.mesh);
     if (this.softwareRenderer) for (const name of ['floor', 'wall', 'trim']) this.materials[name].bumpMap = null;
-    const ambient = new THREE.HemisphereLight(0x7394aa, 0x15120f, .38); ambient.name = 'ambient'; this.scene.add(ambient);
+    const ambient = new THREE.HemisphereLight(0x7394aa, 0x15120f, .38); ambient.name = 'ambient'; this.ambient = ambient; this.scene.add(ambient);
     const moon = new THREE.DirectionalLight(0x6d8da5, 1.5);
     moon.position.set(-12, 24, -10); moon.castShadow = true;
     moon.shadow.mapSize.set(this.softwareRenderer ? 1024 : 2048, this.softwareRenderer ? 1024 : 2048); moon.shadow.camera.left = moon.shadow.camera.bottom = -23;
     moon.shadow.camera.right = moon.shadow.camera.top = 23; moon.shadow.camera.far = 80;
     moon.shadow.normalBias = .045; moon.shadow.bias = -.00015;
+    this.moon = moon;
     this.scene.add(moon, moon.target);
     const fill = new THREE.DirectionalLight(0xc6d3cf, .48); fill.position.set(15, 12, 18); this.scene.add(fill);
     moon.name = 'moon';
@@ -333,6 +358,7 @@ export class DungeonWorld {
     this.heroVisual.scale.setScalar(ACTOR_SCALE); this.hero.add(this.heroVisual);
     this.heroLight.position.set(1.2, 3.1, 1.5); this.hero.add(this.heroLight);
     this.scene.add(this.burstLight, this.lootLight);
+    this.roomLights = [...this.warmLights, ...this.recessLights];
     this.scene.add(...this.warmLights);
     this.scene.add(...this.recessLights);
     this.rune = new THREE.Mesh(new THREE.RingGeometry(.65, .70, 64), new THREE.MeshBasicMaterial({ color: 0x6ef6dd, transparent: true, opacity: .48, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -342,7 +368,7 @@ export class DungeonWorld {
     this.particleGeometry.setAttribute('particleScale', new THREE.BufferAttribute(this.particleScales, 1));
     this.particleGeometry.setDrawRange(0, 0);
     // Orthographic cameras use pixel-sized points, unlike perspective particles.
-    this.particleMaterial = new THREE.PointsMaterial({ size: 9, map: glowTexture(), transparent: true, vertexColors: true, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: false, toneMapped: false });
+    this.particleMaterial = new THREE.PointsMaterial({ size: 9, map: this.glowMap, transparent: true, vertexColors: true, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: false, toneMapped: false });
     this.particleMaterial.onBeforeCompile = shader => {
       shader.vertexShader = `attribute float particleScale;\n${shader.vertexShader}`;
       shader.vertexShader = shader.vertexShader.replace('gl_PointSize = size;', 'gl_PointSize = size * particleScale;');
@@ -359,6 +385,17 @@ export class DungeonWorld {
     this.boonAura = new BoonAura(this.glowMap); this.scene.add(this.boonAura.group, this.weaponGlow.group, this.weaponGlow.light);
     this.hero.add(this.ward.mesh); this.scene.add(this.damageNumbers.group);
     this.installExploreInput();
+    if (typeof ResizeObserver !== 'undefined') {
+      this.canvasObserver = new ResizeObserver(entries => {
+        const rect = entries[0]?.contentRect;
+        if (rect && rect.width > 0 && rect.height > 0) {
+          this.canvasClientWidth = Math.round(rect.width);
+          this.canvasClientHeight = Math.round(rect.height);
+          this.separateControls = getComputedStyle(this.canvas).getPropertyValue('--rpg-separate-controls').trim() === '1';
+        }
+      });
+      this.canvasObserver.observe(this.canvas);
+    }
     this.setEncounter(0); this.resize();
   }
 
@@ -538,8 +575,16 @@ export class DungeonWorld {
     this.emit(new THREE.Vector3(at.x, 1.4, at.z), color, 26, 1.3, 1.2); this.onSound?.('relic-drop');
     const drop = { visual, born: this.elapsed, reward };
     this.gearDrops.push(drop);
-    const relic = itemId && ITEM_MODELS[itemId] ? this.models.get(ITEM_MODELS[itemId].model) : undefined;
-    if (relic) { visual.setModel(relic); return; }
+    const relicKey = itemId && ITEM_MODELS[itemId] ? ITEM_MODELS[itemId].model : undefined;
+    if (relicKey) {
+      const relic = this.models.get(relicKey);
+      if (relic) { visual.setModel(relic); return; }
+      void this.loadModel(relicKey).then(model => {
+        if (!model || this.disposed || !this.gearDrops.includes(drop) || this.elapsed - drop.born > GEAR_DROP_SHOW) return;
+        visual.setModel(model);
+      });
+      return;
+    }
     const wornOnly = !!baseId && WORN_ONLY.has(baseId);
     if (baseId) void this.gearModel(baseId, wornOnly).then(model => {
       if (!model || this.disposed || !this.gearDrops.includes(drop) || this.elapsed - drop.born > GEAR_DROP_SHOW) return;
@@ -548,24 +593,29 @@ export class DungeonWorld {
   }
 
   private updateGearDrops(delta: number): void {
-    const pack = this.hero.position.clone().setY(1.1);
+    if (!this.gearDrops.length) {
+      if (this.lootLight.intensity !== 0) this.lootLight.intensity = 0;
+      return;
+    }
+    const pack = this._v1.copy(this.hero.position).setY(1.1);
     let light = 0, lit = false;
-    for (const drop of [...this.gearDrops]) {
+    for (let i = this.gearDrops.length - 1; i >= 0; i--) {
+      const drop = this.gearDrops[i]!;
       const age = this.elapsed - drop.born;
       // Rising sparks while it rests; a legendary piece sheds more.
       if (age < GEAR_DROP_SHOW && Math.random() < delta * 9 * drop.visual.strength) {
-        const spark = drop.visual.group.position.clone().add(new THREE.Vector3((Math.random() - .5) * .6, .1, (Math.random() - .5) * .6));
+        const spark = this._v2.copy(drop.visual.group.position).add(this._v3.set((Math.random() - .5) * .6, .1, (Math.random() - .5) * .6));
         this.emit(spark, drop.visual.color, 1, .25, 1.3);
       }
       if (age < GEAR_DROP_SHOW + .3 && !lit) {
         lit = true;
         // The newest piece lights the floor around it, so the beam seems to shine.
         light = 3.2 * drop.visual.strength * THREE.MathUtils.smoothstep(age, 0, .3) * (1 - THREE.MathUtils.smoothstep(age, GEAR_DROP_SHOW, GEAR_DROP_SHOW + .3));
-        this.lootLight.color.setHex(drop.visual.color); this.lootLight.position.copy(drop.visual.group.position).add(new THREE.Vector3(0, 1.9, 0));
+        this.lootLight.color.setHex(drop.visual.color); this.lootLight.position.copy(drop.visual.group.position).y += 1.9;
       }
       if (drop.visual.update(age, pack)) continue;
-      this.emit(pack, drop.visual.color, 16, .8, .7); this.onLootPickup?.({ kind: 'relic', at: pack, color: drop.visual.color, reward: drop.reward });
-      drop.visual.dispose(); this.gearDrops.splice(this.gearDrops.indexOf(drop), 1);
+      this.emit(pack, drop.visual.color, 16, .8, .7); this.onLootPickup?.({ kind: 'relic', at: pack.clone(), color: drop.visual.color, reward: drop.reward });
+      drop.visual.dispose(); this.gearDrops.splice(i, 1);
     }
     this.lootLight.intensity = light;
   }
@@ -889,17 +939,39 @@ export class DungeonWorld {
    */
   private lockNear(scale: number, only?: string): { key: string; target: LockTarget } | undefined {
     const level = this.level; if (!level) return undefined;
-    const hero = this.hero.position, reach = (x: number, z: number, radius: number) => Math.hypot(x - hero.x, z - hero.z) < radius;
-    const candidates: { key: string; target: LockTarget; within: boolean }[] = [
-      ...level.chests.filter(chest => !chest.opened).map(chest => ({ key: `chest:${chest.id}`, target: { kind: 'chest' as const, id: chest.id }, within: reach(chest.x, chest.z, (chest.radius + LOCK_REACH) * scale) })),
-      ...level.shrines.filter(shrine => !shrine.opened).map(shrine => ({ key: `shrine:${shrine.id}`, target: { kind: 'shrine' as const, id: shrine.id }, within: reach(shrine.x, shrine.z, (shrine.radius + LOCK_REACH) * scale) })),
-      // A door asks from its hall side, where the hero stops against the slab.
-      ...level.doors.filter(door => !door.opened).map(door => {
-        const r = door.rect, gap = Math.hypot(Math.max(r.minX - hero.x, 0, hero.x - r.maxX), Math.max(r.minZ - hero.z, 0, hero.z - r.maxZ));
-        return { key: `door:${door.id}`, target: { kind: 'door' as const, id: door.id }, within: gap < LOCK_REACH * scale };
-      }),
-    ];
-    return candidates.find(candidate => candidate.within && (!only || candidate.key === only));
+    const hx = this.hero.position.x, hz = this.hero.position.z;
+    for (let i = 0; i < level.chests.length; i++) {
+      const chest = level.chests[i]!;
+      if (chest.opened) continue;
+      const r = (chest.radius + LOCK_REACH) * scale;
+      const dx = chest.x - hx, dz = chest.z - hz;
+      if (dx * dx + dz * dz < r * r) {
+        const key = `chest:${chest.id}`;
+        if (!only || key === only) return { key, target: { kind: 'chest', id: chest.id } };
+      }
+    }
+    for (let i = 0; i < level.shrines.length; i++) {
+      const shrine = level.shrines[i]!;
+      if (shrine.opened) continue;
+      const r = (shrine.radius + LOCK_REACH) * scale;
+      const dx = shrine.x - hx, dz = shrine.z - hz;
+      if (dx * dx + dz * dz < r * r) {
+        const key = `shrine:${shrine.id}`;
+        if (!only || key === only) return { key, target: { kind: 'shrine', id: shrine.id } };
+      }
+    }
+    const doorReachSq = (LOCK_REACH * scale) ** 2;
+    for (let i = 0; i < level.doors.length; i++) {
+      const door = level.doors[i]!;
+      if (door.opened) continue;
+      const r = door.rect;
+      const dx = Math.max(r.minX - hx, 0, hx - r.maxX), dz = Math.max(r.minZ - hz, 0, hz - r.maxZ);
+      if (dx * dx + dz * dz < doorReachSq) {
+        const key = `door:${door.id}`;
+        if (!only || key === only) return { key, target: { kind: 'door', id: door.id } };
+      }
+    }
+    return undefined;
   }
 
   /** The hero stands in the guardian's sanctum. */
@@ -934,13 +1006,14 @@ export class DungeonWorld {
    * gives room, but never past a wall.
    */
   private enemyAnchor(enemy: Enemy): THREE.Vector3 {
-    const hero = this.hero.position, away = enemy.origin.clone().sub(hero).setY(0), gap = away.length();
+    const hero = this.hero.position, away = this._v1.copy(enemy.origin).sub(hero).setY(0), gap = away.length();
     const far = enemy.brute ? 5.6 : 4.8, near = enemy.brute ? 3.4 : 2.4;
     if (gap <= far && gap >= near) return enemy.origin;
-    if (gap < 1e-3) away.set(0, 0, -1);
+    if (gap < 1e-3) away.set(0, 0, -1); else away.divideScalar(gap);
     const reach = gap > far ? far : near;
+    const at = this._v2;
     for (const scale of [1, .8, .6, .45]) {
-      const at = hero.clone().addScaledVector(away.clone().normalize(), reach * scale);
+      at.copy(hero).addScaledVector(away, reach * scale);
       if (this.level?.walkable(at.x, at.z, .48) && this.level.clearLine(hero, at, .3)) return at;
     }
     return enemy.origin;
@@ -953,53 +1026,95 @@ export class DungeonWorld {
     waiters.forEach(resolve => resolve({}));
   }
 
-  async load(): Promise<void> {
-    performance.mark('dungeon-load-start');
-    const loader = new GLTFLoader();
-    await Promise.all([TRIPO_HERO_MODEL, 'imp', 'guardian', 'vault-guardian-boss', 'arch', 'pillar', 'masonry-pier', 'masonry-post', 'brazier', 'crystal', 'chest', 'wall-bay', 'broken-wall', 'skeleton', 'revenant', 'wraith', 'furnace', 'reliquary', 'ice_cluster', ...Object.values(ITEM_MODELS).map(item => item.model)].map(async name => {
-      try {
-        const gltf = await loader.loadAsync(`/assets/rpg/${name}.glb`);
-        if (this.disposed) return;
-        if (name === TRIPO_HERO_MODEL) this.heroClipSets.set(name, gltf.animations);
-        else if (gltf.animations.length && ['skeleton', 'revenant', 'guardian', 'vault-guardian-boss'].includes(name)) this.enemyClipSets.set(name, gltf.animations);
-        const actorMaterials = new Set<THREE.MeshStandardMaterial>();
-        gltf.scene.traverse(object => {
-          if (object instanceof THREE.Mesh) {
-            object.castShadow = true; object.receiveShadow = name !== TRIPO_HERO_MODEL && !name.startsWith('items/') && !['skeleton', 'revenant', 'wraith', 'guardian', 'vault-guardian-boss', 'imp'].includes(name);
-            if (name === TRIPO_HERO_MODEL || name.startsWith('items/') || ['skeleton', 'revenant', 'guardian', 'vault-guardian-boss', 'imp', 'wraith'].includes(name)) {
-              for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
-                if (material instanceof THREE.MeshStandardMaterial) { material.envMap = this.environment.texture; material.envMapIntensity = name === TRIPO_HERO_MODEL ? .35 : name.startsWith('items/') ? .55 : .225; }
-                if (material instanceof THREE.MeshStandardMaterial && name !== TRIPO_HERO_MODEL && !name.startsWith('items/')) actorMaterials.add(material);
-                // Thin dark-strapped bones vanish on the stone floor at the game camera.
-                if (name === 'skeleton' && material instanceof THREE.MeshStandardMaterial) readableBone(material);
-              }
-            }
-            if (object.material instanceof THREE.MeshStandardMaterial && /glow_flame|glow_amber/.test(object.material.name)) {
-              object.material.emissive.setHex(0xff780c); object.material.emissiveIntensity = name === 'furnace' ? .9 : 1.4; object.material.toneMapped = false;
+  private loadModel(name: string): Promise<THREE.Group | undefined> {
+    const existing = this.models.get(name);
+    if (existing) return Promise.resolve(existing);
+    let pending = this.modelPending.get(name);
+    if (pending) return pending;
+    pending = this.gltfLoader.loadAsync(`/assets/rpg/${name}.glb`).then(gltf => {
+      if (this.disposed) return undefined;
+      if (name === TRIPO_HERO_MODEL) this.heroClipSets.set(name, gltf.animations);
+      else if (gltf.animations.length && ['skeleton', 'revenant', 'guardian', 'vault-guardian-boss'].includes(name)) this.enemyClipSets.set(name, gltf.animations);
+      const actorMaterials = new Set<THREE.MeshStandardMaterial>();
+      const isActor = name === TRIPO_HERO_MODEL || name.startsWith('items/') || ['skeleton', 'revenant', 'guardian', 'vault-guardian-boss', 'imp', 'wraith'].includes(name);
+      gltf.scene.traverse(object => {
+        if (object instanceof THREE.Mesh) {
+          object.castShadow = true; object.receiveShadow = !isActor;
+          if (isActor) {
+            for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+              if (material instanceof THREE.MeshStandardMaterial) { material.envMap = this.environment.texture; material.envMapIntensity = name === TRIPO_HERO_MODEL ? .35 : name.startsWith('items/') ? .55 : .225; }
+              if (material instanceof THREE.MeshStandardMaterial && name !== TRIPO_HERO_MODEL && !name.startsWith('items/')) actorMaterials.add(material);
+              // Thin dark-strapped bones vanish on the stone floor at the game camera.
+              if (name === 'skeleton' && material instanceof THREE.MeshStandardMaterial) readableBone(material);
             }
           }
-        });
-        actorMaterials.forEach(actorRim);
-        this.models.set(name, gltf.scene); this.loadedModels++;
-      } catch (error) {
-        if (name === TRIPO_HERO_MODEL) throw new HeroAssetLoadError(error);
-        // Optional scenery and enemies retain their procedural fallbacks.
+          if (object.material instanceof THREE.MeshStandardMaterial && /glow_flame|glow_amber/.test(object.material.name)) {
+            object.material.emissive.setHex(0xff780c); object.material.emissiveIntensity = name === 'furnace' ? .9 : 1.4; object.material.toneMapped = false;
+          }
+        }
+      });
+      actorMaterials.forEach(actorRim);
+      this.models.set(name, gltf.scene); this.loadedModels++;
+      return gltf.scene;
+    }, error => {
+      if (name === TRIPO_HERO_MODEL) throw new HeroAssetLoadError(error);
+      // Optional scenery and enemies retain their procedural fallbacks.
+      return undefined;
+    });
+    this.modelPending.set(name, pending);
+    return pending;
+  }
+
+  private loadBackgroundModels(names: readonly string[]): void {
+    void Promise.all(names.map(name => this.loadModel(name))).then(() => {
+      if (this.disposed) return;
+      if (this.equipment && ITEM_MODELS[this.equipment]) {
+        const model = this.models.get(ITEM_MODELS[this.equipment].model);
+        if (model && this.heldEquipment && this.heldEquipment.itemId !== this.equipment) {
+          this.heldEquipment.replace(model);
+          this.heldEquipment.setHelmWorn(!!this.wornGear?.worn().helm);
+          this.renderer.shadowMap.needsUpdate = true;
+        }
       }
-    }));
+    });
+  }
+
+  async load(): Promise<void> {
+    performance.mark('dungeon-load-start');
+    const equippedModel = ITEM_MODELS[this.equipment]?.model ?? ITEM_MODELS.apprentice.model;
+    const coreModels = new Set<string>([
+      TRIPO_HERO_MODEL, 'guardian', 'arch', 'masonry-pier', 'brazier', 'crystal', 'chest',
+      'skeleton', 'revenant', 'wraith', 'furnace', 'reliquary', equippedModel,
+    ]);
+    if (this.encounter === 5) coreModels.add('vault-guardian-boss');
+    if (this.regionId.includes('frost')) coreModels.add('ice_cluster');
+    const deferredModels = [
+      'vault-guardian-boss', 'ice_cluster', 'imp', 'pillar', 'masonry-post', 'wall-bay', 'broken-wall',
+      ...Object.values(ITEM_MODELS).map(item => item.model),
+    ].filter(name => !coreModels.has(name));
+
+    const texLoader = new THREE.TextureLoader();
+    // Fetch textures in parallel with GLBs instead of waiting for models to finish first.
+    const cobblesPromise = texLoader.loadAsync('/assets/rpg/dungeon-cobbles-v2.png').catch(() => undefined);
+    const stonePromise = Promise.all(['albedo', 'height', 'roughness'].map(name => texLoader.loadAsync(`/assets/rpg/stone/${name}.png`))).catch(() => undefined);
+
+    await Promise.all([...coreModels].map(name => this.loadModel(name)));
+    if (this.disposed) return;
     performance.mark('dungeon-models-ready');
-    try {
-      const texture = await new THREE.TextureLoader().loadAsync('/assets/rpg/dungeon-cobbles-v2.png');
-      texture.colorSpace = THREE.SRGBColorSpace; texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.anisotropy = 8;
-      const relief = floorRelief(texture.image);
+
+    const [cobbles, stoneMaps] = await Promise.all([cobblesPromise, stonePromise]);
+    if (this.disposed) return;
+    if (cobbles) {
+      cobbles.colorSpace = THREE.SRGBColorSpace; cobbles.wrapS = cobbles.wrapT = THREE.RepeatWrapping; cobbles.anisotropy = 8;
+      const relief = floorRelief(cobbles.image);
       const floor = this.materials.floor;
-      floor.map?.dispose(); floor.map = texture; floor.bumpMap = this.softwareRenderer ? null : relief.bump;
+      floor.map?.dispose(); floor.map = cobbles; floor.bumpMap = this.softwareRenderer ? null : relief.bump;
       floor.bumpScale = .13; floor.roughnessMap = relief.roughness; floor.roughness = .91; floor.metalness = .08; floor.needsUpdate = true;
       if (this.softwareRenderer) relief.bump.dispose();
-    } catch { /* The procedural relief remains available if an asset is missing. */ }
+    }
     const replacedStoneTextures = new Set<THREE.Texture>();
-    try {
-      const loader = new THREE.TextureLoader();
-      const [map, height, roughness] = await Promise.all(['albedo', 'height', 'roughness'].map(name => loader.loadAsync(`/assets/rpg/stone/${name}.png`)));
+    if (stoneMaps) {
+      const [map, height, roughness] = stoneMaps;
       map.colorSpace = THREE.SRGBColorSpace;
       for (const texture of [map, height, roughness]) { texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.anisotropy = 8; }
       for (const [material, tint] of [[this.materials.wall, 0xb2b5ad], [this.materials.trim, 0xc9c7bc]] as const) {
@@ -1010,7 +1125,7 @@ export class DungeonWorld {
       }
       this.stoneSurfaceLoaded = true; this.updateStoneTint();
       if (this.softwareRenderer) height.dispose();
-    } catch { /* Missing optional surface maps retain the fallback stone. */ }
+    }
     if (this.disposed) return;
     performance.mark('dungeon-textures-ready');
     replacedStoneTextures.forEach(texture => texture.dispose());
@@ -1025,60 +1140,46 @@ export class DungeonWorld {
     this.rebuildChunks();
     this.setEnvironment();
     this.renderer.shadowMap.needsUpdate = true;
-    // Compile authored actors and uncommon effect programs during loading,
-    // before a child's first cast would otherwise pay the shader setup cost.
+    // Compile authored actors and all spell effect programs together in one
+    // compileAsync pass against composer.readBuffer so shaders are linked in
+    // parallel and never compiled synchronously on first draw.
     const warmup = new THREE.Group(); warmup.position.y = -1000;
-    const warmMaterials: THREE.Material[] = [fireSheetMaterial(), firePlumeMaterial(0, 1), bladeWakeMaterial(), ashMaterial(), phoenixFeatherMaterial(), stormWispMaterial(0x7787a4), stormWispMaterial(0xa9bdff, true), lightningMaterial(0xa9bdff), ballLightningVolumeMaterial(), ballLightningFilamentMaterial(), ballLightningContactMaterial(), ballLightningContactMaterial(true), fireNovaFrontMaterial(), fireNovaVolumeMaterial()];
-    warmMaterials.push(frostfallCrystalMaterial(), frostfallCrystalMaterial(true), frostfallContactMaterial());
-    warmMaterials.push(cleaveEdgeMaterial(), steelBladeWakeMaterial());
-    warmMaterials.push(chainLightningMaterial(), arcLanceMaterial());
+    const warmMaterials: THREE.Material[] = [fireSheetMaterial(), firePlumeMaterial(0, 1), phoenixFeatherMaterial(), stormWispMaterial(0x7787a4), stormWispMaterial(0xa9bdff, true), arcLanceMaterial()];
     const seal = spellSeal('ember', this.hero.position);
     const impact = spellImpact('storm', this.hero.position, this.hero.position, 1);
-    const ignitionWarmup = createNovaIgnition();
-    for (const layer of [ignitionWarmup.mesh, ignitionWarmup.seed]) { warmMaterials.push(layer.material); layer.geometry.dispose(); }
-    for (const layer of createFireNovaContacts(1).layers) { warmMaterials.push(layer.material); layer.geometry.dispose(); }
-    for (const material of warmMaterials) warmup.add(new THREE.Mesh(new THREE.PlaneGeometry(.01, .01), material));
+    const warmPlane = new THREE.PlaneGeometry(.01, .01);
+    for (const material of warmMaterials) warmup.add(new THREE.Mesh(warmPlane, material));
     warmup.add(seal, impact); warmMaterials.push(seal.material, impact.material);
     const summon = this.model('guardian', 4.5);
-    summon?.traverse(object => { if (object instanceof THREE.Mesh && object.material instanceof THREE.MeshStandardMaterial) { object.material = object.material.clone(); object.material.transparent = true; warmMaterials.push(object.material); } });
+    summon?.traverse(object => {
+      if (object instanceof THREE.SkinnedMesh) object.frustumCulled = false;
+      if (object instanceof THREE.Mesh && object.material instanceof THREE.MeshStandardMaterial) { object.material = object.material.clone(); object.material.transparent = true; warmMaterials.push(object.material); }
+    });
     if (summon) warmup.add(summon);
-    this.scene.add(warmup);
+    const spellLayers = this.createSpellWarmupLayers();
+    this.scene.add(warmup, ...spellLayers);
     performance.mark('dungeon-scene-ready');
+    const prevTarget = this.renderer.getRenderTarget();
     try {
+      if (!this.softwareRenderer) this.renderer.setRenderTarget(this.composer.readBuffer);
       await this.renderer.compileAsync(this.scene, this.camera);
     } catch { /* Drivers without parallel compilation compile on first render. */ }
+    finally {
+      if (!this.softwareRenderer) this.renderer.setRenderTarget(prevTarget);
+    }
     this.scene.remove(warmup); this.preparedMaterials.push(...warmMaterials);
     performance.mark('dungeon-shaders-ready');
-    for (const object of warmup.children) if (object instanceof THREE.Mesh) object.geometry.dispose();
+    warmPlane.dispose();
     seal.dispose(); impact.dispose();
-    this.prepareSpellDraws();
+    if (summon) summon.traverse(o => { if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose(); });
+    this.prepareSpellDraws(spellLayers);
     this.loadedAt = performance.now();
     performance.mark('dungeon-load-ready');
+    this.loadBackgroundModels(deferredModels);
   }
 
-  private prepareSpellDraws(): void {
-    // compileAsync links surface programs but does not draw their instanced
-    // geometry or shadow variants. Prepare those passes behind the loading
-    // screen; no await may expose these temporary bindings to the normal RAF.
-    const started = performance.now(), renderer = this.renderer;
-    const target = this.composer.readBuffer.clone();
-    target.setSize(this.softwareRenderer ? 128 : 512, this.softwareRenderer ? 128 : 512);
-    const previousTarget = renderer.getRenderTarget();
-    const previousFace = renderer.getActiveCubeFace(), previousMip = renderer.getActiveMipmapLevel();
-    const viewport = renderer.getViewport(new THREE.Vector4()), scissor = renderer.getScissor(new THREE.Vector4());
-    const scissorTest = renderer.getScissorTest(), shadowDirty = renderer.shadowMap.needsUpdate;
-    const retainVariant = <T extends THREE.Material>(source: T): T => {
-      const material = cloneErosionProgramMaterial(source);
-      this.preparedMaterials.push(material);
-      return material;
-    };
-    const retainSurface = (source: THREE.Material | THREE.Material[]) => Array.isArray(source) ? source.map(retainVariant) : retainVariant(source);
-    const bindings = [...this.enemyInstances, ...this.skinnedEnemies].map(({ mesh, dissolve }) => ({
-      mesh, material: mesh.material, depth: mesh.customDepthMaterial,
-      electric: retainSurface(dissolve.materialFor('electric')),
-      burn: retainSurface(dissolve.materialFor('burn')),
-      warmDepth: retainVariant(dissolve.depth),
-    }));
+  private createSpellWarmupLayers(): THREE.Mesh[] {
+    const renderer = this.renderer;
     const origin = this.hero.position.clone(), view = this.camera.getWorldDirection(new THREE.Vector3()).negate();
     const ignition = createNovaIgnition(), wave = createFireNova(8.8, 1, this.encounter);
     const contacts = createFireNovaContacts(Math.max(1, this.enemies.length), false, this.encounter);
@@ -1101,7 +1202,7 @@ export class DungeonWorld {
     const discharge = new THREE.Mesh(lightningGeometry(origin.clone().setY(1.2), origin.clone().add(new THREE.Vector3(1.5, .9, -1)), .03, view, 1), lightningMaterial(0x7abaff));
     const chainDischarge = new THREE.Mesh(chainLightningGeometry(origin.clone().setY(1.2), origin.clone().add(new THREE.Vector3(-1.2, 1, -.8)), view, 7), chainLightningMaterial());
     const chainCharge = createChainCharge(); chainCharge.position.copy(origin).y += 1.3; chainCharge.quaternion.copy(this.camera.quaternion);
-    const layers = [ignition.mesh, ignition.seed, ...wave.layers, ...contacts.layers, ...ball.layers, ...electricalContacts.layers, ...frostCrystal.layers, ...frostContact.layers, bladeWake, steelWake, cuttingEdge, ash, fireStroke, fireFlash, scorch, discharge, chainDischarge, chainCharge];
+    const layers: THREE.Mesh[] = [ignition.mesh, ignition.seed, ...wave.layers, ...contacts.layers, ...ball.layers, ...electricalContacts.layers, ...frostCrystal.layers, ...frostContact.layers, bladeWake, steelWake, cuttingEdge, ash, fireStroke, fireFlash, scorch, discharge, chainDischarge, chainCharge];
     const hand = origin.clone().setY(1.5), ground = origin.clone().setY(.06);
     this.heroVisual.getObjectByName('CastOrigin')?.getWorldPosition(hand);
     ignition.update(hand, ground, .13, new THREE.Vector3(.7, 0, 0));
@@ -1115,22 +1216,56 @@ export class DungeonWorld {
     frostContact.update(origin.clone().setY(.9), .15, this.elapsed);
     for (const mesh of [bladeWake, cuttingEdge, ash, fireStroke, fireFlash, scorch]) mesh.position.copy(origin).y = .8;
     bladeWake.material.uniforms.opacity.value = .5; cuttingEdge.material.uniforms.opacity.value = .5; ash.material.uniforms.opacity.value = .5;
-    this.scene.add(...layers);
+    return layers;
+  }
+
+  private prepareSpellDraws(layers: THREE.Mesh[]): void {
+    // compileAsync links surface programs but does not draw their instanced
+    // geometry or shadow variants. Prepare those passes behind the loading
+    // screen; no await may expose these temporary bindings to the normal RAF.
+    const started = performance.now(), renderer = this.renderer;
+    const target = this.composer.readBuffer.clone();
+    target.setSize(128, 128);
+    const previousTarget = renderer.getRenderTarget();
+    const previousFace = renderer.getActiveCubeFace(), previousMip = renderer.getActiveMipmapLevel();
+    const viewport = renderer.getViewport(new THREE.Vector4()), scissor = renderer.getScissor(new THREE.Vector4());
+    const scissorTest = renderer.getScissorTest(), shadowDirty = renderer.shadowMap.needsUpdate;
+    const floorWasVisible = this.floorGroup.visible, groundWasVisible = this.outdoorGround?.visible ?? true;
+    const retainVariant = <T extends THREE.Material>(source: T): T => {
+      const material = cloneErosionProgramMaterial(source);
+      this.preparedMaterials.push(material);
+      return material;
+    };
+    const retainSurface = (source: THREE.Material | THREE.Material[]) => Array.isArray(source) ? source.map(retainVariant) : retainVariant(source);
+    const bindings = [...this.enemyInstances, ...this.skinnedEnemies].map(({ mesh, dissolve }) => ({
+      mesh, material: mesh.material, depth: mesh.customDepthMaterial,
+      electric: retainSurface(dissolve.materialFor('electric')),
+      burn: retainSurface(dissolve.materialFor('burn')),
+      warmDepth: retainVariant(dissolve.depth),
+    }));
     try {
       renderer.setRenderTarget(target);
       renderer.setScissorTest(false);
+      // Hide static world geometry during warmup draws: compileAsync already linked
+      // its shaders, so we avoid rendering 2M static shadow triangles three times.
+      this.floorGroup.visible = false;
+      if (this.outdoorGround) this.outdoorGround.visible = false;
       for (const style of [undefined, 'electric', 'burn'] as const) {
         for (const binding of bindings) {
           binding.mesh.material = style ? binding[style] : binding.material;
           binding.mesh.customDepthMaterial = style ? binding.warmDepth : binding.depth;
         }
-        renderer.shadowMap.needsUpdate = true;
+        // Only the electric pass needs to draw the shared warmDepth shadow shader;
+        // burn reuses the exact same depth program.
+        renderer.shadowMap.needsUpdate = style === 'electric';
         renderer.render(this.scene, this.camera);
       }
       // Complete first-use driver work before the loading promise resolves.
       renderer.getContext().finish();
       this.drawWarmup = { programs: renderer.info.programs?.length ?? 0, durationMs: performance.now() - started };
     } finally {
+      this.floorGroup.visible = floorWasVisible;
+      if (this.outdoorGround) this.outdoorGround.visible = groundWasVisible;
       for (const binding of bindings) { binding.mesh.material = binding.material; binding.mesh.customDepthMaterial = binding.depth; }
       renderer.setRenderTarget(previousTarget, previousFace, previousMip);
       renderer.setViewport(viewport); renderer.setScissor(scissor); renderer.setScissorTest(scissorTest);
@@ -1138,7 +1273,7 @@ export class DungeonWorld {
       this.scene.remove(...layers);
       // Keep material references: disposing them here can evict the very
       // programs that the first real cast should reuse.
-      for (const layer of layers) { layer.geometry.dispose(); this.preparedMaterials.push(layer.material); }
+      for (const layer of layers) { layer.geometry.dispose(); this.preparedMaterials.push(layer.material as THREE.Material); }
       target.dispose(); renderer.info.reset();
     }
   }
@@ -1159,12 +1294,25 @@ export class DungeonWorld {
   private model(name: string, height: number): THREE.Group | undefined {
     const original = this.models.get(name); if (!original) return undefined;
     if (name === TRIPO_HERO_MODEL) return createTripoHeroInstance(original, height);
-    let hasSkin = false; original.traverse(o => { if (o instanceof THREE.SkinnedMesh) hasSkin = true; });
-    const clone = (hasSkin || name === 'hero' || name.startsWith('hero-') ? cloneSkeleton(original) : original.clone(true)) as THREE.Group;
-    const bounds = new THREE.Box3().setFromObject(clone);
-    const size = bounds.getSize(new THREE.Vector3());
-    const scale = height / Math.max(size.y, .01); clone.scale.multiplyScalar(scale);
-    clone.position.y -= bounds.min.y * scale;
+    let cached = this.modelBounds.get(name);
+    if (!cached) {
+      let hasSkin = false;
+      original.updateMatrixWorld(true);
+      const bounds = new THREE.Box3(), meshBox = new THREE.Box3();
+      original.traverse(o => {
+        if (o instanceof THREE.SkinnedMesh) hasSkin = true;
+        if (o instanceof THREE.Mesh && o.geometry) {
+          if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+          if (o.geometry.boundingBox) bounds.union(meshBox.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld));
+        }
+      });
+      const size = bounds.getSize(new THREE.Vector3());
+      cached = { minY: bounds.isEmpty() ? 0 : bounds.min.y, sizeY: Math.max(size.y, .01), hasSkin };
+      this.modelBounds.set(name, cached);
+    }
+    const clone = (cached.hasSkin || name === 'hero' || name.startsWith('hero-') ? cloneSkeleton(original) : original.clone(true)) as THREE.Group;
+    const scale = height / cached.sizeY; clone.scale.multiplyScalar(scale);
+    clone.position.y -= cached.minY * scale;
     if (['skeleton', 'revenant', 'guardian', 'vault-guardian-boss'].includes(name)) {
       // Keep imported floor alignment below the actor's whole-model motion.
       const actor = new THREE.Group(); actor.add(clone); return actor;
@@ -1281,7 +1429,28 @@ export class DungeonWorld {
     this.warmLights.forEach(light => light.color.setHex(frost ? 0xffbb72 : storm ? 0xff8663 : 0xff903c));
     this.setEnvironment();
     this.batchEnemies();
-    this.updateCameraProjection(Math.max(1, this.canvas.clientWidth), Math.max(1, this.canvas.clientHeight));
+    if (this.loadedAt) {
+      if (this.encounter === 5 && !this.models.has('vault-guardian-boss')) {
+        const expectedKey = this.levelKey;
+        void this.loadModel('vault-guardian-boss').then(loaded => {
+          if (!loaded || this.disposed || this.encounter !== 5 || this.levelKey !== expectedKey) return;
+          for (const enemy of this.enemies) {
+            if (enemy.modelId !== 'vault-guardian-boss' || !enemy.visual.userData.procedural) continue;
+            const visual = this.model('vault-guardian-boss', enemy.height);
+            if (visual) { enemy.root.remove(enemy.visual); this.releaseProcedural(enemy.visual); enemy.visual = visual; enemy.root.add(visual); enemy.animator = new EnemyAnimator(visual, { kind: enemy.modelId, phase: enemy.phase }); enemy.clips = this.enemyClipAnimator(visual, enemy.modelId, enemy.height, enemy.phase); }
+          }
+          this.batchEnemies(); this.renderer.shadowMap.needsUpdate = true;
+        });
+      }
+      if (this.regionId.includes('frost') && !this.models.has('ice_cluster')) {
+        const expectedRegion = this.regionId;
+        void this.loadModel('ice_cluster').then(loaded => {
+          if (!loaded || this.disposed || this.regionId !== expectedRegion) return;
+          this.rebuildChunks(); this.renderer.shadowMap.needsUpdate = true;
+        });
+      }
+    }
+    this.updateCameraProjection(Math.max(1, this.canvasClientWidth || this.canvas.clientWidth), Math.max(1, this.canvasClientHeight || this.canvas.clientHeight));
     this.renderer.shadowMap.needsUpdate = true;
   }
 
@@ -1478,8 +1647,8 @@ export class DungeonWorld {
       this.outdoorKit?.dispose(); this.outdoorKit = undefined; this.outdoorRegion = '';
       this.outdoorGround?.removeFromParent(); this.outdoorGround?.geometry.dispose(); this.outdoorGround = undefined;
     }
-    const ambient = this.scene.getObjectByName('ambient') as THREE.HemisphereLight;
-    const moon = this.scene.getObjectByName('moon') as THREE.DirectionalLight;
+    const ambient = this.ambient;
+    const moon = this.moon;
     if (!kind && !this.outdoorGround) {
       // Unlit rock beneath the whole level: rubble beyond the walls rests on it.
       const geometry = new THREE.PlaneGeometry(160, 160); geometry.rotateX(-Math.PI / 2);
@@ -1506,15 +1675,16 @@ export class DungeonWorld {
       this.scene.background = new THREE.Color(light.sky); this.scene.fog = new THREE.Fog(light.fog, 34, 65);
       ambient.color.setHex(light.sky); ambient.groundColor.setHex(light.ground); ambient.intensity = 1.15;
       moon.color.setHex(light.sun); moon.intensity = light.intensity * 1.22;
+      // Zero intensity instead of toggling visible so NUM_POINT_LIGHTS stays constant
+      // across indoor/outdoor transitions and never triggers a full shader recompile.
       this.warmLights.forEach(light => { light.intensity = 0; });
-      this.recessLights.forEach(light => { light.visible = false; });
+      this.recessLights.forEach(light => { light.intensity = 0; });
     } else {
       this.scene.background = new THREE.Color(0x080f16);
       ambient.color.setHex(0x7394aa); ambient.groundColor.setHex(0x15120f); ambient.intensity = .38;
       const ice = this.regionId === 'frostvault', storm = this.regionId === 'stormspire';
       moon.color.setHex(ice ? 0x86cfff : storm ? 0xba9bff : 0x7faed2);
       moon.intensity = ice ? 2.6 : 2.1;
-      this.recessLights.forEach(light => { light.visible = true; });
     }
   }
 
@@ -1662,7 +1832,7 @@ export class DungeonWorld {
     if (!url) return Promise.resolve(undefined);
     let pending = this.gearModels.get(url);
     if (!pending) {
-      pending = new GLTFLoader().loadAsync(url).then(gltf => {
+      pending = this.gltfLoader.loadAsync(url).then(gltf => {
         gltf.scene.traverse(object => {
           if (!(object instanceof THREE.Mesh)) return;
           for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
@@ -1701,7 +1871,16 @@ export class DungeonWorld {
       }
     });
     const authoredItem = ITEM_MODELS[itemId];
-    if (authoredItem) this.heldEquipment?.replace(this.models.get(authoredItem.model));
+    if (authoredItem) {
+      const loaded = this.models.get(authoredItem.model);
+      if (loaded) this.heldEquipment?.replace(loaded);
+      else void this.loadModel(authoredItem.model).then(model => {
+        if (!model || this.disposed || this.equipment !== itemId) return;
+        this.heldEquipment?.replace(model);
+        this.heldEquipment?.setHelmWorn(!!this.wornGear?.worn().helm);
+        this.renderer.shadowMap.needsUpdate = true;
+      });
+    }
     this.heldEquipment?.setHelmWorn(!!this.wornGear?.worn().helm);
     this.renderer.shadowMap.needsUpdate = true;
   }
@@ -2807,7 +2986,7 @@ export class DungeonWorld {
     const safeBottom = Number.isFinite(bottom) ? Math.max(0, bottom) : 0;
     if (safeTop === this.combatSafeTop && safeBottom === this.combatSafeBottom) return;
     this.combatSafeTop = safeTop; this.combatSafeBottom = safeBottom;
-    this.updateCameraProjection(Math.max(1, this.canvas.clientWidth), Math.max(1, this.canvas.clientHeight));
+    this.updateCameraProjection(Math.max(1, this.canvasClientWidth || this.canvas.clientWidth), Math.max(1, this.canvasClientHeight || this.canvas.clientHeight));
   }
 
   /**
@@ -2815,7 +2994,7 @@ export class DungeonWorld {
    * between the panels. The framing eases toward its target in tick().
    */
   private updateCameraProjection(width: number, height: number, snap = false): void {
-    const separateControls = getComputedStyle(this.canvas).getPropertyValue('--rpg-separate-controls').trim() === '1';
+    const separateControls = this.separateControls;
     const halfHeight = dungeonCameraHalfHeight(width, height, separateControls), ratio = width / height;
     const verticalOffset = dungeonCameraVerticalOffset(height, separateControls) + dungeonPortraitOffset(width, height, this.combatSafeTop, this.combatSafeBottom);
     const living = this.engaged ? this.enemies.filter(enemy => !enemy.dead) : [];
@@ -2823,20 +3002,20 @@ export class DungeonWorld {
     const target = { scale: 1, shift: 0, horizontal: portrait };
     if (living.length && (separateControls || (width > 760 && height > 650) || portrait)) {
       const anchor = this.hero.position, view = new THREE.OrthographicCamera(-halfHeight * ratio, halfHeight * ratio, halfHeight + verticalOffset, -halfHeight + verticalOffset, .1, 180);
-      view.position.copy(anchor).add(new THREE.Vector3(17, 25, 20));
+      view.position.copy(anchor).add(this._v1.set(17, 25, 20));
       view.lookAt(anchor.x, .2, anchor.z - 1.8); view.updateMatrixWorld();
       if (!portrait) {
         const screenY = (point: THREE.Vector3) => (1 - point.project(view).y) * height * .5;
-        const ys = [screenY(anchor.clone()), screenY(anchor.clone().add(new THREE.Vector3(0, 2.1 * ACTOR_SCALE, 0)))];
-        for (const enemy of living) ys.push(screenY(enemy.origin.clone()), screenY(enemy.origin.clone().add(new THREE.Vector3(0, enemy.height + .55, 0))));
+        const ys = [screenY(this._v2.copy(anchor)), screenY(this._v2.copy(anchor).setY(anchor.y + 2.1 * ACTOR_SCALE))];
+        for (const enemy of living) ys.push(screenY(this._v2.copy(enemy.origin)), screenY(this._v2.copy(enemy.origin).setY(enemy.origin.y + enemy.height + .55)));
         const bottom = separateControls ? height - 22 : (this.combatSafeBottom || height - 22);
         const fit = dungeonCombatFrame(Math.min(...ys), Math.max(...ys), Math.max(56, this.combatSafeTop), bottom, height);
         target.scale = fit.scale; target.shift = fit.shift;
       } else {
         const pixelScale = height / (2 * halfHeight), centerX = (point: THREE.Vector3) => (point.project(view).x + 1) * width * .5;
-        const heroX = centerX(anchor.clone()), xs = [heroX - .65 * ACTOR_SCALE * pixelScale, heroX + .65 * ACTOR_SCALE * pixelScale];
+        const heroX = centerX(this._v2.copy(anchor)), xs = [heroX - .65 * ACTOR_SCALE * pixelScale, heroX + .65 * ACTOR_SCALE * pixelScale];
         for (const enemy of living) {
-          const x = centerX(enemy.origin.clone()), radius = (enemy.brute ? enemy.height * .4 : .72 * ACTOR_SCALE) * pixelScale;
+          const x = centerX(this._v2.copy(enemy.origin)), radius = (enemy.brute ? enemy.height * .4 : .72 * ACTOR_SCALE) * pixelScale;
           xs.push(x - radius, x + radius);
         }
         const fit = dungeonCombatFrame(Math.min(...xs), Math.max(...xs), 18, width - 18, width);
@@ -2864,20 +3043,22 @@ export class DungeonWorld {
 
   /** Eases the framing toward its target; re-measures the fight now and then. */
   private easeFraming(delta: number): void {
-    const width = Math.max(1, this.canvas.clientWidth), height = Math.max(1, this.canvas.clientHeight);
+    const width = Math.max(1, this.width || this.canvasClientWidth || this.canvas.clientWidth);
+    const height = Math.max(1, this.height || this.canvasClientHeight || this.canvas.clientHeight);
     if (this.engaged && this.elapsed - this.lastFrameMeasureAt > .5) { this.lastFrameMeasureAt = this.elapsed; this.updateCameraProjection(width, height); }
     const t = 1 - Math.exp(-delta * 2.4), f = this.framing, goal = this.frameTarget;
     if (Math.abs(f.scale - goal.scale) < 1e-4 && Math.abs(f.shift - goal.shift) < .05) return;
     f.scale += (goal.scale - f.scale) * t; f.shift += (goal.shift - f.shift) * t;
-    const separateControls = getComputedStyle(this.canvas).getPropertyValue('--rpg-separate-controls').trim() === '1';
+    const separateControls = this.separateControls;
     this.applyFraming(width, height, dungeonCameraHalfHeight(width, height, separateControls),
       dungeonCameraVerticalOffset(height, separateControls) + dungeonPortraitOffset(width, height, this.combatSafeTop, this.combatSafeBottom));
   }
 
   resize(): void {
-    const width = Math.max(1, this.canvas.clientWidth), height = Math.max(1, this.canvas.clientHeight);
+    const width = Math.max(1, this.canvasClientWidth || this.canvas.clientWidth), height = Math.max(1, this.canvasClientHeight || this.canvas.clientHeight);
     if (width === this.width && height === this.height) return;
     this.width = width; this.height = height;
+    this.separateControls = getComputedStyle(this.canvas).getPropertyValue('--rpg-separate-controls').trim() === '1';
     this.updateCameraProjection(width, height);
     const qualityRatio = this.quality === 0 ? 1.5 : this.quality === 1 ? 1 : .75;
     this.renderer.setPixelRatio(this.softwareRenderer ? .7 : Math.min(window.devicePixelRatio || 1, qualityRatio)); this.renderer.setSize(width, height, false);
@@ -2926,24 +3107,27 @@ export class DungeonWorld {
     // Releases use elapsed wall time even on a slow GPU. Execute nested cues at
     // their authored times so a late frame cannot stretch a three-second cast.
     const frameTime = this.elapsed;
-    this.scheduled.sort((a, b) => a.at - b.at);
-    while (this.scheduled.length && this.scheduled[0].at <= frameTime) {
+    if (this.scheduled.length > 1) this.scheduled.sort((a, b) => a.at - b.at);
+    while (this.scheduled.length && this.scheduled[0]!.at <= frameTime) {
       const task = this.scheduled.shift()!; this.elapsed = task.at; task.callback();
-      this.scheduled.sort((a, b) => a.at - b.at);
+      if (this.scheduled.length > 1) this.scheduled.sort((a, b) => a.at - b.at);
     }
     this.elapsed = frameTime;
     while (this.exploreRoute.length && this.hero.position.distanceToSquared(this.exploreRoute[0]!) <= .06 ** 2) this.exploreRoute.shift();
     const exploring = this.exploring;
     let travelTarget = this.hero.position;
-    {
+    if (exploring && this.exploreKeys.size) {
       // Go where the player points, in combat too; otherwise stay put.
-      const keys = this.exploreKeys, steer = new THREE.Vector3(
-        (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0), 0, (keys.has('ArrowDown') ? 1 : 0) - (keys.has('ArrowUp') ? 1 : 0));
-      if (exploring && steer.lengthSq() > 0) {
+      const keys = this.exploreKeys;
+      const sx = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0);
+      const sz = (keys.has('ArrowDown') ? 1 : 0) - (keys.has('ArrowUp') ? 1 : 0);
+      if (sx !== 0 || sz !== 0) {
         // Screen directions on the isometric camera (offset 17, 25, 20).
-        const right = new THREE.Vector3(20, 0, -17).normalize(), down = new THREE.Vector3(17, 0, 20).normalize();
-        travelTarget = this.hero.position.clone().addScaledVector(right.multiplyScalar(steer.x).add(down.multiplyScalar(steer.z)).normalize(), 3);
-      } else travelTarget = exploring ? this.exploreRoute[0] ?? this.hero.position : this.hero.position;
+        const dir = this._v1.set(0, 0, 0).addScaledVector(this._right, sx).addScaledVector(this._down, sz).normalize();
+        travelTarget = this._v2.copy(this.hero.position).addScaledVector(dir, 3);
+      } else travelTarget = this.exploreRoute[0] ?? this.hero.position;
+    } else if (exploring && this.exploreRoute.length) {
+      travelTarget = this.exploreRoute[0]!;
     }
     const distance = this.hero.position.distanceTo(travelTarget);
     const walking = distance > .025 && !this.rooted;
@@ -2953,7 +3137,7 @@ export class DungeonWorld {
     }
     const travel = this.heroUsesAuthoredMotion && walking ? advanceHeroTravel(distance, this.heroTravelSpeed, delta, this.heroWalkCycle, Math.max(HERO_RUN_SPEED, this.heroAnimator?.approachSpeed ?? 0) * (this.boon === 'swiftness' ? SWIFT_RUN : 1) * this.gearRunSpeed) : undefined;
     this.heroTravelSpeed = travel?.speed ?? 0;
-    const heroFrom = this.hero.position.clone();
+    const heroFrom = this._v3.copy(this.hero.position);
     const shadowInterval = distance > .08 || this.attacking ? (this.softwareRenderer ? .2 : .065) : .65;
     if (this.elapsed - this.lastShadowUpdate > shadowInterval) {
       this.renderer.shadowMap.needsUpdate = true; this.lastShadowUpdate = this.elapsed;
@@ -3016,29 +3200,36 @@ export class DungeonWorld {
     this.moveMarker.scale.setScalar(1 + markerAge * 1.2);
     this.rune.rotation.z = this.elapsed * .14;
     this.rune.scale.setScalar(ACTOR_SCALE * (1 + Math.sin(this.elapsed * 2) * .04));
-    const living = this.enemies.filter(enemy => !enemy.dead);
+    const living = this._livingEnemies; living.length = 0;
+    for (let i = 0; i < this.enemies.length; i++) { const e = this.enemies[i]!; if (!e.dead) living.push(e); }
     // Combat starts on sight: near, with no wall between.
     if (!this.engaged && living.length && !this.paused && living.some(enemy => enemy.at.distanceTo(this.hero.position) < ENGAGE_RADIUS && (this.level?.clearLine(this.hero.position, enemy.at, .05) ?? true))) this.engage();
     // Combat stays live while a problem waits: the horde paces, and one enemy
     // at a time strikes the hero's ward. Spells and panels hold every strike.
-    const plan = this.engageReady ? this.horde.update(this.elapsed, living.map(enemy => ({
-      id: enemy.id, x: enemy.at.x, z: enemy.at.z, ...((anchor: THREE.Vector3) => ({ originX: anchor.x, originZ: anchor.z }))(this.enemyAnchor(enemy)), brute: enemy.brute, phase: enemy.phase,
-      canStrike: !!enemy.clips?.has('attack') && !(enemy.root.userData.hitReaction && !sampleHitReaction(enemy.root.userData.hitReaction, this.elapsed).complete),
-    })), this.hero.position, this.engageReady && !this.attacking && !this.paused && !this.charge) : undefined;
+    const plan = this.engageReady ? this.horde.update(this.elapsed, living.map(enemy => {
+      const anchor = this.enemyAnchor(enemy);
+      return {
+        id: enemy.id, x: enemy.at.x, z: enemy.at.z, originX: anchor.x, originZ: anchor.z, brute: enemy.brute, phase: enemy.phase,
+        canStrike: !!enemy.clips?.has('attack') && !(enemy.root.userData.hitReaction && !sampleHitReaction(enemy.root.userData.hitReaction, this.elapsed).complete),
+      };
+    }), this.hero.position, this.engageReady && !this.attacking && !this.paused && !this.charge) : undefined;
     for (const event of plan?.events ?? []) this.hordeEvent(event.kind, this.enemies.find(enemy => enemy.id === event.id)!);
-    for (const enemy of this.enemies) {
+    for (let i = 0; i < this.enemies.length; i++) {
+      const enemy = this.enemies[i]!;
       if (enemy.dead && !enemy.root.visible) continue;
       const oldYaw = enemy.root.rotation.y;
       let heading: number | undefined;
       if (!enemy.dead && this.engaged) {
         // Engaging: run to formation. In combat: walk, rush or recoil to the director's goal.
-        const goal = plan?.goals.get(enemy.id) ?? { x: enemy.origin.x, z: enemy.origin.z, run: true, faceHero: false };
-        const to = new THREE.Vector3(goal.x - enemy.at.x, 0, goal.z - enemy.at.z), gap = to.length();
-        const pace = goal.run ? enemy.clips?.approachSpeed ?? 3.2 : enemy.clips?.walkSpeed || 1.3;
+        const goal = plan?.goals.get(enemy.id);
+        const gx = goal ? goal.x : enemy.origin.x, gz = goal ? goal.z : enemy.origin.z;
+        const run = goal ? goal.run : true, faceHero = goal ? goal.faceHero : false;
+        const dx = gx - enemy.at.x, dz = gz - enemy.at.z, gap = Math.hypot(dx, dz);
+        const pace = run ? enemy.clips?.approachSpeed ?? 3.2 : enemy.clips?.walkSpeed || 1.3;
         const step = Math.min(gap, pace * delta);
-        if (gap > 1e-4) enemy.at.addScaledVector(to, step / gap);
+        if (gap > 1e-4) { const inv = step / gap; enemy.at.x += dx * inv; enemy.at.z += dz * inv; }
         enemy.speed = delta > 0 && gap > 1e-4 ? step / delta : 0;
-        if (!goal.faceHero && enemy.speed > .1) heading = Math.atan2(to.x, to.z);
+        if (!faceHero && enemy.speed > .1) heading = Math.atan2(dx, dz);
       } else enemy.speed = 0;
       if (enemy.clips && !enemy.dead) {
         heading ??= Math.atan2(this.hero.position.x - enemy.at.x, this.hero.position.z - enemy.at.z);
@@ -3051,7 +3242,7 @@ export class DungeonWorld {
       if (enemy.dead) {
         const age = this.elapsed - enemy.deathAt;
         const t = Math.min(1, age / (reaction?.duration ?? 1.1));
-        const away = reaction ? new THREE.Vector3(reaction.dx, 0, reaction.dz) : enemy.origin.clone().sub(this.hero.position).setY(0).normalize();
+        const away = reaction ? this._v1.set(reaction.dx, 0, reaction.dz) : this._v1.copy(enemy.origin).sub(this.hero.position).setY(0).normalize();
         if (reaction) enemy.root.position.set(reaction.x, 0, reaction.z).addScaledVector(away, response!.displacement);
         else enemy.root.position.copy(enemy.origin).addScaledVector(away, (1 - Math.pow(1 - t, 3)) * (enemy.brute ? 1 : 1.7));
         // A death clip already falls; only the procedural bodies need a tumble.
@@ -3063,12 +3254,14 @@ export class DungeonWorld {
         enemy.root.userData.electricDissolve = groundedCollapse ? response?.erosion ?? 0 : 0;
         if (t === 1) enemy.root.visible = false;
       } else {
-        const approach = this.hero.position.clone().sub(enemy.origin).setY(0).normalize();
-        const feint = (grounded ? 0 : 1) * (.5 + Math.sin(this.elapsed * .8 + enemy.phase) * .5) * (enemy.brute ? .55 : enemy.modelId === 'revenant' ? .62 : .9);
         enemy.root.position.copy(enemy.at);
-        if (!grounded && enemy.modelId !== 'wraith') enemy.root.position.set(enemy.at.x + approach.x * feint + Math.sin(this.elapsed * .65 + enemy.phase) * .16, 0, enemy.at.z + approach.z * feint + Math.cos(this.elapsed * .72 + enemy.phase) * .16);
+        if (!grounded && enemy.modelId !== 'wraith') {
+          const approach = this._v1.copy(this.hero.position).sub(enemy.origin).setY(0).normalize();
+          const feint = (.5 + Math.sin(this.elapsed * .8 + enemy.phase) * .5) * (enemy.brute ? .55 : enemy.modelId === 'revenant' ? .62 : .9);
+          enemy.root.position.set(enemy.at.x + approach.x * feint + Math.sin(this.elapsed * .65 + enemy.phase) * .16, 0, enemy.at.z + approach.z * feint + Math.cos(this.elapsed * .72 + enemy.phase) * .16);
+        }
         if (reaction && response && !response.complete) {
-          const impactPosition = new THREE.Vector3(reaction.x + reaction.dx * response.displacement, 0, reaction.z + reaction.dz * response.displacement);
+          const impactPosition = this._v1.set(reaction.x + reaction.dx * response.displacement, 0, reaction.z + reaction.dz * response.displacement);
           enemy.root.position.lerp(impactPosition, response.control);
         }
         enemy.root.rotation.x = enemy.root.rotation.z = 0;
@@ -3088,41 +3281,55 @@ export class DungeonWorld {
         collapse: groundedCollapse ? 'grounded' : undefined,
       });
     }
-    for (const actor of this.skinnedEnemies) {
+    for (let i = 0; i < this.skinnedEnemies.length; i++) {
+      const actor = this.skinnedEnemies[i]!;
       actor.dissolve.set(actor.root.userData.electricDissolve ?? 0);
       const flash = actor.root.userData.hitFlash as { at: number; color: THREE.Color } | undefined, age = flash ? this.elapsed - flash.at : 9;
       actor.dissolve.flash(flash?.color ?? ELEMENT_FLASH.other, age < .3 ? Math.exp(-age * 12) * 1.2 : 0);
     }
     if (this.enemyInstances.length) {
-      this.enemyGroup.updateMatrixWorld(true);
-      this.enemyInstances.forEach(instance => {
+      // Update only the instanced enemy roots rather than re-traversing every skinned skeleton.
+      this.enemyGroup.updateWorldMatrix(true, false);
+      this._enemyRoots.clear();
+      for (let i = 0; i < this.enemyInstances.length; i++) {
+        const roots = this.enemyInstances[i]!.roots;
+        for (let r = 0; r < roots.length; r++) this._enemyRoots.add(roots[r]!);
+      }
+      for (const root of this._enemyRoots) root.updateMatrixWorld(true);
+      for (let i = 0; i < this.enemyInstances.length; i++) {
+        const instance = this.enemyInstances[i]!;
         // Hidden source visuals supply transforms to the batch; the actor root
         // is the visibility authority. Compact completed defeats out of the
         // draw rather than submitting their full geometry at a tiny scale.
         let count = 0;
-        instance.sources.forEach((source, index) => {
-          if (instance.roots[index].visible) {
-            instance.dissolve.set(count, instance.roots[index].userData.electricDissolve ?? 0);
+        for (let index = 0; index < instance.sources.length; index++) {
+          const source = instance.sources[index]!;
+          if (instance.roots[index]!.visible) {
+            instance.dissolve.set(count, instance.roots[index]!.userData.electricDissolve ?? 0);
             instance.mesh.setMatrixAt(count, source.matrixWorld);
             if (instance.mesh.morphTexture) instance.mesh.setMorphAt(count, source);
             count++;
           }
-        });
+        }
         instance.mesh.count = count;
         instance.mesh.visible = count > 0;
         if (count > 0) { instance.mesh.instanceMatrix.needsUpdate = true; if (instance.mesh.morphTexture) instance.mesh.morphTexture.needsUpdate = true; instance.dissolve.upload(); }
-      });
+      }
     }
-    if (!outdoorKind(this.regionId)) this.torches.forEach(torch => {
+    if (!outdoorKind(this.regionId)) for (let i = 0; i < this.torches.length; i++) {
+      const torch = this.torches[i]!;
       const flicker = 1 + Math.sin(this.elapsed * 11 + torch.phase) * .12 + Math.sin(this.elapsed * 17 + torch.phase) * .08;
       torch.flame.scale.y = flicker; if (torch.light) torch.light.intensity = 22 * flicker;
       if (Math.abs(torch.position.z - this.hero.position.z) < 17 && Math.random() < delta * 3) this.emit(torch.position, 0xffb965, 1, .35, 1.4);
-    });
+    }
     this.livingFlame.uniforms.time.value = this.elapsed;
-    this.floatingRunes.forEach((rune, index) => { rune.position.y = rune.userData.baseY + Math.sin(this.elapsed * 1.4 + index) * .21; rune.rotation.y = this.elapsed * .17 + index; });
-    if (Math.random() < delta * 14) this.emit(this.hero.position.clone().add(new THREE.Vector3((Math.random() - .5) * 24, 1 + Math.random() * 4, (Math.random() - .5) * 20)), 0x65979b, 1, .12, 4);
+    for (let index = 0; index < this.floatingRunes.length; index++) {
+      const rune = this.floatingRunes[index]!;
+      rune.position.y = rune.userData.baseY + Math.sin(this.elapsed * 1.4 + index) * .21; rune.rotation.y = this.elapsed * .17 + index;
+    }
+    if (Math.random() < delta * 14) this.emit(this._v1.copy(this.hero.position).add(this._v2.set((Math.random() - .5) * 24, 1 + Math.random() * 4, (Math.random() - .5) * 20)), 0x65979b, 1, .12, 4);
     for (let i = this.effects.length - 1; i >= 0; i--) {
-      const effect = this.effects[i]; effect.age = Math.max(0, this.elapsed - effect.startedAt);
+      const effect = this.effects[i]!; effect.age = Math.max(0, this.elapsed - effect.startedAt);
       const t = effect.age / effect.duration;
       if (t >= 1) { this.effectsGroup.remove(effect.mesh); if (effect.mesh instanceof THREE.InstancedMesh) effect.mesh.dispose(); effect.mesh.geometry.dispose(); (effect.mesh.material as THREE.Material).dispose(); this.effects.splice(i, 1); continue; }
       const material = effect.mesh.material as THREE.MeshBasicMaterial;
@@ -3138,40 +3345,64 @@ export class DungeonWorld {
       }
     }
     for (let i = this.summoned.length - 1; i >= 0; i--) {
-      const summon = this.summoned[i]; summon.age += delta;
+      const summon = this.summoned[i]!; summon.age += delta;
       if (summon.age >= summon.duration) {
         this.effectsGroup.remove(summon.root); summon.dispose?.();
         summon.root.traverse(object => { if (object instanceof THREE.Mesh) for (const material of Array.isArray(object.material) ? object.material : [object.material]) material.dispose(); });
         this.summoned.splice(i, 1);
       } else summon.update(summon.age / summon.duration, delta);
     }
+    const drag = Math.exp(-delta * .7);
     for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i]; p.life -= delta;
-      if (p.life <= 0) { this.particles.splice(i, 1); continue; }
-      p.velocity.y -= delta * .55; p.position.addScaledVector(p.velocity, delta); p.velocity.multiplyScalar(Math.exp(-delta * .7));
-      const offset = i * 3;
-      this.particlePositions[offset] = p.position.x; this.particlePositions[offset + 1] = Math.max(.05, p.position.y); this.particlePositions[offset + 2] = p.position.z;
-      const fade = Math.min(1, p.life / p.maxLife * 2);
-      this.particleScales[i] = p.size;
-      this.particleColors[offset] = p.color.r * fade * 1.3; this.particleColors[offset + 1] = p.color.g * fade * 1.3; this.particleColors[offset + 2] = p.color.b * fade * 1.3;
+      const p = this.particles[i]!; p.life -= delta;
+      if (p.life <= 0) {
+        // O(1) swap-and-pop: additive point sprites are order-independent.
+        const last = this.particles.length - 1;
+        if (i !== last) this.particles[i] = this.particles[last]!;
+        this.particles.pop();
+        continue;
+      }
+      p.velocity.y -= delta * .55; p.position.addScaledVector(p.velocity, delta); p.velocity.multiplyScalar(drag);
+    }
+    const particleCount = this.particles.length;
+    if (particleCount > 0) {
+      for (let i = 0; i < particleCount; i++) {
+        const p = this.particles[i]!, offset = i * 3;
+        this.particlePositions[offset] = p.position.x; this.particlePositions[offset + 1] = Math.max(.05, p.position.y); this.particlePositions[offset + 2] = p.position.z;
+        const fade = Math.min(1, p.life / p.maxLife * 2) * 1.3;
+        this.particleScales[i] = p.size;
+        this.particleColors[offset] = p.color.r * fade; this.particleColors[offset + 1] = p.color.g * fade; this.particleColors[offset + 2] = p.color.b * fade;
+      }
+      this.particleGeometry.setDrawRange(0, particleCount);
+      const posAttr = this.particleGeometry.attributes.position as THREE.BufferAttribute;
+      const colAttr = this.particleGeometry.attributes.color as THREE.BufferAttribute;
+      const sclAttr = this.particleGeometry.attributes.particleScale as THREE.BufferAttribute;
+      posAttr.clearUpdateRanges(); posAttr.addUpdateRange(0, particleCount * 3); posAttr.needsUpdate = true;
+      colAttr.clearUpdateRanges(); colAttr.addUpdateRange(0, particleCount * 3); colAttr.needsUpdate = true;
+      sclAttr.clearUpdateRanges(); sclAttr.addUpdateRange(0, particleCount); sclAttr.needsUpdate = true;
+      this.particlesActive = true;
+    } else if (this.particlesActive) {
+      this.particleGeometry.setDrawRange(0, 0);
+      this.particlesActive = false;
     }
     this.updateFragments(delta);
-    this.particleGeometry.setDrawRange(0, this.particles.length); this.particleGeometry.attributes.position.needsUpdate = true; this.particleGeometry.attributes.color.needsUpdate = true; this.particleGeometry.attributes.particleScale.needsUpdate = true;
     this.burstLight.intensity *= Math.exp(-delta * 3); this.shake *= Math.exp(-delta * 7);
     // Reuse the existing light: no extra per-pixel point-light/shadow programs.
     // Contact wins briefly over the broad spell light, at the struck shoulder.
-    const recentHit = this.enemies.reduce<Enemy | undefined>((latest, enemy) => {
+    let recentHit: Enemy | undefined;
+    let recentAt = -Infinity;
+    for (let i = 0; i < this.enemies.length; i++) {
+      const enemy = this.enemies[i]!;
       const reaction = enemy.root.userData.hitReaction as HitReaction | undefined;
-      const previous = latest?.root.userData.hitReaction as HitReaction | undefined;
-      return reaction && this.elapsed - reaction.at < .18 && (!previous || reaction.at > previous.at) ? enemy : latest;
-    }, undefined);
+      if (reaction && this.elapsed - reaction.at < .18 && reaction.at > recentAt) { recentAt = reaction.at; recentHit = enemy; }
+    }
     if (recentHit) {
       const reaction = recentHit.root.userData.hitReaction as HitReaction;
       const response = sampleHitReaction(reaction, this.elapsed);
       const frostfall = this.lastAttack?.spellId === 'frost', chain = this.chainUsesHandOrigin;
       const physical = this.lastAttack?.effect === 'cleave' && reaction.element === 'other';
       const reach = physical ? .35 : frostfall ? .65 : 1.15;
-      this.burstLight.position.copy(recentHit.root.position).add(new THREE.Vector3(-reaction.dx * reach, chain ? recentHit.height + .85 : recentHit.height * .75 + .45, -reaction.dz * reach));
+      this.burstLight.position.set(recentHit.root.position.x - reaction.dx * reach, recentHit.root.position.y + (chain ? recentHit.height + .85 : recentHit.height * .75 + .45), recentHit.root.position.z - reaction.dz * reach);
       this.burstLight.color.setHex(reaction.element === 'fire' ? 0xffa35a : reaction.element === 'electric' ? 0x8abbff : frostfall ? 0x76bcca : 0xd6dce8);
       this.burstLight.intensity = (physical ? 9 : chain ? 14 : frostfall ? 16 : 25) * response.light;
     }
@@ -3180,20 +3411,42 @@ export class DungeonWorld {
     const zoom = 1 + (this.zoomPunch > .001 ? this.zoomPunch : 0);
     if (this.camera.zoom !== zoom) { this.camera.zoom = zoom; this.camera.updateProjectionMatrix(); }
     const shake = this.shake;
-    this.camera.position.copy(this.cameraTarget).add(new THREE.Vector3(17 + (Math.random() - .5) * shake, 25, 20 + (Math.random() - .5) * shake));
+    this.camera.position.set(this.cameraTarget.x + 17 + (Math.random() - .5) * shake, this.cameraTarget.y + 25, this.cameraTarget.z + 20 + (Math.random() - .5) * shake);
     this.camera.lookAt(this.cameraTarget.x, .2, this.cameraTarget.z - 1.8);
-    const moon = this.scene.getObjectByName('moon') as THREE.DirectionalLight;
-    moon.position.set(this.cameraTarget.x - 18, 18, this.cameraTarget.z - 8); moon.target.position.copy(this.cameraTarget);
-    [...this.warmLights, ...this.recessLights].forEach((light, index) => light.position.lerp(this.lightAnchors[index], 1 - Math.exp(-delta * 3)));
+    this.moon.position.set(this.cameraTarget.x - 18, 18, this.cameraTarget.z - 8); this.moon.target.position.copy(this.cameraTarget);
+    const lightLerp = 1 - Math.exp(-delta * 3);
+    for (let i = 0; i < this.roomLights.length; i++) this.roomLights[i]!.position.lerp(this.lightAnchors[i]!, lightLerp);
     this.updateLevel(delta);
     this.footprints.update(this.hero, this.enemies);
     updateHeroCutout(this.hero.position, this.camera);
+    // Conservative chunk-level frustum culling (main camera + shadow camera when updating shadows)
+    // skips off-screen chunks' traversal and draws with zero visual loss.
+    if (this.chunks.size) {
+      this.camera.updateMatrixWorld();
+      this._projScreen.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+      this._frustum.setFromProjectionMatrix(this._projScreen);
+      const checkShadow = this.renderer.shadowMap.enabled && this.renderer.shadowMap.needsUpdate;
+      if (checkShadow) {
+        this.moon.updateMatrixWorld(); this.moon.target.updateMatrixWorld();
+        this.moon.shadow.camera.position.copy(this.moon.position);
+        this.moon.shadow.camera.lookAt(this.moon.target.position);
+        this.moon.shadow.camera.updateMatrixWorld();
+        this._projScreen.multiplyMatrices(this.moon.shadow.camera.projectionMatrix, this.moon.shadow.camera.matrixWorldInverse);
+        this._shadowFrustum.setFromProjectionMatrix(this._projScreen);
+      }
+      for (const built of this.chunks.values()) {
+        const b = built.bounds;
+        this._chunkBox.min.set(b.minX - 6, -2, b.minZ - 6);
+        this._chunkBox.max.set(b.maxX + 6, 12, b.maxZ + 6);
+        built.group.visible = this._frustum.intersectsBox(this._chunkBox) || (checkShadow && this._shadowFrustum.intersectsBox(this._chunkBox));
+      }
+    }
     this.renderer.info.reset();
     if (this.softwareRenderer) this.renderer.render(this.scene, this.camera); else this.composer.render(delta);
   }
 
   get heroScreenPosition(): { x: number; y: number } {
-    const projected = this.hero.position.clone().add(new THREE.Vector3(0, 1.8, 0)).project(this.camera);
+    const projected = this._v1.copy(this.hero.position).add(this._v2.set(0, 1.8, 0)).project(this.camera);
     return { x: (projected.x + 1) * this.width * .5, y: (1 - projected.y) * this.height * .5 };
   }
 
@@ -3204,10 +3457,17 @@ export class DungeonWorld {
 
   get enemyHealthScreenPositions(): { id: string; hp: number; maxHp: number; x: number; y: number; elite?: string }[] {
     // An elite's plate shows whenever it stands in view, wounded or not.
-    return this.enemies.filter(enemy => !enemy.dead && (enemy.hp < enemy.maxHp || enemy.elite)).map(enemy => {
-      const at = enemy.root.position.clone().add(new THREE.Vector3(0, enemy.height + .28, 0)).project(this.camera);
-      return { id: enemy.id, hp: enemy.hp, maxHp: enemy.maxHp, x: (at.x + 1) * this.width * .5, y: (1 - at.y) * this.height * .5, elite: enemy.elite?.name };
-    }).filter(at => at.x > 24 && at.x < this.width - 24 && at.y > 12 && at.y < this.height - 12);
+    const out: { id: string; hp: number; maxHp: number; x: number; y: number; elite?: string }[] = [];
+    for (let i = 0; i < this.enemies.length; i++) {
+      const enemy = this.enemies[i]!;
+      if (enemy.dead || (enemy.hp >= enemy.maxHp && !enemy.elite)) continue;
+      const at = this._v1.copy(enemy.root.position); at.y += enemy.height + .28; at.project(this.camera);
+      const x = (at.x + 1) * this.width * .5, y = (1 - at.y) * this.height * .5;
+      if (x > 24 && x < this.width - 24 && y > 12 && y < this.height - 12) {
+        out.push({ id: enemy.id, hp: enemy.hp, maxHp: enemy.maxHp, x, y, elite: enemy.elite?.name });
+      }
+    }
+    return out;
   }
 
   get diagnostics(): Record<string, unknown> {
@@ -3218,7 +3478,7 @@ export class DungeonWorld {
     if (this.disposed) return; this.disposed = true; cancelAnimationFrame(this.frame); this.attackResolve?.(); this.scheduled.length = 0;
     this.boonAura.dispose(); this.weaponGlow.dispose();
     this.gearDrops.forEach(drop => drop.visual.dispose()); this.gearDrops.length = 0;
-    this.inputAbort.abort(); this.finishEngage(); this.floorLoot.dispose(); this.ward.dispose(); this.damageNumbers.dispose(); this.releaseCharge(true);
+    this.inputAbort.abort(); this.canvasObserver?.disconnect(); this.canvasObserver = undefined; this.finishEngage(); this.floorLoot.dispose(); this.ward.dispose(); this.damageNumbers.dispose(); this.releaseCharge(true);
     for (const built of this.chunks.values()) disposeChunk(built);
     this.closeDescent();
     this.chunks.clear(); this.outdoorKit?.dispose(); this.outdoorGround?.geometry.dispose();

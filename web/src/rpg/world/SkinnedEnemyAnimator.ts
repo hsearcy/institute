@@ -1,4 +1,4 @@
-import { Bone, BufferGeometry, Euler, Object3D, Quaternion, SkinnedMesh, Vector3 } from 'three';
+import { Bone, BufferGeometry, Euler, Matrix4, Object3D, Quaternion, SkinnedMesh, Vector3 } from 'three';
 import type { EnemyPoseState } from './EnemyAnimator';
 import { solveTwoBoneWorld } from './skeletalLegIK';
 
@@ -14,6 +14,7 @@ export class SkinnedEnemyAnimator {
   private readonly meshes: SkinnedMesh[] = [];
   private readonly surfaceSamples: { mesh: SkinnedMesh; index: number }[] = [];
   private readonly contacts = new Map<string, Vector3[]>();
+  private contactsReady = false;
   private readonly angles = new Euler();
   private readonly turn = new Quaternion();
   private readonly point = new Vector3();
@@ -43,48 +44,80 @@ export class SkinnedEnemyAnimator {
     });
     this.height = Math.max(.1, (this.joints.get('Head')?.point.y ?? 1) * 1.15);
     this.modelScale = this.joints.get('Pelvis')!.bone.parent!.getWorldScale(new Vector3()).y / root.getWorldScale(new Vector3()).y;
+  }
+
+  /** Lazily build extremal ground-contact samples only if procedural skinned updates run.
+   * Clip-driven enemies never call update(), saving ~500ms of startup CPU skinning. */
+  private ensureSurfaceSamples(): void {
+    if (this.contactsReady) return;
+    this.contactsReady = true;
+    // Restore rest pose before measuring bind-space bone contacts.
+    const savedPos = new Map<string, Vector3>(), savedRot = new Map<string, Quaternion>();
+    for (const [name, j] of this.joints) {
+      savedPos.set(name, j.bone.position.clone()); savedRot.set(name, j.bone.quaternion.clone());
+      j.bone.position.copy(j.position); j.bone.quaternion.copy(j.rotation);
+    }
+    this.updateMatrices();
+    for (const mesh of this.meshes) mesh.skeleton.update();
+    const toBone = new Matrix4();
     if (this.meshes.every(mesh => supportIndices.has(mesh.geometry))) {
       for (const mesh of this.meshes) for (const [name, indices] of supportIndices.get(mesh.geometry)!) {
         const bone = this.joints.get(name)!.bone;
+        toBone.copy(bone.matrixWorld).invert().multiply(mesh.matrixWorld);
         const points = indices.map(index => {
           this.surfaceSamples.push({ mesh, index });
-          return bone.worldToLocal(mesh.localToWorld(mesh.getVertexPosition(index, new Vector3())));
+          return mesh.getVertexPosition(index, new Vector3()).applyMatrix4(toBone);
         });
         this.contacts.set(name, [...(this.contacts.get(name) ?? []), ...points]);
       }
-      return;
-    }
-    for (const mesh of this.meshes) supportIndices.set(mesh.geometry, new Map());
-    // Cache extremal surface points around each support joint. Ground contact
-    // uses the mesh surface, not the ankle or wrist origin.
-    const samples = new Map<string, Vector3[]>();
-    const indices = new WeakMap<Vector3, { mesh: SkinnedMesh; index: number }>();
-    for (const mesh of this.meshes) {
-      const ids = mesh.geometry.attributes.skinIndex, weights = mesh.geometry.attributes.skinWeight;
-      for (let i = 0; i < ids.count; i++) {
-        let slot = 0; for (let j = 1; j < 4; j++) if (weights.getComponent(i,j) > weights.getComponent(i,slot)) slot = j;
-        const bone = mesh.skeleton.bones[ids.getComponent(i,slot)];
-        const point = bone.worldToLocal(mesh.localToWorld(mesh.getVertexPosition(i, new Vector3())));
-        indices.set(point, { mesh, index: i });
-        if (!samples.has(bone.name)) samples.set(bone.name, []);
-        samples.get(bone.name)!.push(point);
+    } else {
+      for (const mesh of this.meshes) supportIndices.set(mesh.geometry, new Map());
+      // Cache extremal surface points around each support joint. Ground contact
+      // uses the mesh surface, not the ankle or wrist origin.
+      const samples = new Map<string, Vector3[]>();
+      const indices = new WeakMap<Vector3, { mesh: SkinnedMesh; index: number }>();
+      const boneToLocal = new Map<Bone, Matrix4>();
+      for (const mesh of this.meshes) {
+        const ids = mesh.geometry.attributes.skinIndex, weights = mesh.geometry.attributes.skinWeight;
+        boneToLocal.clear();
+        for (const bone of mesh.skeleton.bones) {
+          boneToLocal.set(bone, new Matrix4().copy(bone.matrixWorld).invert().multiply(mesh.matrixWorld));
+        }
+        for (let i = 0; i < ids.count; i++) {
+          let slot = 0; for (let j = 1; j < 4; j++) if (weights.getComponent(i, j) > weights.getComponent(i, slot)) slot = j;
+          const bone = mesh.skeleton.bones[ids.getComponent(i, slot)];
+          const point = mesh.getVertexPosition(i, new Vector3()).applyMatrix4(boneToLocal.get(bone)!);
+          indices.set(point, { mesh, index: i });
+          let list = samples.get(bone.name);
+          if (!list) { list = []; samples.set(bone.name, list); }
+          list.push(point);
+        }
+      }
+      for (const [name, points] of samples) {
+        const extreme = new Set<Vector3>();
+        for (let i = 0; i < 48; i++) {
+          const y = 1 - 2 * i / 47, r = Math.sqrt(1 - y * y), theta = i * 2.399963;
+          const dx = r * Math.cos(theta), dy = y, dz = r * Math.sin(theta);
+          let best = points[0]!, bestDot = best.x * dx + best.y * dy + best.z * dz;
+          for (let k = 1; k < points.length; k++) {
+            const p = points[k]!, d = p.x * dx + p.y * dy + p.z * dz;
+            if (d > bestDot) { bestDot = d; best = p; }
+          }
+          extreme.add(best);
+        }
+        this.contacts.set(name, [...extreme]);
+        for (const point of extreme) {
+          const sample = indices.get(point)!; this.surfaceSamples.push(sample);
+          const cache = supportIndices.get(sample.mesh.geometry)!;
+          if (!cache.has(name)) cache.set(name, []);
+          cache.get(name)!.push(sample.index);
+        }
       }
     }
-    for (const [name, points] of samples) {
-      const extreme = new Set<Vector3>();
-      for (let i = 0; i < 48; i++) {
-        const y = 1 - 2 * i / 47, r = Math.sqrt(1 - y*y), theta = i * 2.399963;
-        const direction = new Vector3(r * Math.cos(theta), y, r * Math.sin(theta));
-        extreme.add(points.reduce((best, p) => p.dot(direction) > best.dot(direction) ? p : best));
-      }
-      this.contacts.set(name, [...extreme]);
-      for (const point of extreme) {
-        const sample = indices.get(point)!; this.surfaceSamples.push(sample);
-        const cache = supportIndices.get(sample.mesh.geometry)!;
-        if (!cache.has(name)) cache.set(name, []);
-        cache.get(name)!.push(sample.index);
-      }
+    for (const [name, j] of this.joints) {
+      j.bone.position.copy(savedPos.get(name)!); j.bone.quaternion.copy(savedRot.get(name)!);
     }
+    this.updateMatrices();
   }
 
   private updateMatrices(): void {
@@ -186,6 +219,7 @@ export class SkinnedEnemyAnimator {
   }
 
   update(seconds: number, state: EnemyPoseState): void {
+    this.ensureSurfaceSamples();
     for (const j of this.joints.values()) { j.bone.position.copy(j.position); j.bone.quaternion.copy(j.rotation); }
     const pelvis = this.joints.get('Pelvis'); if (!pelvis) return;
     if ((this.heavy || this.armored) && state.deathAge !== undefined) {

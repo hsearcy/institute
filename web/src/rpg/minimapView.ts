@@ -26,6 +26,10 @@ export class Minimap {
   private readonly lurk = new LurkTimer();
   private level?: object;
   private timer: ReturnType<typeof setInterval> | null = null;
+  private observer: ResizeObserver | null = null;
+  private ctx: CanvasRenderingContext2D | null = null;
+  private measuredWidth = 0;
+  private measuredHeight = 0;
   private width = 0;
   private height = 0;
 
@@ -39,6 +43,13 @@ export class Minimap {
     this.canvas = document.createElement('canvas');
     this.element.append(this.canvas);
     host.append(this.element);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.observer = new ResizeObserver(entries => {
+        const rect = entries[0]?.contentRect;
+        if (rect) { this.measuredWidth = Math.round(rect.width); this.measuredHeight = Math.round(rect.height); }
+      });
+      this.observer.observe(this.element);
+    }
     this.timer = setInterval(() => this.tick(), 1000 / FPS);
   }
 
@@ -56,14 +67,21 @@ export class Minimap {
   }
 
   private resize(): CanvasRenderingContext2D | null {
-    const box = this.element.getBoundingClientRect(), ratio = Math.min(2, window.devicePixelRatio || 1);
-    const width = Math.round(box.width), height = Math.round(box.height);
-    if (!width || !height) return null;
-    if (width !== this.width || height !== this.height || this.canvas.width !== Math.round(width * ratio)) {
-      this.width = width; this.height = height;
-      this.canvas.width = Math.round(width * ratio); this.canvas.height = Math.round(height * ratio);
+    let width = this.measuredWidth, height = this.measuredHeight;
+    if (!width || !height) {
+      const box = this.element.getBoundingClientRect();
+      width = this.measuredWidth = Math.round(box.width);
+      height = this.measuredHeight = Math.round(box.height);
     }
-    const context = this.canvas.getContext('2d');
+    if (!width || !height) return null;
+    const ratio = Math.min(2, window.devicePixelRatio || 1);
+    const targetW = Math.round(width * ratio), targetH = Math.round(height * ratio);
+    if (width !== this.width || height !== this.height || this.canvas.width !== targetW || this.canvas.height !== targetH) {
+      this.width = width; this.height = height;
+      this.canvas.width = targetW; this.canvas.height = targetH;
+      this.ctx = this.canvas.getContext('2d');
+    }
+    const context = this.ctx ?? (this.ctx = this.canvas.getContext('2d'));
     context?.setTransform(this.canvas.width / width, 0, 0, this.canvas.height / height, 0, 0);
     return context;
   }
@@ -169,7 +187,7 @@ export class Minimap {
 
   dispose(): void {
     if (this.timer) clearInterval(this.timer);
-    this.timer = null; this.element.remove();
+    this.timer = null; this.observer?.disconnect(); this.observer = null; this.element.remove();
   }
 }
 

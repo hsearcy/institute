@@ -10,25 +10,40 @@ export class HeroAssetLoadError extends Error {
   constructor(cause: unknown) { super('The new hero could not load. Please retry.', { cause }); this.name = 'HeroAssetLoadError'; }
 }
 
+const heroBoundsCache = new WeakMap<Object3D, { minY: number; sizeY: number; centerX: number; centerZ: number }>();
+
 export function createTripoHeroInstance(source: Object3D, height: number): Group {
+  let cached = heroBoundsCache.get(source);
+  if (!cached) {
+    source.updateMatrixWorld(true);
+    // Keep the body centred on its feet when the cape trails behind it.
+    // Use geometry bounding boxes (already populated from glTF accessor min/max)
+    // instead of Box3.expandByObject, which runs CPU SkinnedMesh.applyBoneTransform on every vertex.
+    const bounds = new Box3(), meshBox = new Box3();
+    source.traverse(node => {
+      if (node instanceof Mesh && !node.userData.starterSlot && node.userData.sourcePart !== 'cape') {
+        if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+        if (node.geometry.boundingBox) bounds.union(meshBox.copy(node.geometry.boundingBox).applyMatrix4(node.matrixWorld));
+      }
+    });
+    const size = bounds.getSize(new Vector3()), center = bounds.getCenter(new Vector3());
+    if (bounds.isEmpty() || !Number.isFinite(size.y) || size.y <= 0) throw new Error('The Tripo hero has invalid bounds.');
+    cached = { minY: bounds.min.y, sizeY: size.y, centerX: center.x, centerZ: center.z };
+    heroBoundsCache.set(source, cached);
+  }
   const model = cloneSkeleton(source);
   model.updateMatrixWorld(true);
-  // Keep the body centred on its feet when the cape trails behind it.
-  const bounds = new Box3();
-  model.traverse(node => {
-    if (node instanceof Mesh && !node.userData.starterSlot && node.userData.sourcePart !== 'cape') bounds.expandByObject(node);
-  });
-  const size = bounds.getSize(new Vector3()), center = bounds.getCenter(new Vector3());
-  if (bounds.isEmpty() || !Number.isFinite(size.y) || size.y <= 0) throw new Error('The Tripo hero has invalid bounds.');
   // Separate placement from the animated source root so root tracks cannot
   // undo grounding or the uniform game scale.
   const placement = new Group();
-  placement.position.set(-center.x, -bounds.min.y, -center.z);
+  placement.position.set(-cached.centerX, -cached.minY, -cached.centerZ);
   placement.add(model);
   const instance = new Group();
-  instance.name = 'TripoHero'; instance.scale.setScalar(height / size.y); instance.add(placement);
+  instance.name = 'TripoHero'; instance.scale.setScalar(height / cached.sizeY); instance.add(placement);
   model.traverse(node => {
     if (!(node instanceof Mesh)) return;
+    // The hero is always centred in view; avoid Three's slow CPU SkinnedMesh.computeBoundingSphere().
+    if (node instanceof SkinnedMesh) node.frustumCulled = false;
     node.material = Array.isArray(node.material) ? node.material.map(material => material.clone()) : node.material.clone();
     node.userData.tripoInstanceMaterial = true;
     for (const material of Array.isArray(node.material) ? node.material : [node.material]) {

@@ -6,7 +6,7 @@ import { masonryGeometry, projectStoneUV } from './masonry';
 import { crystalClusterGeometry } from './crystals';
 import { ruinGeometry } from './ruins';
 import { applyHeroCutoutTo } from './heroCutout';
-import { isBreakable, random, rectCenter, type Area, type Chunk, type Feature, type Level, type Side } from './levelGen';
+import { isBreakable, random, rectCenter, type Area, type Chunk, type Feature, type Level, type Rect, type Side } from './levelGen';
 import type { BreakableKit } from './breakables';
 import type { OutdoorHelpers, OutdoorKit } from './outdoorWorld';
 import { placeDoor, placeShrine, type ChunkDoor, type ChunkShrine } from './lockVisuals';
@@ -18,7 +18,17 @@ export type ChunkGlow = { position: THREE.Vector3; warm: boolean };
 export type ChunkChest = { readonly feature: Feature; readonly hinge?: THREE.Object3D; readonly glow: THREE.Sprite };
 /** A barrel, urn or crate still whole; it is removed from the chunk when broken. */
 export type ChunkBreakable = { readonly feature: Feature; readonly object: THREE.Group };
-export type BuiltChunk = { readonly key: string; readonly group: THREE.Group; readonly torches: ChunkTorch[]; readonly glows: ChunkGlow[]; readonly runes: THREE.Object3D[]; readonly chests: ChunkChest[]; readonly doors: ChunkDoor[]; readonly shrines: ChunkShrine[]; readonly breakables?: ChunkBreakable[] };
+export type BuiltChunk = { readonly key: string; readonly bounds: Rect; readonly group: THREE.Group; readonly torches: ChunkTorch[]; readonly glows: ChunkGlow[]; readonly runes: THREE.Object3D[]; readonly chests: ChunkChest[]; readonly doors: ChunkDoor[]; readonly shrines: ChunkShrine[]; readonly breakables?: ChunkBreakable[] };
+const TORCH_FLAME_GEO = new THREE.PlaneGeometry(.74, 1.23).translate(0, .615, 0);
+const torchHaloMaterials = new WeakMap<THREE.Texture, THREE.SpriteMaterial>();
+function sharedTorchHaloMaterial(glowMap: THREE.Texture): THREE.SpriteMaterial {
+  let mat = torchHaloMaterials.get(glowMap);
+  if (!mat) {
+    mat = new THREE.SpriteMaterial({ color: 0xff942b, map: glowMap, transparent: true, opacity: .35, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    torchHaloMaterials.set(glowMap, mat);
+  }
+  return mat;
+}
 /** Lid angle of an open chest, about its back hinge. */
 export const CHEST_OPEN_ANGLE = -1.95;
 
@@ -135,18 +145,38 @@ function buildVaultChunk(context: ChunkContext, chunk: Chunk): BuiltChunk {
     if (!chipped && (material === materials.wall || material === materials.trim)) projectStoneUV(geometry, rng() * 3, rng() * 3);
     add(geometry, material, x, y, z, turn);
   };
+  const staticPropBatches = new Map<string, { geometry: THREE.BufferGeometry; material: THREE.Material | THREE.Material[]; castShadow: boolean; receiveShadow: boolean; matrices: THREE.Matrix4[] }>();
   const prop = (name: string, height: number, x: number, z: number, turn = 0) => {
     const object = context.model(name, height); if (!object) return undefined;
-    object.position.x = x; object.position.z = z; object.rotation.y = turn; object.userData.shared = true;
-    group.add(object); return object;
+    object.position.x = x; object.position.z = z; object.rotation.y = turn;
+    object.updateMatrixWorld(true);
+    let canBatch = true;
+    object.traverse(node => { if (node instanceof THREE.SkinnedMesh) canBatch = false; });
+    if (!canBatch) {
+      object.userData.shared = true;
+      group.add(object); return object;
+    }
+    object.traverse(node => {
+      if (!(node instanceof THREE.Mesh)) return;
+      const mat = node.material;
+      const matKey = Array.isArray(mat) ? mat.map(m => m.uuid).join(',') : mat.uuid;
+      const key = `${node.geometry.uuid}|${matKey}|${node.castShadow ? 1 : 0}|${node.receiveShadow ? 1 : 0}`;
+      let batch = staticPropBatches.get(key);
+      if (!batch) {
+        batch = { geometry: node.geometry, material: mat, castShadow: node.castShadow, receiveShadow: node.receiveShadow, matrices: [] };
+        staticPropBatches.set(key, batch);
+      }
+      batch.matrices.push(node.matrixWorld.clone());
+    });
+    return object;
   };
   const torch = (x: number, y: number, z: number) => {
     add(new THREE.CylinderGeometry(.24, .09, .34, 8), materials.gold, x, y, z);
     add(new THREE.CylinderGeometry(.28, .27, .075, 8), materials.gold, x, y + .16, z);
     add(new THREE.CylinderGeometry(.09, .15, .14, 8), materials.gold, x, y - .2, z);
-    const flame = new THREE.Mesh(new THREE.PlaneGeometry(.74, 1.23).translate(0, .615, 0), context.flame); flame.position.set(x, y + .1, z); flame.rotation.y = .7; group.add(flame);
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0xff942b, map: context.glowMap, transparent: true, opacity: .35, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-    halo.position.set(x, y + .42, z); halo.scale.set(2.6, 3.2, 1); halo.userData.ownedMaterial = true; group.add(halo);
+    const flame = new THREE.Mesh(TORCH_FLAME_GEO, context.flame); flame.position.set(x, y + .1, z); flame.rotation.y = .7; flame.userData.shared = true; group.add(flame);
+    const halo = new THREE.Sprite(sharedTorchHaloMaterial(context.glowMap));
+    halo.position.set(x, y + .42, z); halo.scale.set(2.6, 3.2, 1); halo.matrixAutoUpdate = false; halo.updateMatrix(); halo.userData.shared = true; group.add(halo);
     const position = new THREE.Vector3(x, y + .4, z);
     torches.push({ flame, position, phase: x + z }); glows.push({ position, warm: true });
   };
@@ -298,6 +328,25 @@ function buildVaultChunk(context: ChunkContext, chunk: Chunk): BuiltChunk {
     }
   }
 
+  for (const batch of staticPropBatches.values()) {
+    if (batch.matrices.length === 1) {
+      const mesh = new THREE.Mesh(batch.geometry, batch.material);
+      mesh.castShadow = batch.castShadow; mesh.receiveShadow = batch.receiveShadow;
+      mesh.applyMatrix4(batch.matrices[0]!);
+      mesh.matrixAutoUpdate = false; mesh.updateMatrix();
+      mesh.userData.shared = true;
+      group.add(mesh);
+    } else {
+      const instanced = new THREE.InstancedMesh(batch.geometry, batch.material, batch.matrices.length);
+      instanced.castShadow = batch.castShadow; instanced.receiveShadow = batch.receiveShadow;
+      for (let i = 0; i < batch.matrices.length; i++) instanced.setMatrixAt(i, batch.matrices[i]!);
+      instanced.instanceMatrix.needsUpdate = true;
+      instanced.computeBoundingSphere();
+      instanced.matrixAutoUpdate = false; instanced.updateMatrix();
+      instanced.userData.instancedProp = true;
+      group.add(instanced);
+    }
+  }
   for (const [material, geometries] of batches) {
     const merged = mergeGeometries(geometries, false); geometries.forEach(geometry => geometry.dispose());
     if (!merged) continue;
@@ -307,7 +356,7 @@ function buildVaultChunk(context: ChunkContext, chunk: Chunk): BuiltChunk {
   }
   if (chunk.corridor) for (const door of level.doors) if (door.corridor === chunk.corridor.id) doors.push(placeDoor(group, materials, context.glowMap, door));
   applyHeroCutoutTo(group, [materials.floor, materials.dark]);
-  return { key: chunk.key, group, torches, glows, runes, chests, doors, shrines };
+  return { key: chunk.key, bounds: chunk.bounds, group, torches, glows, runes, chests, doors, shrines };
 }
 
 function buildOutdoorChunk(context: ChunkContext, kit: OutdoorKit, chunk: Chunk): BuiltChunk {
@@ -358,7 +407,7 @@ function buildOutdoorChunk(context: ChunkContext, kit: OutdoorKit, chunk: Chunk)
   const shrines = (chunk.area?.features ?? []).filter(feature => feature.kind === 'shrine').map(feature => placeShrine(group, lockMaterials, context.glowMap, feature));
   const doors = chunk.corridor ? level.doors.filter(door => door.corridor === chunk.corridor!.id).map(door => placeDoor(group, lockMaterials, context.glowMap, door)) : [];
   applyHeroCutoutTo(group, [kit.materials.ground, kit.materials.path, kit.materials.water, kit.materials.foam, kit.materials.grass]);
-  return { key: chunk.key, group, torches: [], glows: [], runes: [], chests, doors, shrines };
+  return { key: chunk.key, bounds: chunk.bounds, group, torches: [], glows: [], runes: [], chests, doors, shrines };
 }
 
 function outdoorFeature(helpers: OutdoorHelpers, feature: Feature, area: Area): void {
@@ -392,6 +441,7 @@ function outdoorFeature(helpers: OutdoorHelpers, feature: Feature, area: Area): 
 export function disposeChunk(built: BuiltChunk): void {
   built.group.removeFromParent();
   const release = (object: THREE.Object3D) => {
+    if (object.userData.instancedProp && object instanceof THREE.InstancedMesh) { object.dispose(); return; }
     if (object.userData.shared) return;
     if (object instanceof THREE.Mesh || object instanceof THREE.Sprite) {
       object.geometry.dispose();

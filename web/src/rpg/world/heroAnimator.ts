@@ -88,14 +88,14 @@ export class HeroAnimator {
     this.fullBody = new Set(roles.fullBody); this.upperBody = new Set(roles.upperBody); this.held = new Set(roles.held);
     const byName = new Map(clips.map(clip => [clip.name.toLowerCase(), clip]));
     for (const [name, clip] of byName) {
-      const full = mixer.clipAction(clip); full.setEffectiveWeight(0).play(); this.full.set(name, full);
+      const full = mixer.clipAction(clip); full.setEffectiveWeight(0).play(); full.enabled = false; this.full.set(name, full);
       if ((LOCOMOTION as readonly string[]).includes(name)) {
         for (const [map, upper] of [[this.lower, false], [this.upper, true]] as const) {
-          const action = mixer.clipAction(subclip(clip, upper, roles.upperBone)); action.setEffectiveWeight(0).play(); map.set(name, action);
+          const action = mixer.clipAction(subclip(clip, upper, roles.upperBone)); action.setEffectiveWeight(0).play(); action.enabled = false; map.set(name, action);
         }
       }
       if (this.upperBody.has(name)) {
-        const action = mixer.clipAction(subclip(clip, true, roles.upperBone)); action.setEffectiveWeight(0).play(); this.shotUpper.set(name, action);
+        const action = mixer.clipAction(subclip(clip, true, roles.upperBone)); action.setEffectiveWeight(0).play(); action.enabled = false; this.shotUpper.set(name, action);
       }
     }
     // Locomotion and the idle variant keep their own time; one-shots are re-timed on play.
@@ -131,9 +131,9 @@ export class HeroAnimator {
     if (!this.full.has(name)) return false;
     const upper = this.upperBody.has(name) && this.speed > .2 && this.shotUpper.has(name);
     const action = upper ? this.shotUpper.get(name)! : this.full.get(name)!;
-    this.outgoing?.action.setEffectiveWeight(0);
+    if (this.outgoing) { this.outgoing.action.setEffectiveWeight(0); this.outgoing.action.enabled = false; }
     this.outgoing = this.shot && this.shot.action !== action ? { ...this.shot, weight: this.shot.action.weight } : undefined;
-    action.reset().setEffectiveTimeScale(1).setEffectiveWeight(0); action.clampWhenFinished = true;
+    action.reset().setEffectiveTimeScale(1).setEffectiveWeight(0); action.enabled = true; action.clampWhenFinished = true;
     action.setLoop(LoopOnce, 1); action.play();
     this.shot = { name, action, upper, age: 0, hold: !!options.hold || this.held.has(name) };
     this.endVariant();
@@ -170,7 +170,7 @@ export class HeroAnimator {
       const fadeOut = shot.hold ? 1 : Math.min(1, Math.max(0, (duration - shot.age) / FADE_OUT));
       const blend = Math.min(1, (shot.interruptedAt ?? shot.age) / FADE_IN) * fadeOut;
       shotWeight = blend * blend * (3 - 2 * blend);
-      if (!shot.hold && shot.age >= duration) { shot.action.setEffectiveWeight(0); this.shot = undefined; shotWeight = 0; }
+      if (!shot.hold && shot.age >= duration) { shot.action.setEffectiveWeight(0); shot.action.enabled = false; this.shot = undefined; shotWeight = 0; }
     }
     this.blendSpeed += (speed - this.blendSpeed) * (1 - Math.exp(-delta * (speed > this.blendSpeed ? 22 : 15)));
     const weights = locomotionWeights(this.blendSpeed, this.walkSpeed, this.runSpeed);
@@ -189,26 +189,45 @@ export class HeroAnimator {
     const previous = this.outgoing;
     const carry = previous && shot ? previous.weight * Math.max(0, 1 - shot.age / FADE_IN) : 0;
     if (previous) {
-      previous.action.setEffectiveWeight(Math.min(carry, 1 - shotWeight));
+      const w = Math.min(carry, 1 - shotWeight);
+      previous.action.setEffectiveWeight(w);
+      previous.action.enabled = w > 0;
       if (!carry) this.outgoing = undefined;
     }
     const arms = 1 - shotWeight - (previous?.action.weight ?? 0);
     const legs = 1 - (shot?.upper ? 0 : shotWeight) - (previous?.upper ? 0 : previous?.action.weight ?? 0);
-    for (const name of LOCOMOTION) {
+    for (let i = 0; i < LOCOMOTION.length; i++) {
+      const name = LOCOMOTION[i]!;
       const weight = weights[name] * (name === 'idle' ? 1 - variantWeight : 1);
-      for (const [map, scale] of [[this.lower, legs], [this.upper, arms]] as const) {
-        const action = map.get(name); if (!action) continue;
-        action.setEffectiveWeight(weight * scale);
+      const lowerAction = this.lower.get(name);
+      if (lowerAction) {
+        const w = weight * legs;
+        lowerAction.setEffectiveWeight(w);
+        lowerAction.enabled = w > 0;
         if (name !== 'idle') {
-          const cycle = this.gait[name];
-          const time = this.cycles / (cycle?.cycles ?? 1) + (cycle?.contact ?? 0);
-          action.time = (time % 1) * action.getClip().duration;
-        }
-        else action.time = (action.time + delta) % action.getClip().duration;
+          if (w > 0) {
+            const cycle = this.gait[name];
+            const time = this.cycles / (cycle?.cycles ?? 1) + (cycle?.contact ?? 0);
+            lowerAction.time = (time % 1) * lowerAction.getClip().duration;
+          }
+        } else lowerAction.time = (lowerAction.time + delta) % lowerAction.getClip().duration;
+      }
+      const upperAction = this.upper.get(name);
+      if (upperAction) {
+        const w = weight * arms;
+        upperAction.setEffectiveWeight(w);
+        upperAction.enabled = w > 0;
+        if (name !== 'idle') {
+          if (w > 0) {
+            const cycle = this.gait[name];
+            const time = this.cycles / (cycle?.cycles ?? 1) + (cycle?.contact ?? 0);
+            upperAction.time = (time % 1) * upperAction.getClip().duration;
+          }
+        } else upperAction.time = (upperAction.time + delta) % upperAction.getClip().duration;
       }
     }
-    if (this.variant) this.variant.setEffectiveWeight(variantWeight * arms);
-    if (shot && this.shot) shot.action.setEffectiveWeight(shotWeight);
+    if (this.variant) { const w = variantWeight * arms; this.variant.setEffectiveWeight(w); this.variant.enabled = w > 0; }
+    if (shot && this.shot) { shot.action.setEffectiveWeight(shotWeight); shot.action.enabled = shotWeight > 0 || shot.age === 0; }
     // Three can skip writing an unchanged track. Remove last frame's offsets first.
     for (const { joint, base } of this.pose.values()) joint.quaternion.copy(base);
     this.mixer.update(delta);
@@ -259,12 +278,12 @@ export class HeroAnimator {
     }
     const look = this.full.get('idle-look');
     if (look && this.idleTime > IDLE_VARIANT_AFTER) {
-      look.reset().setEffectiveTimeScale(1).setEffectiveWeight(0).setLoop(LoopOnce, 1); look.clampWhenFinished = true; look.play();
+      look.reset().setEffectiveTimeScale(1).setEffectiveWeight(0).setLoop(LoopOnce, 1); look.enabled = true; look.clampWhenFinished = true; look.play();
       this.variant = look; this.idleTime = 0;
     }
   }
 
-  private endVariant(): void { this.variant?.setEffectiveWeight(0); this.variant = undefined; }
+  private endVariant(): void { if (this.variant) { this.variant.setEffectiveWeight(0); this.variant.enabled = false; this.variant = undefined; } }
 
   dispose(root: Object3D): void { this.mixer.stopAllAction(); this.mixer.uncacheRoot(root); }
 }

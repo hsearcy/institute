@@ -142,6 +142,8 @@ export class RpgGame {
   private storageReady = false;
   private speechDepth = 0;
   private healthFrame: number | null = null;
+  private healthBars: { id: string; el: HTMLElement; fill: HTMLElement; name: HTMLElement; hidden: boolean; x: number; y: number; elite: boolean; label: string; hp: number; maxHp: number }[] = [];
+  private bossBar?: { meter: HTMLElement; fill: HTMLElement; hp: number; maxHp: number };
   private campState: RpgCampState | null = null;
   private legacyState: State | null = null;
   private selectedTier = 1;
@@ -209,6 +211,12 @@ export class RpgGame {
     const health = document.createElement('div'); health.id = 'rpg-health-bars';
     health.innerHTML = Array.from({ length: 10 }, (_, i) => `<div class="rpg-enemy-health" data-enemy-health="enemy-${i}" role="img" hidden><i></i><b></b></div>`).join('');
     this.root.append(health);
+    this.healthBars = Array.from(health.querySelectorAll<HTMLElement>('[data-enemy-health]'), el => ({
+      id: el.dataset.enemyHealth!, el, fill: el.firstElementChild as HTMLElement, name: el.querySelector('b')!,
+      hidden: true, x: NaN, y: NaN, elite: false, label: '', hp: -1, maxHp: -1,
+    }));
+    const bossMeter = this.el('rpg-boss').querySelector<HTMLElement>('[role="progressbar"]');
+    if (bossMeter) this.bossBar = { meter: bossMeter, fill: bossMeter.firstElementChild as HTMLElement, hp: -1, maxHp: -1 };
     document.querySelector('#app')!.append(this.root);
     this.updateEnemyHealth();
     const controls = this.root.querySelector<HTMLElement>('.rpg-controls')!;
@@ -265,14 +273,17 @@ export class RpgGame {
 
   private el<T extends HTMLElement = HTMLElement>(id: string): T { return this.root.querySelector<T>(`#${id}`)!; }
   async start(): Promise<void> {
-    this.world.start();
     let modelsReady: Promise<void> | undefined;
     this.showDialog('loading', '<div class="rpg-seal">◆</div><p class="rpg-eyebrow">THE SUNKEN VAULT</p><h2 id="rpg-dialog-title">Opening the gates</h2><p>Finding your adventure…</p>');
     await this.runSafely(async () => {
+      const statePromise = getRpgState();
+      const campPromise = getRpgCamp().catch(() => null);
+      const legacyPromise = fetchState();
       await (modelsReady ??= this.world.load().catch(error => { modelsReady = undefined; throw error; }));
-      this.state = await getRpgState();
+      this.world.start();
+      const [rpgState, camp, legacy] = await Promise.all([statePromise, campPromise, legacyPromise]);
+      this.state = rpgState;
       this.selectedTier = this.state.expedition?.tier ?? this.state.dungeonTier ?? 1;
-      const [camp, legacy] = await Promise.all([getRpgCamp().catch(() => null), fetchState()]);
       this.campState = camp; this.legacyState = legacy;
       this.restoreSession(); this.renderState(); this.busy = false; this.showCamp();
       try { if (!localStorage.getItem(this.tutorialKey)) this.launchTutorial(); } catch { /* Replay remains available when local storage is blocked. */ }
@@ -838,22 +849,35 @@ export class RpgGame {
   private updateEnemyHealth = (): void => {
     if (this.disposed) return;
     const boss = this.world.bossHealth;
-    if (boss) {
-      const meter = this.el('rpg-boss').querySelector<HTMLElement>('[role="progressbar"]')!;
-      meter.setAttribute('aria-valuenow', String(boss.hp));
-      meter.setAttribute('aria-valuemax', String(boss.maxHp));
-      meter.setAttribute('aria-valuetext', `${boss.hp} of ${boss.maxHp} health`);
-      (meter.firstElementChild as HTMLElement).style.width = `${100 * boss.hp / boss.maxHp}%`;
+    if (boss && this.bossBar && (this.bossBar.hp !== boss.hp || this.bossBar.maxHp !== boss.maxHp)) {
+      this.bossBar.hp = boss.hp; this.bossBar.maxHp = boss.maxHp;
+      this.bossBar.meter.setAttribute('aria-valuenow', String(boss.hp));
+      this.bossBar.meter.setAttribute('aria-valuemax', String(boss.maxHp));
+      this.bossBar.meter.setAttribute('aria-valuetext', `${boss.hp} of ${boss.maxHp} health`);
+      this.bossBar.fill.style.width = `${100 * boss.hp / boss.maxHp}%`;
     }
-    const visible = new Map((this.panel || !this.playing ? [] : this.world.enemyHealthScreenPositions).map(enemy => [enemy.id, enemy]));
-    for (const bar of this.root.querySelectorAll<HTMLElement>('[data-enemy-health]')) {
-      const enemy = visible.get(bar.dataset.enemyHealth!); bar.hidden = !enemy;
-      if (!enemy) continue;
-      bar.style.left = `${enemy.x}px`; bar.style.top = `${enemy.y}px`;
-      bar.classList.toggle('elite', !!enemy.elite);
-      const name = bar.querySelector('b')!; if (name.textContent !== (enemy.elite ?? '')) name.textContent = enemy.elite ?? '';
-      bar.setAttribute('aria-label', `${enemy.elite ?? 'Enemy'} health ${enemy.hp} of ${enemy.maxHp}`);
-      bar.firstElementChild!.setAttribute('style', `width:${100 * enemy.hp / enemy.maxHp}%`);
+    const entries = this.panel || !this.playing ? null : this.world.enemyHealthScreenPositions;
+    const visible = entries && entries.length ? new Map(entries.map(enemy => [enemy.id, enemy])) : null;
+    for (let i = 0; i < this.healthBars.length; i++) {
+      const bar = this.healthBars[i]!;
+      const enemy = visible?.get(bar.id);
+      if (!enemy) {
+        if (!bar.hidden) { bar.hidden = true; bar.el.hidden = true; }
+        continue;
+      }
+      if (bar.hidden) { bar.hidden = false; bar.el.hidden = false; }
+      const x = Math.round(enemy.x * 2) * .5, y = Math.round(enemy.y * 2) * .5;
+      if (bar.x !== x) { bar.x = x; bar.el.style.left = `${x}px`; }
+      if (bar.y !== y) { bar.y = y; bar.el.style.top = `${y}px`; }
+      const isElite = !!enemy.elite;
+      if (bar.elite !== isElite) { bar.elite = isElite; bar.el.classList.toggle('elite', isElite); }
+      const label = enemy.elite ?? '';
+      if (bar.label !== label) { bar.label = label; bar.name.textContent = label; }
+      if (bar.hp !== enemy.hp || bar.maxHp !== enemy.maxHp) {
+        bar.hp = enemy.hp; bar.maxHp = enemy.maxHp;
+        bar.el.setAttribute('aria-label', `${enemy.elite ?? 'Enemy'} health ${enemy.hp} of ${enemy.maxHp}`);
+        bar.fill.style.width = `${100 * enemy.hp / enemy.maxHp}%`;
+      }
     }
     this.healthFrame = requestAnimationFrame(this.updateEnemyHealth);
   };

@@ -129,11 +129,13 @@ export class BreakableKit {
     const group = new THREE.Group(); group.name = `breakable-${kind}`;
     for (const piece of this.model(kind, variant)) {
       const mesh = new THREE.Mesh(piece.geometry, piece.material); mesh.castShadow = mesh.receiveShadow = true;
+      mesh.matrixAutoUpdate = false; mesh.updateMatrix();
       group.add(mesh);
     }
     group.position.set(feature.x, 0, feature.z); group.rotation.y = feature.turn; group.scale.setScalar(feature.scale * PROP_SCALE);
     // A crate may lean a little, an urn may stand slightly askew.
     if (kind !== 'barrel') group.rotation.z = (variant - 1) * .025;
+    group.matrixAutoUpdate = false; group.updateMatrix();
     group.userData.shared = true;
     return group;
   }

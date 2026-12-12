@@ -18,6 +18,44 @@ function spectralRigidFold(point: Vector3, anchor: Vector3): Vector3 {
   return point.sub(anchor).applyQuaternion(rotation).add(spectralFoldPoint(anchor.clone()));
 }
 const spectralMotionCache = new WeakMap<BufferGeometry, BufferGeometry>();
+type SpectralSupport = {
+  /** Deduplicated interleaved [bx, by, bz, m0x, m0y, m0z, m1x, m1y, m1z, m2x, m2y, m2z] per vertex. */
+  data: Float32Array;
+  count: number;
+  minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number;
+  /** Max absolute morph displacement per layer for exact garment-level lower-bound skipping. */
+  m0Max: number; m1Max: number; m2Max: number;
+};
+const spectralSupportCache = new WeakMap<BufferGeometry, SpectralSupport>();
+function buildSpectralSupport(geometry: BufferGeometry): SpectralSupport {
+  const cached = spectralSupportCache.get(geometry); if (cached) return cached;
+  const pos = geometry.getAttribute('position');
+  const m0 = geometry.morphAttributes.position?.[0], m1 = geometry.morphAttributes.position?.[1], m2 = geometry.morphAttributes.position?.[2];
+  const seen = new Set<string>();
+  const packed: number[] = [];
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  let m0Max = 0, m1Max = 0, m2Max = 0;
+  for (let i = 0; i < pos.count; i++) {
+    const bx = pos.getX(i), by = pos.getY(i), bz = pos.getZ(i);
+    // Morph deltas in spectralMotionGeometry are pure functions of rest (bx, by, bz), so identical positions deduplicate exactly.
+    const key = `${bx},${by},${bz}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (bx < minX) minX = bx; if (bx > maxX) maxX = bx;
+    if (by < minY) minY = by; if (by > maxY) maxY = by;
+    if (bz < minZ) minZ = bz; if (bz > maxZ) maxZ = bz;
+    const d0x = m0 ? m0.getX(i) : 0, d0y = m0 ? m0.getY(i) : 0, d0z = m0 ? m0.getZ(i) : 0;
+    const d1x = m1 ? m1.getX(i) : 0, d1y = m1 ? m1.getY(i) : 0, d1z = m1 ? m1.getZ(i) : 0;
+    const d2x = m2 ? m2.getX(i) : 0, d2y = m2 ? m2.getY(i) : 0, d2z = m2 ? m2.getZ(i) : 0;
+    const a0 = Math.abs(d0x) + Math.abs(d0y) + Math.abs(d0z); if (a0 > m0Max) m0Max = a0;
+    const a1 = Math.abs(d1x) + Math.abs(d1y) + Math.abs(d1z); if (a1 > m1Max) m1Max = a1;
+    const a2 = Math.abs(d2x) + Math.abs(d2y) + Math.abs(d2z); if (a2 > m2Max) m2Max = a2;
+    packed.push(bx, by, bz, d0x, d0y, d0z, d1x, d1y, d1z, d2x, d2y, d2z);
+  }
+  const support: SpectralSupport = { data: new Float32Array(packed), count: packed.length / 12, minX, maxX, minY, maxY, minZ, maxZ, m0Max, m1Max, m2Max };
+  spectralSupportCache.set(geometry, support);
+  return support;
+}
 /** All seven cuts use the same source-coordinate field, so their seams agree. */
 function spectralMotionGeometry(source: BufferGeometry): BufferGeometry {
   const cached = spectralMotionCache.get(source); if (cached) return cached;
@@ -113,7 +151,9 @@ export class EnemyAnimator {
   private supportHeight = 0;
   private readonly supportPoint = new Vector3();
   private readonly garments: Mesh[] = [];
+  private readonly garmentSupports: SpectralSupport[] = [];
   private readonly spectralParentInverse = new Matrix4();
+  private readonly spectralToParent = new Matrix4();
   private readonly legSupports = new Map<string, { foot: Vector3; center: Vector3; sole: readonly Vector3[]; limb: readonly { node: Object3D; point: Vector3 }[] }>();
   private readonly authoredGuard?: AuthoredEnemyGuard;
   private readonly authoredGuardSupport?: AuthoredGuardSupport;
@@ -135,7 +175,11 @@ export class EnemyAnimator {
     });
     if (this.spectral) {
       visual.traverse(object => { if (object instanceof Mesh) this.garments.push(object); });
-      for (const garment of this.garments) { garment.geometry = spectralMotionGeometry(garment.geometry); garment.updateMorphTargets(); }
+      for (const garment of this.garments) {
+        garment.geometry = spectralMotionGeometry(garment.geometry);
+        garment.updateMorphTargets();
+        this.garmentSupports.push(buildSpectralSupport(garment.geometry));
+      }
     }
     this.articulated = this.joints.has('ArmUpperR') && (this.joints.has('LegUpperL') || (this.spectral && this.joints.has('Body')));
     this.supportParent = this.joints.get('LegUpperL')?.object.parent ?? undefined;
@@ -413,12 +457,15 @@ export class EnemyAnimator {
     // Phase-lagged fabric movement remains continuous through every source cut.
     const flutter = dying ? Math.sin(release * Math.PI * 2) * (1 - release) * 2 : .8 + .8 * Math.sin(t * .72 - 1.15);
     const clothCatch = clamp(state.catchStep ?? state.brace ?? 0);
+    const w0 = (.5 + .5 * breath) * calm + .6 * brace;
+    const w1 = flutter * (dying ? 1 : calm) + (dying ? 1.7 * brace : 2.8 * clothCatch * side);
+    const w2 = dying ? release : .11 * brace;
     for (const garment of this.garments) {
-      garment.morphTargetInfluences![0] = (.5 + .5 * breath) * calm + .6 * brace;
+      garment.morphTargetInfluences![0] = w0;
       // Catch-step peaks after the chest brace and decays later. This lets the
       // lower cloth pass the recovering torso instead of stopping with it.
-      garment.morphTargetInfluences![1] = flutter * (dying ? 1 : calm) + (dying ? 1.7 * brace : 2.8 * clothCatch * side);
-      garment.morphTargetInfluences![2] = dying ? release : .11 * brace;
+      garment.morphTargetInfluences![1] = w1;
+      garment.morphTargetInfluences![2] = w2;
     }
     // Rotating about the chest must not put the trailing hem or staff below
     // the floor. Move the common parent only; joins stay exact.
@@ -426,12 +473,26 @@ export class EnemyAnimator {
     const parent = body.object.parent;
     if (parent) this.spectralParentInverse.copy(parent.matrixWorld).invert();
     let minimum = Infinity;
-    for (const garment of this.garments) {
-      const count = garment.geometry.getAttribute('position').count;
-      for (let i = 0; i < count; i++) {
-        garment.getVertexPosition(i, this.supportPoint).applyMatrix4(garment.matrixWorld);
-        if (parent) this.supportPoint.applyMatrix4(this.spectralParentInverse);
-        minimum = Math.min(minimum, this.supportPoint.y);
+    const aw0 = Math.abs(w0), aw1 = Math.abs(w1), aw2 = Math.abs(w2);
+    for (let g = 0; g < this.garments.length; g++) {
+      const garment = this.garments[g]!, support = this.garmentSupports[g]!;
+      const mat = parent ? this.spectralToParent.multiplyMatrices(this.spectralParentInverse, garment.matrixWorld) : garment.matrixWorld;
+      const e = mat.elements;
+      const m1 = e[1]!, m5 = e[5]!, m9 = e[9]!, m13 = e[13]!;
+      // Exact lower bound for this garment: skip upper pieces that cannot beat current minimum.
+      const maxRow = Math.max(Math.abs(m1), Math.abs(m5), Math.abs(m9));
+      const boxMinY = (m1 >= 0 ? m1 * support.minX : m1 * support.maxX)
+        + (m5 >= 0 ? m5 * support.minY : m5 * support.maxY)
+        + (m9 >= 0 ? m9 * support.minZ : m9 * support.maxZ)
+        + m13 - maxRow * (aw0 * support.m0Max + aw1 * support.m1Max + aw2 * support.m2Max);
+      if (boxMinY >= minimum) continue;
+      const data = support.data;
+      for (let off = 0, len = data.length; off < len; off += 12) {
+        const px = data[off]! + w0 * data[off + 3]! + w1 * data[off + 6]! + w2 * data[off + 9]!;
+        const py = data[off + 1]! + w0 * data[off + 4]! + w1 * data[off + 7]! + w2 * data[off + 10]!;
+        const pz = data[off + 2]! + w0 * data[off + 5]! + w1 * data[off + 8]! + w2 * data[off + 11]!;
+        const y = m1 * px + m5 * py + m9 * pz + m13;
+        if (y < minimum) minimum = y;
       }
     }
     if (minimum < .06) body.object.position.y += .06 - minimum;

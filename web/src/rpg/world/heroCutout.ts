@@ -26,7 +26,12 @@ export function applyHeroCutout(material: THREE.Material): void {
     Object.assign(shader.uniforms, heroCutoutUniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vCutWorld;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvCutWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <project_vertex>', `#include <project_vertex>
+      #ifdef USE_INSTANCING
+        vCutWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+      #else
+        vCutWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
+      #endif`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vCutWorld;\nuniform vec3 uCutCenter;\nuniform vec3 uCutView;\nuniform float uCutRadius;')
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>

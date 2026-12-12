@@ -184,21 +184,42 @@ export function floorRelief(image: TexImageSource): { bump: THREE.CanvasTexture;
   const pixels = context.getImageData(0, 0, 1024, 1024);
   const rough = document.createElement('canvas'); rough.width = rough.height = 1024;
   const roughContext = rough.getContext('2d')!, roughPixels = roughContext.createImageData(1024, 1024);
-  for (let offset = 0; offset < pixels.data.length; offset += 4) {
-    const value = pixels.data[offset] * .25 + pixels.data[offset + 1] * .6 + pixels.data[offset + 2] * .15;
-    const height = Math.min(255, Math.max(0, (value - 22) * 3));
-    pixels.data[offset] = pixels.data[offset + 1] = pixels.data[offset + 2] = height;
-    // Periodic broad patches remain seamless at the tile edges. Restrict damp
-    // highlights to raised stone tops; dark joints stay rough and absorb light.
-    const x = (offset / 4) % 1024 / 1024 * Math.PI * 2;
-    const y = Math.floor(offset / 4 / 1024) / 1024 * Math.PI * 2;
-    const patch = (Math.sin(x * 3 + Math.cos(y * 2)) + Math.cos(y * 2 + Math.sin(x)) + .5 * Math.sin(x * 5 - y * 3)) / 2.5;
-    const coverage = Math.max(0, Math.min(1, (patch - .03) / .6));
-    const top = Math.max(0, Math.min(1, (height - 70) / 100));
-    const damp = coverage * coverage * (3 - 2 * coverage) * top;
-    const finish = (224 - height * .18) * (1 - damp) + 80 * damp;
-    roughPixels.data[offset] = roughPixels.data[offset + 1] = roughPixels.data[offset + 2] = finish;
-    roughPixels.data[offset + 3] = 255;
+  // Precompute 1D trig tables along x to avoid millions of per-pixel Math.sin/cos calls.
+  const size = 1024, step = (Math.PI * 2) / size;
+  const sinX = new Float32Array(size), cosSinX = new Float32Array(size), sinSinX = new Float32Array(size);
+  const sin3X = new Float32Array(size), cos3X = new Float32Array(size);
+  const sin5X = new Float32Array(size), cos5X = new Float32Array(size);
+  for (let ix = 0; ix < size; ix++) {
+    const x = ix * step, sx = Math.sin(x);
+    sinX[ix] = sx; cosSinX[ix] = Math.cos(sx); sinSinX[ix] = Math.sin(sx);
+    sin3X[ix] = Math.sin(x * 3); cos3X[ix] = Math.cos(x * 3);
+    sin5X[ix] = Math.sin(x * 5); cos5X[ix] = Math.cos(x * 5);
+  }
+  const data = pixels.data, roughData = roughPixels.data;
+  for (let iy = 0; iy < size; iy++) {
+    const y = iy * step, y2 = y * 2, y3 = y * 3;
+    const cosY2 = Math.cos(y2), sinY2 = Math.sin(y2);
+    const cosCosY2 = Math.cos(cosY2), sinCosY2 = Math.sin(cosY2);
+    const cosY3 = Math.cos(y3), sinY3 = Math.sin(y3);
+    const rowOffset = iy * size * 4;
+    for (let ix = 0; ix < size; ix++) {
+      const offset = rowOffset + ix * 4;
+      const value = data[offset] * .25 + data[offset + 1] * .6 + data[offset + 2] * .15;
+      const height = value <= 22 ? 0 : value >= 107 ? 255 : (value - 22) * 3;
+      data[offset] = data[offset + 1] = data[offset + 2] = height;
+      // Periodic broad patches remain seamless at the tile edges. Restrict damp
+      // highlights to raised stone tops; dark joints stay rough and absorb light.
+      const term1 = sin3X[ix] * cosCosY2 + cos3X[ix] * sinCosY2;
+      const term2 = cosY2 * cosSinX[ix] - sinY2 * sinSinX[ix];
+      const term3 = sin5X[ix] * cosY3 - cos5X[ix] * sinY3;
+      const patch = (term1 + term2 + .5 * term3) * .4;
+      const coverage = patch <= .03 ? 0 : patch >= .63 ? 1 : (patch - .03) / .6;
+      const top = height <= 70 ? 0 : height >= 170 ? 1 : (height - 70) * .01;
+      const damp = coverage * coverage * (3 - 2 * coverage) * top;
+      const finish = (224 - height * .18) * (1 - damp) + 80 * damp;
+      roughData[offset] = roughData[offset + 1] = roughData[offset + 2] = finish;
+      roughData[offset + 3] = 255;
+    }
   }
   context.putImageData(pixels, 0, 0); roughContext.putImageData(roughPixels, 0, 0);
   const bump = new THREE.CanvasTexture(canvas), roughness = new THREE.CanvasTexture(rough);

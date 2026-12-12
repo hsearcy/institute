@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { Vector3 } from 'three';
 import { createDirectedFlight, directionalFlightDuration, sampleGroundBranch, targetHeading } from '../src/rpg/world/directional';
+import { frostFault } from '../src/rpg/world/frostfall';
 import { arcLanceGeometry, createIceLanceWake } from '../src/rpg/world/directionalVisuals';
 
 test('Directional tips hit targets in all quadrants, including behind the authored forward axis', () => {
@@ -81,4 +82,22 @@ test('Ice wake cannot extend behind the casting hand before the lance has travel
     }
   }
   wake.mesh.geometry.dispose(); wake.mesh.material.dispose();
+});
+
+test('Ice cracks face up and meet both ends of the spike path', () => {
+  const from = new Vector3(1, 0, 2);
+  for (const to of [new Vector3(-3, 0, 5), new Vector3(4, 0, -1), from]) {
+    const mesh = frostFault(from, to, 3, 2), geometry = mesh.geometry;
+    geometry.computeVertexNormals();
+    const { position, normal } = geometry.attributes;
+    const row = position.count / 2;
+    for (const i of [0, row - 1]) {
+      const midpoint = new Vector3().fromBufferAttribute(position, i)
+        .lerp(new Vector3().fromBufferAttribute(position, i + row), .5);
+      expect(midpoint.distanceTo((i ? to : from).clone().setY(.058))).toBeLessThan(.00001);
+      if (to !== from) expect(normal.getY(i)).toBeCloseTo(1);
+    }
+    geometry.dispose();
+    mesh.material.dispose();
+  }
 });

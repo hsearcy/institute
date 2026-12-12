@@ -1,8 +1,11 @@
+import { actorShadows, engravePaving } from './world/groundDetail';
+import { spellImpact } from './world/spellImpact';
+import { spellSeal } from './world/spellSeal';
 import type { WorldSound } from './sound';
-import { playFireSpellBonus } from './world/fireSpellBonuses';
+import { playFireSpellBonus, moltenRockGeometry, moltenRockMaterial } from './world/fireSpellBonuses';
 import { playFrostSpellBonus, createDiamondDrill, crystalField, type Crystal } from './world/frostSpellBonuses';
 import { createIceShatter, FROST_GUARDIAN, frostSigilMaterial, guardianFocus, guardianReach, guardianStrike, guardianYaw, planFrostGuardians, spikeTravel, type GuardianPlan } from './world/frostGuardian';
-import { playStormSpellBonus, createOrbitLink } from './world/stormSpellBonuses';
+import { playStormSpellBonus, createOrbitLink, pressureRing } from './world/stormSpellBonuses';
 import type { SpellBonusContext } from './world/spellBonusTypes';
 import * as THREE from 'three';
 import { createOutdoorKit, outdoorKind, outdoorLight, type OutdoorKit } from './world/outdoorWorld';
@@ -22,9 +25,9 @@ import { createIceLanceWake, arcLanceGeometry, arcLanceMaterial } from './world/
 import { lightningGeometry, lightningMaterial } from './world/lightning';
 import { createBallLightning, createBallLightningCharge, ballLightningReleasePosition, createBallLightningContacts, ballLightningVolumeMaterial, ballLightningFilamentMaterial, ballLightningContactMaterial } from './world/ballLightning';
 import { createFireNova, createFireNovaContacts, createNovaIgnition, fireNovaFrontMaterial, fireNovaVolumeMaterial } from './world/fireNova';
-import { createFrostfallCrystal, createFrostfallContact, frostfallCrystalMaterial, frostfallContactMaterial, sampleFrostfallFlight } from './world/frostfall';
-import { phoenixWingGeometry, phoenixTailGeometry, stormFilamentsGeometry } from './world/spellShapes';
-import { phoenixFeatherMaterial, stormWispMaterial } from './world/materials';
+import { frostFault, createFrostfallCrystal, createFrostfallContact, frostfallCrystalMaterial, frostfallContactMaterial, sampleFrostfallFlight } from './world/frostfall';
+import { phoenixWingGeometry, phoenixTailGeometry, stormEye, stormFilamentsGeometry } from './world/spellShapes';
+import { actorRim, phoenixFeatherMaterial, stormWispMaterial } from './world/materials';
 import { enemyRoster } from './world/enemyRoster';
 import { EnemyAnimator } from './world/EnemyAnimator';
 import { HeldEquipment, tripoHeroEquipment } from './world/HeldEquipment';
@@ -58,7 +61,7 @@ import { ITEM_MODELS } from './itemModels';
 import { createHitReaction, sampleHitReaction, type HitReaction, type CombatHit } from './world/hitReactions';
 import { advanceHeroTravel, setPlanarHeroHeading, type HeroWalkCycle } from './world/heroLocomotion';
 import { cloneErosionProgramMaterial, createElectricDissolve, createSkinnedDissolve } from './world/electricDissolve';
-import { stoneMaterial, floorRelief, flameMaterial, fireSheetMaterial, firePlumeMaterial, bladeWakeMaterial, ashMaterial, novaMaterial, glowTexture, waveTexture, readableBone } from './world/materials';
+import { stoneMaterial, floorRelief, flameMaterial, fireSheetMaterial, firePlumeMaterial, bladeWakeMaterial, ashMaterial, glowTexture, waveTexture, readableBone } from './world/materials';
 
 // Shared visual size; weapons inherit the hero scale through their sockets.
 const ACTOR_SCALE = 1.25;
@@ -168,6 +171,8 @@ export class DungeonWorld {
   private readonly recessLights = [new THREE.PointLight(0x0c7bb1, 56, 12, 2), new THREE.PointLight(0x0b749f, 50, 12, 2)];
   private readonly lightAnchors = Array.from({ length: 4 }, () => new THREE.Vector3());
   private readonly rune: THREE.Mesh;
+  private readonly footprints = actorShadows();
+  private readonly tintPaving: (region: string) => void;
   private readonly materials: Record<string, THREE.MeshStandardMaterial>;
   private readonly models = new Map<string, THREE.Group>();
   private readonly preparedMaterials: THREE.Material[] = [];
@@ -295,7 +300,7 @@ export class DungeonWorld {
     // replacing the directional torch/moon lighting with flat ambient light.
     const environmentScene = new RoomEnvironment(), pmrem = new THREE.PMREMGenerator(this.renderer);
     this.environment = pmrem.fromScene(environmentScene, .04);
-    this.scene.environment = this.environment.texture; this.scene.environmentIntensity = .075;
+    this.scene.environment = this.environment.texture; this.scene.environmentIntensity = .12;
     environmentScene.dispose(); pmrem.dispose();
     this.scene.background = new THREE.Color(0x080f16);
     this.scene.fog = new THREE.Fog(0x0a1520, 30, 76);
@@ -311,6 +316,8 @@ export class DungeonWorld {
       crystal: new THREE.MeshStandardMaterial({ color: 0x29bcbf, emissive: 0x05c9e5, emissiveIntensity: 1.4, metalness: .3, roughness: .22 }),
       flame: new THREE.MeshStandardMaterial({ color: 0xff9218, emissive: 0xff6500, emissiveIntensity: 2, transparent: true, opacity: .94, toneMapped: false }),
     };
+    this.tintPaving = engravePaving(this.materials.floor);
+    this.scene.add(this.footprints.mesh);
     if (this.softwareRenderer) for (const name of ['floor', 'wall', 'trim']) this.materials[name].bumpMap = null;
     const ambient = new THREE.HemisphereLight(0x7394aa, 0x15120f, .38); ambient.name = 'ambient'; this.scene.add(ambient);
     const moon = new THREE.DirectionalLight(0x6d8da5, 1.5);
@@ -955,12 +962,14 @@ export class DungeonWorld {
         if (this.disposed) return;
         if (name === TRIPO_HERO_MODEL) this.heroClipSets.set(name, gltf.animations);
         else if (gltf.animations.length && ['skeleton', 'revenant', 'guardian', 'vault-guardian-boss'].includes(name)) this.enemyClipSets.set(name, gltf.animations);
+        const actorMaterials = new Set<THREE.MeshStandardMaterial>();
         gltf.scene.traverse(object => {
           if (object instanceof THREE.Mesh) {
             object.castShadow = true; object.receiveShadow = name !== TRIPO_HERO_MODEL && !name.startsWith('items/') && !['skeleton', 'revenant', 'wraith', 'guardian', 'vault-guardian-boss', 'imp'].includes(name);
             if (name === TRIPO_HERO_MODEL || name.startsWith('items/') || ['skeleton', 'revenant', 'guardian', 'vault-guardian-boss', 'imp', 'wraith'].includes(name)) {
               for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
                 if (material instanceof THREE.MeshStandardMaterial) { material.envMap = this.environment.texture; material.envMapIntensity = name === TRIPO_HERO_MODEL ? .35 : name.startsWith('items/') ? .55 : .225; }
+                if (material instanceof THREE.MeshStandardMaterial && name !== TRIPO_HERO_MODEL && !name.startsWith('items/')) actorMaterials.add(material);
                 // Thin dark-strapped bones vanish on the stone floor at the game camera.
                 if (name === 'skeleton' && material instanceof THREE.MeshStandardMaterial) readableBone(material);
               }
@@ -970,6 +979,7 @@ export class DungeonWorld {
             }
           }
         });
+        actorMaterials.forEach(actorRim);
         this.models.set(name, gltf.scene); this.loadedModels++;
       } catch (error) {
         if (name === TRIPO_HERO_MODEL) throw new HeroAssetLoadError(error);
@@ -1018,14 +1028,17 @@ export class DungeonWorld {
     // Compile authored actors and uncommon effect programs during loading,
     // before a child's first cast would otherwise pay the shader setup cost.
     const warmup = new THREE.Group(); warmup.position.y = -1000;
-    const warmMaterials: THREE.Material[] = [novaMaterial(), fireSheetMaterial(), firePlumeMaterial(0, 1), bladeWakeMaterial(), ashMaterial(), phoenixFeatherMaterial(), stormWispMaterial(0x7787a4), stormWispMaterial(0xa9bdff, true), lightningMaterial(0xa9bdff), ballLightningVolumeMaterial(), ballLightningFilamentMaterial(), ballLightningContactMaterial(), ballLightningContactMaterial(true), fireNovaFrontMaterial(), fireNovaVolumeMaterial()];
+    const warmMaterials: THREE.Material[] = [fireSheetMaterial(), firePlumeMaterial(0, 1), bladeWakeMaterial(), ashMaterial(), phoenixFeatherMaterial(), stormWispMaterial(0x7787a4), stormWispMaterial(0xa9bdff, true), lightningMaterial(0xa9bdff), ballLightningVolumeMaterial(), ballLightningFilamentMaterial(), ballLightningContactMaterial(), ballLightningContactMaterial(true), fireNovaFrontMaterial(), fireNovaVolumeMaterial()];
     warmMaterials.push(frostfallCrystalMaterial(), frostfallCrystalMaterial(true), frostfallContactMaterial());
     warmMaterials.push(cleaveEdgeMaterial(), steelBladeWakeMaterial());
-    warmMaterials.push(chainLightningMaterial());
+    warmMaterials.push(chainLightningMaterial(), arcLanceMaterial());
+    const seal = spellSeal('ember', this.hero.position);
+    const impact = spellImpact('storm', this.hero.position, this.hero.position, 1);
     const ignitionWarmup = createNovaIgnition();
     for (const layer of [ignitionWarmup.mesh, ignitionWarmup.seed]) { warmMaterials.push(layer.material); layer.geometry.dispose(); }
     for (const layer of createFireNovaContacts(1).layers) { warmMaterials.push(layer.material); layer.geometry.dispose(); }
     for (const material of warmMaterials) warmup.add(new THREE.Mesh(new THREE.PlaneGeometry(.01, .01), material));
+    warmup.add(seal, impact); warmMaterials.push(seal.material, impact.material);
     const summon = this.model('guardian', 4.5);
     summon?.traverse(object => { if (object instanceof THREE.Mesh && object.material instanceof THREE.MeshStandardMaterial) { object.material = object.material.clone(); object.material.transparent = true; warmMaterials.push(object.material); } });
     if (summon) warmup.add(summon);
@@ -1037,6 +1050,7 @@ export class DungeonWorld {
     this.scene.remove(warmup); this.preparedMaterials.push(...warmMaterials);
     performance.mark('dungeon-shaders-ready');
     for (const object of warmup.children) if (object instanceof THREE.Mesh) object.geometry.dispose();
+    seal.dispose(); impact.dispose();
     this.prepareSpellDraws();
     this.loadedAt = performance.now();
     performance.mark('dungeon-load-ready');
@@ -1170,7 +1184,7 @@ export class DungeonWorld {
       gait = { walk: measureTripoWalkCycle(visual, clip('walk')), run: measureTripoWalkCycle(visual, clip('run')) };
       this.enemyGaits.set(key, gait);
     }
-    const animator = new HeroAnimator(new THREE.AnimationMixer(visual), clips, gait, ENEMY_CLIP_ROLES);
+    const animator = new HeroAnimator(new THREE.AnimationMixer(visual), clips, gait, ENEMY_CLIP_ROLES, modelId);
     animator.desync(phase * 3.1); animator.update(0, 0);
     return animator;
   }
@@ -1260,8 +1274,11 @@ export class DungeonWorld {
     this.heroLight.color.setHex(0xd6e3f0);
     this.materials.floor.color.setHex(ember ? 0xb5a896 : frost ? 0x919fa7 : 0x9c96a3);
     this.updateStoneTint();
-    this.scene.fog = new THREE.Fog(frost ? 0x06101a : 0x03090c, 38, 72);
-    this.warmLights.forEach(light => light.color.setHex(0xff963f));
+    this.tintPaving(this.regionId);
+    const storm = this.regionId === 'stormspire';
+    this.scene.fog = new THREE.Fog(frost ? 0x386180 : storm ? 0x483e72 : 0x243440, 35, 59);
+    this.recessLights.forEach(light => light.color.setHex(storm ? 0x915aff : frost ? 0x3cbfff : 0x0c91bc));
+    this.warmLights.forEach(light => light.color.setHex(frost ? 0xffbb72 : storm ? 0xff8663 : 0xff903c));
     this.setEnvironment();
     this.batchEnemies();
     this.updateCameraProjection(Math.max(1, this.canvas.clientWidth), Math.max(1, this.canvas.clientHeight));
@@ -1486,15 +1503,17 @@ export class DungeonWorld {
         this.scene.add(this.outdoorGround);
       }
       const light = outdoorLight[kind];
-      this.scene.background = new THREE.Color(light.sky); this.scene.fog = new THREE.Fog(light.fog, 45, 95);
+      this.scene.background = new THREE.Color(light.sky); this.scene.fog = new THREE.Fog(light.fog, 34, 65);
       ambient.color.setHex(light.sky); ambient.groundColor.setHex(light.ground); ambient.intensity = 1.15;
-      moon.color.setHex(light.sun); moon.intensity = light.intensity;
+      moon.color.setHex(light.sun); moon.intensity = light.intensity * 1.22;
       this.warmLights.forEach(light => { light.intensity = 0; });
       this.recessLights.forEach(light => { light.visible = false; });
     } else {
       this.scene.background = new THREE.Color(0x080f16);
       ambient.color.setHex(0x7394aa); ambient.groundColor.setHex(0x15120f); ambient.intensity = .38;
-      moon.color.setHex(0x6d8da5); moon.intensity = 1.5;
+      const ice = this.regionId === 'frostvault', storm = this.regionId === 'stormspire';
+      moon.color.setHex(ice ? 0x86cfff : storm ? 0xba9bff : 0x7faed2);
+      moon.intensity = ice ? 2.6 : 2.1;
       this.recessLights.forEach(light => { light.visible = true; });
     }
   }
@@ -1572,7 +1591,7 @@ export class DungeonWorld {
     const model = this.model(modelId, 1.8);
     if (!model) return; // The required new hero is still loading.
     // Enough to keep the hero readable in dark halls without bleaching skin and polished plate.
-    this.heroLight.intensity = 8;
+    this.heroLight.intensity = 6;
     const previousVisual = this.heroVisual;
     const previousAnimation = this.heroAnimator?.current ?? 'idle';
     const previousTime = this.heroAnimator?.time ?? 0;
@@ -1595,10 +1614,18 @@ export class DungeonWorld {
     const clips = this.heroClipSets.get(modelId) ?? [], clip = (name: string) => clips.find(clip => clip.name.toLowerCase() === name);
     this.heroWalkCycle = measureTripoWalkCycle(model, clip('walk'));
     const runCycle = measureTripoWalkCycle(model, clip('run'));
+    // The actor scale lives above the measured model.
+    for (const cycle of [this.heroWalkCycle, runCycle]) if (cycle) cycle.strideDistance *= ACTOR_SCALE;
     this.heldEquipment = tripoHeroEquipment(model);
     this.wornGear = new WornGear(model);
     this.heroUsesAuthoredMotion = (this.heroClipSets.get(modelId)?.length ?? 0) > 0;
     tintTripoHero(model, 'wayfarer');
+    model.traverse(node => {
+      if (!(node instanceof THREE.Mesh)) return;
+      for (const mat of Array.isArray(node.material) ? node.material : [node.material]) {
+        if (mat instanceof THREE.MeshStandardMaterial) actorRim(mat);
+      }
+    });
     this.heroModelId = modelId; this.appearance = 'wayfarer';
     this.heroMixer = new THREE.AnimationMixer(this.heroVisual);
     this.heroAnimator = new HeroAnimator(this.heroMixer, clips, { walk: this.heroWalkCycle, run: runCycle });
@@ -1731,13 +1758,14 @@ export class DungeonWorld {
       (from, to) => this.level?.clearLine(from, to, 1.1) ?? true) : [];
     const directional = ['ice-lance', 'arc-lance', 'glacial-surge', 'phoenix-dive'].includes(effect);
     this.attackHeading = targetHeading(origin, directional ? targets[0].root.position : center);
-    if (this.attackHeading !== undefined) setPlanarHeroHeading(this.heroVisual.rotation, this.attackHeading);
-    const castOrigin = () => {
-      const at = new THREE.Vector3(), marker = this.heroVisual.getObjectByName('CastOrigin');
-      if (marker) marker.getWorldPosition(at);
-      else this.heroVisual.localToWorld(at.set(-.28, 1.24, .32));
-      return at;
-    };
+    if (!physicalCleave) {
+      const seal = spellSeal(school, origin);
+      const { age, hand } = seal.material.uniforms;
+      this.effect(seal, .86, t => {
+        age.value = t;
+        if (t < .57) this.handPosition(hand.value).sub(seal.position);
+      });
+    }
     const frostContact = (enemy: Enemy, index: number, at: THREE.Vector3, from: THREE.Vector3, scale = .8) => {
       const contact = createFrostfallContact(index + this.encounter * 11, scale, at.clone().sub(from)), started = this.elapsed;
       const frozen = at.clone();
@@ -1749,11 +1777,17 @@ export class DungeonWorld {
       glint.position.copy(frozen); glint.quaternion.copy(this.camera.quaternion);
       this.effect(glint, .12, t => { glint.scale.setScalar(.8 + t * .3); glint.material.opacity = (1 - THREE.MathUtils.smoothstep(t, .28, 1)) * .92; });
       const incoming = at.clone().sub(from).normalize();
+      const pierce = options.pierce && effect === 'ice-lance';
       for (let chip = 0; chip < 4; chip++) {
         const splinter = new THREE.Mesh(new THREE.TetrahedronGeometry(.045 + chip % 2 * .014), new THREE.MeshBasicMaterial({ color: chip % 2 ? 0xa3deef : 0xe3faff, transparent: true, toneMapped: false }));
         const velocity = new THREE.Vector3(Math.sin(index * 2 + chip * 2.4) * 1.7, .7 + chip * .23, Math.cos(index * 2 + chip * 2.4) * 1.7).addScaledVector(incoming, -.7);
+        if (pierce) {
+          velocity.addScaledVector(incoming, 8);
+          splinter.scale.set(1.5, 1.5, 6);
+          splinter.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), velocity.clone().normalize());
+        }
         splinter.position.copy(frozen);
-        this.effect(splinter, .24, t => { splinter.position.copy(frozen).addScaledVector(velocity, t * .24); splinter.position.y -= t * t * .09; splinter.rotation.set(t * 7 + chip, t * 4, chip); splinter.material.opacity = 1 - THREE.MathUtils.smoothstep(t, .35, 1); });
+        this.effect(splinter, .24, t => { splinter.position.copy(frozen).addScaledVector(velocity, t * .24); splinter.position.y -= t * t * .09; if (!pierce) splinter.rotation.set(t * 7 + chip, t * 4, chip); splinter.material.opacity = 1 - THREE.MathUtils.smoothstep(t, .35, 1); });
       }
       this.hitEnemy(enemy, color, hitById.get(enemy.id), from);
       this.shake = Math.max(this.shake, enemy.brute ? .12 : .055);
@@ -1829,7 +1863,7 @@ export class DungeonWorld {
         if (age < .18) { this.burstLight.position.copy(hand); this.burstLight.color.setHex(0xff923b); this.burstLight.intensity = 12 * THREE.MathUtils.smoothstep(age, 0, .08); }
       });
     }
-    if (effect === 'ball-lightning') {
+    if (effect === 'ball-lightning' || effect === 'arc-lance') {
       const charge = createBallLightningCharge(1 / this.renderer.getPixelRatio()), hand = new THREE.Vector3(), view = new THREE.Vector3();
       const marker = this.heroVisual.getObjectByName('CastOrigin'), arm = this.heroVisual.getObjectByName('arm.L'), started = this.elapsed;
       charge.layers.forEach((layer, index) => this.effect(layer, .28, index === 0 ? () => {
@@ -1839,14 +1873,14 @@ export class DungeonWorld {
         charge.update(hand, this.camera.getWorldDirection(view).negate(), this.elapsed - started, this.elapsed);
       } : undefined));
     }
-    if (effect !== 'nova' && effect !== 'ball-lightning' && !physicalCleave && !mountedCleave && !anchoredChain) this.emit(origin.clone().setY(1.3), color, 28, 1.1, .75);
+    if (effect !== 'nova' && effect !== 'ball-lightning' && effect !== 'arc-lance' && !physicalCleave && !mountedCleave && !anchoredChain) this.emit(origin.clone().setY(1.3), color, 28, 1.1, .75);
     this.schedule(.18, () => {
       this.burstLight.position.copy(origin).setY(2.8); this.burstLight.color.setHex(color); this.burstLight.intensity = anchoredChain ? 0 : mountedCleave ? 12 : effect === 'frostfall' || effect === 'ice-lance' || effect === 'glacial-surge' ? 24 : effect === 'arc-lance' ? 28 : 100;
       if (bonus) {
         const ctx: SpellBonusContext = {
           spellId: bonus.spellId, shape: bonus.id, origin, target,
           targets: targets.map(enemy => ({ id: enemy.id, position: enemy.root.position.clone(), height: enemy.height })),
-          view: this.camera.getWorldDirection(new THREE.Vector3()).negate(), time: () => this.elapsed, castOrigin,
+          view: this.camera.getWorldDirection(new THREE.Vector3()).negate(), time: () => this.elapsed, castOrigin: () => this.handPosition(),
           effect: this.effect.bind(this), schedule: this.schedule.bind(this), emit: this.emit.bind(this),
           debris: this.debris.bind(this), bolt: this.bolt.bind(this),
           ring: (at, color, radius, duration) => this.ring(at, color, radius, duration, 'ring'),
@@ -1870,7 +1904,10 @@ export class DungeonWorld {
           const contacts = createFireNovaContacts(this.enemies.length, options.burning, this.encounter); this.novaContacts = contacts;
           contacts.layers.forEach((layer, index) => this.effect(layer, 2.35, index === 0 ? () => contacts.update(this.elapsed) : undefined));
           this.releaseNova(origin, options.wide ? 10.6 : 8.8);
-          if (options.echo) this.schedule(.68, () => this.releaseNova(origin, 10.8, .68));
+          if (options.echo) this.schedule(.68, () => {
+            this.releaseNova(origin, 10.8, .68);
+            this.debris(origin, 18, true, 1.2);
+          });
           resolveHorde(.25); break;
         }
         case 'meteor': {
@@ -1878,7 +1915,11 @@ export class DungeonWorld {
           if (bonus?.id !== 'meteor-shower') this.projectile(target.clone().add(new THREE.Vector3(-5, 11, -3)), target, 0xff751c, 1.15, .65, () => {
             this.meteorImpact(target, new THREE.Vector3(5, -11, 3), 1);
           });
-          if (options.echo) this.schedule(.35, () => this.projectile(target.clone().add(new THREE.Vector3(6, 10, 2)), origin.clone().add(new THREE.Vector3(3, 0, 1)), 0xffb74c, .7, .6, () => this.meteorImpact(origin.clone().add(new THREE.Vector3(3, 0, 1)), new THREE.Vector3(-3, -10, -1), .6)));
+          if (options.echo) this.schedule(.35, () => {
+            const landing = targets[targets.length - 1].root.position.clone().setY(0);
+            const from = landing.clone().add(new THREE.Vector3(6, 10, 2));
+            this.projectile(from, landing, 0xffb74c, .7, .6, () => this.meteorImpact(landing, landing.clone().sub(from), .6));
+          });
           resolveHorde(.72); break;
         }
         case 'phoenix-dive': {
@@ -1901,8 +1942,8 @@ export class DungeonWorld {
               const t = flightProgress();
               this.heroVisual.getWorldPosition(wing.position);
               wing.rotation.y = flightHeading + Math.PI;
-              wing.rotation.z = side * (.11 * Math.sin(t * Math.PI * 2) - .05);
-              wing.scale.x = .62 + .38 * Math.sin(Math.min(1, t * 1.8) * Math.PI * .5);
+              wing.rotation.z = side * (.34 * Math.sin(t * Math.PI * 3) - .09);
+              wing.scale.x = .48 + .66 * Math.sin(Math.min(1, t * 1.8) * Math.PI * .5);
               material.uniforms.time.value = this.elapsed + side * .7;
               material.uniforms.opacity.value = Math.min(1, t * 10) * (1 - Math.pow(t, 2.8));
             });
@@ -1923,7 +1964,7 @@ export class DungeonWorld {
           });
           this.schedule(1.15 * .55, () => {
             const at = targets[0].root.position.clone();
-            this.impact(at, 0xff8c25, 1.8);
+            this.releaseNova(at, 3.8, .85);
             this.hitEnemy(targets[0], color, hitById.get(targets[0].id), origin);
             this.shake = .2;
             // The dive lands on its primary victim; burning feathers visibly
@@ -1948,7 +1989,7 @@ export class DungeonWorld {
         }
         case 'firestorm': {
           for (let i = 0; i < 9; i++) this.schedule(i * .13, () => {
-            const at = targets[(i * 3) % targets.length].origin;
+            const at = targets[i % targets.length].root.position.clone().setY(0);
             this.firePillar(at, 2.4 + (Math.sin(i * 2.7) + 1) * 1.1, 1.25); this.fireContact(at, 1.2);
           });
           resolveHorde(.55); break;
@@ -1959,6 +2000,7 @@ export class DungeonWorld {
             const from = target.clone().add(new THREE.Vector3(-.65 + i % 2 * .25, 5.4 + i % 3 * .5, -.3));
             const shard = createFrostfallCrystal(i + this.encounter * 11, options.shards ? 1.15 : .9);
             const tip = new THREE.Vector3(), velocity = new THREE.Vector3();
+            const wake = createIceLanceWake(.55), view = this.camera.getWorldDirection(new THREE.Vector3()).negate();
             const duration = .46 + i % 3 * .025, started = this.elapsed;
             const update = () => {
               const age = this.elapsed - started;
@@ -1966,9 +2008,12 @@ export class DungeonWorld {
               // shatter at that contact rather than following the recoil.
               if (age < duration) { target.copy(enemy.root.position); target.y += enemy.height * .55; }
               sampleFrostfallFlight(from, target, age / duration, tip, velocity);
-              shard.update(tip, velocity, this.elapsed, 1 - THREE.MathUtils.smoothstep(age, duration, duration + .06));
+              const fade = 1 - THREE.MathUtils.smoothstep(age, duration, duration + .06);
+              shard.update(tip, velocity, this.elapsed, fade);
+              wake.update(tip, velocity.normalize(), view, fade, tip.distanceTo(from));
             };
             update();
+            this.effect(wake.mesh, duration + .06);
             shard.layers.forEach((layer, index) => this.effect(layer, duration + .06, index === 0 ? update : undefined));
             this.schedule(duration, () => {
               target.copy(enemy.root.position); target.y += enemy.height * .55;
@@ -1987,7 +2032,7 @@ export class DungeonWorld {
           // cone followed by unrelated off-screen damage cues.
           const spearCount = 1;
           targets.forEach((enemy, index) => { for (let spear = 0; spear < spearCount; spear++) this.schedule(index * .055, () => {
-            const from = castOrigin();
+            const from = this.handPosition();
             if (spearCount > 1) from.x += spear === 0 ? -.4 : .4;
             const duration = directionalFlightDuration(from, enemy.root.position);
             const started = this.elapsed, shard = createFrostfallCrystal(index + this.encounter * 11, options.pierce ? 1.2 : 1.05, .28);
@@ -1995,6 +2040,7 @@ export class DungeonWorld {
             const wake = createIceLanceWake(), view = this.camera.getWorldDirection(new THREE.Vector3()).negate();
             const flight = createDirectedFlight(from, duration, to => to.copy(enemy.root.position).add(new THREE.Vector3(0, enemy.height * .55, 0)),
               (at, release) => { if (spear === 0) frostContact(enemy, index, at, release, options.pierce ? .95 : .75); });
+            this.lanceLight(from, flight.tip, duration + .065, true);
             const update = () => {
               const age = this.elapsed - started; flight.update(age);
               const opacity = 1 - THREE.MathUtils.smoothstep(age, duration, duration + .055);
@@ -2004,6 +2050,7 @@ export class DungeonWorld {
             };
             update(); this.effect(wake.mesh, duration + .065);
             if (drill) this.effect(drill.mesh, duration + .065);
+            this.effect(wake.mesh, duration + .06);
             shard.layers.forEach((layer, n) => {
               layer.name = `ice-lance:${enemy.id}:spear-${spear}`; layer.userData.targetId = enemy.id;
               this.effect(layer, duration + .065, n === 0 ? update : undefined);
@@ -2018,6 +2065,7 @@ export class DungeonWorld {
           targets.forEach((enemy, index) => {
             const from = origin.clone(), to = enemy.root.position.clone().setY(.04);
             const duration = directionalFlightDuration(from, to, 14);
+            this.iceFault(from, to, index, duration, options.wide ? 2.4 : 1.6);
             const steps = Math.max(3, Math.ceil(from.distanceTo(to) / 1.15));
             for (let step = 1; step <= steps; step++) this.schedule(duration * step / steps, () => {
               // The terminal crystal erupts at the live body, never at a
@@ -2061,27 +2109,27 @@ export class DungeonWorld {
         }
         case 'arc-lance': {
           targets.forEach((enemy, index) => this.schedule(.13 + index * .065, () => {
-            const from = castOrigin(), at = enemy.root.position.clone().add(new THREE.Vector3(0, enemy.height * .55, 0));
+            const from = this.handPosition(), at = enemy.root.position.clone().add(new THREE.Vector3(0, enemy.height * .55, 0));
             // The bright backbone terminates at its actual victim. Piercing
             // creates a narrower branch from the preceding struck body.
             const previous = options.pierce && index > 0 ? targets[index - 1].root.position.clone().add(new THREE.Vector3(0, targets[index - 1].height * .55, 0)) : from;
             const view = this.camera.getWorldDirection(new THREE.Vector3()).negate(), material = arcLanceMaterial();
-            const discharge = new THREE.Mesh(arcLanceGeometry(previous, at, view, index + this.encounter * 17), material);
-            this.effect(discharge, .3, t => { material.uniforms.progress.value = t; });
-            const bolt = this.effects[this.effects.length - 1].mesh; bolt.name = `arc-lance:${enemy.id}`; bolt.userData.targetId = enemy.id;
+            const discharge = new THREE.Mesh(arcLanceGeometry(previous, at, view, index + this.encounter * 17, index === 0), material);
+            discharge.name = `arc-lance:${enemy.id}`; discharge.userData.targetId = enemy.id;
+            this.effect(discharge, index === 0 ? .92 : .48, t => { material.uniforms.progress.value = t; });
             this.hitEnemy(enemy, color, hitById.get(enemy.id), previous);
-            this.emit(at, 0xb9dcff, 8, .75, .22);
-            const flash = new THREE.Mesh(new THREE.PlaneGeometry(.75, .75), new THREE.MeshBasicMaterial({ color: 0x7caaff, map: this.glowMap, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-            flash.position.copy(at); flash.quaternion.copy(this.camera.quaternion);
-            this.effect(flash, .15, t => { flash.scale.setScalar(.45 + t); flash.material.opacity = Math.pow(1 - t, 2) * .8; });
-            this.shake = Math.max(this.shake, enemy.brute ? .095 : .05);
+            if (index === 0) {
+              this.lanceLight(from, at, .92, false);
+              this.debris(enemy.root.position, 16, false, .88, { direction: at.clone().sub(from), spread: 2.7, lift: 1, grounded: true });
+              this.shake = Math.max(this.shake, .18);
+            }
           }));
           break;
         }
         case 'thunderclap': {
           this.bolt(target.clone().setY(13), target.clone().setY(.1), 0xe0efff, .2, .45); this.onSound?.('blast-storm');
-          this.schedule(.18, () => { this.impact(target, 0xadcaff, 4.5); this.ring(target, 0xa9bfff, 11.5, .7, 'ring'); this.debris(target, 14); this.shake = .48; });
-          if (options.echo) this.schedule(.7, () => { this.bolt(origin.clone().setY(12), origin, 0xd4e7ff, .18, .45); this.ring(origin, 0xc0d9ff, 11.5, .65, 'ring'); });
+          this.schedule(.18, () => { this.impact(target, 0xadcaff, 4.5); pressureRing({ effect: this.effect.bind(this) }, target, 11.5, .7); this.debris(target, 14); this.shake = .48; });
+          if (options.echo) this.schedule(.7, () => { this.bolt(origin.clone().setY(12), origin, 0xd4e7ff, .18, .45); this.impact(origin, 0xc0d9ff, 3); pressureRing({ effect: this.effect.bind(this) }, origin, 11.5, .65); });
           resolveHorde(.27); break;
         }
         case 'ball-lightning': {
@@ -2146,10 +2194,10 @@ export class DungeonWorld {
             orbPosition(orb, THREE.MathUtils.clamp((this.elapsed - started) / 2.15, 0, 1), state.at);
             const contact = enemy.root.position.clone().add(new THREE.Vector3(0, enemy.brute ? 1.55 : .9, 0));
             contacts.strike(index, contact, contact.clone().sub(state.at), this.elapsed);
-            this.bolt(state.at, contact, 0x7abaff, .03, .10);
+            this.bolt(state.at, contact, 0x7abaff, .082, .21);
             if (options.chains && index % 4 === 0 && index + 1 < targets.length) {
               const next = targets[index + 1];
-              this.bolt(contact, next.root.position.clone().add(new THREE.Vector3(0, next.brute ? 1.55 : .9, 0)), 0x8abaff, .022, .085);
+              this.bolt(contact, next.root.position.clone().add(new THREE.Vector3(0, next.brute ? 1.55 : .9, 0)), 0x8abaff, .062, .16);
             }
             contactLightAt = this.elapsed;
             this.burstLight.position.copy(enemy.root.position).y += enemy.height + 1.05; this.burstLight.color.setHex(0x7abaff);
@@ -2169,14 +2217,21 @@ export class DungeonWorld {
         }
       }
       if (options.shards && school === 'frost' && effect !== 'frostfall') this.schedule(.72, () => {
-        for (let i = 0; i < 8; i++) {
-          const at = targets[(i * 3) % targets.length].origin;
-          this.projectile(at.clone().add(new THREE.Vector3(-1, 6, 0)), at, 0xc0f2ff, effect === 'blizzard' ? .42 : .25, .38, () => this.impact(at, 0x99deff, 1), true);
-        }
+        for (let i = 0; i < 8; i++) this.schedule(i * .045, () => {
+          const at = targets[i % targets.length].root.position.clone().setY(0);
+          const from = at.clone().add(new THREE.Vector3(Math.cos(i * 2.4) * 2, 6, Math.sin(i * 2.4) * 2));
+          this.projectile(from, at, 0xc0f2ff, effect === 'blizzard' ? .42 : .25, .38, () => this.impact(at, 0x99deff, 1, 'frost'), true);
+        });
       });
       if (options.chains && school === 'storm' && effect !== 'chain-lightning' && effect !== 'ball-lightning') this.schedule(.65, () => this.chainLightning(origin, 0xb2d3ff, targets));
       if (options.burning && school === 'ember' && effect !== 'nova') this.schedule(.85, () => {
-        for (let i = 0; i < 6; i++) this.impact(origin.clone().add(new THREE.Vector3(Math.sin(i * 2) * 3, .1, Math.cos(i * 2) * 3)), 0xdd4b13, 1.4);
+        // Ashen Wings burns along the flight path. Other burns stay on the struck ground.
+        const landing = targets[0].root.position.clone().setY(0);
+        const sites = effect === 'phoenix-dive' ? 6 : Math.min(6, targets.length);
+        for (let i = 0; i < sites; i++) {
+          const site = effect === 'phoenix-dive' ? origin.clone().lerp(landing, (i + 1) / sites) : targets[i].root.position.clone();
+          this.schedule(i * .055, () => this.firePillar(site.setY(0), .8 + .18 * (i % 3), 1.12));
+        }
       });
       if (options.drop) this.schedule(1.55, () => this.spawnLoot(origin, options.drop!));
     });
@@ -2234,28 +2289,6 @@ export class DungeonWorld {
     this.shake = .22 * heat;
   }
 
-  private fireNova(origin: THREE.Vector3, radius: number): void {
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(radius * 2.15, radius * 2.15), novaMaterial());
-    ground.rotation.x = -Math.PI / 2; ground.position.copy(origin).setY(.09);
-    this.effect(ground, 1.3, t => { ground.material.uniforms.progress.value = t; ground.material.uniforms.time.value = this.elapsed; });
-    // Different lengths and heights form broken rolling sheets behind the
-    // pressure front. Their radial movement exposes the floor and victims.
-    for (let i = 0; i < 13; i++) {
-      const angle = i * 2.39996, variation = (Math.sin(i * 7.13) + 1) * .5;
-      const width = 1.3 + variation * 2.1, height = .22 + variation * .58;
-      const material = fireSheetMaterial(i * 3.7), flame = new THREE.Mesh(new THREE.PlaneGeometry(width, height, 6, 4), material);
-      flame.rotation.y = angle;
-      this.effect(flame, 1.2 + variation * .2, t => {
-        const front = 1 - Math.pow(1 - t, 3), r = radius * (.78 + variation * .16) * front;
-        flame.position.set(origin.x + Math.sin(angle) * r, .08 + height * .5, origin.z + Math.cos(angle) * r);
-        flame.scale.y = .45 + Math.sin(t * Math.PI) * .55;
-        material.uniforms.time.value = this.elapsed + i; material.uniforms.opacity.value = Math.sin(t * Math.PI) * (.45 + variation * .22);
-      });
-    }
-    this.emit(origin.clone().setY(.4), 0xffb354, 45, 8, 1); this.debris(origin, 36, true, 1.3); this.shake = .32;
-    this.burstLight.position.copy(origin).setY(3); this.burstLight.color.setHex(0xff982f); this.burstLight.intensity = 210;
-  }
-
   private fireContact(at: THREE.Vector3, scale: number): void {
     // One brief hot point and actual tumbling fragments replace the repeated
     // upright flame cards that used to obscure every struck enemy.
@@ -2281,7 +2314,8 @@ export class DungeonWorld {
   private meteorImpact(at: THREE.Vector3, incoming: THREE.Vector3, scale: number): void {
     this.onSound?.('blast-fire');
     const direction = incoming.clone().setY(0).normalize();
-    this.fireNova(at, 10 * scale);
+    this.releaseNova(at, 10 * scale, 1.15);
+    this.burstLight.intensity = 160 * scale;
     this.debris(at, Math.round(44 * scale), false, 1.4, { direction, spread: Math.PI * 1.6, lift: .3, grounded: true });
     this.debris(at, Math.round(48 * scale), true, 1.5, { direction, spread: Math.PI * .95, lift: .36, grounded: true });
     this.groundAsh(at, 3.3 * scale, direction, 1.25);
@@ -2296,22 +2330,11 @@ export class DungeonWorld {
     this.shake = .55 * scale;
   }
 
-  private impact(at: THREE.Vector3, color: number, scale: number): void {
-    this.emit(at.clone().setY(.4), color, Math.floor(12 + scale * 6), scale * 1.25, .65);
-    // Short separated ballistic streaks read as hot fragments at contact. Their
-    // origins and curved paths vary, instead of outlining a large seven-spoke star.
-    const reach = Math.sqrt(scale) * .65;
-    for (let i = 0; i < 5; i++) {
-      const angle = i * 2.4 + at.x * .7 + at.z * .3;
-      const outward = new THREE.Vector3(Math.sin(angle), 0, Math.cos(angle));
-      const start = at.clone().addScaledVector(outward, .10 + i * .025).setY(.12 + i % 3 * .09);
-      const points = [start, start.clone().addScaledVector(outward, reach * .27).add(new THREE.Vector3(0, reach * .22, 0)), start.clone().addScaledVector(outward, reach * .55).add(new THREE.Vector3(0, reach * .16, 0))];
-      const mesh = this.stroke(points, color, .012 + i % 2 * .005, .32 + i * .018);
-      this.effects[this.effects.length - 1].update = t => {
-        mesh.position.copy(outward).multiplyScalar(t * reach * .65); mesh.position.y = t * reach * .22 - t * t * .7;
-        (mesh.material as THREE.Material).opacity = Math.pow(1 - t, 1.5) * .8;
-      };
-    }
+  private impact(at: THREE.Vector3, color: number, scale: number, school: 'frost' | 'storm' = 'storm'): void {
+    const center = at.clone().setY(.4);
+    this.emit(center, color, Math.floor(12 + scale * 6), scale * 1.25, .65);
+    const burst = spellImpact(school, center, this.hero.position, Math.sqrt(scale));
+    this.effect(burst, .94, t => { burst.material.uniforms.age.value = t; });
   }
 
   private targetMark(at: THREE.Vector3, color: number, radius: number): void { this.ring(at, color, radius, .95, 'ground'); }
@@ -2323,7 +2346,7 @@ export class DungeonWorld {
     for (let tongue = 0; tongue < 3; tongue++) {
       const angle = seed + tongue * 2.4;
       const tall = height * (tongue === 0 ? 1 : .48 + tongue * .14);
-      const radius = height * (tongue === 0 ? .145 : .09);
+      const radius = height * (tongue === 0 ? .19 : .12);
       const vertices: number[] = [], uv: number[] = [], indices: number[] = [];
       const rings = 18, sides = 14;
       for (let ring = 0; ring <= rings; ring++) {
@@ -2348,7 +2371,7 @@ export class DungeonWorld {
         plume.position.x = at.x + Math.sin(angle) * (offset + t * .32); plume.position.z = at.z + Math.cos(angle) * (offset + t * .32);
       });
     }
-    const bed = new THREE.Mesh(new THREE.PlaneGeometry(height * .85, height * .85), new THREE.MeshBasicMaterial({ color: 0x35120a, map: this.glowMap, transparent: true, depthWrite: false }));
+    const bed = new THREE.Mesh(new THREE.PlaneGeometry(height * 1.2, height * 1.2), new THREE.MeshBasicMaterial({ color: 0xff6010, map: this.glowMap, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
     bed.rotation.x = -Math.PI / 2; bed.position.copy(at).y += .035;
     this.effect(bed, duration, t => { bed.material.opacity = Math.sin(t * Math.PI) * .68; bed.scale.setScalar(.6 + t * .5); });
     this.groundAsh(at, height * .36, new THREE.Vector3(Math.sin(seed), 0, Math.cos(seed)), duration);
@@ -2356,28 +2379,17 @@ export class DungeonWorld {
   }
 
   private projectile(from: THREE.Vector3, to: THREE.Vector3, color: number, size: number, duration: number, hit: () => void, ice = false): void {
-    const geometry = ice ? iceShardGeometry(size * .7, size * 4.8, from.x + from.z).translate(0, -size * 2.4, 0) : new THREE.IcosahedronGeometry(size, 1);
-    const material = ice ? iceShardMaterial() : new THREE.MeshStandardMaterial({ color: 0x533522, emissive: color, emissiveIntensity: 2, roughness: .68, transparent: true });
+    const geometry = ice ? iceShardGeometry(size * .7, size * 4.8, from.x + from.z).translate(0, -size * 2.4, 0) : moltenRockGeometry(size, 2);
+    const material = ice ? iceShardMaterial() : moltenRockMaterial(2.4);
     const mesh = new THREE.Mesh(geometry, material); if (ice) mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
     if (ice) {
-      const direction = from.clone().sub(to).normalize();
-      const trail = this.stroke([new THREE.Vector3(), direction.clone().multiplyScalar(size * 2), direction.clone().multiplyScalar(size * 5)], 0x8fcee1, size * .055, duration + .08);
-      this.effects[this.effects.length - 1].update = t => { trail.position.copy(from).lerp(to, Math.min(1, t * 1.1)); (trail.material as THREE.Material).opacity = Math.sin(t * Math.PI) * .42; };
+      const wake = createIceLanceWake(size * 1.5), direction = to.clone().sub(from).normalize();
+      const view = this.camera.getWorldDirection(new THREE.Vector3()).negate();
+      this.effect(wake.mesh, duration, t => wake.update(mesh.position, direction, view, Math.sin(t * Math.PI), mesh.position.distanceTo(from)));
     }
     if (!ice) {
-      material.color.setHex(0x817365); material.map = this.materials.wall.map;
-      material.emissiveIntensity = .045; material.roughness = .94; material.flatShading = true;
-      // Coherent deformation keeps shared triangle corners together while
-      // breaking the round silhouette into uneven, sharply lit stone facets.
-      const vertices = geometry.getAttribute('position');
-      for (let i = 0; i < vertices.count; i++) {
-        const x = vertices.getX(i), y = vertices.getY(i), z = vertices.getZ(i);
-        const roughness = .87 + Math.sin(x / size * 4.7 + z / size * 2.3) * .13 + Math.cos(y / size * 5.1 - x / size * 1.9) * .09;
-        vertices.setXYZ(i, x * roughness * 1.08, y * roughness, z * roughness * .91);
-      }
-      vertices.needsUpdate = true; geometry.computeVertexNormals();
       // A tapered, three-dimensional flame envelope trails the moving rock.
-      const tailLength = size * 3.8, tailGeometry = new THREE.CylinderGeometry(size * .08, size * .75, tailLength, 18, 6, true);
+      const tailLength = size * 5.2, tailGeometry = new THREE.CylinderGeometry(size * .08, size * .97, tailLength, 18, 6, true);
       tailGeometry.translate(0, tailLength * .5, 0);
       const tailMaterial = fireSheetMaterial(size * 9), tail = new THREE.Mesh(tailGeometry, tailMaterial);
       tail.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), from.clone().sub(to).normalize());
@@ -2387,12 +2399,21 @@ export class DungeonWorld {
       });
     }
     this.effect(mesh, duration + .08, t => { mesh.position.copy(from).lerp(to, Math.min(1, t * 1.1)); if (!ice) {
-      mesh.rotation.x += .12;
+      mesh.rotation.set(t * 4, t * 3, t);
       // Override the generic effect fade: solid rock throughout its flight,
       // disappearing only in the brief contact window beside the blast.
       material.opacity = 1 - THREE.MathUtils.smoothstep(t, .87, 1);
     } else material.opacity = .94 * (1 - THREE.MathUtils.smoothstep(t, .78, 1)); this.emit(mesh.position, color, ice ? 2 : 3, size * .8, .6); });
     this.schedule(duration, hit);
+  }
+
+  private iceFault(from: THREE.Vector3, to: THREE.Vector3, seed: number, travel: number, width: number): void {
+    const mesh = frostFault(from, to, seed, width), duration = travel + .8;
+    this.effect(mesh, duration, t => {
+      const age = t * duration;
+      mesh.material.uniforms.front.value = age / Math.max(.01, travel);
+      mesh.material.uniforms.fade.value = 1 - THREE.MathUtils.smoothstep(age, travel + .12, duration);
+    });
   }
 
   private glacialShard(at: THREE.Vector3, heading: number, height: number, seed: number, targetId: string): void {
@@ -2418,14 +2439,18 @@ export class DungeonWorld {
       chip.rotation.set(Math.sin(seed) * .35, seed, .3);
       this.effect(chip, .94, t => { chip.scale.y = THREE.MathUtils.smoothstep(t, 0, .14); chip.material.opacity = 1 - THREE.MathUtils.smoothstep(t, .6, 1); });
     }
-    const frost = new THREE.Mesh(new THREE.PlaneGeometry(.8, .7), new THREE.MeshBasicMaterial({ color: 0x50869b, map: this.glowMap, transparent: true, opacity: .25, depthWrite: false }));
-    frost.position.copy(at).y = .035; frost.rotation.set(-Math.PI / 2, 0, heading + seed);
-    this.effect(frost, .9, t => { frost.material.opacity = Math.sin(t * Math.PI) * .28; });
     this.emit(at.clone().setY(.16), 0xafd9e2, 3, .65, .35);
   }
 
 
   private cyclone(at: THREE.Vector3, color: number, radius: number, height: number, duration: number, horizontal = false): void {
+    const eye = stormEye(radius, horizontal);
+    eye.position.copy(at).setY(.064);
+    this.effect(eye, duration, t => {
+      eye.material.uniforms.age.value = t;
+      eye.rotation.z = t * (horizontal ? 4 : -4);
+      eye.scale.setScalar(.55 + .45 * THREE.MathUtils.smoothstep(t, 0, .3));
+    });
     for (let layer = 0; layer < 3; layer++) {
       const luminous = layer === 2;
       const material = stormWispMaterial(luminous ? color : 0x7787a4, luminous);
@@ -2433,7 +2458,7 @@ export class DungeonWorld {
       const mesh = new THREE.Mesh(geometry, material); mesh.position.copy(at);
       this.effect(mesh, duration, t => {
         material.uniforms.time.value = this.elapsed + layer * 2.3;
-        material.uniforms.opacity.value = Math.sin(Math.PI * t) * (luminous ? .36 : layer === 0 ? .5 : .32);
+        material.uniforms.opacity.value = Math.sin(Math.PI * t) * (luminous ? .87 : layer === 0 ? .5 : .32);
         mesh.rotation.y = t * (horizontal ? -4.2 : 3.8) * (1 + layer * .23) + layer * 1.7;
         mesh.position.x = at.x + Math.sin(t * 5 + layer) * radius * .055;
         mesh.position.z = at.z + Math.sin(t * 4.1 + layer * 2) * radius * .04;
@@ -2513,7 +2538,7 @@ export class DungeonWorld {
     const host = { shape: 'frost-guardian', time: () => this.elapsed, effect: this.effect.bind(this) };
 
     // The summoning circle and its frost, under the rising body.
-    const sigilMaterial = frostSigilMaterial(), sigil = new THREE.Mesh(new THREE.PlaneGeometry(3.7, 3.7), sigilMaterial);
+    const sigilMaterial = frostSigilMaterial(), sigil = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 4.5), sigilMaterial);
     sigil.rotation.x = -Math.PI / 2; sigil.position.copy(spawn).setY(.05);
     const frostMaterial = frostfallContactMaterial(), frost = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 3.6), frostMaterial);
     frost.rotation.set(-Math.PI / 2, 0, seed); frost.position.copy(spawn).setY(.04);
@@ -2522,7 +2547,7 @@ export class DungeonWorld {
         const age = this.elapsed - started;
         sigilMaterial.uniforms.progress.value = THREE.MathUtils.smoothstep(age, 0, .38);
         sigilMaterial.uniforms.time.value = this.elapsed;
-        sigilMaterial.uniforms.opacity.value = THREE.MathUtils.smoothstep(age, 0, .08) * (1 - .55 * THREE.MathUtils.smoothstep(age, G.reveal, G.reveal + .5)) * (1 - THREE.MathUtils.smoothstep(age, G.planted, G.crumble + .2));
+        sigilMaterial.uniforms.opacity.value = THREE.MathUtils.smoothstep(age, 0, .08) * (1 - .32 * THREE.MathUtils.smoothstep(age, G.reveal, G.reveal + .5)) * (1 - THREE.MathUtils.smoothstep(age, G.planted, G.crumble + .2));
       });
       this.effect(frost, G.gone, () => {
         const age = this.elapsed - started;
@@ -2566,7 +2591,7 @@ export class DungeonWorld {
       const crackMaterial = frostfallContactMaterial(), cracks = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 3.4), crackMaterial);
       cracks.rotation.set(-Math.PI / 2, 0, seed + 1.3); cracks.position.copy(slam).setY(.046);
       this.effect(cracks, 1.1, t => { crackMaterial.uniforms.age.value = t * .9; crackMaterial.uniforms.opacity.value = 1 - THREE.MathUtils.smoothstep(t, .55, 1); });
-      this.impact(slam, 0xd2faff, 2.2);
+      this.impact(slam, 0xd2faff, 2.2, 'frost');
       this.ring(slam, 0x6fb6d2, 2.5, .4, 'ground');
       this.emit(slam.clone().setY(.3), 0xd8f4ff, 22, 2.2, .7);
       this.debris(slam, 7, false, .8, { direction: facing, spread: Math.PI * 1.4, lift: .45, grounded: true });
@@ -2577,6 +2602,7 @@ export class DungeonWorld {
       for (const n of plan.struck) {
         if (n === plan.primary) continue;
         const enemy = targets[n], to = enemy.root.position.clone().setY(.04), travel = spikeTravel(slam.distanceTo(to));
+        this.iceFault(slam, to, n + index, travel, hammer ? 2 : 1.3);
         if (!hammer) {
           const steps = Math.max(2, Math.ceil(slam.distanceTo(to) / 1.15));
           for (let step = 1; step <= steps; step++) this.schedule(travel * step / steps, () => {
@@ -2649,10 +2675,27 @@ export class DungeonWorld {
     });
   }
 
+  private lanceLight(from: THREE.Vector3, tip: THREE.Vector3, duration: number, frost: boolean): void {
+    const material = new THREE.MeshBasicMaterial({ map: this.glowMap, transparent: true, depthWrite: false,
+      blending: THREE.AdditiveBlending, toneMapped: false, color: frost ? 0x38ceff : 0x437fff });
+    const pool = new THREE.Mesh(new THREE.PlaneGeometry(), material);
+    pool.rotation.x = -Math.PI / 2;
+    const gold = new THREE.Color(0xffad4a);
+    this.effect(pool, duration, t => {
+      const dx = tip.x - from.x, dz = tip.z - from.z;
+      const span = Math.hypot(dx, dz);
+      pool.rotation.z = -Math.atan2(dz, dx);
+      pool.position.lerpVectors(from, tip, frost ? .76 : .5 + .28 * t).setY(.035);
+      pool.scale.set(frost ? 2 + span * .72 : 2 + span * 1.65, frost ? 2.6 : 5, 1);
+      if (!frost) material.color.setHex(0x437fff).lerp(gold, THREE.MathUtils.smoothstep(t, .32, .7));
+      material.opacity = (frost ? .18 : .35) * THREE.MathUtils.smoothstep(t, 0, .12) * (1 - THREE.MathUtils.smoothstep(t, .6, 1));
+    });
+  }
+
   private chainBolt(from: THREE.Vector3, arrival: THREE.Vector3, echo = false): void {
     const view = this.camera.getWorldDirection(new THREE.Vector3()).negate();
     const material = chainLightningMaterial(); material.uniforms.opacity.value = echo ? .7 : 1;
-    const mesh = new THREE.Mesh(chainLightningGeometry(from, arrival, view, Math.floor(Math.random() * 0x7fffffff), true, echo ? .12 : .16), material);
+    const mesh = new THREE.Mesh(chainLightningGeometry(from, arrival, view, Math.floor(Math.random() * 0x7fffffff), true, echo ? .24 : .36), material);
     this.effect(mesh, CHAIN_BOLT_LIFETIME, progress => { material.uniforms.progress.value = progress; });
   }
 
@@ -2663,6 +2706,12 @@ export class DungeonWorld {
     const physicalCleave = this.lastAttack?.effect === 'cleave' && !(this.lastAttack.options.burning || this.lastAttack.options.wide || this.lastAttack.options.echo);
     const element = physicalCleave ? 'other' : school === 'ember' ? 'fire' : school === 'storm' ? 'electric' : 'other';
     const reactionOrigin = contactOrigin ?? this.hero.position;
+    if (school) {
+      const at = enemy.root.position.clone().setY(enemy.height * .55);
+      const scale = enemy.brute ? 1.24 : .84;
+      const burst = spellImpact(physicalCleave ? 'steel' : school, at, reactionOrigin, scale);
+      this.effect(burst, .94, t => { burst.material.uniforms.age.value = t; });
+    }
     const reaction = createHitReaction({ at: this.elapsed, x: enemy.root.position.x, z: enemy.root.position.z, sourceX: reactionOrigin.x, sourceZ: reactionOrigin.z, phase: enemy.phase, heavy: enemy.brute, maxHp: enemy.maxHp, hit, element });
     enemy.root.userData.hitReaction = reaction;
     const damage = hit?.damage ?? enemy.hp;
@@ -2707,7 +2756,7 @@ export class DungeonWorld {
     if (nova) this.novaContacts?.strike(this.enemies.indexOf(enemy), enemy.root.position, enemy.origin.clone().sub(this.hero.position).setY(0).normalize(), this.elapsed, enemy.brute ? 1.3 : .85 + Math.abs(Math.sin(enemy.phase)) * .25);
     if (physicalCleave) {
       const at = enemy.root.position.clone().setY(Math.min(1.15, enemy.height * .6));
-      const slash = new THREE.Mesh(new THREE.PlaneGeometry(enemy.brute ? 1.35 : .95, .45), cleaveEdgeMaterial());
+      const slash = new THREE.Mesh(new THREE.PlaneGeometry(enemy.brute ? 2.45 : 1.8, .72), cleaveEdgeMaterial());
       slash.position.copy(at); slash.quaternion.copy(this.camera.quaternion); slash.rotateZ(-.28);
       this.effect(slash, .2, t => { slash.scale.setScalar(.65 + t * .6); slash.material.uniforms.opacity.value = (1 - t) * .85; });
       this.emit(at, 0xe0e9ed, 3, .6, .13);
@@ -2902,7 +2951,7 @@ export class DungeonWorld {
       // The player moves on while the spell plays out: drop the cast pose and run.
       this.heroMotion = undefined; this.heroVisual.position.x = this.heroVisual.position.z = 0; this.heroAnimator?.interrupt();
     }
-    const travel = this.heroUsesAuthoredMotion && walking ? advanceHeroTravel(distance, this.heroTravelSpeed, delta, this.heroWalkCycle, Math.max(HERO_RUN_SPEED, this.heroAnimator?.runSpeed ?? 0) * (this.boon === 'swiftness' ? SWIFT_RUN : 1) * this.gearRunSpeed) : undefined;
+    const travel = this.heroUsesAuthoredMotion && walking ? advanceHeroTravel(distance, this.heroTravelSpeed, delta, this.heroWalkCycle, Math.max(HERO_RUN_SPEED, this.heroAnimator?.approachSpeed ?? 0) * (this.boon === 'swiftness' ? SWIFT_RUN : 1) * this.gearRunSpeed) : undefined;
     this.heroTravelSpeed = travel?.speed ?? 0;
     const heroFrom = this.hero.position.clone();
     const shadowInterval = distance > .08 || this.attacking ? (this.softwareRenderer ? .2 : .065) : .65;
@@ -2915,22 +2964,22 @@ export class DungeonWorld {
       if (next.x === this.hero.position.x && next.z === this.hero.position.z) { this.exploreRoute.length = 0; this.heroTravelSpeed = 0; }
       this.hero.position.set(next.x, 0, next.z);
     }
-    // Animate the distance actually covered: a hero pressed against a wall stands.
-    const gaitBefore = this.heroAnimator?.gaitPhase ?? 0;
-    this.heroAnimator?.update(delta, travel && delta > 0 ? Math.min(travel.distance, this.hero.position.distanceTo(heroFrom)) / delta : 0);
-    // A footfall each time a foot lands in the gait cycle.
-    const gaitAfter = this.heroAnimator?.gaitPhase ?? 0;
-    if (this.heroTravelSpeed > .6 && gaitAfter !== gaitBefore && (gaitAfter < gaitBefore || (gaitBefore < .5 && gaitAfter >= .5))) this.onSound?.('step');
+    const previousYaw = this.heroVisual.rotation.y;
     if (walking) {
       this.heroVisual.position.y = this.heroUsesAuthoredMotion ? 0 : Math.abs(Math.sin(this.elapsed * 11)) * .09;
       setPlanarHeroHeading(this.heroVisual.rotation, turnToward(this.heroVisual.rotation.y, Math.atan2(travelTarget.x - heroFrom.x, travelTarget.z - heroFrom.z), delta, 16));
     } else {
       this.heroVisual.position.y = this.heroUsesAuthoredMotion ? 0 : Math.sin(this.elapsed * 2.4) * .018;
-      const heading = this.attacking && this.attackHeading !== undefined ? this.attackHeading
+      const heading = this.attacking && this.attackHeading !== undefined ? turnToward(previousYaw, this.attackHeading, delta, 24)
         : !this.engaged || this.attacking ? this.heroVisual.rotation.y
         : turnToward(this.heroVisual.rotation.y, this.combatFocusHeading(), delta, 6);
       setPlanarHeroHeading(this.heroVisual.rotation, heading);
     }
+    const gaitBefore = this.heroAnimator?.gaitPhase ?? 0;
+    const speed = travel && delta > 0 ? Math.min(travel.distance, this.hero.position.distanceTo(heroFrom)) / delta : 0;
+    this.heroAnimator?.update(delta, speed, this.heroVisual.rotation.y - previousYaw);
+    const gaitAfter = this.heroAnimator?.gaitPhase ?? 0;
+    if (speed > .6 && (gaitAfter < gaitBefore || (gaitBefore < .5 && gaitAfter >= .5))) this.onSound?.('step');
     if (this.attacking) {
       this.attackAge += delta;
       if (this.heroMotion) {
@@ -2979,12 +3028,13 @@ export class DungeonWorld {
     for (const event of plan?.events ?? []) this.hordeEvent(event.kind, this.enemies.find(enemy => enemy.id === event.id)!);
     for (const enemy of this.enemies) {
       if (enemy.dead && !enemy.root.visible) continue;
+      const oldYaw = enemy.root.rotation.y;
       let heading: number | undefined;
       if (!enemy.dead && this.engaged) {
         // Engaging: run to formation. In combat: walk, rush or recoil to the director's goal.
         const goal = plan?.goals.get(enemy.id) ?? { x: enemy.origin.x, z: enemy.origin.z, run: true, faceHero: false };
         const to = new THREE.Vector3(goal.x - enemy.at.x, 0, goal.z - enemy.at.z), gap = to.length();
-        const pace = goal.run ? enemy.clips?.runSpeed ?? 3.2 : enemy.clips?.walkSpeed || 1.3;
+        const pace = goal.run ? enemy.clips?.approachSpeed ?? 3.2 : enemy.clips?.walkSpeed || 1.3;
         const step = Math.min(gap, pace * delta);
         if (gap > 1e-4) enemy.at.addScaledVector(to, step / gap);
         enemy.speed = delta > 0 && gap > 1e-4 ? step / delta : 0;
@@ -3028,7 +3078,7 @@ export class DungeonWorld {
         enemy.visual.position.y = grounded ? 0 : (enemy.modelId === 'wraith' ? .12 + Math.sin(this.elapsed * .85 + enemy.phase) * .035 : Math.abs(Math.sin(this.elapsed * 4.7 + enemy.phase)) * (enemy.brute || enemy.modelId === 'revenant' ? .035 : .075)) * (1 - (response?.control ?? 0));
         enemy.visual.rotation.z = grounded ? 0 : Math.sin(this.elapsed * (enemy.modelId === 'wraith' ? .8 : 1.5) + enemy.phase) * (enemy.modelId === 'wraith' ? .008 : .035) * (1 - (response?.control ?? 0));
       }
-      if (enemy.clips) { enemy.clips.update(delta, enemy.speed); continue; }
+      if (enemy.clips) { enemy.clips.update(delta, enemy.speed, enemy.root.rotation.y - oldYaw); continue; }
       enemy.animator.update(this.elapsed, {
         moving: (.35 + Math.abs(Math.cos(this.elapsed * .8 + enemy.phase)) * .4) * (1 - (response?.control ?? 0)),
         threat: (this.paused ? .25 : .8) * (1 - (response?.control ?? 0)),
@@ -3119,10 +3169,11 @@ export class DungeonWorld {
       const reaction = recentHit.root.userData.hitReaction as HitReaction;
       const response = sampleHitReaction(reaction, this.elapsed);
       const frostfall = this.lastAttack?.spellId === 'frost', chain = this.chainUsesHandOrigin;
-      const reach = chain ? .7 : frostfall ? .65 : .35;
+      const physical = this.lastAttack?.effect === 'cleave' && reaction.element === 'other';
+      const reach = physical ? .35 : frostfall ? .65 : 1.15;
       this.burstLight.position.copy(recentHit.root.position).add(new THREE.Vector3(-reaction.dx * reach, chain ? recentHit.height + .85 : recentHit.height * .75 + .45, -reaction.dz * reach));
       this.burstLight.color.setHex(reaction.element === 'fire' ? 0xffa35a : reaction.element === 'electric' ? 0x8abbff : frostfall ? 0x76bcca : 0xd6dce8);
-      this.burstLight.intensity = (chain ? 2 : frostfall ? 3 : 9) * response.light;
+      this.burstLight.intensity = (physical ? 9 : chain ? 14 : frostfall ? 16 : 25) * response.light;
     }
     this.cameraTarget.lerp(this.hero.position, 1 - Math.exp(-delta * 5));
     this.zoomPunch *= Math.exp(-delta * 7);
@@ -3132,9 +3183,10 @@ export class DungeonWorld {
     this.camera.position.copy(this.cameraTarget).add(new THREE.Vector3(17 + (Math.random() - .5) * shake, 25, 20 + (Math.random() - .5) * shake));
     this.camera.lookAt(this.cameraTarget.x, .2, this.cameraTarget.z - 1.8);
     const moon = this.scene.getObjectByName('moon') as THREE.DirectionalLight;
-    moon.position.set(this.cameraTarget.x - 12, 24, this.cameraTarget.z - 10); moon.target.position.copy(this.cameraTarget);
+    moon.position.set(this.cameraTarget.x - 18, 18, this.cameraTarget.z - 8); moon.target.position.copy(this.cameraTarget);
     [...this.warmLights, ...this.recessLights].forEach((light, index) => light.position.lerp(this.lightAnchors[index], 1 - Math.exp(-delta * 3)));
     this.updateLevel(delta);
+    this.footprints.update(this.hero, this.enemies);
     updateHeroCutout(this.hero.position, this.camera);
     this.renderer.info.reset();
     if (this.softwareRenderer) this.renderer.render(this.scene, this.camera); else this.composer.render(delta);
@@ -3183,7 +3235,7 @@ export class DungeonWorld {
     this.heroMixer?.stopAllAction(); this.heroMixer?.uncacheRoot(this.heroVisual);
     this.preparedMaterials.forEach(material => material.dispose());
     this.waveMap.dispose(); this.glowMap.dispose();
-    this.stoneFragments.dispose(); this.hotFragments.dispose(); this.breakableDebris.dispose(); this.breakableKit.dispose();
+    this.footprints.mesh.dispose(); this.stoneFragments.dispose(); this.hotFragments.dispose(); this.breakableDebris.dispose(); this.breakableKit.dispose();
     this.environment.dispose(); this.bloom.dispose(); this.composer.dispose(); this.renderer.dispose();
   }
 }

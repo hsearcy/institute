@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { trailLight } from './groundDetail';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export type OutdoorKind = 'forest' | 'coast' | 'quarry' | 'garden';
@@ -54,10 +55,10 @@ export function createOutdoorKit(regionId: string): OutdoorKit {
     const m = new THREE.MeshStandardMaterial({color,roughness:.93,...extra});m.name = name;materials.push(m);return m;
   };
   const ground = mat('trail-ground',kind === 'forest' ? 0x91a477 : kind === 'garden' ? 0xa4ad85 : 0xc4bda6,{map:groundMap,normalMap:groundNormal,normalScale:new THREE.Vector2(.45,.45),vertexColors:true});
-  const rock = mat('weathered-rock',kind === 'quarry' ? 0xb6a188 : 0x8c9384,{map:rockMap,vertexColors:true});
+  const rock = mat('weathered-rock',kind === 'quarry' ? 0xb6a188 : 0x9ca5a0,{map:rockMap,vertexColors:true});
   const stone = mat('old-limestone',kind === 'garden' ? 0xb3b49b : 0x848d77,{map:rockMap,vertexColors:true});
-  const bark = mat('bark',0x514130,{map:rockMap,vertexColors:true});
-  const leaves = mat('leaves',kind === 'garden' ? 0x758b4d : 0x6b854b,{vertexColors:true,side:THREE.DoubleSide});
+  const bark = mat('bark',0x936848,{map:rockMap,vertexColors:true});
+  const leaves = mat('leaves',kind === 'garden' ? 0x758b4d : 0x639062,{vertexColors:true,side:THREE.DoubleSide});
   const grass = mat('undergrowth',kind === 'coast' ? 0x85805b : 0x67783b,{vertexColors:true,side:THREE.DoubleSide});
   const wood = mat('old-timber',0x77634a,{map:rockMap,vertexColors:true});
   const iron = mat('forged-iron',0x48433c,{metalness:.6,roughness:.67,vertexColors:true});
@@ -65,6 +66,7 @@ export function createOutdoorKit(regionId: string): OutdoorKit {
   const foam = mat('shore-foam',0xc6d6cc,{roughness:1,transparent:true,opacity:.45});
   // Worn trails and clearings: the walkable floor reads apart from the wild ground.
   const path = mat('worn-path',kind === 'forest' ? 0xa8956f : kind === 'garden' ? 0xc2b597 : kind === 'coast' ? 0xe0d3b4 : 0xc9ab86,{map:kind === 'coast' ? groundMap : rockMap,normalMap:groundNormal,normalScale:new THREE.Vector2(.3,.3),vertexColors:true});
+  for (const surface of [ground, path]) trailLight(surface, kind === 'forest' || kind === 'garden', kind === 'coast');
   const flower = mat('wildflowers',kind === 'garden' ? 0xb2a1c0 : 0xc2b78e,{vertexColors:true});
   const batches = new Map<THREE.Material, THREE.BufferGeometry[]>();
   let seed = 1;
@@ -73,7 +75,8 @@ export function createOutdoorKit(regionId: string): OutdoorKit {
     g.scale(sx,sy,sz);g.rotateY(turn);g.translate(x,y,z);
     if ((m as THREE.MeshStandardMaterial).vertexColors) {
       const p=g.getAttribute('position'),authoredColors=g.getAttribute('color'),colors=new Float32Array(p.count*3),shade=.82+random()*.32;
-      for(let i=0;i<p.count;i++) {const v=shade*(.9+.1*Math.sin(p.getX(i)*3.2+p.getZ(i)*4.7));colors[i*3]=v*(authoredColors?.getX(i)??1);colors[i*3+1]=v*(authoredColors?.getY(i)??1);colors[i*3+2]=v*(authoredColors?.getZ(i)??1);}
+      for(let i=0;i<p.count;i++) {const base = m === rock || m === bark || m === stone ? .48 + .8 * THREE.MathUtils.smoothstep(p.getY(i), 0, 1.2) : 1;
+        const v=base*shade*(.9+.1*Math.sin(p.getX(i)*3.2+p.getZ(i)*4.7));colors[i*3]=v*(authoredColors?.getX(i)??1);colors[i*3+1]=v*(authoredColors?.getY(i)??1);colors[i*3+2]=v*(authoredColors?.getZ(i)??1);}
       g.setAttribute('color',new THREE.BufferAttribute(colors,3));
     }
     if(!batches.has(m))batches.set(m,[]);
@@ -81,15 +84,56 @@ export function createOutdoorKit(regionId: string): OutdoorKit {
   };
   const block=(m:THREE.Material,x:number,y:number,z:number,w:number,h:number,d:number,turn=0)=>add(new THREE.BoxGeometry(w,h,d),m,x,y,z,1,1,1,turn);
   const boulder=(x:number,z:number,w:number,h:number,d:number,y=0)=>{
-    const g=new THREE.IcosahedronGeometry(1,1),p=g.getAttribute('position');
-    for(let i=0;i<p.count;i++){const a=p.getX(i),b=p.getY(i),c=p.getZ(i);const warp=1+.13*Math.sin(a*9+c*6+b*5);p.setXYZ(i,a*warp,Math.max(-.72,b*warp),c*warp);}
+    // Offset strata share a fracture direction, with a recessed seam below the cap.
+    const phase = x * 7.13 + z * 3.7, moss = kind === 'forest' || kind === 'garden';
+    const split = Math.sin(phase * 1.39), ledge = .09 + split * .24;
+    const ridge = .5 + .5 * Math.cos(phase * 3.2);
+    const corners = 8 + Math.round(3 * ridge), points: number[] = [], uv: number[] = [], colors: number[] = [];
+    const rings = [[-.72,.76],[-.4,1],[ledge-.05,.94],[ledge,.93-.13*ridge],
+      [ledge+.03,.91],[.56,.78-.21*split],[.71,.46-.27*split],[.73+.18*ridge,0]];
+    const vertex = (row: number, col: number) => {
+      const [level, radius] = rings[row], a = (col % corners) * 2 * Math.PI / corners;
+      const extent = radius * (.93 + .12 * Math.sin(a * 3 + phase) + .07 * Math.cos(a * 5 - phase));
+      const px = Math.cos(a) * extent, pz = Math.sin(a) * extent;
+      const slope = Math.sin(a + phase) * (.1 + .18 * ridge) + .09 * Math.cos(a * 3 - phase);
+      const py = level + (row >= 2 && row <= 4 ? .9 : extent) * slope;
+      const shade = [.32,.76,.95,.88-.47*ridge,.92,1,1.13,1.2][row] * (1 + .12 * Math.cos(a * 3 + phase));
+      const growth = moss && row >= 5 ? THREE.MathUtils.smoothstep(Math.cos(a * 2 + phase) * radius + level, .48, 1.15) : 0;
+      points.push(px + .26 * level * split, py, pz + .19 * level * Math.sin(phase));
+      uv.push((px*w + py*h*.52)*.48, (pz*d - py*h*.7)*.48);
+      colors.push(shade*(1-growth*.54), shade*(1+growth*.22), shade*(1-growth*.63));
+    };
+    for (let i = 0; i < corners; i++) for (let j = 0; j < rings.length - 1; j++) {
+      vertex(j,i); vertex(j+1,i); vertex(j,i+1);
+      if (j < rings.length - 2) { vertex(j,i+1); vertex(j+1,i); vertex(j+1,i+1); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+    g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+    g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
     g.computeVertexNormals();
-    // World-ish UVs give broken rock faces small texture detail.
-    const uv=g.getAttribute('uv');for(let i=0;i<uv.count;i++)uv.setXY(i,p.getX(i)*w*.35,p.getY(i)*h*.35+p.getZ(i)*d*.2);
     add(g,rock,x,y+h*.62,z,w,h,d,random()*6.28);
   };
   const branch=(a:THREE.Vector3,b:THREE.Vector3,r1:number,r2:number)=>{
-    const g=new THREE.CylinderGeometry(r2,r1,a.distanceTo(b),7,3);g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),b.clone().sub(a).normalize()));
+    const twig = r1 < .03;
+    const g = new THREE.CylinderGeometry(r2,r1,a.distanceTo(b),twig ? 4 : 10,twig ? 1 : 6,true);
+    if (!twig) {
+      const p = g.getAttribute('position'), uv = g.getAttribute('uv');
+      const colors = new THREE.BufferAttribute(new Float32Array(p.count*3),3);
+      for (let i=0; i<p.count; i++) {
+        const angle = uv.getX(i)*Math.PI*2, t = uv.getY(i);
+        const flute = Math.cos(angle*5 + t*2 + a.x);
+        const radius = (1 + .13*flute) * (1 + .48*(1-t)**6);
+        const bow = Math.sin(t*Math.PI)*r1;
+        p.setXYZ(i,p.getX(i)*radius + bow*.58,p.getY(i),p.getZ(i)*radius + bow*Math.sin(t*5+a.z)*.42);
+        const light = .95 + .42*flute + .35*t;
+        colors.setXYZ(i,light,light*.92,light*.79);
+        uv.setXY(i,uv.getX(i)*2.6,t*.6);
+      }
+      g.setAttribute('color',colors);
+      g.computeVertexNormals();
+    }
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),b.clone().sub(a).normalize()));
     const c=a.clone().add(b).multiplyScalar(.5);add(g,bark,c.x,c.y,c.z);
   };
   const tuft=(x:number,z:number,size:number)=>{
@@ -103,16 +147,17 @@ export function createOutdoorKit(regionId: string): OutdoorKit {
     // folds along its midrib, so sunlight reveals a curved surface at game scale.
     const positions:number[]=[],uvs:number[]=[],leafColors:number[]=[],indices:number[]=[];
     const transform=new THREE.Matrix4(),rotation=new THREE.Euler(),point=new THREE.Vector3();
-    const shades=[new THREE.Color(0xabc37b),new THREE.Color(0x8fab63),new THREE.Color(0xc6cf83),new THREE.Color(0x789858)];
+    const blossom = kind === 'garden' && Math.sin(x*7+z*3) > .25;
+    const shades = (blossom ? [0xffbeb4,0xd46765,0xffe7cc,0xc56984] : [0xbdda87,0x78b482,0xe0d266,0x83a55b]).map(c=>new THREE.Color(c));
     for(let spray=0;spray<16;spray++){
       const angle=spray*2.39996+random()*.5, radius=size*(.45+random()*.55);
-      const lift=(random()-.42)*size*.9;
+      const lift=(random()-.38)*size*.83 + .22*Math.sin(angle*3);
       const start=new THREE.Vector3(x+Math.cos(angle)*radius*.18,y-.18,z+Math.sin(angle)*radius*.18);
       const end=new THREE.Vector3(x+Math.cos(angle)*radius,y+lift,z+Math.sin(angle)*radius);
       branch(start,end,.018,.004);
       for(let pair=0;pair<4;pair++)for(const side of [-1,1]){
         const along=.28+pair*.22,anchor=start.clone().lerp(end,along);
-        const length=(.22+random()*.15)*Math.min(1.15,size),width=length*(.23+random()*.06);
+        const length=(.33+random()*.21)*Math.min(1.15,size),width=length*(.27+random()*.09);
         const vertices=[0,0,0,-width,.018,length*.34,-width*.63,.016,length*.72,
           0,-.025,length,width*.63,.016,length*.72,width,.018,length*.34,0,.05,length*.45];
         rotation.set((random()-.5)*.85,-angle+side*(.65+random()*.35)+Math.PI/2,side*(.15+random()*.45));
@@ -122,7 +167,8 @@ export function createOutdoorKit(regionId: string): OutdoorKit {
         uvs.push(.5,0,0,.34,.15,.72,.5,1,.85,.72,1,.34,.5,.45);
         for(const index of [0,1,6,1,2,6,2,3,6,3,4,6,4,5,6,5,0,6])indices.push(offset+index);
         const tint=shades[Math.floor(random()*shades.length)];
-        for(let v=0;v<7;v++){const light=(v===6?1.12:v===0?.68:.9)*(.85+random()*.3);leafColors.push(tint.r*light,tint.g*light,tint.b*light);}
+        for(let v=0;v<7;v++){const light=(v===6?1.12:v===0?.68:.9)*(.85+random()*.3);const sun = light*(.61+along*.6+lift*.25);
+          leafColors.push(tint.r*sun*(blossom?4:1),tint.g*sun,tint.b*sun*(blossom?3:1));}
 
       }
     }
@@ -133,14 +179,24 @@ export function createOutdoorKit(regionId: string): OutdoorKit {
     foliage.setIndex(indices);foliage.computeVertexNormals();add(foliage,leaves,x,y,z);
   };
   const tree=(x:number,z:number,height:number)=>{
-    const lean=(random()-.5)*1.2;
-    branch(new THREE.Vector3(x,0,z),new THREE.Vector3(x+lean,height,z+.3),.48,.09);
+    const lean = (random()-.5)*1.45;
+    const fork = new THREE.Vector3(x+lean*.45,height*.53,z+.18);
+    const base = new THREE.Vector3(x,-.12,z);
+    branch(base,fork,.47,.29);
+    branch(fork,new THREE.Vector3(x+lean,height,z+.3),.32,.075);
     for(let n=0;n<5;n++){
-      const a=n*2.4+random(),by=height*(.42+n*.095),end=new THREE.Vector3(x+Math.cos(a)*2.1,by+1.1,z+Math.sin(a)*1.5);
-      branch(new THREE.Vector3(x+lean*.5,by-.5,z),end,.17,.025);crown(end.x,end.y,end.z,1.5);
-      branch(new THREE.Vector3(x,.15,z),new THREE.Vector3(x+Math.cos(a)*1.3,.03,z+Math.sin(a)*1.3),.19,.025);
+      const a = n*2.4 + random(), dx = Math.cos(a), dz = Math.sin(a);
+      const by = height*(.35+n*.096), reach = 1.66+.39*Math.sin(x+z+n);
+      const elbow = new THREE.Vector3(fork.x+dx*reach*.6,by+.33,fork.z+dz*reach*.6);
+      const end = new THREE.Vector3(fork.x+dx*reach,by+1.28,fork.z+dz*reach);
+      branch(new THREE.Vector3(x+lean*by/height,by-.35,z+.15),elbow,.19,.12);
+      branch(elbow,end,.13,.028);
+      crown(end.x,end.y,end.z,1.55+.29*Math.cos(a+z));
+      const root = new THREE.Vector3(x+dx*.69,.17,z+dz*.69);
+      branch(new THREE.Vector3(x,.6,z),root,.235,.14);
+      branch(root,new THREE.Vector3(x+dx*1.46,-.045,z+dz*1.46),.15,.032);
     }
-    crown(x+lean,height,z+.3,1.7);
+    crown(x+lean,height+.27,z+.3,1.84);
   };
   const ruinedColumn=(x:number,z:number,h:number)=>{
     block(stone,x,.16,z,1.35,.3,1.35);

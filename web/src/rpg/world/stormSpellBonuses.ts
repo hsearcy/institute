@@ -10,18 +10,19 @@ export function pressureRingMaterial(dust = false): THREE.ShaderMaterial {
     vertexShader: `varying vec2 p;void main(){p=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader: `varying vec2 p;uniform float progress;uniform float dust;
       void main(){float r=length(p),a=atan(p.y,p.x);
-      float grain=sin(a*43.+r*80.)*.5+sin(a*79.-r*39.)*.25;
+      float grain=sin(a*43.+r*80.-progress*11.)*.5+sin(a*79.-r*39.)*.25;
       float breaks=smoothstep(-.7,.3,sin(a*19.+grain));
-      float lip=exp(-pow((r-.98)*180.,2.))*breaks;
+      float lip=exp(-abs(r-.972+.016*grain)*96.)*(.28+breaks);
+      float arc=exp(-abs(r-.90+.055*grain)*136.)*breaks;
       float wake=smoothstep(.78,.97,r)*(1.-smoothstep(.97,1.,r));
-      float alpha=(lip*.9+wake*.13)*(1.-progress)*smoothstep(0.,.06,progress);
-      vec3 tint=mix(vec3(.50,.70,1.05)+lip*.65,vec3(.30,.34,.39),dust);
+      float alpha=(lip+arc*.85+wake*(.24+.28*breaks))*(1.-progress)*smoothstep(0.,.06,progress);
+      vec3 tint=mix(vec3(.29,.48,1.12)+lip*.75+arc*.54,vec3(.30,.34,.39),dust);
       gl_FragColor=vec4(tint,alpha*mix(1.,.6,dust));}`,
     transparent:true,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,
     blending:dust?THREE.NormalBlending:THREE.AdditiveBlending,toneMapped:false,
   });
 }
-function pressureRing(ctx: SpellBonusContext, at: THREE.Vector3, radius: number, duration: number, dust = false) {
+export function pressureRing(ctx: Pick<SpellBonusContext, 'effect'>, at: THREE.Vector3, radius: number, duration: number, dust = false) {
   const material=pressureRingMaterial(dust),mesh=new THREE.Mesh(new THREE.RingGeometry(.77,1,96),material);
   mesh.name=dust?'resonance-dust':'resonance-front';mesh.rotation.x=-Math.PI/2;mesh.position.copy(at);mesh.position.y=.065+(dust?.045:0);
   ctx.effect(mesh,duration,t=>{material.uniforms.progress.value=t;mesh.scale.setScalar(.25+radius*(1-Math.pow(1-t,2)));});
@@ -50,14 +51,22 @@ function overcharge(ctx: SpellBonusContext) {
     const from=ctx.castOrigin(),to=enemy.position.clone().add(new THREE.Vector3(0,enemy.height*.55,0));
     const dir=to.clone().sub(from).normalize(),side=dir.clone().cross(ctx.view).normalize(),up=dir.clone().cross(side).normalize();
     const parts=[0,Math.PI].map(phase=>{
-      const points=Array.from({length:41},(_,i)=>{const t=i/40,a=t*Math.PI*6+phase,w=Math.sin(t*Math.PI)*.24;
+      const points=Array.from({length:41},(_,i)=>{const t=i/40,a=t*Math.PI*6+phase,w=Math.sin(t*Math.PI)*.72;
         return from.clone().lerp(to,t).addScaledVector(side,Math.cos(a)*w).addScaledVector(up,Math.sin(a)*w);});
-      return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points),56,.022,4,false);
+      return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points),56,.044,4,false);
     });
     const geometry=mergeGeometries(parts)!;parts.forEach(part=>part.dispose());
-    const material=new THREE.MeshBasicMaterial({color:0x94bfff,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false});
+    const material=new THREE.ShaderMaterial({
+      uniforms:{progress:{value:0}},
+      vertexShader:`varying float x;void main(){x=uv.x;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      fragmentShader:`varying float x;uniform float progress;void main(){
+        float pulse=exp(-abs(x-progress*1.6)*8.);
+        gl_FragColor=vec4(vec3(.32,.62,1.3)+pulse,1.-progress);
+      }`,
+      transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false,
+    });
     const mesh=new THREE.Mesh(geometry,material);mesh.name='overcharge-helix';
-    ctx.effect(mesh,.40,t=>{material.opacity=Math.pow(1-t,1.5)*.85;});
+    ctx.effect(mesh,.40,t=>{material.uniforms.progress.value=t;});
     pressureRing(ctx,enemy.position,1.5,.42);
   }));
 }
@@ -105,9 +114,9 @@ export function createOrbitLink(view: THREE.Vector3) {
     for(let i=0;i<17;i++){
       const t=i/16,jitter=Math.sin(i*17.7+Math.floor(time*18))*Math.sin(t*Math.PI)*.14;
       point.copy(from).lerp(to,t).addScaledVector(side,jitter);
-      for(let sign=0;sign<2;sign++){const at=(i*2+sign)*3,offset=(sign*2-1)*.035;
+      for(let sign=0;sign<2;sign++){const at=(i*2+sign)*3,offset=(sign*2-1)*.19;
         positions[at]=point.x+side.x*offset;positions[at+1]=point.y+side.y*offset;positions[at+2]=point.z+side.z*offset;}
     }
-    geometry.attributes.position.needsUpdate=true;mesh.visible=opacity>.01;material.uniforms.progress.value=.05+(1-opacity)*.6;
+    geometry.attributes.position.needsUpdate=true;mesh.visible=opacity>.01;material.uniforms.progress.value=.05+.12*Math.abs(Math.sin(time*8))+(1-opacity)*.83;
   }};
 }

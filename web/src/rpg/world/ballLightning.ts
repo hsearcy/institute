@@ -29,7 +29,7 @@ export function ballLightningVolumeMaterial(seed = 0): THREE.ShaderMaterial {
           float wisps=smoothstep(.28,.73,n)*shape;
           float density=wisps*chord*.11;
           vec3 cloud=mix(vec3(.009,.018,.037),vec3(.035,.11,.21),n);
-          float vein=pow(max(0.,1.-(abs(n-.53)+abs(crossField-.48)*.6)*7.),5.)*shape;
+          float vein=pow(max(0.,1.-(abs(n-.53)+abs(crossField-.48)*.6)*5.5),4.)*shape;
           mat2 turn=mat2(cos(seed*.9),-sin(seed*.9),sin(seed*.9),cos(seed*.9));
           vec3 center=vec3(-.16,.1,.1);center.xz=turn*center.xz;
           vec3 coreOffset=p-center;
@@ -43,6 +43,9 @@ export function ballLightningVolumeMaterial(seed = 0): THREE.ShaderMaterial {
           radiance+=(1.-absorption)*vec3(.45,.85,1.5)*(core*.52+knot*.3)*chord;
           absorption+=(1.-absorption)*density;
         }
+        float shell=noise(vLocal*5.+vec3(seed,time*.74,-time));
+        float rim=exp(-abs(chord-.74-.5*(shell-.5))*6.);
+        radiance+=vec3(.26,.43,1.)*rim*shell*(.78+discharge);
         float alpha=clamp(absorption*opacity,0.,.48);
         gl_FragColor=vec4(radiance*opacity,alpha);
       }`,

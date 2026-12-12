@@ -81,7 +81,7 @@ export function createDiamondDrill(seed = 1) {
   const geometry = new THREE.BufferGeometry();
   const base: number[] = [], normals: number[] = [], uv: number[] = [], ids: number[] = [];
   for (let shard = 0; shard < 3; shard++) {
-    const g = frostfallCrystalGeometry(seed + shard, .12, .95);
+    const g = frostfallCrystalGeometry(seed + shard, .16, 1.18);
     const p = g.getAttribute('position'), n = g.getAttribute('normal'), tex = g.getAttribute('uv');
     for (let v = 0; v < p.count; v++) { base.push(p.getX(v), p.getY(v), p.getZ(v)); normals.push(n.getX(v), n.getY(v), n.getZ(v)); uv.push(tex.getX(v), tex.getY(v)); ids.push(shard); }
     g.dispose();
@@ -94,9 +94,9 @@ export function createDiamondDrill(seed = 1) {
   return { mesh, update(tip: THREE.Vector3, direction: THREE.Vector3, _view: THREE.Vector3, time: number, opacity = 1) {
     axis.copy(direction).normalize(); if (axis.lengthSq() < .001) axis.copy(UP);
     mesh.position.copy(tip); mesh.quaternion.setFromUnitVectors(UP, axis);
-    const spread = .34 + (1 - opacity) * 1.1;
+    const spread = .45 + (1 - opacity) * 1.1;
     for (let v = 0; v < ids.length; v++) {
-      const angle = time * 13 + ids[v] * Math.PI * 2 / 3 + seed;
+      const angle = time * 17 + ids[v] * Math.PI * 2 / 3 + seed;
       position.setXYZ(v, base[v * 3] + Math.cos(angle) * spread, base[v * 3 + 1] - .35, base[v * 3 + 2] + Math.sin(angle) * spread);
     }
     position.needsUpdate = true; material.uniforms.time.value = time; material.uniforms.opacity.value = opacity;
@@ -117,7 +117,7 @@ export function glacialHammerLayout(origin: THREE.Vector3, slams: readonly { at:
       const nearBody = slam.targets.some(target => Math.hypot(at.x - target.x, at.z - target.z) < .8);
       const nearHero = Math.hypot(at.x - origin.x, at.z - origin.z) < 2;
       crystals.push({ at, height: nearHero ? .32 : nearBody ? .6 : .3 + Math.sin(p * Math.PI) * .85,
-        radius: .22, delay: slam.delay + spikeTravel(length * p) * (step ? 1 : 0), lean: -.12 });
+        radius: .32, delay: slam.delay + spikeTravel(length * p) * (step ? 1 : 0), lean: -.12 });
     }
     // Isolated victims get a low terminal fracture, without another full path through the caster.
     for (const target of slam.targets) {
@@ -136,7 +136,7 @@ export function playFrostSpellBonus(ctx: SpellBonusContext): void {
       const delay = .46 + index * .045;
       for (let petal = 0; petal < 5; petal++) {
         const angle = petal * 2.399 + index;
-        crystals.push({ at: target.position.clone().setY(.035).add(new THREE.Vector3(Math.cos(angle) * .42, 0, Math.sin(angle) * .42)), height: .65 + petal % 3 * .17, radius: .19, delay });
+        crystals.push({ at: target.position.clone().setY(.035).add(new THREE.Vector3(Math.cos(angle) * .57, 0, Math.sin(angle) * .57)), height: .76 + petal % 3 * .24, radius: .23, lean: .56, heading: Math.PI - angle, delay: delay + petal * .024 });
       }
       frostMark(ctx, target.position, 2.2, delay);
       ctx.schedule(delay + .48, () => ctx.emit(target.position.clone().setY(.6), 0xc0e9f1, 7, 1.8, .3));
@@ -159,8 +159,8 @@ export function playFrostSpellBonus(ctx: SpellBonusContext): void {
         const p = step / steps;
         for (const row of [-1, 1]) {
           crystals.push({ at: from.clone().lerp(to, p).addScaledVector(side, row * (.25 + p * .5)),
-            height: .45 + p * .75, radius: .2,
-            delay: p * Math.min(.75, length / 14), lean: -.15 });
+            height: .55 + p * .85, radius: .24, heading: Math.atan2(direction.x, direction.z),
+            delay: p * Math.min(.75, length / 14), lean: row * .38 });
         }
       }
       frostMark(ctx, to, 2, Math.min(.75, length / 14));
@@ -172,19 +172,19 @@ export function playFrostSpellBonus(ctx: SpellBonusContext): void {
     const radius = Math.min(5.5, Math.max(2.1, ...ctx.targets.map(t => t.position.distanceTo(center) + .65)));
     // A sparse ribbon of snow flecks, not a solid wall that hides the models.
     const geometry = new THREE.BufferGeometry(), vertices: number[] = [];
-    for (let i = 0; i < 100; i++) {
-      const angle = i * 2.399, r = radius * (.35 + .65 * (i % 13) / 12), y = .15 + (i % 17) / 17 * 1.65;
+    for (let i = 0; i < 160; i++) {
+      const angle = i * 2.399, r = radius * (.35 + .65 * (i % 13) / 12), y = .15 + (i % 17) / 17 * 2.45;
       const x = Math.cos(angle) * r, z = Math.sin(angle) * r, width = .035 + i % 3 * .017;
-      vertices.push(x - width, y, z, x + width, y + .025, z, x, y + .1, z + width);
+      vertices.push(x - width, y, z, x + width, y + .025, z, x - Math.sin(angle) * .26, y + .14, z + Math.cos(angle) * .26);
     }
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
     const material = new THREE.MeshBasicMaterial({ color: 0xc6e2eb, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
     const snow = new THREE.Mesh(geometry, material); snow.position.copy(center); snow.name = 'spell-bonus:whiteout:snow';
-    ctx.effect(snow, 1.65, t => { snow.rotation.y = t * 3.6; snow.position.y = center.y + Math.sin(t * Math.PI) * .25; material.opacity = Math.sin(t * Math.PI) * .55; });
+    ctx.effect(snow, 1.65, t => { snow.rotation.y = t * 5.4; snow.position.y = center.y + Math.sin(t * Math.PI) * .25; material.opacity = Math.sin(t * Math.PI) * .8; });
     ctx.targets.forEach((target, index) => {
       ctx.schedule(.48 + index * .045, () => {
         const material = frostfallCrystalMaterial(false, index + 44);
-        const mesh = new THREE.Mesh(frostfallCrystalGeometry(index + 44, .24, 1.35), material);
+        const mesh = new THREE.Mesh(frostfallCrystalGeometry(index + 44, .3, 1.85), material);
         mesh.name = 'spell-bonus:whiteout:strike';
         const at = target.position.clone().add(new THREE.Vector3(0, target.height * .45, 0));
         mesh.quaternion.setFromUnitVectors(UP, new THREE.Vector3(.22, -1, .1).normalize());

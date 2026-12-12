@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { sampleGroundBranch } from './directional';
+import { spellNoise } from './spellImpact';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 
 /** Accelerate toward the actual struck surface; both endpoints are exact. */
@@ -110,7 +112,13 @@ export function frostfallCrystalMaterial(interior = false, seed = 1): THREE.Shad
           vec3 color=vec3(.068,.14,.175)+vec3(.035,.065,.075)*thickness+vec3(.07,.14,.18)*sky*fresnel;
           color+=vec3(.36,.60,.69)*cool*(.38+.42*thickness)+vec3(.46,.31,.17)*warm*.55;
           color+=vec3(.17,.28,.31)*cloud*.20;
-          float alpha=.20+thickness*.16+fresnel*.35+cloud*.04+cool*.28+warm*.18;
+          // A moving band catches the tip and exposes the planes inside bulky ice.
+          float band=fract(vUv.y*.7-time*.86+seed*.13+vLocal.x*.11);
+          float glint=exp(-abs(band-.5)*27.);
+          float tip=smoothstep(.64,1.,vUv.y);
+          color+=vec3(.12,.73,1.3)*(fresnel*.82+tip*.65+cloud*.23);
+          color+=vec3(.61,1.1,1.5)*glint*(.3+.7*thickness);
+          float alpha=.36+thickness*.16+fresnel*.35+cloud*.04+cool*.28+tip*.28+glint*.25;
           gl_FragColor=vec4(color,opacity*clamp(alpha,.0,.84));
         `}
         #include <tonemapping_fragment>
@@ -149,8 +157,8 @@ export function frostfallContactMaterial(): THREE.ShaderMaterial {
       void main(){vec2 p=(vUv-.5)*2.;float angle=atan(p.y,p.x);float radius=length(p);
         float edge=.66+sin(angle*3.+age*3.)*.09+sin(angle*7.-age*2.)*.055;
         float vapor=(1.-smoothstep(edge*.35,edge,radius))*(.7+.3*sin(p.x*9.+p.y*11.-age*5.));
-        float cracks=0.;for(int i=0;i<3;i++){float a=float(i)*2.23+.3;vec2 d=vec2(cos(a),sin(a));float along=dot(p,d);float across=abs(p.x*d.y-p.y*d.x-sin(along*13.)*.022);cracks+=exp(-across*across*1800.)*smoothstep(.08,.2,along)*(1.-smoothstep(.35,.65,along));}
-        gl_FragColor=vec4(vec3(.29,.47,.51)+vec3(.4,.5,.5)*cracks,opacity*(vapor*.24+cracks*.22)*smoothstep(0.,.04,age));
+        float cracks=0.;for(int i=0;i<7;i++){float a=float(i)*.898+.3;vec2 d=vec2(cos(a),sin(a));float along=dot(p,d);float across=abs(p.x*d.y-p.y*d.x-sin(along*19.+a)*.036);cracks+=exp(-across*across*1800.)*smoothstep(.08,.2,along)*(1.-smoothstep(.53,.93,along));}
+        gl_FragColor=vec4(vec3(.19,.6,.88)+vec3(.56,.78,.9)*cracks,opacity*(vapor*.36+cracks*.64)*smoothstep(0.,.04,age));
       }`,
     transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
   });
@@ -189,4 +197,36 @@ export function createFrostfallContact(seed = 1, scale = 1, incomingDirection = 
       material.uniforms.age.value=age; material.uniforms.opacity.value=1-THREE.MathUtils.smoothstep(age,.35,.9);
     },
   };
+}
+
+/** The leading crack visits the same points as the rising spikes. */
+export function frostFault(from: THREE.Vector3, to: THREE.Vector3, seed: number, width: number) {
+  const geometry = new THREE.PlaneGeometry(1, 1, 32, 1);
+  const uv = geometry.getAttribute('uv'), positions = geometry.getAttribute('position');
+  const side = new THREE.Vector3(to.z - from.z, 0, from.x - to.x).normalize();
+  const p = new THREE.Vector3();
+  for (let i = 0; i < positions.count; i++) {
+    sampleGroundBranch(from, to, uv.getX(i), seed, p).addScaledVector(side, (uv.getY(i) - .5) * width);
+    positions.setXYZ(i, p.x, .058, p.z);
+  }
+  const material = new THREE.ShaderMaterial({
+    uniforms: { front: { value: 0 }, fade: { value: 1 } },
+    vertexShader: `varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader: `varying vec2 vUv;uniform float front,fade;
+      ${spellNoise}
+      void main(){
+        float x=vUv.x, y=vUv.y*2.-1.;
+        float n=clouds(vec2(x*24.,y*3.));
+        float d=abs(y+.42*(n-.5));
+        float branch=abs(d-.46*fract(x*8.+n*.2));
+        float edge=exp(-d*24.)+.52*exp(-branch*41.);
+        float pulse=exp(-abs(front-x)*10.);
+        vec3 light=vec3(.08,.54,1.)*exp(-d*d*5.)*(n+.8*pulse)+vec3(.48,.93,1.)*edge;
+        gl_FragColor=vec4(light,fade*smoothstep(0.,.12,x)*(1.-smoothstep(front-.04,front+.06,x)));
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = 'frost:fault';
+  return mesh;
 }

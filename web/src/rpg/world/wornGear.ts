@@ -42,7 +42,8 @@ export class WornGear {
   private readonly parts = new Map<Part, Measured>();
   private readonly mounted = new Map<WornKind, { id: string; nodes: Object3D[]; fitted?: boolean }>();
   private body?: SkinnedMesh;
-  /** The plain body as one mesh per region (head, chest, gloves, legs, boots). */
+  /** Costume layers come off with fitted or rigid gear, independently of the body underneath. */
+  private readonly starterPieces: Object3D[] = [];
   private readonly bodyRegions = new Map<string, SkinnedMesh>();
   private amuletSource?: Object3D;
   /** Called after the shown pieces change (the character sheet copies new materials). */
@@ -54,7 +55,10 @@ export class WornGear {
 
   constructor(hero: Object3D) {
     const skinned: SkinnedMesh[] = [];
-    hero.traverse(node => { if (node instanceof SkinnedMesh && node.userData.sourcePart !== 'cape') skinned.push(node); });
+    hero.traverse(node => {
+      if (node.userData.starterSlot) this.starterPieces.push(node);
+      else if (node instanceof SkinnedMesh && node.userData.sourcePart !== 'cape') skinned.push(node);
+    });
     if (!skinned.length) return;
     for (const mesh of skinned) if (typeof mesh.userData.bodyRegion === 'string') this.bodyRegions.set(mesh.userData.bodyRegion, mesh);
     this.body = skinned.find(mesh => mesh.userData.sourcePart === 'base_body') ?? skinned.reduce((a, b) => a.geometry.getAttribute('position').count >= b.geometry.getAttribute('position').count ? a : b);
@@ -182,6 +186,7 @@ export class WornGear {
       place(kind === 'helm' ? 'head' : 'torso', piece, kind === 'helm' ? fitHelm : kind === 'chest' ? fitChest : (body, item, origin) => this.seatPendant(fitAmulet(body, item, origin), piece.mesh));
     }
     this.mounted.set(kind, { id, nodes });
+    this.resolveRegions();
     if (kind === 'chest') this.refitAmulet();
   }
 
@@ -205,6 +210,7 @@ export class WornGear {
       if (region) node.visible = best.get(region)?.node === node;
     }
     for (const [region, mesh] of this.bodyRegions) mesh.visible = !best.has(region);
+    for (const piece of this.starterPieces) piece.visible = !this.mounted.has(piece.userData.starterSlot);
     this.onChange?.();
   }
 

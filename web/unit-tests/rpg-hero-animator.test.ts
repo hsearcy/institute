@@ -49,3 +49,28 @@ test('one-shots end and return to locomotion; unknown clips are ignored', () => 
   assert.equal(animator.current, 'run');
   assert.equal(animator.runSpeed, 4); assert.equal(animator.walkSpeed, 1.4);
 });
+
+test('turning leans the torso without accumulating offsets on a paused pose', () => {
+  const root = new Group(), spine = new Bone();
+  spine.name = 'Spine01'; root.add(spine);
+  const animator = new HeroAnimator(new AnimationMixer(root), [], {});
+  animator.update(.1, 0, .5);
+  const lean = spine.quaternion.clone();
+  assert(Math.abs(lean.z) > .02);
+  for (let i = 0; i < 60; i++) animator.update(0, 0);
+  assert(spine.quaternion.equals(lean));
+  for (let i = 0; i < 60; i++) animator.update(1 / 60, 0);
+  assert(Math.abs(spine.quaternion.z) < .001);
+});
+
+test('a hit blends out the active swing and interrupting a new shot never increases its weight', () => {
+  const animator = rig();
+  animator.play('cleave'); animator.update(.2, 0);
+  const swing = (animator as any).shot.action;
+  animator.play('hit'); animator.update(.03, 0);
+  assert(swing.weight > 0 && swing.weight < 1);
+  const hit = (animator as any).shot.action, weight = hit.weight;
+  animator.interrupt(); animator.update(.02, 3);
+  assert(hit.weight <= weight);
+  assert.equal(swing.weight, 0);
+});

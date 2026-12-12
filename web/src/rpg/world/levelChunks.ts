@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { markPaving } from './groundDetail';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { masonryGeometry, projectStoneUV } from './masonry';
@@ -26,7 +27,7 @@ export const CHEST_OPEN_ANGLE = -1.95;
  * y .6, z -.36), and a soft glow above it while it is closed.
  */
 function placeChest(context: ChunkContext, group: THREE.Group, feature: Feature): ChunkChest | undefined {
-  const object = context.model('chest', .82); if (!object) return undefined;
+  const object = context.model('chest', 1.04); if (!object) return undefined;
   object.position.x = feature.x; object.position.z = feature.z; object.rotation.y = feature.turn; object.userData.shared = true;
   group.add(object);
   const lid = object.getObjectByName('Lid_Baked');
@@ -37,7 +38,7 @@ function placeChest(context: ChunkContext, group: THREE.Group, feature: Feature)
     hinge.rotation.x = feature.opened ? CHEST_OPEN_ANGLE : 0;
   }
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0xffc860, map: context.glowMap, transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-  glow.position.set(feature.x, 1.05, feature.z); glow.scale.setScalar(1.3); glow.visible = !feature.opened; glow.userData.ownedMaterial = true;
+  glow.position.set(feature.x, 1.22, feature.z); glow.scale.setScalar(1.3); glow.visible = !feature.opened; glow.userData.ownedMaterial = true;
   group.add(glow);
   return { feature, hinge, glow };
 }
@@ -140,10 +141,12 @@ function buildVaultChunk(context: ChunkContext, chunk: Chunk): BuiltChunk {
     group.add(object); return object;
   };
   const torch = (x: number, y: number, z: number) => {
-    const holder = new THREE.Mesh(new THREE.CylinderGeometry(.2, .12, .36, 8), materials.gold); holder.position.set(x, y, z); group.add(holder);
-    const flame = new THREE.Mesh(new THREE.PlaneGeometry(.55, .95), context.flame); flame.position.set(x, y + .55, z); flame.rotation.y = .7; group.add(flame);
+    add(new THREE.CylinderGeometry(.24, .09, .34, 8), materials.gold, x, y, z);
+    add(new THREE.CylinderGeometry(.28, .27, .075, 8), materials.gold, x, y + .16, z);
+    add(new THREE.CylinderGeometry(.09, .15, .14, 8), materials.gold, x, y - .2, z);
+    const flame = new THREE.Mesh(new THREE.PlaneGeometry(.74, 1.23).translate(0, .615, 0), context.flame); flame.position.set(x, y + .1, z); flame.rotation.y = .7; group.add(flame);
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0xff942b, map: context.glowMap, transparent: true, opacity: .35, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-    halo.position.set(x, y + .42, z); halo.scale.set(1.65, 2.1, 1); halo.userData.ownedMaterial = true; group.add(halo);
+    halo.position.set(x, y + .42, z); halo.scale.set(2.6, 3.2, 1); halo.userData.ownedMaterial = true; group.add(halo);
     const position = new THREE.Vector3(x, y + .4, z);
     torches.push({ flame, position, phase: x + z }); glows.push({ position, warm: true });
   };
@@ -172,6 +175,7 @@ function buildVaultChunk(context: ChunkContext, chunk: Chunk): BuiltChunk {
     const floor = new THREE.PlaneGeometry(width, depth, Math.max(1, width / 2), Math.max(1, depth / 2)); floor.rotateX(-Math.PI / 2);
     const uv = floor.getAttribute('uv'), position = floor.getAttribute('position');
     for (let i = 0; i < uv.count; i++) uv.setXY(i, (position.getX(i) + center.x) / 4.8, (position.getZ(i) + center.z) / 4.8);
+    markPaving(floor, width, depth, !!chunk.area);
     add(floor, materials.floor, center.x, -.05, center.z);
     block(width, .55, depth, materials.dark, center.x, -.38, center.z, 0, .015);
     // Grit and chips on the floor; none of it blocks a step.
@@ -207,6 +211,9 @@ function buildVaultChunk(context: ChunkContext, chunk: Chunk): BuiltChunk {
       }
       for (let along = run.from + 3; along < run.to - 1.5; along += 6) {
         const at = point(along, -.55);
+        const anchor = point(along, -.045), arm = point(along, -.3);
+        block(.35, .9, .12, materials.gold, anchor.x, 1.85, anchor.z, turn);
+        block(.12, .12, .56, materials.gold, arm.x, 1.9, arm.z, turn);
         torch(at.x, 2.1, at.z);
       }
       // Rubble gathers against the far side of the wall, breaking its silhouette.

@@ -358,9 +358,9 @@
     },
     "chest": {
       "url": "/assets/rpg/chest.glb",
-      "bytes": 859968,
-      "triangles": 4026,
-      "drawCalls": 3,
+      "bytes": 1151928,
+      "triangles": 8712,
+      "drawCalls": 5,
       "embeddedTextures": 3,
       "nodes": [
         "Body_Glow.003",

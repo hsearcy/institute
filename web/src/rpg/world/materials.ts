@@ -13,8 +13,8 @@ export function bladeWakeMaterial(): THREE.ShaderMaterial {
         float strand=exp(-abs(v-.8-sin(u*29.-time*4.)*.07)*24.);
         float wisps=pow(noise(vec2(u*47.-time*3.,v*9.)),4.)*(1.-v)*.9;
         float ends=smoothstep(0.,.18,u)*(1.-smoothstep(.83,1.,u));
-        float body=exp(-abs(v-.78)*7.)*(.18+n*.16);
-        float a=(strand*.5+wisps+body)*ends*opacity*smoothstep(.08,.6,n);
+        float body=exp(-abs(v-.78)*5.)*(.44+n*.34);
+        float a=(strand+wisps+body)*ends*opacity*smoothstep(.08,.6,n);
         gl_FragColor=vec4(vec3(1.65,.42,.035),a);}`,
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
   });
@@ -59,14 +59,16 @@ export function firePlumeMaterial(seed: number, height: number): THREE.ShaderMat
         float fuel=broad*.68+fine*.32;
         // Zero alpha between fuel filaments cuts holes through the volume and
         // its silhouette instead of retaining a translucent solid leaf.
-        float threshold=.43+h*.17;
+        float threshold=.33+h*.24;
         float tears=smoothstep(threshold,threshold+.13,fuel);
         float strands=smoothstep(.53,.77,fine)*smoothstep(threshold-.04,threshold+.05,fuel);
         float ends=smoothstep(0.,.055,h)*(1.-smoothstep(.77,1.,h));
         float hot=exp(-abs(fuel-threshold-.11)*33.)*smoothstep(.44,.76,fine);
         vec3 ember=mix(vec3(.21,.022,.004),vec3(1.75,.29,.014),smoothstep(.025,.25,h));
-        vec3 c=mix(ember,vec3(2.25,.72,.1),hot*.82);
-        float alpha=ends*max(tears*.74,strands*.62)*opacity;
+        float jet=smoothstep(.57,.85,broad)*(1.-h);
+        vec3 c=mix(ember,vec3(2.35,1.12,.21),max(hot,jet));
+        c+=vec3(.83,.29,.035)*strands;
+        float alpha=ends*max(tears*.88,strands*.8)*opacity;
         if(alpha<.015)discard;
         gl_FragColor=vec4(c,alpha);}`,
     transparent: true, depthWrite: false, side: THREE.FrontSide, toneMapped: false,
@@ -88,11 +90,11 @@ export function fireSheetMaterial(seed = 0): THREE.ShaderMaterial {
         float n=fbm(p), fine=fbm(p*2.6+vec2(0.,-time));
         float fuel=(1.-uv.y)*.76+n*.9-.47;
         float tears=smoothstep(.14,.49,fine+(.8-uv.y)*.3);
-        float edge=smoothstep(0.,.12,uv.x)*smoothstep(1.,.86,uv.x)*smoothstep(0.,.05,uv.y);
+        float edge=smoothstep(0.,.12,uv.x)*(1.-smoothstep(.86,1.,uv.x))*smoothstep(0.,.05,uv.y);
         float alpha=smoothstep(.0,.17,fuel)*tears*edge*opacity;
         float core=smoothstep(.23,.59,fuel)*heat;
         vec3 c=mix(vec3(.9,.075,.004),vec3(2.3,.55,.045),smoothstep(0.,.38,fuel));
-        c=mix(c,vec3(2.1,.9,.12),core*.35);gl_FragColor=vec4(c,alpha);}`,
+        c=mix(c,vec3(2.1,.9,.12),core*.68);gl_FragColor=vec4(c,alpha);}`,
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
   });
 }
@@ -116,8 +118,11 @@ export function phoenixFeatherMaterial(): THREE.ShaderMaterial {
         float ends=smoothstep(0.,.07,vUv.x)*(1.-smoothstep(.73,1.,vUv.x));
         float hot=pow(max(0.,1.-across),6.)*smoothstep(.48,.75,n);
         vec3 c=mix(vec3(.68,.045,.004),vec3(1.4,.24,.012),n);
-        c=mix(c,vec3(2.1,.82,.14),hot*.72);
-        gl_FragColor=vec4(c,edge*holes*ends*opacity*.82);}`,
+        float spine=exp(-across*15.)*(.45+.55*n);
+        float barbs=pow(.5+.5*cos(vUv.x*96.-across*13.+vPhase),5.);
+        c=mix(c,vec3(2.1,.82,.14),hot*.82);
+        c+=vec3(1.4,1.15,.45)*spine+vec3(.93,.45,.07)*barbs*holes;
+        gl_FragColor=vec4(c,edge*holes*ends*opacity);}`,
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, forceSinglePass: true,
   });
 }
@@ -139,36 +144,14 @@ export function stormWispMaterial(color: number, luminous = false): THREE.Shader
         float ends=smoothstep(0.,.16,vUv.x)*(1.-smoothstep(.68,1.,vUv.x));
         float broken=smoothstep(.32,.64,n);
         vec3 cloud=mix(vec3(.015,.021,.032),tint*.26,n);
-        vec3 charged=tint*(.28+n*.46);
+        float core=exp(-abs(vUv.y-.5+.25*(n-.5))*22.);
+        vec3 charged=tint*(.45+n*.8)+vec3(.68,.86,1.)*core;
         gl_FragColor=vec4(mix(cloud,charged,luminous),border*ends*broken*opacity);}`,
     transparent: true, blending: luminous ? THREE.AdditiveBlending : THREE.NormalBlending,
     depthWrite: false, side: THREE.DoubleSide, toneMapped: false, forceSinglePass: luminous,
   });
 }
 
-/** A turbulent ground-hugging combustion front, with a fine white-hot edge. */
-export function novaMaterial(): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    uniforms: { progress: { value: 0 }, time: { value: 0 } },
-    vertexShader: `varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader: `varying vec2 vUv; uniform float progress; uniform float time;
-      float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-      float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
-      void main(){vec2 p=(vUv-.5)*2.;float r=length(p);float a=atan(p.y,p.x);
-        float front=(1.-pow(1.-progress,3.))*.94;
-        float wav=sin(a*19.+time*5.)*.009+sin(a*41.-time*6.)*.006+noise(p*35.)*.012;
-        float breakup=noise(vec2(a*13.+time*.8,3.7))*.65+noise(p*19.)*.35;
-        float d=abs(r-front+wav);float core=exp(-d*170.)*smoothstep(.4,.74,breakup);float halo=exp(-d*35.)*.24;
-        float fissure=pow(noise(p*31.+vec2(time*.2,0.)),9.)*3.;
-        float inner=step(r,front)*smoothstep(front-.24,front,r)*fissure;
-        float fade=1.-smoothstep(.5,1.,progress);
-        vec3 c=vec3(1.8,.32,.018)*(halo+inner)+vec3(2.5,1.1,.18)*core;
-        gl_FragColor=vec4(c,(core+halo+inner)*fade);}`,
-    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
-  });
-}
-
-/** Animated translucent tongues of flame, shared by torches and eruptions. */
 export function flameMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: { time: { value: 0 }, opacity: { value: 1 } },
@@ -183,8 +166,8 @@ export function flameMaterial(): THREE.ShaderMaterial {
         float x=abs(vUv.x-.5+sin(y*7.-time*2.)*.06*y);
         float width=pow(1.-y,.7)*(.28+n*.3);
         float edge=1.-smoothstep(width*.45,width,x);
-        float alpha=edge*smoothstep(0.,.06,y)*smoothstep(1.,.55,y+n*.13)*opacity;
-        float core=pow(1.-x/max(.01,width),2.)*(1.-y);
+        float alpha=edge*smoothstep(0.,.06,y)*(1.-smoothstep(.55,1.,y+n*.13))*opacity;
+        float core=pow(max(0.,1.-x/max(.01,width)),2.)*(1.-y);
         vec3 color=mix(vec3(.85,.035,.001),vec3(1.8,.45,.02),smoothstep(.0,.55,core));
         color=mix(color,vec3(2.2,1.3,.42),smoothstep(.55,.95,core));
         gl_FragColor=vec4(color,alpha); }
@@ -296,4 +279,19 @@ export function readableBone(material: THREE.MeshStandardMaterial, lift = 1.3, r
   };
   material.customProgramCacheKey = () => `${key()}|readable-bone-v1`;
   material.needsUpdate = true;
+}
+
+/** Two grazing reflections keep shoulders and armour visible over busy paving. */
+export function actorRim(material: THREE.MeshStandardMaterial) {
+  const prior = material.onBeforeCompile.bind(material);
+  const key = material.customProgramCacheKey();
+  material.customProgramCacheKey = () => key + '|actor-rim';
+  material.onBeforeCompile = (shader, renderer) => {
+    prior(shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      float grazing=pow(1.-clamp(normal.z,0.,1.),2.);
+      float skySide=max(0.,dot(normal.xy,vec2(-.67,.74)));
+      float fireSide=max(0.,dot(normal.xy,vec2(.94,.34)));
+      totalEmissiveRadiance+=grazing*(vec3(.19,.43,.64)*skySide+vec3(.38,.18,.062)*fireSide);`);
+  };
 }

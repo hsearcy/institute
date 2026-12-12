@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fireNovaFrontMaterial } from './fireNova';
+import { spellNoise } from './spellImpact';
 import { fireSheetMaterial } from './materials';
 import type { SpellBonusContext } from './spellBonusTypes';
 
@@ -18,7 +19,7 @@ function fractureGeometry(roots: THREE.Vector3[], length: number): THREE.BufferG
         const distance = step / 5 * length * (.75 + .25 * Math.sin(seed + branch + 1));
         const turn = angle + Math.sin(step * 7.3 + branch) * .19;
         const next = root.clone().add(new THREE.Vector3(Math.cos(turn) * distance, 0, Math.sin(turn) * distance));
-        const width = (.035 - step * .004) * Math.min(1.4, length / 2);
+        const width = (.125 - step * .015) * Math.min(1.4, length / 2);
         // Short gaps separate the exposed hot seams; their ends remain unequal.
         const segmentStart = last.clone().lerp(next, .08 + .09 * (step % 3));
         const side = new THREE.Vector3().subVectors(next, last).normalize(); side.set(-side.z, 0, side.x).multiplyScalar(width);
@@ -41,14 +42,18 @@ function heatMaterial(fractured = false): THREE.ShaderMaterial {
     uniforms: { age: { value: 0 }, opacity: { value: 1 } },
     vertexShader: 'varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: `varying vec2 vUv;uniform float age,opacity;
+      ${spellNoise}
       void main(){
         float growth=1.-smoothstep(age*2.2-.08,age*2.2+.03,vUv.x);
-        float core=pow(max(0.,1.-abs(vUv.y*2.-1.)),3.);
-        float grain=.72+.28*sin(vUv.x*97.+sin(vUv.x*39.)*4.);
-        float pulse=exp(-pow((vUv.x-fract(age*.75))*9.,2.));
-        float broken=${fractured ? 'smoothstep(-.55,.25,sin(vUv.x*79.+sin(vUv.x*37.)*2.7))' : '1.'};
-        vec3 color=mix(vec3(.65,.065,.009),vec3(2.4,.9,.12),core)*(grain+pulse*.24);
-        gl_FragColor=vec4(color,growth*opacity*(.3+core*.45)*broken);
+        float n=clouds(vec2(vUv.x*16.-age*2.6,vUv.y*3.));
+        float across=abs(vUv.y*2.-1.+(n-.5)*.34);
+        float seam=exp(-across*6.);
+        float front=exp(-abs(vUv.x-age*2.2)*14.);
+        float lava=smoothstep(.18,.73,n)*exp(-across*across*3.);
+        float broken=${fractured ? 'smoothstep(.14,.43,n)' : '1.'};
+        vec3 hot=vec3(2.1,1.07,.26)*(seam+front*lava);
+        vec3 ember=vec3(1.65,.18,.01)*lava;
+        gl_FragColor=vec4(hot+ember,growth*opacity*broken);
       }`,
     transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
     blending: THREE.AdditiveBlending, toneMapped: false,
@@ -65,7 +70,7 @@ function cracks(ctx: SpellBonusContext, roots: THREE.Vector3[], length: number, 
 }
 
 /** Dark rock remains lit by the scene; emission is confined to hot seams. */
-function moltenRockMaterial(heat: number): THREE.MeshStandardMaterial {
+export function moltenRockMaterial(heat: number): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ color: 0x514035, roughness: .88,
     emissive: 0xff6518, emissiveIntensity: heat, flatShading: true, transparent: true });
   material.onBeforeCompile = shader => {
@@ -76,14 +81,14 @@ function moltenRockMaterial(heat: number): THREE.MeshStandardMaterial {
       vec3 rp=vRockPoint*9.;
       float grain=.5+.5*sin(rp.x*2.7+sin(rp.y*3.1))*sin(rp.z*3.9-rp.x);
       float seam=1.-smoothstep(.035,.16,abs(sin(rp.x+sin(rp.z*1.7)+rp.y*.8)));
-      totalEmissiveRadiance*=.025+seam*(.5+grain*.5);
+      totalEmissiveRadiance*=.04+seam*(.72+grain*.58);
       diffuseColor.rgb*=.55+grain*.45;`);
   };
-  material.customProgramCacheKey = () => 'molten-rock-seams-v1';
+  material.customProgramCacheKey = () => 'molten-rock-seams-v2';
   return material;
 }
 
-function moltenRockGeometry(radius: number, detail: number): THREE.IcosahedronGeometry {
+export function moltenRockGeometry(radius: number, detail: number): THREE.IcosahedronGeometry {
   const geometry = new THREE.IcosahedronGeometry(radius, detail), positions = geometry.getAttribute('position');
   for (let i = 0; i < positions.count; i++) {
     const x=positions.getX(i), y=positions.getY(i), z=positions.getZ(i);
@@ -117,7 +122,11 @@ function fragmentBurst(ctx: SpellBonusContext, roots: THREE.Vector3[], count: nu
 
 function aftershock(ctx: SpellBonusContext): void {
   const ground = ctx.origin.clone().setY(.05);
-  ctx.schedule(.4, () => cracks(ctx, [ground], 6.1, 1.55));
+  // Ignite along the cracks before the second front overtakes them.
+  ctx.schedule(.4, () => {
+    cracks(ctx, [ground], 6.1, 1.55);
+    ctx.debris(ground, 22, true, 1.1);
+  });
   ctx.schedule(.78, () => {
     const material = fireNovaFrontMaterial(), radius = 6.8;
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(radius * 2.3, radius * 2.3), material);
@@ -132,7 +141,7 @@ function crescentGeometry(): THREE.BufferGeometry {
   const points: number[] = [], uv: number[] = [], indices: number[] = [];
   for (let i = 0; i <= 40; i++) {
     const t = i / 40, angle = (t - .5) * Math.PI * 1.25;
-    const thickness = Math.pow(Math.sin(t * Math.PI), .7) * .48;
+    const thickness = Math.pow(Math.sin(t * Math.PI), .7) * .82;
     for (const edge of [0, 1]) {
       const r = 2.35 - thickness * edge;
       points.push(Math.sin(angle) * r, Math.sin(t * Math.PI) * .38, Math.cos(angle) * r);
@@ -168,8 +177,8 @@ function moltenCore(ctx: SpellBonusContext): void {
   ctx.effect(core, .65, t => { core.position.lerpVectors(start, target, t * t); core.rotation.set(t * 4, t * 3, t); });
   // A short, tapered flame tail follows the exact accelerated core flight.
   // It carries the motion cue without turning the crust into a glowing ball.
-  const tailLength = 2.35;
-  const tailGeometry = new THREE.CylinderGeometry(.045, .42, tailLength, 18, 8, true);
+  const tailLength = 4.4;
+  const tailGeometry = new THREE.CylinderGeometry(.075, .72, tailLength, 18, 8, true);
   tailGeometry.translate(0, tailLength * .5, 0);
   const tailMaterial = fireSheetMaterial(6.1), tail = new THREE.Mesh(tailGeometry, tailMaterial);
   tail.name = 'fire-bonus:molten-core-tail'; tail.position.copy(start);
@@ -218,7 +227,7 @@ function blazingWake(ctx: SpellBonusContext): void {
     const points: number[] = [], uv: number[] = [], indices: number[] = [];
     for (let i = 0; i <= 32; i++) {
       const t = i / 32, edge = .36 + Math.sin(t * 25) * .08;
-      for (const width of [-.07, .07]) {
+      for (const width of [-.18, .18]) {
         const p = ctx.origin.clone().addScaledVector(direction, t * distance).addScaledVector(side, sign * edge + width);
         points.push(p.x, .06, p.z); uv.push(t, width < 0 ? 0 : 1);
       }
@@ -232,14 +241,14 @@ function blazingWake(ctx: SpellBonusContext): void {
   ctx.effect(mesh, 1.85, t => { material.uniforms.age.value = t * 1.85; material.uniforms.opacity.value = 1 - smooth(t, .55, 1); });
   for (let i = 0; i < 6; i++) ctx.schedule(.64 + i * .065, () => {
     const at = landing.clone().addScaledVector(direction, -distance * i / 6).setY(0);
-    ctx.firePillar(at, 1.05 + (i % 2) * .3, .55);
+    ctx.firePillar(at, 1.4 + (i % 2) * .5, .55);
   });
 }
 
 function volcanicGround(ctx: SpellBonusContext): void {
   const roots = ctx.targets.slice(0, 10).map(t => t.position.clone().setY(0));
   if (!roots.length) return;
-  cracks(ctx, roots, 1.65, 1.95);
+  cracks(ctx, roots, 2.25, 1.95);
   ctx.schedule(.49, () => fragmentBurst(ctx, roots, 5, 1.2, .8));
   // Existing Firestorm owns the tall fire columns; these low contacts bind
   // the bonus cracks and dark fragments to those same target positions.

@@ -48,3 +48,29 @@ test('native Tripo gait uses Hip and L_Foot/R_Foot without confusing moving Pelv
   assert.deepEqual(hip.position.toArray(), [0, 0, 0]);
   assert.deepEqual(pelvis.position.toArray(), [0, 0, 0]);
 });
+
+test('a trailing cape and raised hood do not change the hero origin or body height', () => {
+  const model = new Group(), body = new Mesh(new BoxGeometry(1, 2, 1), new MeshStandardMaterial());
+  body.name = 'body';
+  const cape = body.clone(), hood = body.clone();
+  cape.userData.sourcePart = 'cape'; cape.position.z = -2;
+  hood.userData.starterSlot = 'helm'; hood.position.y = 1;
+  model.add(body, cape, hood);
+  const hero = createTripoHeroInstance(model, 1.8);
+  hero.updateMatrixWorld(true);
+  const bounds = new Box3().setFromObject(hero.getObjectByName('body')!);
+  assert(Math.abs(bounds.getCenter(new Vector3()).z) < 1e-6);
+  assert(Math.abs(bounds.max.y - 1.8) < 1e-6);
+});
+
+test('a run with two strides uses the duration of one stride and the first left contact', () => {
+  const hip = new Group(), foot = new Group();
+  hip.name = 'Hip'; foot.name = 'L_Foot'; hip.add(foot);
+  const clip = new AnimationClip('run', 1, [
+    new VectorKeyframeTrack('L_Foot.position', [0, .25, .5, .75, 1], [-.4, .4, -.4, .4, -.4].flatMap(z => [0, 0, z])),
+  ]);
+  const cycle = measureTripoWalkCycle(hip, clip);
+  assert.equal(cycle?.cycles, 2);
+  assert.equal(cycle?.duration, .5);
+  assert.equal(cycle?.contact, .25);
+});

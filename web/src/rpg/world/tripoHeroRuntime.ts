@@ -13,7 +13,11 @@ export class HeroAssetLoadError extends Error {
 export function createTripoHeroInstance(source: Object3D, height: number): Group {
   const model = cloneSkeleton(source);
   model.updateMatrixWorld(true);
-  const bounds = new Box3().setFromObject(model);
+  // Keep the body centred on its feet when the cape trails behind it.
+  const bounds = new Box3();
+  model.traverse(node => {
+    if (node instanceof Mesh && !node.userData.starterSlot && node.userData.sourcePart !== 'cape') bounds.expandByObject(node);
+  });
   const size = bounds.getSize(new Vector3()), center = bounds.getCenter(new Vector3());
   if (bounds.isEmpty() || !Number.isFinite(size.y) || size.y <= 0) throw new Error('The Tripo hero has invalid bounds.');
   // Separate placement from the animated source root so root tracks cannot
@@ -60,7 +64,7 @@ export function tintTripoHero(root: Object3D, appearance: RpgAppearanceId): void
   });
 }
 
-/** Measure only the new walk clip, in normalized game units. An in-place
+/** Measure a walk or run clip, in normalized game units. An in-place
  * gait moves each foot fore/aft through half a stride relative to the hips. */
 export function measureTripoWalkCycle(instance: Object3D, clip?: AnimationClip): HeroWalkCycle | undefined {
   if (!clip || clip.duration <= 0) return undefined;
@@ -79,6 +83,8 @@ export function measureTripoWalkCycle(instance: Object3D, clip?: AnimationClip):
   const action = mixer.clipAction(clip).setLoop(LoopOnce, 1);
   action.clampWhenFinished = true; action.play();
   const ranges = feet.map(() => ({ min: Infinity, max: -Infinity }));
+  const left = Math.max(0, feet.findIndex(foot => /leftfoot$|^lfoot$|^footl$/.test(foot.name.toLowerCase().replace(/[^a-z]/g, ''))));
+  const reach: number[] = [];
   const hip = new Vector3(), point = new Vector3();
   for (let sample = 0; sample <= 60; sample++) {
     mixer.setTime(clip.duration * sample / 60); copy.updateMatrixWorld(true);
@@ -86,6 +92,7 @@ export function measureTripoWalkCycle(instance: Object3D, clip?: AnimationClip):
     feet.forEach((foot, i) => {
       foot.getWorldPosition(point);
       const forward = point.z - hip.z;
+      if (i === left) reach.push(forward);
       ranges[i]!.min = Math.min(ranges[i]!.min, forward);
       ranges[i]!.max = Math.max(ranges[i]!.max, forward);
     });
@@ -95,6 +102,17 @@ export function measureTripoWalkCycle(instance: Object3D, clip?: AnimationClip):
   copy.traverse(node => { if (node instanceof SkinnedMesh) skeletons.add(node.skeleton); });
   skeletons.forEach(skeleton => skeleton.dispose());
   const strideDistance = Math.max(...ranges.map(range => (range.max - range.min) * 2));
-  return Number.isFinite(strideDistance) && strideDistance > .05
-    ? { strideDistance, duration: clip.duration } : undefined;
+  if (!Number.isFinite(strideDistance) || strideDistance <= .05) return undefined;
+  // Count complete forward sweeps, ignoring small reversals near contact.
+  const mid = (ranges[left].min + ranges[left].max) / 2, threshold = strideDistance * .1;
+  let cycles = 0, back = false;
+  const start = reach.indexOf(ranges[left].min);
+  for (let i = 0; i < 60; i++) {
+    const z = reach[(start + i) % 60];
+    if (z < mid - threshold) back = true;
+    if (back && z > mid + threshold) { cycles++; back = false; }
+  }
+  cycles = Math.max(1, cycles);
+  const contact = reach.indexOf(ranges[left].max) / 60;
+  return { strideDistance, duration: clip.duration / cycles, cycles, contact };
 }

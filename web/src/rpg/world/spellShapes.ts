@@ -1,3 +1,4 @@
+import { spellNoise } from './spellImpact';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -43,7 +44,7 @@ export function phoenixWingGeometry(side: number): THREE.BufferGeometry {
     parts.push(ribbon([base,
       base.clone().add(p(.23, .1 + Math.sin(feather) * .08, .25)),
       base.clone().add(p(.5 + feather * .018, -.13, span * .65)),
-      base.clone().add(p(.65 + feather * .026, -.48 - u * .28, span))], .12 + Math.sin(u * Math.PI) * .045, feather * 1.73 + side));
+      base.clone().add(p(.65 + feather * .026, -.48 - u * .28, span))], .15 + Math.sin(u * Math.PI) * .092, feather * 1.73 + side));
   }
   return join(parts, .055);
 }
@@ -53,7 +54,7 @@ export function phoenixTailGeometry(): THREE.BufferGeometry {
   const parts = [ribbon([new THREE.Vector3(0, 1.3, .25), new THREE.Vector3(.04, 1.6, -.5), new THREE.Vector3(0, 1.9, -1.25), new THREE.Vector3(.03, 1.7, -1.6)], .17, 3, true)];
   for (let i = -1; i <= 1; i++) parts.push(ribbon([
     new THREE.Vector3(i * .12, 1.3, .15), new THREE.Vector3(i * .24, 1.18, 1.05),
-    new THREE.Vector3(i * .5 + .12, .94, 2.1), new THREE.Vector3(i * .74, 1.04, 3.15 - Math.abs(i) * .35)], .15 - Math.abs(i) * .02, i * 2.7 + 8));
+    new THREE.Vector3(i * .5 + .12, .94, 2.1), new THREE.Vector3(i * .74, 1.04, 3.15 - Math.abs(i) * .35)], .22 - Math.abs(i) * .04, i * 2.7 + 8));
   // The same tail geometry also carries the smoke shader's larger flutter.
   return join(parts, .09);
 }
@@ -65,7 +66,7 @@ export function stormFilamentsGeometry(radius: number, height: number, horizonta
     const phase = seed + band * 2.399, start = phase * 1.3;
     const sweep = .65 + (.5 + Math.sin(phase * 3.1) * .5) * 1.25;
     const level = .09 + band * .105;
-    const width = clouds ? (horizontal ? .32 : .48) + (band % 3) * .12 : .028 + band % 3 * .008;
+    const width = clouds ? (horizontal ? .32 : .48) + (band % 3) * .12 : .15 + band % 3 * .046;
     const points = Array.from({ length: 12 }, (_, i) => {
       const t = i / 11, angle = start + sweep * t;
       const r = radius * (.28 + level * .62 + Math.sin(angle * 2.7 + phase) * .07);
@@ -76,4 +77,26 @@ export function stormFilamentsGeometry(radius: number, height: number, horizonta
     parts.push(ribbon(points, width, phase, true));
   }
   return join(parts, .09);
+}
+
+export function stormEye(radius: number, frost: boolean) {
+  const material = new THREE.ShaderMaterial({
+    uniforms: { age: { value: 0 }, frost: { value: frost } },
+    vertexShader: `varying vec2 p; void main(){p=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader: `varying vec2 p; uniform float age; uniform bool frost;
+      ${spellNoise}
+      void main(){
+        float r=length(p), twist=(frost?1.:-1.)*r*5.;
+        vec2 q=mat2(cos(twist),sin(twist),-sin(twist),cos(twist))*p;
+        float n=clouds(q*6.+age*3.);
+        float wave=sin(atan(q.y,q.x)*6.+n*(frost?3.:8.)+age*9.);
+        float vein=exp(-abs(wave)*(frost?6.:16.));
+        float edge=smoothstep(.12,.48,r)*(1.-smoothstep(.73,1.,r));
+        vec3 tint=frost?vec3(.12,.68,1.):vec3(.37,.21,1.);
+        vec3 light=tint*(n*n+vein)+vec3(.54,.89,1.)*vein*vein;
+        gl_FragColor=vec4(light,edge*sin(age*3.14159)*smoothstep(.23,.75,n));
+      }`,
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+  });
+  return new THREE.Mesh(new THREE.PlaneGeometry(radius * 2, radius * 2).rotateX(-Math.PI / 2), material);
 }

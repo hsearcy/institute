@@ -14,7 +14,7 @@ export function lightningGeometry(from: THREE.Vector3, to: THREE.Vector3, width:
     return point;
   });
   const addPath = (points: THREE.Vector3[], power: number) => {
-    const offset = positions.length / 3, halfWidth = Math.max(.007, Math.min(.025, width * .18)) * 5 * power;
+    const offset = positions.length / 3, halfWidth = Math.max(.095, Math.min(.48, width * 3.2)) * power;
     for (let i = 0; i < points.length; i++) {
       const tangent = points[Math.min(points.length - 1, i + 1)].clone().sub(points[Math.max(0, i - 1)]).normalize();
       const side = tangent.clone().cross(view).normalize();
@@ -54,14 +54,18 @@ export function lightningMaterial(color: number): THREE.ShaderMaterial {
     vertexShader: `attribute float strength;varying vec2 vUv;varying float vStrength;
       void main(){vUv=uv;vStrength=strength;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader: `varying vec2 vUv;varying float vStrength;uniform float progress;uniform vec3 tint;
-      void main(){float d=abs(vUv.y-.5)*2.;
-        float core=1.-smoothstep(.075,.21,d);float glow=exp(-d*d*7.)*.16;
-        float flash=exp(-progress*17.)+.65*exp(-pow((progress-.26)*27.,2.))+.26*exp(-pow((progress-.53)*24.,2.));
-        float channel=(.85+.15*sin(vUv.x*71.))*vStrength;
-        float ends=smoothstep(0.,.016,vUv.x)*(1.-smoothstep(.94,1.,vUv.x));
-        vec3 corona=mix(vec3(.13,.35,.95),tint,.3);
-        vec3 c=vec3(1.65,1.85,2.15)*core+corona*glow;
-        gl_FragColor=vec4(c,clamp((core+glow)*flash*channel*ends,0.,1.));}`,
+      void main(){
+        float x=vUv.x, y=vUv.y*2.-1.;
+        float flicker=sin(x*71.+progress*27.)*sin(x*34.-progress*31.);
+        float d=abs(y+.11*flicker);
+        float core=1.-smoothstep(.055,.16+min(.24,fwidth(d)),d);
+        float front=exp(-abs(x-progress*2.4)*8.);
+        float flash=.57+.43*cos(progress*24.)*cos(progress*12.);
+        float energy=(flash+front)*(1.-smoothstep(.44,1.,progress))*vStrength;
+        float ends=smoothstep(0.,.016,x)*(1.-smoothstep(.94,1.,x));
+        vec3 corona=mix(vec3(.29,.16,1.),tint,.34+.22*flicker);
+        vec3 c=vec3(1.65,1.85,2.15)*core+corona*exp(-d*d*5.)*(.78+front);
+        gl_FragColor=vec4(c,clamp(energy*ends,0.,1.));}`,
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, toneMapped: false,
   });
 }

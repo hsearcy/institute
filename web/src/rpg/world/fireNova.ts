@@ -36,18 +36,21 @@ export function fireNovaFrontMaterial(): THREE.ShaderMaterial {
       float arc=(a+3.141593)*max(front,.18)/.72;
       float cell=floor(arc),within=fract(arc),end=.58+hash(vec3(cell,3.,7.))*.2;
       section*=smoothstep(.05,.18,within)*(1.-smoothstep(end-.12,end,within));
-      if(section<=.005) discard;
-      float fracture=(grain-.5)*.1+(pocket-.5)*.42;
+
+      float fracture=(grain-.5)*.23+(pocket-.5)*.56;
       float distance=r-front+fracture;
       float aa=max(fwidth(distance),.012);
       float thickness=.015+fineSection*.034;
       float crest=(1.-smoothstep(thickness,thickness+aa,abs(distance)))*section;
-      float warm=exp(-abs(distance)*7.)*section*.08;
+      // Turbulent gas connects the separated hot crests and trails the front.
+      float fuel=smoothstep(.23,.73,grain*.56+fineSection*.44);
+      float warm=exp(-abs(distance+.18)*3.8)*(.14+fuel*1.65);
+      float rim=exp(-abs(distance)*18.)*(.25+fuel);
       float behind=clamp(-distance,0.,1.);
       float embers=pow(max(0.,grain-.45)*1.8,6.)*exp(-behind*4.)*step(distance,0.);
       float decay=1.-smoothstep(.48,1.,progress),birth=smoothstep(0.,.04,progress);
-      vec3 light=vec3(1.9,.46,.035)*crest+vec3(1.1,.14,.008)*(warm+embers*.6);
-      gl_FragColor=vec4(light*heat,(crest*.48+warm+embers*.3*section)*decay*birth);
+      vec3 light=vec3(1.9,.72,.12)*(crest+rim)+vec3(1.35,.16,.007)*(warm+embers);
+      gl_FragColor=vec4(light*heat,decay*birth);
     }`,
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
     side: THREE.DoubleSide, forceSinglePass: true,
@@ -164,7 +167,7 @@ export function createFireNova(radius: number, heat = 1, roomIndex = 0) {
     const seed = fract(Math.sin((i + 1) * 91.173) * 43758.5453), second = fract(Math.sin((i + 2) * 37.931) * 19283.173);
     const strength = angle > .2 && angle < 1.7 ? .72 : .88 + seed * .12;
     const bedDepth = [0, .7, .32, .18, .85, .4, .1, .72, .25, .9][i];
-    tongue(angle, seed, .28 + second * .07, 1.35 + seed * .5, bedDepth + .14 + second * .25, strength, .85 + seed * .4);
+    tongue(angle, seed, .48 + second * .11, 1.35 + seed * .5, bedDepth + .14 + second * .25, strength, .85 + seed * .4);
     tongue(angle + .075 + seed * .045, fract(seed + .55), .19 + seed * .04, .83 + second * .34, bedDepth + .48 + seed * .23, strength * .5, 1.0 + second * .22);
     tongue(angle - .04 - second * .03, fract(seed + .81), .37 + seed * .12, .4 + second * .2, bedDepth + .6 + second * .33, strength * .22, 1.15 + seed * .18);
   });

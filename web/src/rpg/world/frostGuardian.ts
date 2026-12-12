@@ -116,9 +116,9 @@ export function frostSigilMaterial(): THREE.ShaderMaterial {
         float halo=exp(-r*r*2.6)*.18*(.8+.2*sin(time*5.));
         float ink=(rings+tick*.9)*drawn+star+halo;
         float shimmer=.82+.18*sin(time*7.+r*18.-a*3.);
-        gl_FragColor=vec4(vec3(.42,.80,1.)*ink*shimmer*1.6,1.)*opacity*clamp(ink,0.,1.);
+        gl_FragColor=vec4(vec3(.28,.76,1.)*ink*shimmer+vec3(.62,.86,1.)*line(r-.78,.055)*drawn,opacity);
       }`,
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide, forceSinglePass: true,
   });
 }
 

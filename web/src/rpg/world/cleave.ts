@@ -36,9 +36,10 @@ export function cleaveEdgeMaterial(elemental = false): ShaderMaterial {
           float core=exp(-pow((v-.91)/.06,2.));
           float slip=exp(-pow((v-.7)/.22,2.))*.42;
           float strand=exp(-pow((v-(.52+sin(u*8.-time*6.)*.035))/.019,2.))*.26;
-          float a=(core*.95+slip+strand)*taper*opacity;
+          float glint=exp(-abs(u-fract(time*2.8))*18.);
+          float a=(core+slip+strand+glint*.65)*taper*opacity;
           vec3 steel=mix(vec3(.32,.46,.62),vec3(1.5,1.6,1.7),core);
-          gl_FragColor=vec4(steel*a,a);return;
+          gl_FragColor=vec4(steel+vec3(.32,.64,1.)*glint,a);return;
         }
         float taper=smoothstep(0.,.22,u)*(1.-smoothstep(.55,1.,u));
         float aa=max(fwidth(v)*.6,.018),width=mix(.03,.2,taper);
@@ -49,7 +50,8 @@ export function cleaveEdgeMaterial(elemental = false): ShaderMaterial {
           +tongue(u,v,.76,.55,.12,.035)*.6;
         float ends=smoothstep(0.,.055,u)*(1.-smoothstep(.91,1.,u));
         float edge=lip*(.12+.88*taper)*(.65+.2*hot);
-        float a=(edge+tail*.32)*ends*opacity;
+        float fire=exp(-abs(v-.65-.1*sin(u*17.-time*8.))*4.);
+        float a=(edge*1.55+tail*.82+fire*.6)*ends*opacity;
         vec3 ember=vec3(.65,.105,.008);
         vec3 steelHeat=mix(vec3(1.,.34,.055),vec3(1.75,1.03,.3),hot);
         gl_FragColor=vec4(mix(ember,steelHeat,lip),a);}`,
@@ -65,7 +67,7 @@ export function steelBladeWakeMaterial(): ShaderMaterial {
       void main(){float u=vUv.x,v=vUv.y;
         float ends=smoothstep(0.,.025,u)*(1.-smoothstep(.55,1.,u));
         float edge=exp(-abs(v-.96)*55.);
-        float sheen=exp(-abs(v-.74)*6.)*.22;
+        float sheen=exp(-abs(v-.74)*5.)*.42;
         gl_FragColor=vec4(vec3(.9,1.02,1.13),(edge*.6+sheen)*ends*opacity);}`,
     transparent: true, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, toneMapped: false,
   });
@@ -168,7 +170,7 @@ export function createCleaveStrike(targets: CleaveTarget[], blockers: CleaveBloc
           const index = rayIndex * (SAMPLES + 1) + i;
           // Zero-width ends also make the indexed join between segments
           // degenerate, so no hidden connector spans their independent paths.
-          const width = Math.pow(Math.sin(u * Math.PI), .7) * (elemental ? .38 : .7) * remaining;
+          const width = Math.pow(Math.sin(u * Math.PI), .7) * (elemental ? .88 : .76) * remaining;
           for (let side = 0; side < 2; side++) {
             const r = Math.max(0, radius - (1 - side) * width), blend = clamp(r / Math.max(.01, ray.distance));
             put(front.positions, index * 6 + side * 3, origin.x + Math.sin(angle) * r, origin.y + (ray.y - origin.y) * blend, origin.z + Math.cos(angle) * r);

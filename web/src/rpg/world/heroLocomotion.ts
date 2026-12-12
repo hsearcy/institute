@@ -1,6 +1,6 @@
 import type { Euler } from 'three';
 
-export interface HeroWalkCycle { strideDistance: number; duration: number }
+export interface HeroWalkCycle { strideDistance: number; duration: number; cycles?: number; contact?: number }
 
 /** `maxSpeed` above the walk pace lets a hero with a run clip run long routes. */
 export function advanceHeroTravel(distance: number, speed: number, delta: number, cycle?: HeroWalkCycle, maxSpeed = 3): { distance: number; speed: number; clipRate: number } {

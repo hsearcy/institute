@@ -400,14 +400,14 @@ export class EnemyAnimator {
     const recoil = clamp(state.recoil ?? 0), brace = clamp(state.brace ?? 0), side = state.impactSide ?? 1;
     const dying = age !== undefined, release = dying ? smooth((age - .16) / .95) : 0;
     const calm = dying ? 1 - smooth(age / .16) : 1 - Math.max(recoil, brace);
-    const breath = Math.sin(t * .72), sway = Math.sin(t * .57);
+    const breath = Math.sin(t * 1.42), sway = Math.sin(t * .94 + breath * .37);
     const lift = dying ? .12 * Math.sin(Math.PI * release) : 0;
     const arch = dying ? -.12 * Math.sin(Math.PI * release) : 0;
     // The robe, neck and staff were cut across rigid groups. Keep those groups
     // in their exact shared rest frames; animate the bearing as one form.
-    this.rotate('Body', .010 * breath * calm - .115 * recoil + .025 * brace + arch,
-      .036 * sway * calm - .07 * recoil * side + .055 * release * side,
-      .008 * Math.sin(t * .73) * calm - .05 * recoil * side + .025 * release * side);
+    this.rotate('Body', .043 * breath * calm - .115 * recoil + .025 * brace + arch,
+      .11 * sway * calm - .07 * recoil * side + .055 * release * side,
+      .038 * Math.sin(t * .97) * calm - .05 * recoil * side + .025 * release * side);
     body.object.position.y += lift;
     body.object.position.z -= .065 * recoil;
     // Phase-lagged fabric movement remains continuous through every source cut.

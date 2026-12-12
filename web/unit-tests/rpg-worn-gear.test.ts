@@ -99,6 +99,7 @@ test('a hero without a skin wears nothing', () => {
 test('a fitted piece binds to the hero skeleton by bone name and replaces its body region', () => {
   const { model, bone } = hero();
   (model.getObjectByProperty('isSkinnedMesh', true) as SkinnedMesh).userData.bodyRegion = 'head';
+  const hood = new Group(); hood.userData.starterSlot = 'helm'; model.add(hood);
   const worn = new WornGear(model);
   // The source file has its own copy of the rig, with the bones in another order.
   const names = ['Head', 'Root', 'Spine02'], bones = names.map(name => { const b = new Bone(); b.name = name; return b; });
@@ -118,11 +119,13 @@ test('a fitted piece binds to the hero skeleton by bone name and replaces its bo
   assert.equal(fitted.skeleton, body.skeleton);
   const head = body.skeleton.bones.findIndex(b => b.name === 'Head');
   assert.equal(fitted.geometry.getAttribute('skinIndex').getX(0), head);
+  assert.equal(hood.visible, false);
   assert.equal(body.visible, false, 'the plain head is hidden under the helm region');
   assert.deepEqual(worn.worn(), { helm: 'leather_cap' });
   worn.remove('helm');
   assert.equal(body.parent!.children.includes(fitted), false);
   assert.equal(body.visible, true);
+  assert.equal(hood.visible, true);
 });
 
 test('shared body regions show the right piece', async () => {

@@ -16,6 +16,8 @@ export interface PostProcessHandle {
    * (preventing first-cast shader recompilations).
    */
   withRenderTarget: (fn: () => void) => void;
+  getSceneRenderInfo: () => { drawCalls: number; triangles: number };
+  getMsaaSamples: () => number;
   render: () => void;
   dispose: () => void;
 }
@@ -134,10 +136,11 @@ const PainterlyGradeShader = {
       vec4 texel = texture2D(tDiffuse, vUv);
       vec3 col = max(texel.rgb, vec3(0.0));
 
-      // 0. Subtle luma-guided edge anti-aliasing micro-pass (smooths silhouette fur/foliage edges
-      // when software/non-MSAA rendering is active while leaving flat surfaces & brushwork untouched)
+      // 0. Luma-guided FXAA-lite edge anti-aliasing micro-pass (smooths silhouette ears, fur,
+      // grass tips & flame plumes cleanly when software/non-MSAA rendering is active while leaving
+      // flat surfaces & painted brushwork sharp)
       if (uEdgeAaStrength > 0.001) {
-        vec2 diag = uTexelSize * 0.85;
+        vec2 diag = uTexelSize * 0.88;
         vec3 cNW = max(texture2D(tDiffuse, vUv + vec2(-diag.x, -diag.y)).rgb, vec3(0.0));
         vec3 cNE = max(texture2D(tDiffuse, vUv + vec2( diag.x, -diag.y)).rgb, vec3(0.0));
         vec3 cSW = max(texture2D(tDiffuse, vUv + vec2(-diag.x,  diag.y)).rgb, vec3(0.0));
@@ -152,7 +155,7 @@ const PainterlyGradeShader = {
         float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
         float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
         float lRange = lMax - lMin;
-        float edgeThresh = max(0.062, lMax * 0.135);
+        float edgeThresh = max(0.052, lMax * 0.12);
 
         if (lRange > edgeThresh) {
           vec2 dir = vec2(
@@ -161,45 +164,48 @@ const PainterlyGradeShader = {
           );
           float dirReduce = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125);
           float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
-          dir = clamp(dir * rcpDirMin, vec2(-1.65), vec2(1.65)) * uTexelSize;
+          dir = clamp(dir * rcpDirMin, vec2(-2.25), vec2(2.25)) * uTexelSize;
 
-          vec3 tapA = max(texture2D(tDiffuse, vUv + dir * 0.34).rgb, vec3(0.0));
-          vec3 tapB = max(texture2D(tDiffuse, vUv - dir * 0.34).rgb, vec3(0.0));
-          vec3 smoothed = (tapA + tapB) * 0.5;
-          float smoothLuma = getLuma(smoothed);
-          if (smoothLuma < lMin || smoothLuma > lMax) {
-            smoothed = (col * 2.0 + cNW + cNE + cSW + cSE) * (1.0 / 6.0);
-          }
-          float edgeMask = smoothstep(edgeThresh, edgeThresh + 0.16, lRange);
-          col = mix(col, smoothed, edgeMask * uEdgeAaStrength * 0.72);
+          vec3 innerA = max(texture2D(tDiffuse, vUv + dir * 0.18).rgb, vec3(0.0));
+          vec3 innerB = max(texture2D(tDiffuse, vUv - dir * 0.18).rgb, vec3(0.0));
+          vec3 rgbA = (innerA + innerB) * 0.5;
+
+          vec3 outerA = max(texture2D(tDiffuse, vUv + dir * 0.50).rgb, vec3(0.0));
+          vec3 outerB = max(texture2D(tDiffuse, vUv - dir * 0.50).rgb, vec3(0.0));
+          vec3 rgbB = rgbA * 0.5 + (outerA + outerB) * 0.25;
+
+          float lumaB = getLuma(rgbB);
+          vec3 smoothed = (lumaB < lMin || lumaB > lMax) ? rgbA : rgbB;
+          float edgeMask = smoothstep(edgeThresh, edgeThresh + 0.14, lRange);
+          col = mix(col, smoothed, edgeMask * uEdgeAaStrength * 0.78);
         }
       }
 
       // Perceptual luminance in sRGB
       float luma = getLuma(col);
 
-      // 1. Filmic highlight shoulder rolloff with chroma preservation
-      // Keeps bright campfire flame petals, sunlit grass tips, fur & stone rich instead of clipping white
+      // 1. Filmic highlight shoulder rolloff with warm/emerald chroma preservation
+      // Keeps bright flame plumes, sunlit grass tips, ears & chest fur detailed instead of clipping flat white
       float peak = max(col.r, max(col.g, col.b));
-      if (uHighlightRolloff > 0.001 && peak > 0.58) {
-        float hiPeak = peak - 0.58;
-        float rolledPeak = 0.58 + hiPeak / (1.0 + hiPeak * uHighlightRolloff * 2.35);
+      if (uHighlightRolloff > 0.001 && peak > 0.56) {
+        float hiPeak = peak - 0.56;
+        float rolledPeak = 0.56 + hiPeak / (1.0 + hiPeak * uHighlightRolloff * 2.45);
         float peakRatio = rolledPeak / max(peak, 0.0001);
         vec3 rolledCol = col * peakRatio;
 
-        // Also apply gentle luminance shoulder for balanced mid-highs
-        if (luma > 0.62) {
-          float hiLuma = luma - 0.62;
-          float targetLuma = 0.62 + hiLuma / (1.0 + hiLuma * uHighlightRolloff * 2.15);
+        // Gentle luminance shoulder for balanced mid-highs
+        if (luma > 0.60) {
+          float hiLuma = luma - 0.60;
+          float targetLuma = 0.60 + hiLuma / (1.0 + hiLuma * uHighlightRolloff * 2.25);
           vec3 lumaScaled = col * (targetLuma / max(luma, 0.0001));
-          rolledCol = mix(rolledCol, lumaScaled, 0.48);
+          rolledCol = mix(rolledCol, lumaScaled, 0.44);
         }
 
-        // Preserve warm gold & emerald chroma separation in upper highlights
+        // Preserve warm gold, fiery orange & sunlit emerald chroma separation in upper highlights
         float rolledLuma = getLuma(rolledCol);
-        float hiChromaKeep = smoothstep(0.60, 0.98, peak) * (0.14 + uHighlightRolloff * 0.22);
+        float hiChromaKeep = smoothstep(0.56, 0.96, peak) * (0.18 + uHighlightRolloff * 0.26);
         vec3 chromaKept = mix(vec3(rolledLuma), rolledCol, 1.0 + hiChromaKeep);
-        col = mix(rolledCol, max(chromaKept, vec3(0.0)), 0.78);
+        col = mix(rolledCol, max(chromaKept, vec3(0.0)), 0.82);
         luma = getLuma(col);
       }
 
@@ -297,6 +303,15 @@ export function createPostProcess(
   composer.setSize(width, height);
 
   const renderPass = new RenderPass(scene, camera);
+  let lastSceneDrawCalls = 0;
+  let lastSceneTriangles = 0;
+  const origRenderPassRender = renderPass.render.bind(renderPass);
+  renderPass.render = (r, writeBuffer, readBuffer, deltaTime, maskActive) => {
+    origRenderPassRender(r, writeBuffer, readBuffer, deltaTime, maskActive);
+    // Capture true complete 3D scene draw calls & triangles BEFORE bloom/output/grade fullscreen quads reset info.render!
+    lastSceneDrawCalls = r.info.render.calls;
+    lastSceneTriangles = r.info.render.triangles;
+  };
   composer.addPass(renderPass);
 
   let activePreset = POST_MOOD_PRESETS.inkwellDusk;
@@ -319,7 +334,7 @@ export function createPostProcess(
     1 / Math.max(1, Math.floor(height * pixelRatio)),
   );
   // Stronger silhouette AA micro-pass when hardware MSAA is unavailable (e.g. SwiftShader/headless)
-  gradePass.uniforms.uEdgeAaStrength.value = samples === 0 ? 0.82 : 0.22;
+  gradePass.uniforms.uEdgeAaStrength.value = samples === 0 ? 0.88 : 0.18;
   composer.addPass(gradePass);
 
   function syncBloomStrength() {
@@ -384,6 +399,17 @@ export function createPostProcess(
     }
   }
 
+  function getSceneRenderInfo() {
+    return {
+      drawCalls: lastSceneDrawCalls,
+      triangles: lastSceneTriangles,
+    };
+  }
+
+  function getMsaaSamples() {
+    return samples;
+  }
+
   function render() {
     composer.render();
   }
@@ -403,6 +429,8 @@ export function createPostProcess(
     setImpactPulse,
     resize,
     withRenderTarget,
+    getSceneRenderInfo,
+    getMsaaSamples,
     render,
     dispose,
   };

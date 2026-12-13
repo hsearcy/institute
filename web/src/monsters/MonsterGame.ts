@@ -53,6 +53,7 @@ type ExtendedValleyWorld = ValleyWorldHandle & {
     renderer: THREE.WebGLRenderer,
     camera: THREE.PerspectiveCamera,
   ) => void;
+  getRenderStats?: () => { groveTriangles: number; treeSpecies: number };
 };
 
 interface WildSpawnSpec {
@@ -216,6 +217,13 @@ export class MonsterGame {
   private clock = new THREE.Clock();
   private elapsed = 0;
   private hudSyncTimer = 0;
+  private lastPerfNowMs = 0;
+  private avgFrameTimeMs = 16.67;
+
+  // Dedicated studio floor-bounce fill lights (active ONLY in bestiary / starter studio modes)
+  private studioBounceSpot: THREE.SpotLight;
+  private studioBounceTarget: THREE.Object3D;
+  private studioUnderFill: THREE.PointLight;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -240,6 +248,23 @@ export class MonsterGame {
     );
 
     this.world = createValleyWorld(this.scene);
+
+    // Gentle warm-teal studio floor-bounce fill lights (kept in scene at intensity 0 in explore/battle
+    // so shader light count never changes; enabled ONLY in Bestiary & Starter showcase!)
+    this.studioBounceTarget = new THREE.Object3D();
+    this.studioBounceTarget.position.set(0, 0.68, 0.08);
+    this.scene.add(this.studioBounceTarget);
+
+    this.studioBounceSpot = new THREE.SpotLight(0xc2eae4, 0, 8.5, Math.PI * 0.42, 0.88, 1.35);
+    this.studioBounceSpot.position.set(0.42, 0.14, 1.85);
+    this.studioBounceSpot.target = this.studioBounceTarget;
+    this.studioBounceSpot.castShadow = false;
+    this.scene.add(this.studioBounceSpot);
+
+    this.studioUnderFill = new THREE.PointLight(0xefe0c8, 0, 4.6, 1.65);
+    this.studioUnderFill.position.set(-0.28, 0.14, 0.72);
+    this.scene.add(this.studioUnderFill);
+
     this.post = createPostProcess(this.renderer, this.scene, this.camera);
     this.applyMood(this.savedExploreMood);
     this.vfx = createElementalVfx(this.scene, {
@@ -369,23 +394,52 @@ export class MonsterGame {
     for (const s of this.starterShowcase) s.actor.setMood(mood);
   }
 
+  private syncStudioBounceLight() {
+    if (this.mode === "bestiary") {
+      // Soft wide warm-teal studio fill elevated cleanly off the pedestal floor so paws & chest fur read clearly with ZERO floor hotspot!
+      this.studioBounceTarget.position.set(0, 0.56, 0.08);
+      this.studioBounceSpot.position.set(0.62, 0.88, 2.55);
+      this.studioBounceSpot.color.setHex(0xc4ebe4);
+      this.studioBounceSpot.intensity = 2.15;
+      this.studioUnderFill.position.set(-1.35, 0.92, 1.85);
+      this.studioUnderFill.color.setHex(0xf4e4cb);
+      this.studioUnderFill.intensity = 1.05;
+    } else if (this.mode === "starter") {
+      const sy = terrainHeight(0, SHRINE_POS.z - 2.4);
+      this.studioBounceTarget.position.set(0, sy + 0.68, SHRINE_POS.z - 2.45);
+      this.studioBounceSpot.position.set(0, sy + 0.18, SHRINE_POS.z - 0.55);
+      this.studioBounceSpot.color.setHex(0xd4eee8);
+      this.studioBounceSpot.intensity = 1.15;
+      this.studioUnderFill.position.set(0, sy + 0.22, SHRINE_POS.z - 1.6);
+      this.studioUnderFill.color.setHex(0xf5e8cf);
+      this.studioUnderFill.intensity = 0.55;
+    } else {
+      this.studioBounceSpot.intensity = 0;
+      this.studioUnderFill.intensity = 0;
+    }
+  }
+
   private resolveWorldPositionSafe(
     pos: THREE.Vector3,
     radius: number,
     fallbackDirX = 1,
     fallbackDirZ = 0,
-  ): THREE.Vector3 {
+    extraColliders?: ReadonlyArray<{ x: number; z: number; r: number }>,
+  ): { pushed: boolean; opposing: boolean; nx: number; nz: number } {
+    const startX = pos.x;
+    const startZ = pos.z;
     const fLen = Math.hypot(fallbackDirX, fallbackDirZ);
-    const nx = fLen > 1e-4 ? fallbackDirX / fLen : 1;
-    const nz = fLen > 1e-4 ? fallbackDirZ / fLen : 0;
+    const fnx = fLen > 1e-4 ? fallbackDirX / fLen : 1;
+    const fnz = fLen > 1e-4 ? fallbackDirZ / fLen : 0;
 
     // Guard exact pond-center singularity before delegating to ValleyWorld
     if (Math.hypot(pos.x - POND_CENTER.x, pos.z - POND_CENTER.z) < 1e-4) {
-      pos.x = POND_CENTER.x + nx * 0.02;
-      pos.z = POND_CENTER.z + nz * 0.02;
+      pos.x = POND_CENTER.x + fnx * 0.02;
+      pos.z = POND_CENTER.z + fnz * 0.02;
     }
 
-    // Guard exact collider-center singularity (dist < 1e-4) cleanly along fallback normal
+    // Track push normals across individual colliders so narrow opposing pinch-wedges are detected immediately!
+    const pushNormals: Array<[number, number]> = [];
     const colliders = this.world.getColliders();
     for (const c of colliders) {
       const dx = pos.x - c.x;
@@ -393,12 +447,209 @@ export class MonsterGame {
       const d = Math.hypot(dx, dz);
       if (d < 1e-4) {
         const minD = c.r + radius + 0.002;
-        pos.x = c.x + nx * minD;
-        pos.z = c.z + nz * minD;
+        pos.x = c.x + fnx * minD;
+        pos.z = c.z + fnz * minD;
+        pushNormals.push([fnx, fnz]);
+      } else if (d < c.r + radius) {
+        pushNormals.push([dx / d, dz / d]);
       }
     }
 
-    return this.world.resolveWorldPosition(pos, radius);
+    this.world.resolveWorldPosition(pos, radius);
+
+    if (extraColliders && extraColliders.length > 0) {
+      for (const c of extraColliders) {
+        const dx = pos.x - c.x;
+        const dz = pos.z - c.z;
+        const d = Math.hypot(dx, dz);
+        const minD = c.r + radius;
+        if (d < 1e-4) {
+          pos.x = c.x + fnx * (minD + 0.002);
+          pos.z = c.z + fnz * (minD + 0.002);
+          pushNormals.push([fnx, fnz]);
+        } else if (d < minD) {
+          const nx = dx / d;
+          const nz = dz / d;
+          pos.x = c.x + nx * minD;
+          pos.z = c.z + nz * minD;
+          pushNormals.push([nx, nz]);
+        }
+      }
+      pos.y = terrainHeight(pos.x, pos.z);
+    }
+
+    let opposing = false;
+    for (let i = 0; i < pushNormals.length && !opposing; i++) {
+      for (let j = i + 1; j < pushNormals.length; j++) {
+        if (
+          pushNormals[i][0] * pushNormals[j][0] + pushNormals[i][1] * pushNormals[j][1] <
+          -0.05
+        ) {
+          opposing = true;
+          break;
+        }
+      }
+    }
+
+    const pushX = pos.x - startX;
+    const pushZ = pos.z - startZ;
+    const pushLen = Math.hypot(pushX, pushZ);
+    if (pushLen > 0.00015) {
+      return {
+        pushed: true,
+        opposing,
+        nx: pushX / pushLen,
+        nz: pushZ / pushLen,
+      };
+    }
+    return { pushed: false, opposing, nx: 0, nz: 0 };
+  }
+
+  /**
+   * Unified production explore locomotion & swept collision integrator.
+   * Used identically by BOTH `updateExplore()` and `runPhysicsEdgeChecksForQa()`!
+   * - Preserves 100% real elapsed time down to 8 FPS (outer clamp 0.125s)
+   * - Fixed micro-substeps <= 1/60s with exact analytical exponential damping displacement
+   * - 2-pass multi-collider depenetration + opposing-wedge stall detection across ALL frame rates
+   */
+  private stepExploreLocomotion(
+    pos: THREE.Vector3,
+    vel: THREE.Vector3,
+    moveInputX: number,
+    moveInputZ: number,
+    maxSpeed: number,
+    frameDt: number,
+    radius: number,
+    extraColliders?: ReadonlyArray<{ x: number; z: number; r: number }>,
+  ): { actualSpeed: number; wedged: boolean } {
+    const dt = Math.min(0.125, Math.max(0, frameDt));
+    if (dt <= 1e-6) {
+      return { actualSpeed: 0, wedged: false };
+    }
+
+    const inputMag = Math.hypot(moveInputX, moveInputZ);
+    const hasInput = inputMag > 1e-4;
+    const dirX = hasInput ? moveInputX / inputMag : 0;
+    const dirZ = hasInput ? moveInputZ / inputMag : 0;
+    const targetVx = hasInput ? dirX * maxSpeed : 0;
+    const targetVz = hasInput ? dirZ * maxSpeed : 0;
+    const dampRate = hasInput ? 10 : 12;
+
+    const frameStartX = pos.x;
+    const frameStartZ = pos.z;
+
+    // Fixed micro-substeps (<= 1/60s) so 15, 30, 60, and 120 FPS execute identical swept physics!
+    const MAX_SUB_DT = 1 / 60;
+    const steps = Math.max(1, Math.ceil(dt / MAX_SUB_DT - 1e-6));
+    const subDt = dt / steps;
+    const decay = Math.exp(-dampRate * subDt);
+    const exactAvgFactor = (1 - decay) / (dampRate * subDt);
+
+    let contactedAny = false;
+    let wedged = false;
+
+    for (let s = 0; s < steps; s++) {
+      const subStartX = pos.x;
+      const subStartZ = pos.z;
+
+      // Exact analytical integral of exponential velocity damping over subDt (<0.05% FPS spread!)
+      const prevVx = vel.x;
+      const prevVz = vel.z;
+      const nextVx = targetVx + (prevVx - targetVx) * decay;
+      const nextVz = targetVz + (prevVz - targetVz) * decay;
+      let stepVx = targetVx + (prevVx - targetVx) * exactAvgFactor;
+      let stepVz = targetVz + (prevVz - targetVz) * exactAvgFactor;
+      vel.x = nextVx;
+      vel.z = nextVz;
+
+      const plannedSubSpeed = Math.hypot(stepVx, stepVz);
+      const fbX =
+        plannedSubSpeed > 0.01 ? -stepVx : hasInput ? -dirX : -Math.sin(this.tamerYaw);
+      const fbZ =
+        plannedSubSpeed > 0.01 ? -stepVz : hasInput ? -dirZ : -Math.cos(this.tamerYaw);
+
+      pos.x += stepVx * subDt;
+      pos.z += stepVz * subDt;
+
+      let prevNx = 0;
+      let prevNz = 0;
+      let hadPass1 = false;
+      let contactedSub = false;
+      let opposingSub = false;
+
+      // 2-pass iterative depenetration across world colliders + pond rim + arena boundary + extraColliders
+      for (let pass = 0; pass < 2; pass++) {
+        const res = this.resolveWorldPositionSafe(pos, radius, fbX, fbZ, extraColliders);
+        if (res.opposing) opposingSub = true;
+        if (res.pushed) {
+          contactedSub = true;
+          contactedAny = true;
+          if (pass === 1 && hadPass1 && res.nx * prevNx + res.nz * prevNz < -0.35) {
+            opposingSub = true;
+          }
+          if (opposingSub) {
+            vel.x = 0;
+            vel.z = 0;
+            stepVx = 0;
+            stepVz = 0;
+            wedged = true;
+            break;
+          }
+          // Project velocity onto obstacle tangent for silky diagonal wall-sliding
+          const vn = vel.x * res.nx + vel.z * res.nz;
+          if (vn < 0) {
+            vel.x -= vn * res.nx;
+            vel.z -= vn * res.nz;
+          }
+          const svn = stepVx * res.nx + stepVz * res.nz;
+          if (svn < 0) {
+            stepVx -= svn * res.nx;
+            stepVz -= svn * res.nz;
+          }
+          if (pass === 0) {
+            prevNx = res.nx;
+            prevNz = res.nz;
+            hadPass1 = true;
+          }
+        } else {
+          break;
+        }
+      }
+
+      if (contactedSub) {
+        const subDisp = Math.hypot(pos.x - subStartX, pos.z - subStartZ);
+        const actualSubSpeed = subDisp / subDt;
+        // Opposing-wedge & head-on stall detection: zero velocity cleanly so actor never jitters or runs in place
+        const stallThresh = opposingSub
+          ? 0.18
+          : Math.min(0.18, plannedSubSpeed * 0.35);
+        if (actualSubSpeed < stallThresh) {
+          vel.x = 0;
+          vel.z = 0;
+          if (opposingSub) wedged = true;
+        }
+      }
+    }
+
+    const actualVx = (pos.x - frameStartX) / dt;
+    const actualVz = (pos.z - frameStartZ) / dt;
+    let actualSpeed = Math.hypot(actualVx, actualVz);
+
+    if (wedged || (contactedAny && actualSpeed < 0.06)) {
+      vel.x = 0;
+      vel.z = 0;
+      if (actualSpeed < 0.18) {
+        actualSpeed = 0;
+      }
+    } else if (contactedAny) {
+      const velSpd = Math.hypot(vel.x, vel.z);
+      if (velSpd > actualSpeed + 0.08) {
+        vel.x = actualVx;
+        vel.z = actualVz;
+      }
+    }
+
+    return { actualSpeed, wedged };
   }
 
   private resolveActorMultiPass(
@@ -447,6 +698,7 @@ export class MonsterGame {
 
   private async openProfilePicker() {
     this.mode = "profile";
+    this.syncStudioBounceLight();
     this.clearStarterShowcase();
     this.clearBestiaryActor();
     this.applyMood(this.savedExploreMood);
@@ -490,6 +742,7 @@ export class MonsterGame {
 
   private async enterStarterShrine() {
     this.mode = "starter";
+    this.syncStudioBounceLight();
     this.applyMood("sunlitMeadow");
     this.clearStarterShowcase();
     this.setOverworldActorsVisible(false);
@@ -603,6 +856,7 @@ export class MonsterGame {
 
   private async enterExploreMode() {
     this.mode = "explore";
+    this.syncStudioBounceLight();
     this.battle = null;
     this.sneakAiming = false;
     this.sneakTarget = null;
@@ -1020,6 +1274,7 @@ export class MonsterGame {
     }
 
     this.mode = "battle";
+    this.syncStudioBounceLight();
     this.ambushTarget = null;
     this.tamerVel.set(0, 0, 0);
     this.tamerJumpY = 0;
@@ -1078,10 +1333,11 @@ export class MonsterGame {
     wild.yaw = resolvedAxisYaw + Math.PI;
     this.applyBattleStance(wild.actor, wild.pos, wild.yaw);
 
-    // Heroic 3/4 framing: score candidate camera yaws against BOTH foreground obstructions
-    // AND background silhouette clutter (chests, campfire, shrine, trees) directly behind either combatant!
-    const battleCamDist = 5.55;
-    const battleCamPitch = 0.15;
+    // Heroic 3/4 framing: true 3D screen-space (NDC) silhouette overlap scorer across 12 candidate yaws
+    // (+ fallback pitch/distance) preventing ANY prop (chests, campfire, shrine, trees, lanterns, crystals)
+    // or Tamer from photobombing Partner's or Wild's head or body silhouette!
+    const baseCamDist = 5.55;
+    const baseCamPitch = 0.15;
     const candidateYaws = [
       resolvedAxisYaw - Math.PI * 0.62,
       resolvedAxisYaw + Math.PI * 0.62,
@@ -1091,106 +1347,238 @@ export class MonsterGame {
       resolvedAxisYaw + Math.PI * 0.70,
       resolvedAxisYaw - Math.PI * 0.46,
       resolvedAxisYaw + Math.PI * 0.46,
+      resolvedAxisYaw - Math.PI * 0.78,
+      resolvedAxisYaw + Math.PI * 0.78,
+      resolvedAxisYaw - Math.PI * 0.38,
+      resolvedAxisYaw + Math.PI * 0.38,
     ];
+    const framingVariants = [
+      { dist: baseCamDist, pitch: baseCamPitch, bias: 0.0 },
+      { dist: 5.15, pitch: 0.21, bias: 0.22 },
+    ];
+
     const worldColliders = this.world.getColliders();
-    // Include landmarks & chests explicitly so no chest/campfire/shrine photobombs a combatant's silhouette!
-    const silhouetteProps: Array<{ x: number; z: number; r: number; weight: number }> = [
-      ...worldColliders.map((c) => ({ x: c.x, z: c.z, r: c.r, weight: 1.0 })),
-      ...this.world.chests.map((ch) => ({ x: ch.x, z: ch.z, r: 1.05, weight: 2.2 })),
-      { x: CAMPFIRE_POS.x, z: CAMPFIRE_POS.z, r: 1.45, weight: 1.8 },
-      { x: SHRINE_POS.x, z: SHRINE_POS.z, r: 1.85, weight: 1.6 },
-    ];
-
-    const scoreRayObstacles = (
-      ax: number,
-      az: number,
-      bx: number,
-      bz: number,
-      tMin: number,
-      tMax: number,
-      pad: number,
-      scale: number,
-    ): number => {
-      const segX = bx - ax;
-      const segZ = bz - az;
-      const segLenSq = Math.max(0.001, segX * segX + segZ * segZ);
-      let pen = 0;
-      for (const prop of silhouetteProps) {
-        const rawT = ((prop.x - ax) * segX + (prop.z - az) * segZ) / segLenSq;
-        if (rawT < tMin || rawT > tMax) continue;
-        const t = THREE.MathUtils.clamp(rawT, tMin, tMax);
-        const px = ax + segX * t;
-        const pz = az + segZ * t;
-        const d = Math.hypot(prop.x - px, prop.z - pz);
-        const clearance = prop.r + pad;
-        if (d < clearance) {
-          pen += (clearance - d) * prop.weight * scale;
-        }
+    interface ScreenPropVolume {
+      pos: THREE.Vector3;
+      r: number;
+      weight: number;
+    }
+    const sceneProps: ScreenPropVolume[] = [];
+    const addPropIfNear = (x: number, y: number, z: number, r: number, weight: number) => {
+      if (Math.hypot(x - center.x, z - center.z) <= 22) {
+        sceneProps.push({ pos: new THREE.Vector3(x, y, z), r, weight });
       }
-      return pen;
     };
-
-    let bestCamYaw = candidateYaws[0];
-    let bestObstruction = Infinity;
-    const horiz = battleCamDist * Math.cos(battleCamPitch);
-    for (const cy of candidateYaws) {
-      const camX = center.x + Math.sin(cy) * horiz;
-      const camZ = center.z + Math.cos(cy) * horiz;
-      let penalty = 0;
-
-      // 1. Foreground obstructions between camera and center / partner / wild
-      penalty += scoreRayObstacles(center.x, center.z, camX, camZ, 0.12, 1.08, 1.05, 3.2);
-      penalty += scoreRayObstacles(this.partnerPos.x, this.partnerPos.z, camX, camZ, 0.12, 1.04, 0.9, 2.6);
-      penalty += scoreRayObstacles(wild.pos.x, wild.pos.z, camX, camZ, 0.12, 1.04, 0.9, 2.6);
-
-      // 2. Background silhouette clutter directly behind partnerPos & wildPos along camera sightline!
-      for (const actorPos of [this.partnerPos, wild.pos]) {
-        const rayX = actorPos.x - camX;
-        const rayZ = actorPos.z - camZ;
-        const rayLen = Math.hypot(rayX, rayZ) || 1;
-        const ux = rayX / rayLen;
-        const uz = rayZ / rayLen;
-        const bgStartX = actorPos.x + ux * 0.5;
-        const bgStartZ = actorPos.z + uz * 0.5;
-        const bgEndX = actorPos.x + ux * 8.5;
-        const bgEndZ = actorPos.z + uz * 8.5;
-        // Close-behind props (0.5m..4.5m behind creature) get highest clutter penalty
-        penalty += scoreRayObstacles(bgStartX, bgStartZ, bgEndX, bgEndZ, 0.0, 0.55, 1.15, 2.8);
-        penalty += scoreRayObstacles(bgStartX, bgStartZ, bgEndX, bgEndZ, 0.55, 1.0, 0.95, 1.1);
-      }
-
-      // 3. Keep camera well inside valley bowl and out of deep pond water
-      const camR = Math.hypot(camX, camZ);
-      if (camR > 18.2) penalty += (camR - 18.2) * 3.0;
-      const pondNorm = Math.hypot(
-        (camX - POND_CENTER.x) / (POND_CENTER.rx * 0.95),
-        (camZ - POND_CENTER.z) / (POND_CENTER.rz * 0.95),
-      );
-      if (pondNorm < 1.0) penalty += (1.0 - pondNorm) * 4.0;
-
-      // 4. Tiny tie-breaker favoring classic partner-left / wild-right framing when equally unobstructed
-      if (Math.sin(resolvedAxisYaw - cy) < 0) {
-        penalty += 0.15;
-      }
-
-      if (penalty < bestObstruction) {
-        bestObstruction = penalty;
-        bestCamYaw = cy;
+    for (const ch of this.world.chests) {
+      const cy = terrainHeight(ch.x, ch.z);
+      addPropIfNear(ch.x, cy + 0.52, ch.z, 0.88, 3.8);
+    }
+    addPropIfNear(
+      CAMPFIRE_POS.x,
+      terrainHeight(CAMPFIRE_POS.x, CAMPFIRE_POS.z) + 0.68,
+      CAMPFIRE_POS.z,
+      1.35,
+      3.0,
+    );
+    addPropIfNear(
+      SHRINE_POS.x,
+      terrainHeight(SHRINE_POS.x, SHRINE_POS.z) + 1.35,
+      SHRINE_POS.z,
+      1.75,
+      2.6,
+    );
+    addPropIfNear(
+      ARCH_POS.x,
+      terrainHeight(ARCH_POS.x, ARCH_POS.z) + 2.2,
+      ARCH_POS.z,
+      2.2,
+      2.2,
+    );
+    for (const c of worldColliders) {
+      const cy = terrainHeight(c.x, c.z);
+      const baseR = Math.max(0.68, c.r * 1.12);
+      addPropIfNear(c.x, cy + Math.max(0.85, c.r * 1.3), c.z, baseR, 1.8);
+      // Tall props (trees, lanterns, crystals) also project an upper crown/canopy disc
+      if (c.r >= 0.45) {
+        addPropIfNear(c.x, cy + 2.35, c.z, baseR * 1.25, 1.35);
       }
     }
 
-    // Place Tamer gracefully behind partner & on the FAR flank away from camera so Tamer frames the
-    // battle heroically without crowding the foreground corner or blocking Partner's silhouette!
-    const camOffX = Math.sin(bestCamYaw);
-    const camOffZ = Math.cos(bestCamYaw);
-    const camOnRight = camOffX * rRightX + camOffZ * rRightZ >= 0;
-    const tamerFlankSign = camOnRight ? -1 : 1;
-    this.tamerPos.set(
-      this.partnerPos.x - rFwdX * 1.15 + rRightX * (1.55 * tamerFlankSign),
-      0,
-      this.partnerPos.z - rFwdZ * 1.15 + rRightZ * (1.55 * tamerFlankSign),
+    const testCam = new THREE.PerspectiveCamera(46, this.camera.aspect || 16 / 9, 0.15, 180);
+    const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(testCam.fov * 0.5));
+    const lookPt = new THREE.Vector3(center.x, center.y + 0.86, center.z);
+    const projTmp = new THREE.Vector3();
+    const camFwdTmp = new THREE.Vector3();
+    const toPtTmp = new THREE.Vector3();
+    const candTamerPos = new THREE.Vector3();
+
+    interface ProjectedDisc {
+      x: number;
+      y: number;
+      rx: number;
+      ry: number;
+      depth: number;
+      inFront: boolean;
+    }
+
+    const projectDisc = (worldCenter: THREE.Vector3, worldRadius: number): ProjectedDisc => {
+      toPtTmp.subVectors(worldCenter, testCam.position);
+      const depth = toPtTmp.dot(camFwdTmp);
+      if (depth <= 0.25) {
+        return { x: 0, y: 0, rx: 0, ry: 0, depth, inFront: false };
+      }
+      projTmp.copy(worldCenter).project(testCam);
+      const ry = worldRadius / (depth * tanHalfFov);
+      const rx = ry / Math.max(0.5, testCam.aspect);
+      return { x: projTmp.x, y: projTmp.y, rx, ry, depth, inFront: true };
+    };
+
+    // Normalized elliptical screen-space overlap (0 = no overlap, >0 = deeper silhouette collision)
+    const ndcOverlap = (a: ProjectedDisc, b: ProjectedDisc, margin = 0.045): number => {
+      if (!a.inFront || !b.inFront) return 0;
+      const sumX = a.rx + b.rx + margin;
+      const sumY = a.ry + b.ry + margin;
+      const nx = (a.x - b.x) / Math.max(0.01, sumX);
+      const ny = (a.y - b.y) / Math.max(0.01, sumY);
+      const dist = Math.hypot(nx, ny);
+      return dist < 1.0 ? 1.0 - dist : 0;
+    };
+
+    const pH = this.partner?.targetHeight ?? 1.4;
+    const wH = wild.actor.targetHeight ?? 1.4;
+    const tH = this.tamer?.targetHeight ?? 1.68;
+
+    const partnerBodyCenter = new THREE.Vector3(
+      this.partnerPos.x,
+      this.partnerPos.y + pH * 0.48,
+      this.partnerPos.z,
     );
-    this.resolveActorMultiPass(this.tamerPos, 0.5, 2, -rFwdX, -rFwdZ);
+    const partnerHeadCenter = new THREE.Vector3(
+      this.partnerPos.x,
+      this.partnerPos.y + pH * 0.84,
+      this.partnerPos.z,
+    );
+    const wildBodyCenter = new THREE.Vector3(wild.pos.x, wild.pos.y + wH * 0.48, wild.pos.z);
+    const wildHeadCenter = new THREE.Vector3(wild.pos.x, wild.pos.y + wH * 0.84, wild.pos.z);
+
+    let bestCamYaw = candidateYaws[0];
+    let bestCamDist = baseCamDist;
+    let bestCamPitch = baseCamPitch;
+    let bestTamerPos = new THREE.Vector3();
+    let bestScore = Infinity;
+
+    for (const variant of framingVariants) {
+      const horiz = variant.dist * Math.cos(variant.pitch);
+      for (const cy of candidateYaws) {
+        const camX = center.x + Math.sin(cy) * horiz;
+        const camZ = center.z + Math.cos(cy) * horiz;
+        const camY = Math.max(
+          terrainHeight(camX, camZ) + 0.62,
+          lookPt.y + Math.sin(variant.pitch) * variant.dist,
+        );
+
+        testCam.position.set(camX, camY, camZ);
+        testCam.lookAt(lookPt);
+        testCam.updateMatrixWorld(true);
+        camFwdTmp.subVectors(lookPt, testCam.position).normalize();
+
+        let penalty = variant.bias;
+
+        const pBody = projectDisc(partnerBodyCenter, pH * 0.42);
+        const pHead = projectDisc(partnerHeadCenter, pH * 0.30);
+        const wBody = projectDisc(wildBodyCenter, wH * 0.42);
+        const wHead = projectDisc(wildHeadCenter, wH * 0.30);
+
+        // Compute heroic Tamer placement 1.65m outward/behind Partner on the far flank away from camera
+        const camOnRight = Math.sin(cy) * rRightX + Math.cos(cy) * rRightZ >= 0;
+        const tamerFlankSign = camOnRight ? -1 : 1;
+        candTamerPos.set(
+          this.partnerPos.x - rFwdX * 1.3 + rRightX * (1.65 * tamerFlankSign),
+          0,
+          this.partnerPos.z - rFwdZ * 1.3 + rRightZ * (1.65 * tamerFlankSign),
+        );
+        this.resolveActorMultiPass(candTamerPos, 0.5, 2, -rFwdX, -rFwdZ);
+        candTamerPos.y = terrainHeight(candTamerPos.x, candTamerPos.z);
+
+        const tBody = projectDisc(
+          new THREE.Vector3(candTamerPos.x, candTamerPos.y + tH * 0.48, candTamerPos.z),
+          tH * 0.34,
+        );
+        const tHead = projectDisc(
+          new THREE.Vector3(candTamerPos.x, candTamerPos.y + tH * 0.84, candTamerPos.z),
+          tH * 0.24,
+        );
+
+        // 1. Score EVERY nearby prop in true projected NDC against Partner & Wild body AND head silhouettes!
+        const targets: Array<{ disc: ProjectedDisc; headBonus: number }> = [
+          { disc: pBody, headBonus: 1.0 },
+          { disc: pHead, headBonus: 2.4 },
+          { disc: wBody, headBonus: 1.0 },
+          { disc: wHead, headBonus: 2.4 },
+        ];
+        for (const prop of sceneProps) {
+          const pDisc = projectDisc(prop.pos, prop.r);
+          if (!pDisc.inFront || Math.abs(pDisc.x) > 1.25 || Math.abs(pDisc.y) > 1.25) continue;
+          for (const tgt of targets) {
+            const ov = ndcOverlap(pDisc, tgt.disc, tgt.headBonus > 1.5 ? 0.065 : 0.04);
+            if (ov <= 0) continue;
+            if (pDisc.depth < tgt.disc.depth + 0.35) {
+              // Prop sits BETWEEN camera and combatant (blocking view!)
+              penalty += ov * prop.weight * tgt.headBonus * 14.0;
+            } else if (pDisc.depth < tgt.disc.depth + 14.0) {
+              // Prop sits BEHIND combatant in screen space (silhouette clutter / chest behind head!)
+              const closeness = THREE.MathUtils.clamp(
+                1.0 - (pDisc.depth - tgt.disc.depth) / 14.0,
+                0.22,
+                1.0,
+              );
+              penalty += ov * prop.weight * tgt.headBonus * 6.2 * closeness;
+            }
+          }
+        }
+
+        // 2. Penalize Tamer overlapping Partner's or Wild's face/body in screen space
+        for (const tDisc of [tBody, tHead]) {
+          penalty += ndcOverlap(tDisc, pHead, 0.05) * 9.5;
+          penalty += ndcOverlap(tDisc, pBody, 0.03) * 5.2;
+          penalty += ndcOverlap(tDisc, wHead, 0.05) * 9.5;
+          penalty += ndcOverlap(tDisc, wBody, 0.03) * 5.2;
+        }
+        // Keep Tamer framed cleanly inside viewport when possible
+        if (!tBody.inFront || Math.abs(tBody.x) > 0.94) {
+          penalty += 1.4;
+        }
+
+        // 3. Ensure Partner and Wild have crisp horizontal separation & stay comfortably inside frame
+        penalty += ndcOverlap(pBody, wBody, 0.06) * 8.0;
+        if (Math.abs(pBody.x) > 0.78) penalty += (Math.abs(pBody.x) - 0.78) * 6.0;
+        if (Math.abs(wBody.x) > 0.78) penalty += (Math.abs(wBody.x) - 0.78) * 6.0;
+
+        // 4. Keep camera well inside valley bowl and out of deep pond water
+        const camR = Math.hypot(camX, camZ);
+        if (camR > 18.2) penalty += (camR - 18.2) * 3.0;
+        const pondNorm = Math.hypot(
+          (camX - POND_CENTER.x) / (POND_CENTER.rx * 0.95),
+          (camZ - POND_CENTER.z) / (POND_CENTER.rz * 0.95),
+        );
+        if (pondNorm < 1.0) penalty += (1.0 - pondNorm) * 4.5;
+
+        // 5. Tiny tie-breaker favoring classic partner-left / wild-right framing when equally clean
+        if (pBody.x > wBody.x) {
+          penalty += 0.14;
+        }
+
+        if (penalty < bestScore) {
+          bestScore = penalty;
+          bestCamYaw = cy;
+          bestCamDist = variant.dist;
+          bestCamPitch = variant.pitch;
+          bestTamerPos.copy(candTamerPos);
+        }
+      }
+    }
+
+    this.tamerPos.copy(bestTamerPos);
     this.tamerYaw = Math.atan2(
       wild.pos.x - this.tamerPos.x,
       wild.pos.z - this.tamerPos.z,
@@ -1198,9 +1586,9 @@ export class MonsterGame {
     this.applyBattleStance(this.tamer, this.tamerPos, this.tamerYaw);
 
     this.camYaw = bestCamYaw;
-    this.camPitch = battleCamPitch;
-    this.camDist = battleCamDist;
-    this.camClearDist = battleCamDist;
+    this.camPitch = bestCamPitch;
+    this.camDist = bestCamDist;
+    this.camClearDist = bestCamDist;
     this.camSnapClear = true;
     this.camLookTarget.set(center.x, center.y + 0.86, center.z);
     this.positionOrbitCamera(this.camLookTarget, this.camDist, this.camPitch);
@@ -1771,6 +2159,7 @@ export class MonsterGame {
   private async openBestiary() {
     if (!this.state) return;
     this.mode = "bestiary";
+    this.syncStudioBounceLight();
     this.setOverworldActorsVisible(false);
     this.applyMood("slateStudio");
     this.camYaw = 0.42;
@@ -2030,7 +2419,15 @@ export class MonsterGame {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
 
-    const rawDt = Math.min(0.05, this.clock.getDelta());
+    // Raise tab-resume safety clamp to 0.125s (>= 8 FPS preserves 100% of real elapsed time!)
+    const nowPerf = performance.now();
+    if (this.lastPerfNowMs > 0) {
+      const frameMs = Math.min(250, Math.max(0.5, nowPerf - this.lastPerfNowMs));
+      this.avgFrameTimeMs = this.avgFrameTimeMs * 0.85 + frameMs * 0.15;
+    }
+    this.lastPerfNowMs = nowPerf;
+
+    const rawDt = Math.min(0.125, this.clock.getDelta());
     this.lastFrameDt = rawDt;
     const inHitstop = this.hitstopTimer > 0;
     if (inHitstop) {
@@ -2039,12 +2436,16 @@ export class MonsterGame {
     const dt = inHitstop ? rawDt * 0.06 : rawDt;
     this.elapsed += dt;
 
-    // Spring-damper directional camera impulse (clean kick + fast settle!)
+    // Substepped spring-damper directional camera impulse (rock-solid even at 15 FPS!)
     const kSpring = 180;
     const kDamp = 22;
-    this.camKickVel.addScaledVector(this.camKickVec, -kSpring * rawDt);
-    this.camKickVel.multiplyScalar(Math.max(0, 1 - kDamp * rawDt));
-    this.camKickVec.addScaledVector(this.camKickVel, rawDt);
+    const springSteps = Math.max(1, Math.ceil(rawDt / (1 / 60) - 1e-6));
+    const springSubDt = rawDt / springSteps;
+    for (let s = 0; s < springSteps; s++) {
+      this.camKickVel.addScaledVector(this.camKickVec, -kSpring * springSubDt);
+      this.camKickVel.multiplyScalar(Math.max(0, 1 - kDamp * springSubDt));
+      this.camKickVec.addScaledVector(this.camKickVel, springSubDt);
+    }
 
     // Smooth battle FOV kick & dramatic exposure recovery even across hitstop!
     this.battleFovOffset = THREE.MathUtils.damp(this.battleFovOffset, 0, 7.5, rawDt);
@@ -2144,8 +2545,8 @@ export class MonsterGame {
     const sprinting = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight");
     const maxSpd = sprinting ? 7.6 : 4.9;
     let turnRate = 0;
-    const prevVelX = this.tamerVel.x;
-    const prevVelZ = this.tamerVel.z;
+    let worldInputX = 0;
+    let worldInputZ = 0;
 
     if (moving && !this.sneakBusy) {
       const len = Math.hypot(inX, inZ);
@@ -2153,116 +2554,29 @@ export class MonsterGame {
       inZ /= len;
       const sy = Math.sin(this.camYaw);
       const cy = Math.cos(this.camYaw);
-      const wx = inX * cy + inZ * sy;
-      const wz = -inX * sy + inZ * cy;
+      worldInputX = inX * cy + inZ * sy;
+      worldInputZ = -inX * sy + inZ * cy;
 
-      const targetYaw = Math.atan2(wx, wz);
+      const targetYaw = Math.atan2(worldInputX, worldInputZ);
       const diff = wrapAngle(targetYaw - this.tamerYaw);
       const turnAlpha = 1 - Math.exp(-11 * dt);
       const step = diff * turnAlpha;
       this.tamerYaw = wrapAngle(this.tamerYaw + step);
       turnRate = step / safeDt;
-
-      this.tamerVel.x = THREE.MathUtils.damp(this.tamerVel.x, wx * maxSpd, 10, dt);
-      this.tamerVel.z = THREE.MathUtils.damp(this.tamerVel.z, wz * maxSpd, 10, dt);
-    } else {
-      this.tamerVel.x = THREE.MathUtils.damp(this.tamerVel.x, 0, 12, dt);
-      this.tamerVel.z = THREE.MathUtils.damp(this.tamerVel.z, 0, 12, dt);
     }
 
-    // Midpoint step velocity gives <0.5% displacement variance across 15/30/60/120 FPS
-    let stepVx = (prevVelX + this.tamerVel.x) * 0.5;
-    let stepVz = (prevVelZ + this.tamerVel.z) * 0.5;
-
-    // Hardened adaptive-substep swept collision integration with 2-pass iterative depenetration
-    // Handles diagonal wall-gliding, narrow boulder/pillar wedges, exact centers, steep slopes & multi-FPS steps
-    const prevX = this.tamerPos.x;
-    const prevZ = this.tamerPos.z;
-    const fallbackNx = Math.hypot(stepVx, stepVz) > 0.01 ? -stepVx : -Math.sin(this.tamerYaw);
-    const fallbackNz = Math.hypot(stepVx, stepVz) > 0.01 ? -stepVz : -Math.cos(this.tamerYaw);
-    const plannedStep = Math.hypot(stepVx, stepVz) * dt;
-    const substeps = Math.max(
-      3,
-      Math.min(8, Math.ceil(Math.max(dt / 0.012, plannedStep / 0.16))),
+    // Unified production locomotion & collision step (identical to QA verification suite!)
+    const loco = this.stepExploreLocomotion(
+      this.tamerPos,
+      this.tamerVel,
+      worldInputX,
+      worldInputZ,
+      maxSpd,
+      dt,
+      0.55,
     );
-    const subDt = dt / substeps;
-    let contacted = false;
-
-    for (let s = 0; s < substeps; s++) {
-      const targetX = this.tamerPos.x + stepVx * subDt;
-      const targetZ = this.tamerPos.z + stepVz * subDt;
-      this.tamerPos.x = targetX;
-      this.tamerPos.z = targetZ;
-
-      let prevNx = 0;
-      let prevNz = 0;
-      let hadPass1 = false;
-
-      // 2-pass iterative depenetration across all static colliders + pond rim + arena boundary
-      for (let pass = 0; pass < 2; pass++) {
-        const beforeX = this.tamerPos.x;
-        const beforeZ = this.tamerPos.z;
-        this.resolveWorldPositionSafe(this.tamerPos, 0.55, fallbackNx, fallbackNz);
-
-        const pushX = this.tamerPos.x - beforeX;
-        const pushZ = this.tamerPos.z - beforeZ;
-        const pushLen = Math.hypot(pushX, pushZ);
-        if (pushLen > 0.0002) {
-          contacted = true;
-          const nx = pushX / pushLen;
-          const nz = pushZ / pushLen;
-
-          if (pass === 1 && hadPass1 && nx * prevNx + nz * prevNz < -0.35) {
-            // Wedged between opposing colliders (narrow boulder/pillar gap): stop cleanly without jitter
-            this.tamerVel.x = 0;
-            this.tamerVel.z = 0;
-            stepVx = 0;
-            stepVz = 0;
-            break;
-          }
-
-          // Project velocity onto obstacle tangent so sliding along diagonal walls is silky-smooth
-          const vn = this.tamerVel.x * nx + this.tamerVel.z * nz;
-          if (vn < 0) {
-            this.tamerVel.x -= vn * nx;
-            this.tamerVel.z -= vn * nz;
-          }
-          const svn = stepVx * nx + stepVz * nz;
-          if (svn < 0) {
-            stepVx -= svn * nx;
-            stepVz -= svn * nz;
-          }
-
-          if (pass === 0) {
-            prevNx = nx;
-            prevNz = nz;
-            hadPass1 = true;
-          }
-        } else {
-          break;
-        }
-      }
-    }
-
-    const actualVx = (this.tamerPos.x - prevX) / safeDt;
-    const actualVz = (this.tamerPos.z - prevZ) / safeDt;
-    const actualSpeed = Math.hypot(actualVx, actualVz);
+    const actualSpeed = loco.actualSpeed;
     this.lastActualSpeed = actualSpeed;
-
-    // Strictly derive velocity from real post-collision displacement whenever blocked or pinned
-    if (contacted) {
-      if (actualSpeed < 0.06) {
-        this.tamerVel.x = 0;
-        this.tamerVel.z = 0;
-        this.lastActualSpeed = 0;
-      } else {
-        const velSpd = Math.hypot(this.tamerVel.x, this.tamerVel.z);
-        if (velSpd > actualSpeed + 0.08) {
-          this.tamerVel.x = actualVx;
-          this.tamerVel.z = actualVz;
-        }
-      }
-    }
 
     const surface = this.detectSurface(this.tamerPos.x, this.tamerPos.z);
     const puffColor = this.surfacePuffColor(surface);
@@ -2886,7 +3200,7 @@ export class MonsterGame {
     let sy = 0;
     let sz = 0;
     if (this.shakeTimer > 0) {
-      this.shakeTimer = Math.max(0, this.shakeTimer - 0.016);
+      this.shakeTimer = Math.max(0, this.shakeTimer - this.lastFrameDt);
       const k = Math.min(1, this.shakeTimer / 0.38);
       const s = this.shakeMag * k * k;
       sx = (Math.random() - 0.5) * s * 1.15;
@@ -3013,7 +3327,7 @@ export class MonsterGame {
     };
   }
 
-  /** Deterministic QA physics edge-case & multi-FPS displacement verification suite */
+  /** Deterministic QA physics edge-case & multi-FPS suite calling the EXACT production stepExploreLocomotion() */
   runPhysicsEdgeChecksForQa() {
     const radius = 0.55;
     const colliders = this.world.getColliders();
@@ -3029,8 +3343,8 @@ export class MonsterGame {
       Number.isFinite(centerPos.y) &&
       centerDist >= targetCol.r + radius - 0.01;
 
-    // Helper: run pure swept-substep simulation using exact same physics as updateExplore
-    const simulateRun = (
+    // Helper: runs the EXACT production stepExploreLocomotion() across a given FPS & duration
+    const simulateProductionRun = (
       startX: number,
       startZ: number,
       dirX: number,
@@ -3038,150 +3352,75 @@ export class MonsterGame {
       maxSpd: number,
       durationSec: number,
       fps: number,
+      extraColliders?: ReadonlyArray<{ x: number; z: number; r: number }>,
     ) => {
       const pos = new THREE.Vector3(startX, terrainHeight(startX, startZ), startZ);
-      let vx = 0;
-      let vz = 0;
+      const vel = new THREE.Vector3();
       const dt = 1 / fps;
       const steps = Math.round(durationSec * fps);
-      let minClearanceOk = true;
+      let ok = true;
+      let maxLateJitter = 0;
+      let lastSpeed = 0;
+      let everWedged = false;
+      const settleFrame = Math.floor(steps * 0.55);
+
       for (let i = 0; i < steps; i++) {
-        const prevVx = vx;
-        const prevVz = vz;
-        vx = THREE.MathUtils.damp(vx, dirX * maxSpd, 10, dt);
-        vz = THREE.MathUtils.damp(vz, dirZ * maxSpd, 10, dt);
-        let svx = (prevVx + vx) * 0.5;
-        let svz = (prevVz + vz) * 0.5;
-        const planned = Math.hypot(svx, svz) * dt;
-        const substeps = Math.max(3, Math.min(8, Math.ceil(Math.max(dt / 0.012, planned / 0.16))));
-        const subDt = dt / substeps;
-        const fbX = Math.hypot(svx, svz) > 0.01 ? -svx : -dirX;
-        const fbZ = Math.hypot(svx, svz) > 0.01 ? -svz : -dirZ;
-        for (let s = 0; s < substeps; s++) {
-          pos.x += svx * subDt;
-          pos.z += svz * subDt;
-          let prevNx = 0;
-          let prevNz = 0;
-          let hadPass1 = false;
-          for (let pass = 0; pass < 2; pass++) {
-            const bx = pos.x;
-            const bz = pos.z;
-            this.resolveWorldPositionSafe(pos, radius, fbX, fbZ);
-            const px = pos.x - bx;
-            const pz = pos.z - bz;
-            const pl = Math.hypot(px, pz);
-            if (pl > 0.0002) {
-              const nx = px / pl;
-              const nz = pz / pl;
-              if (pass === 1 && hadPass1 && nx * prevNx + nz * prevNz < -0.35) {
-                vx = 0;
-                vz = 0;
-                svx = 0;
-                svz = 0;
-                break;
-              }
-              const vn = vx * nx + vz * nz;
-              if (vn < 0) {
-                vx -= vn * nx;
-                vz -= vn * nz;
-              }
-              const svn = svx * nx + svz * nz;
-              if (svn < 0) {
-                svx -= svn * nx;
-                svz -= svn * nz;
-              }
-              if (pass === 0) {
-                prevNx = nx;
-                prevNz = nz;
-                hadPass1 = true;
-              }
-            } else {
-              break;
-            }
-          }
+        const bx = pos.x;
+        const stepRes = this.stepExploreLocomotion(
+          pos,
+          vel,
+          dirX,
+          dirZ,
+          maxSpd,
+          dt,
+          radius,
+          extraColliders,
+        );
+        lastSpeed = stepRes.actualSpeed;
+        if (stepRes.wedged) everWedged = true;
+        if (i >= settleFrame) {
+          maxLateJitter = Math.max(maxLateJitter, Math.abs(pos.x - bx));
         }
         if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y) || !Number.isFinite(pos.z)) {
-          minClearanceOk = false;
+          ok = false;
         }
       }
-      return { pos, vx, vz, ok: minClearanceOk };
+      return {
+        pos,
+        velSpeed: Math.hypot(vel.x, vel.z),
+        lastSpeed,
+        maxLateJitter,
+        everWedged,
+        ok,
+      };
     };
 
     // (b) Narrow archway pillar passage traversal (march cleanly through ARCH_POS center)
-    const archRun = simulateRun(ARCH_POS.x, ARCH_POS.z + 3.2, 0, -1, 5.5, 1.4, 60);
+    const archRun = simulateProductionRun(ARCH_POS.x, ARCH_POS.z + 3.2, 0, -1, 5.5, 1.4, 60);
     const archwayPass = archRun.ok && archRun.pos.z < ARCH_POS.z - 1.5;
 
-    // (c) Opposing obstacle wedge stability (synthetic tight pinch between two opposing circles)
-    const wedgeA = { x: -0.75, z: 0, r: 0.45 };
-    const wedgeB = { x: 0.75, z: 0, r: 0.45 }; // gap 0.60 < diameter 1.10 -> forces opposing normals
-    const wPos = new THREE.Vector3(0, 0, -1.2);
-    let wvx = 0;
-    let wvz = 4.9;
+    // (c) Opposing obstacle wedge stability with CONTINUOUS forward input across ALL frame rates (15, 30, 60, 120 FPS)!
+    const wedgeColliders = [
+      { x: -0.75, z: 0, r: 0.45 },
+      { x: 0.75, z: 0, r: 0.45 }, // gap 0.60 < actor diameter 1.10 -> forces opposing pinch normals
+    ];
+    const fpsList = [15, 30, 60, 120] as const;
     let maxWedgeJitter = 0;
-    let wedgedVelocityStopped = false;
-    for (let step = 0; step < 30; step++) {
-      const beforeX = wPos.x;
-      const beforeZ = wPos.z;
-      wPos.x += wvx * (1 / 60);
-      wPos.z += wvz * (1 / 60);
-      let prevNx = 0;
-      let prevNz = 0;
-      let hadPass1 = false;
-      for (let pass = 0; pass < 2; pass++) {
-        const bx = wPos.x;
-        const bz = wPos.z;
-        for (const c of [wedgeA, wedgeB]) {
-          const dx = wPos.x - c.x;
-          const dz = wPos.z - c.z;
-          const d = Math.hypot(dx, dz);
-          const minD = c.r + radius;
-          if (d < minD) {
-            const nx = d > 1e-4 ? dx / d : 0;
-            const nz = d > 1e-4 ? dz / d : -1;
-            wPos.x = c.x + nx * minD;
-            wPos.z = c.z + nz * minD;
-          }
-        }
-        const px = wPos.x - bx;
-        const pz = wPos.z - bz;
-        const pl = Math.hypot(px, pz);
-        if (pl > 0.0002) {
-          const nx = px / pl;
-          const nz = pz / pl;
-          if (pass === 1 && hadPass1 && nx * prevNx + nz * prevNz < -0.35) {
-            wvx = 0;
-            wvz = 0;
-            wedgedVelocityStopped = true;
-            break;
-          }
-          const vn = wvx * nx + wvz * nz;
-          if (vn < 0) {
-            wvx -= vn * nx;
-            wvz -= vn * nz;
-          }
-          if (pass === 0) {
-            prevNx = nx;
-            prevNz = nz;
-            hadPass1 = true;
-          }
-        }
-      }
-      if (step > 12) {
-        maxWedgeJitter = Math.max(maxWedgeJitter, Math.abs(wPos.x - beforeX));
-      }
-      // Match real updateExplore post-collision velocity grounding: when wedged displacement stalls, zero velocity cleanly!
-      const wedgeRealSpeed = Math.hypot(wPos.x - beforeX, wPos.z - beforeZ) / (1 / 60);
-      if (step > 12 && wedgeRealSpeed < 0.12) {
-        wvx = 0;
-        wvz = 0;
-        wedgedVelocityStopped = true;
+    let maxWedgedSpeed = 0;
+    let allWedgedVelocityZeroed = true;
+    const perFpsWedgedSpeed: Record<number, number> = {};
+    for (const fps of fpsList) {
+      const wr = simulateProductionRun(0, -1.2, 0, 1, 4.9, 1.0, fps, wedgeColliders);
+      maxWedgeJitter = Math.max(maxWedgeJitter, wr.maxLateJitter);
+      const endSpeed = Math.max(wr.velSpeed, wr.lastSpeed);
+      perFpsWedgedSpeed[fps] = Number(endSpeed.toFixed(4));
+      maxWedgedSpeed = Math.max(maxWedgedSpeed, endSpeed);
+      if (!wr.ok || endSpeed > 0.001) {
+        allWedgedVelocityZeroed = false;
       }
     }
     const wedgeStablePass =
-      Number.isFinite(wPos.x) &&
-      Number.isFinite(wPos.z) &&
-      maxWedgeJitter < 0.02 &&
-      (wedgedVelocityStopped || Math.hypot(wvx, wvz) < 0.05);
+      maxWedgeJitter < 0.015 && maxWedgedSpeed < 0.001 && allWedgedVelocityZeroed;
 
     // (d) Steep slope traversal & pond boundary clamp
     const pondTest = new THREE.Vector3(POND_CENTER.x, 0, POND_CENTER.z);
@@ -3190,7 +3429,7 @@ export class MonsterGame {
       (pondTest.x - POND_CENTER.x) / (POND_CENTER.rx * 0.84),
       (pondTest.z - POND_CENTER.z) / (POND_CENTER.rz * 0.84),
     );
-    const slopeRun = simulateRun(0, -14.0, 0, -1, 6.0, 1.4, 60);
+    const slopeRun = simulateProductionRun(0, -14.0, 0, -1, 6.0, 1.4, 60);
     const slopeRadius = Math.hypot(slopeRun.pos.x, slopeRun.pos.z);
     const slopeAndPondPass =
       Number.isFinite(pondTest.y) &&
@@ -3199,18 +3438,17 @@ export class MonsterGame {
       slopeRadius <= 19.65 &&
       Math.abs(slopeRun.pos.y - terrainHeight(slopeRun.pos.x, slopeRun.pos.z)) < 0.02;
 
-    // (e) Multi-FPS movement displacement consistency (15, 30, 60, 120 FPS) across clear central meadow
-    const fpsList = [15, 30, 60, 120] as const;
+    // (e) Multi-FPS movement displacement consistency (15, 30, 60, 120 FPS) using exact production engine!
     const displacements: Record<number, number> = {};
     for (const fps of fpsList) {
-      const r = simulateRun(0, 2.5, 0, -1, 7.6, 1.0, fps);
+      const r = simulateProductionRun(0, 2.5, 0, -1, 7.6, 1.0, fps);
       displacements[fps] = Number(Math.hypot(r.pos.x - 0, r.pos.z - 2.5).toFixed(3));
     }
     const vals = Object.values(displacements);
     const minDisp = Math.min(...vals);
     const maxDisp = Math.max(...vals);
     const spreadPct = Number((((maxDisp - minDisp) / Math.max(0.001, maxDisp)) * 100).toFixed(2));
-    const multiFpsPass = spreadPct < 3.0;
+    const multiFpsPass = spreadPct < 1.5;
 
     return {
       allPassed:
@@ -3220,7 +3458,9 @@ export class MonsterGame {
       wedgeStability: {
         pass: wedgeStablePass,
         maxJitter: Number(maxWedgeJitter.toFixed(4)),
-        velocityZeroed: wedgedVelocityStopped,
+        maxWedgedSpeed: Number(maxWedgedSpeed.toFixed(4)),
+        perFpsWedgedSpeed,
+        velocityZeroed: allWedgedVelocityZeroed,
       },
       slopeAndPond: {
         pass: slopeAndPondPass,
@@ -3232,6 +3472,25 @@ export class MonsterGame {
         displacements,
         spreadPct,
       },
+    };
+  }
+
+  /** Automated QA exact scene performance & render telemetry (captured from RenderPass before fullscreen quads) */
+  getPerformanceTelemetryForQa() {
+    const sceneRender = this.post.getSceneRenderInfo();
+    const worldStats = (this.world as ExtendedValleyWorld).getRenderStats?.() ?? {
+      groveTriangles: 0,
+      treeSpecies: 0,
+    };
+    return {
+      drawCalls: sceneRender.drawCalls,
+      triangles: sceneRender.triangles,
+      geometries: this.renderer.info.memory.geometries,
+      textures: this.renderer.info.memory.textures,
+      groveTriangles: worldStats.groveTriangles,
+      treeSpecies: worldStats.treeSpecies,
+      frameTimeMs: Number(this.avgFrameTimeMs.toFixed(2)),
+      msaaSamples: this.post.getMsaaSamples(),
     };
   }
 

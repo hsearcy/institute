@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import type { MonsterRigKind } from "@institute/shared";
+import { terrainHeight } from "./ValleyWorld";
 
 const loader = new GLTFLoader();
 const qTmp = new THREE.Quaternion();
@@ -206,8 +207,8 @@ const FACIAL_EYE_SPECS: Record<string, FacialEyeSpec> = {
     lnx: 0.77,
     lny: 0.03,
     lnz: -0.64,
-    lidColor: "#a55c2a",
-    lashColor: "#2d160e",
+    lidColor: "#a24e22",
+    lashColor: "#2e150b",
   },
   dewshell: {
     lx: 0.314,
@@ -459,12 +460,13 @@ export async function createCreatureActor(
   eyeLight.position.set(0, targetHeight * 0.58, 0.48);
   motionRoot.add(eyeLight);
 
-  // Real animated curved eyelids + glossy eye catchlights parented directly to the head bone!
-  // Works on single-mesh GLBs so every creature genuinely blinks & sparkles locked to head motion.
+  // Real animated thin flush fur eyelids (upper lid + cheek squint lower lid + smile-blink lash crease)
+  // and glossy eye catchlights parented directly to the head bone!
   const speciesKey = speciesKeyFromUrl(url);
   const eyeSpec = speciesKey ? FACIAL_EYE_SPECS[speciesKey] ?? null : null;
   const headBoneRef = bones.get("head");
   const eyelidPivots: THREE.Group[] = [];
+  const lowerLidPivots: THREE.Group[] = [];
   const catchlightGroups: THREE.Group[] = [];
   const eyeExtraGeos: THREE.BufferGeometry[] = [];
   const eyeExtraMats: THREE.Material[] = [];
@@ -472,37 +474,83 @@ export async function createCreatureActor(
   let secondaryGlintMat: THREE.MeshBasicMaterial | null = null;
 
   if (eyeSpec && headBoneRef) {
+    // Wider coverage thin shell + subtle brow-to-lash vertex color shading so closed lid blends organically into fur
     const lidGeo = new THREE.SphereGeometry(
       1,
-      14,
-      10,
-      Math.PI * 0.12,
-      Math.PI * 0.76,
-      Math.PI * 0.08,
-      Math.PI * 0.54,
-    );
-    const lashGeo = new THREE.SphereGeometry(
-      1.015,
+      16,
       12,
-      4,
-      Math.PI * 0.16,
-      Math.PI * 0.68,
-      Math.PI * 0.56,
-      Math.PI * 0.08,
+      Math.PI * 0.04,
+      Math.PI * 0.92,
+      Math.PI * 0.02,
+      Math.PI * 0.72,
     );
+    const applyLidFurGradient = (geo: THREE.SphereGeometry, invert = false) => {
+      const posAttr = geo.attributes.position;
+      const colors = new Float32Array(posAttr.count * 3);
+      for (let i = 0; i < posAttr.count; i++) {
+        const py = posAttr.getY(i);
+        // py ~ +1 at top brow, ~ -0.6 at lower lash edge
+        const t = THREE.MathUtils.clamp((py + 0.65) / 1.65, 0, 1);
+        const shade = invert
+          ? THREE.MathUtils.lerp(0.98, 0.86, t)
+          : THREE.MathUtils.lerp(0.84, 1.04, t);
+        // Slight warm-fur bias near brow, cooler soft crease at lash edge
+        colors[i * 3 + 0] = Math.min(1.06, shade * 1.01);
+        colors[i * 3 + 1] = shade;
+        colors[i * 3 + 2] = shade * 0.97;
+      }
+      geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    };
+    applyLidFurGradient(lidGeo, false);
+
+    // Subtle lower-lid cheek squint shell that rises at blink > 0.35 so 100% of the eyeball closes cleanly
+    const lowerLidGeo = new THREE.SphereGeometry(
+      1.004,
+      14,
+      8,
+      Math.PI * 0.06,
+      Math.PI * 0.88,
+      Math.PI * 0.58,
+      Math.PI * 0.36,
+    );
+    applyLidFurGradient(lowerLidGeo, true);
+
+    // Delicate warm downward-curved smile-blink lash crease hugging the bottom edge of the upper lid
+    const lashGeo = new THREE.SphereGeometry(
+      1.012,
+      16,
+      4,
+      Math.PI * 0.08,
+      Math.PI * 0.84,
+      Math.PI * 0.70,
+      Math.PI * 0.055,
+    );
+    // Curve the lash line gently into a charming smile arc at outer & inner corners
+    const lashPos = lashGeo.attributes.position;
+    for (let i = 0; i < lashPos.count; i++) {
+      const px = lashPos.getX(i);
+      const py = lashPos.getY(i);
+      const cornerLift = Math.min(1, px * px) * 0.14;
+      lashPos.setY(i, py + cornerLift);
+    }
+    lashGeo.computeVertexNormals();
+
     const glintGeo = new THREE.SphereGeometry(1, 10, 8);
-    eyeExtraGeos.push(lidGeo, lashGeo, glintGeo);
+    eyeExtraGeos.push(lidGeo, lowerLidGeo, lashGeo, glintGeo);
 
     const lidMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(eyeSpec.lidColor),
-      roughness: 0.85,
-      metalness: 0.02,
+      vertexColors: true,
+      roughness: 0.90,
+      metalness: 0.0,
+      envMapIntensity: 0.50,
       side: THREE.DoubleSide,
     });
     const lashMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(eyeSpec.lashColor),
-      roughness: 0.78,
-      metalness: 0.04,
+      roughness: 0.86,
+      metalness: 0.0,
+      envMapIntensity: 0.35,
       side: THREE.DoubleSide,
     });
     primaryGlintMat = new THREE.MeshBasicMaterial({
@@ -519,7 +567,8 @@ export async function createCreatureActor(
     });
     eyeExtraMats.push(lidMat, lashMat, primaryGlintMat, secondaryGlintMat);
 
-    const depth = Math.min(eyeSpec.rx, eyeSpec.ry) * 0.86;
+    // Natural spherical eye-socket curvature recessed behind the cornea so edges tuck cleanly into the brow/cheek fur!
+    const depth = Math.min(eyeSpec.rx, eyeSpec.ry) * 0.78;
     const glintR = Math.min(eyeSpec.rx, eyeSpec.ry) * (eyeSpec.glintScale ?? 0.21);
     const upVec = new THREE.Vector3(0, 1, 0);
     const zAxis = new THREE.Vector3();
@@ -541,24 +590,39 @@ export async function createCreatureActor(
       basisMat.makeBasis(xAxis, yAxis, zAxis);
       mount.quaternion.setFromRotationMatrix(basisMat);
 
-      // Curved fur/skin upper eyelid shell rotating from hidden inside brow down over eyeball
+      // Recessed spherical upper eyelid shell rotating cleanly inside the eye socket
       const lidPivot = new THREE.Group();
-      lidPivot.position.set(0, eyeSpec.ry * 0.14, -depth * 0.42);
-      lidPivot.rotation.x = -0.8;
+      lidPivot.position.set(0, eyeSpec.ry * 0.03, -depth * 0.68);
+      lidPivot.rotation.x = -0.92;
       lidPivot.visible = false;
 
       const lidMesh = new THREE.Mesh(lidGeo, lidMat);
-      lidMesh.scale.set(eyeSpec.rx * 1.24, eyeSpec.ry * 1.18, depth * 0.96);
+      lidMesh.scale.set(eyeSpec.rx * 1.14, eyeSpec.ry * 1.12, depth);
       lidMesh.castShadow = false;
       lidMesh.receiveShadow = true;
 
       const lashMesh = new THREE.Mesh(lashGeo, lashMat);
-      lashMesh.scale.set(eyeSpec.rx * 1.24, eyeSpec.ry * 1.18, depth * 0.96);
+      lashMesh.scale.set(eyeSpec.rx * 1.15, eyeSpec.ry * 1.13, depth * 1.01);
       lashMesh.castShadow = false;
 
       lidPivot.add(lidMesh, lashMesh);
       mount.add(lidPivot);
       eyelidPivots.push(lidPivot);
+
+      // Subtle lower-lid cheek squint rise tucked into the lower eye socket
+      const lowerPivot = new THREE.Group();
+      lowerPivot.position.set(0, -eyeSpec.ry * 0.06, -depth * 0.68);
+      lowerPivot.rotation.x = 0.65;
+      lowerPivot.visible = false;
+
+      const lowerMesh = new THREE.Mesh(lowerLidGeo, lidMat);
+      lowerMesh.scale.set(eyeSpec.rx * 1.12, eyeSpec.ry * 1.04, depth * 0.96);
+      lowerMesh.castShadow = false;
+      lowerMesh.receiveShadow = true;
+
+      lowerPivot.add(lowerMesh);
+      mount.add(lowerPivot);
+      lowerLidPivots.push(lowerPivot);
 
       // Glossy specular eye catchlights (primary upper-outer glint + secondary subtle lower-inner pin)
       const glintGroup = new THREE.Group();
@@ -644,8 +708,10 @@ export async function createCreatureActor(
     anchor.add(frontPawShadow, hindPawShadow);
   }
 
+  let currentMood: "inkwellDusk" | "sunlitMeadow" | "slateStudio" = "inkwellDusk";
   let moodShadowOpacity = 0.58;
   function setMood(mood: "inkwellDusk" | "sunlitMeadow" | "slateStudio") {
+    currentMood = mood;
     moodShadowOpacity =
       mood === "sunlitMeadow" ? 0.68 : mood === "slateStudio" ? 0.62 : 0.56;
   }
@@ -715,6 +781,15 @@ export async function createCreatureActor(
   let legReturnBlend = 0;
   let groundPitch = 0;
   let groundRoll = 0;
+  let pawOffFL = 0;
+  let pawOffFR = 0;
+  let pawOffBL = 0;
+  let pawOffBR = 0;
+  let frontPairGroundY = 0;
+  let hindPairGroundY = 0;
+  let frontPairRoll = 0;
+  let hindPairRoll = 0;
+  let pairGroundPitch = 0;
   let battleStance = 0;
   // Smoothed pose channels so idle <-> walk <-> sprint <-> jump <-> land <-> battle never snap
   let poseX = 0,
@@ -838,8 +913,42 @@ export async function createCreatureActor(
     return out;
   }
 
+  const castFwdTmp = new THREE.Vector3();
+  const castUpTmp = new THREE.Vector3();
+
   function getCastOrigin(out = new THREE.Vector3()): THREE.Vector3 {
     anchor.updateMatrixWorld(true);
+    if (headBoneRef) {
+      headBoneRef.bone.getWorldPosition(out);
+      // Across all species GLBs, head-bone local +X points straight out the snout/nose and +Y is up
+      castFwdTmp.set(1, 0, 0).transformDirection(headBoneRef.bone.matrixWorld);
+      castUpTmp.set(0, 1, 0).transformDirection(headBoneRef.bone.matrixWorld);
+      castFwdTmp.y = clamp(castFwdTmp.y, -0.2, 0.36);
+      if (castFwdTmp.lengthSq() > 1e-5) {
+        castFwdTmp.normalize();
+      } else {
+        castFwdTmp.set(Math.sin(anchor.rotation.y), 0, Math.cos(anchor.rotation.y));
+      }
+
+      if (rig === "tamer") {
+        out.addScaledVector(castFwdTmp, targetHeight * 0.32);
+        out.addScaledVector(castUpTmp, -targetHeight * 0.14);
+      } else {
+        // Place cast origin cleanly IN FRONT OF snout/mouth so breath & spells never cover the caster's face!
+        const eyeClearance = eyeSpec ? (eyeSpec.lx + eyeSpec.rx * 3.4) * scale : 0;
+        const snoutOffset = Math.max(
+          targetHeight * (isQuad ? 0.43 : 0.38),
+          eyeClearance,
+        );
+        const mouthUp = eyeSpec
+          ? (eyeSpec.ly - eyeSpec.ry * 0.9) * scale
+          : targetHeight * 0.04;
+        out.addScaledVector(castFwdTmp, snoutOffset);
+        out.addScaledVector(castUpTmp, mouthUp);
+      }
+      out.y = Math.max(out.y, anchor.position.y + targetHeight * 0.24);
+      return out;
+    }
     out.set(0, targetHeight * 0.62, targetHeight * 0.45);
     anchor.localToWorld(out);
     return out;
@@ -1051,22 +1160,22 @@ export async function createCreatureActor(
         actionFrontLeg = -0.45 * leap + 0.55 * stomp;
         actionBackLeg = 0.42 * leap - 0.35 * stomp;
       } else if (style === "channel") {
-        // Front legs brace against recoil while chest rears & drives sustained elemental force!
-        const charge = pulse(t, 0, cue * 0.74, cue + 0.02);
-        const sustain = pulse(t, cue * 0.78, cue + 0.14, 0.8);
-        const jitter = sustain * 0.04 * sin(cur!.age * 68);
-        z = -0.36 * charge + 0.56 * sustain - 0.1 * sustain * sin(cur!.age * 28);
-        y = 0.16 * charge + 0.18 * sustain;
-        pitch += -0.36 * charge + 0.3 * sustain + jitter + 0.08 * settle;
-        sy += 0.15 * charge - 0.06 * sustain - 0.05 * settle;
-        sx += -0.06 * charge + 0.1 * sustain;
-        sz += -0.06 * charge + 0.12 * sustain;
-        headPitch += -0.36 * charge + 0.28 * sustain;
+        // Front legs brace heroically in place at cue while chest rears & drives sustained elemental force!
+        const charge = pulse(t, 0, cue * 0.66, cue);
+        const sustain = pulse(t, cue * 0.64, cue + 0.04, 0.82);
+        const jitter = sustain * 0.032 * sin(cur!.age * 64);
+        z = -0.32 * charge + 0.32 * sustain - 0.06 * sustain * sin(cur!.age * 26);
+        y = 0.15 * charge + 0.14 * sustain;
+        pitch += -0.34 * charge + 0.22 * sustain + jitter + 0.08 * settle;
+        sy += 0.14 * charge - 0.05 * sustain - 0.05 * settle;
+        sx += -0.06 * charge + 0.09 * sustain;
+        sz += -0.06 * charge + 0.1 * sustain;
+        headPitch += -0.32 * charge + 0.16 * sustain;
         actionArmL = -1.35 * charge - 0.75 * sustain;
         actionArmR = -1.35 * charge - 0.75 * sustain;
         actionWing = 1.1 * charge - 1.15 * sustain;
-        actionFrontLeg = -0.52 * sustain;
-        actionBackLeg = 0.46 * sustain;
+        actionFrontLeg = -0.46 * sustain;
+        actionBackLeg = 0.42 * sustain;
       } else if (style === "lunge") {
         // Deep crouched coil -> rear legs drive forward explosively, shoulders thrust + snappy recovery!
         const recoil = pulse(t, 0.56, 0.72, 0.94);
@@ -1394,21 +1503,95 @@ export async function createCreatureActor(
       turn("armR", armSwing + actionArmR + 0.08 * follow, 0, -0.12 - 0.038 * breathShoulder - 0.08 * legCycle);
     }
 
+    // Quadruped individual 4-paw terrain sampling for flush slope leg articulation & paw shadows
+    if (isQuad && currentMood !== "slateStudio" && !airborne) {
+      const aYaw = anchor.rotation.y;
+      const fwdX = Math.sin(aYaw);
+      const fwdZ = Math.cos(aYaw);
+      const rightX = Math.cos(aYaw);
+      const rightZ = -Math.sin(aYaw);
+      const ax = anchor.position.x;
+      const ay = anchor.position.y;
+      const az = anchor.position.z;
+      const frontSpan = targetHeight * 0.3;
+      const hindSpan = targetHeight * 0.31;
+      const halfWidth = targetHeight * 0.16;
+
+      const dFL = clamp(
+        terrainHeight(ax + fwdX * frontSpan + rightX * halfWidth, az + fwdZ * frontSpan + rightZ * halfWidth) - ay,
+        -0.34,
+        0.34,
+      );
+      const dFR = clamp(
+        terrainHeight(ax + fwdX * frontSpan - rightX * halfWidth, az + fwdZ * frontSpan - rightZ * halfWidth) - ay,
+        -0.34,
+        0.34,
+      );
+      const dBL = clamp(
+        terrainHeight(ax - fwdX * hindSpan + rightX * halfWidth, az - fwdZ * hindSpan + rightZ * halfWidth) - ay,
+        -0.34,
+        0.34,
+      );
+      const dBR = clamp(
+        terrainHeight(ax - fwdX * hindSpan - rightX * halfWidth, az - fwdZ * hindSpan - rightZ * halfWidth) - ay,
+        -0.34,
+        0.34,
+      );
+
+      pawOffFL = damp(pawOffFL, clamp(dFL * 0.62, -0.24, 0.24), 12, dt);
+      pawOffFR = damp(pawOffFR, clamp(dFR * 0.62, -0.24, 0.24), 12, dt);
+      pawOffBL = damp(pawOffBL, clamp(-dBL * 0.56, -0.22, 0.22), 12, dt);
+      pawOffBR = damp(pawOffBR, clamp(-dBR * 0.56, -0.22, 0.22), 12, dt);
+
+      const fAvg = (dFL + dFR) * 0.5;
+      const hAvg = (dBL + dBR) * 0.5;
+      frontPairGroundY = damp(frontPairGroundY, fAvg, 14, dt);
+      hindPairGroundY = damp(hindPairGroundY, hAvg, 14, dt);
+      frontPairRoll = damp(
+        frontPairRoll,
+        clamp(Math.atan2(dFR - dFL, Math.max(0.1, halfWidth * 2)), -0.42, 0.42),
+        14,
+        dt,
+      );
+      hindPairRoll = damp(
+        hindPairRoll,
+        clamp(Math.atan2(dBR - dBL, Math.max(0.1, halfWidth * 2)), -0.42, 0.42),
+        14,
+        dt,
+      );
+      pairGroundPitch = damp(
+        pairGroundPitch,
+        clamp(-Math.atan2(fAvg - hAvg, Math.max(0.2, frontSpan + hindSpan)), -0.45, 0.45),
+        14,
+        dt,
+      );
+    } else if (isQuad) {
+      pawOffFL = damp(pawOffFL, 0, 14, dt);
+      pawOffFR = damp(pawOffFR, 0, 14, dt);
+      pawOffBL = damp(pawOffBL, 0, 14, dt);
+      pawOffBR = damp(pawOffBR, 0, 14, dt);
+      frontPairGroundY = damp(frontPairGroundY, 0, 14, dt);
+      hindPairGroundY = damp(hindPairGroundY, 0, 14, dt);
+      frontPairRoll = damp(frontPairRoll, 0, 14, dt);
+      hindPairRoll = damp(hindPairRoll, 0, 14, dt);
+      pairGroundPitch = damp(pairGroundPitch, 0, 14, dt);
+    }
+
     // Quadruped legs (legFL/FR/BL/BR) + individual paw slope & stride grounding + battle stance brace!
     if (hasBone("legFL") && hasBone("legFR") && hasBone("legBL") && hasBone("legBR")) {
       const swing = 0.62 * (0.28 + 0.72 * strideBlend);
       const grounded = 1 - air;
       // Front legs brace downhill & lift slightly uphill; hind legs drive uphill & tuck slightly downhill
-      const slopeFront = -groundPitch * 0.46 * grounded;
-      const slopeBack = -groundPitch * 0.36 * grounded;
+      const slopeFront = -groundPitch * 0.42 * grounded;
+      const slopeBack = -groundPitch * 0.34 * grounded;
       const slopeRollL = clamp(groundRoll * 0.34, -0.22, 0.22) * grounded;
       const slopeRollR = -slopeRollL;
       const battleFrontBrace = battleStance * 0.11;
       const battleBackBrace = -battleStance * 0.09;
-      const fL = cos(gaitPhase) * swing * legCycle + air * -0.45 + actionFrontLeg + slopeFront + battleFrontBrace;
-      const fR = cos(gaitPhase + lerp(PI, 0.45, gallop)) * swing * legCycle + air * -0.35 + actionFrontLeg + slopeFront + battleFrontBrace;
-      const bL = cos(gaitPhase + PI) * swing * legCycle + air * 0.42 + actionBackLeg + slopeBack + battleBackBrace;
-      const bR = cos(gaitPhase + lerp(0, PI - 0.45, gallop)) * swing * legCycle + air * 0.38 + actionBackLeg + slopeBack + battleBackBrace;
+      const fL = cos(gaitPhase) * swing * legCycle + air * -0.45 + actionFrontLeg + slopeFront + pawOffFL * grounded + battleFrontBrace;
+      const fR = cos(gaitPhase + lerp(PI, 0.45, gallop)) * swing * legCycle + air * -0.35 + actionFrontLeg + slopeFront + pawOffFR * grounded + battleFrontBrace;
+      const bL = cos(gaitPhase + PI) * swing * legCycle + air * 0.42 + actionBackLeg + slopeBack + pawOffBL * grounded + battleBackBrace;
+      const bR = cos(gaitPhase + lerp(0, PI - 0.45, gallop)) * swing * legCycle + air * 0.38 + actionBackLeg + slopeBack + pawOffBR * grounded + battleBackBrace;
       turn("legFL", fL, 0, slopeRollL);
       turn("legFR", fR, 0, slopeRollR);
       turn("legBL", bL, 0, slopeRollL * 0.85);
@@ -1454,15 +1637,27 @@ export async function createCreatureActor(
       emesh.mesh.scale.y = emesh.baseScaleY * (1 - 0.9 * blinkClosed);
     }
 
-    // Animate curved fur-matched upper eyelid shells & glossy eye catchlights
+    // Animate thin flush fur-matched upper eyelids + subtle lower-lid cheek squint + glossy eye catchlights
     const lidVisible = blinkClosed > 0.03;
-    const lidRotX = lerp(-0.76, 0.24, blinkClosed);
-    const lidScaleY = lerp(0.18, 1.04, smoothstep(blinkClosed, 0.02, 0.36));
+    const lidRotX = lerp(-0.92, 0.44, blinkClosed);
+    const lidScaleY = lerp(0.14, 1.06, smoothstep(blinkClosed, 0.02, 0.34));
     for (const lidPivot of eyelidPivots) {
       lidPivot.visible = lidVisible;
       if (lidVisible) {
         lidPivot.rotation.x = lidRotX;
         lidPivot.scale.y = lidScaleY;
+      }
+    }
+    // Lower-lid cheek squint rises smoothly for blink > 0.35 so 100% of eyeball closes with zero sliver!
+    const lowerSquint = smoothstep(blinkClosed, 0.32, 0.96);
+    const lowerVisible = lowerSquint > 0.02;
+    const lowerRotX = lerp(0.68, -0.14, lowerSquint);
+    const lowerScaleY = lerp(0.18, 1.02, lowerSquint);
+    for (const lowerPivot of lowerLidPivots) {
+      lowerPivot.visible = lowerVisible;
+      if (lowerVisible) {
+        lowerPivot.rotation.x = lowerRotX;
+        lowerPivot.scale.y = lowerScaleY;
       }
     }
     const glintVis = 1 - smoothstep(blinkClosed, 0.14, 0.54);
@@ -1517,12 +1712,16 @@ export async function createCreatureActor(
     if (frontPawShadow && hindPawShadow && pawShadowMat) {
       const strideShift = 0.075 * cos(gaitPhase) * legCycle;
       const pawSpan = targetHeight * 0.3;
+      const useLocalSlope = currentMood !== "slateStudio" && !airborne;
+      const fPitch = useLocalSlope ? pairGroundPitch * 0.92 : groundPitch * 0.9;
+      const fRoll = useLocalSlope ? frontPairRoll : groundRoll * 0.9;
+      const hRoll = useLocalSlope ? hindPairRoll : groundRoll * 0.9;
       frontPawShadow.position.set(
         poseX * 0.82,
-        0.021 - jumpHeight,
+        (useLocalSlope ? frontPairGroundY : 0) + 0.021 - jumpHeight,
         poseZ * 0.82 + pawSpan + strideShift,
       );
-      frontPawShadow.rotation.set(groundPitch * 0.9, 0, groundRoll * 0.9);
+      frontPawShadow.rotation.set(fPitch, 0, fRoll);
       frontPawShadow.scale.set(
         shadowBaseW * 0.56 * umbraShrink * landSpread,
         1,
@@ -1530,10 +1729,10 @@ export async function createCreatureActor(
       );
       hindPawShadow.position.set(
         poseX * 0.82,
-        0.021 - jumpHeight,
+        (useLocalSlope ? hindPairGroundY : 0) + 0.021 - jumpHeight,
         poseZ * 0.82 - pawSpan - strideShift,
       );
-      hindPawShadow.rotation.set(groundPitch * 0.9, 0, groundRoll * 0.9);
+      hindPawShadow.rotation.set(fPitch, 0, hRoll);
       hindPawShadow.scale.set(
         shadowBaseW * 0.58 * umbraShrink * landSpread,
         1,

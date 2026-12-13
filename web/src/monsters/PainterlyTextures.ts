@@ -2045,3 +2045,660 @@ export function createHillsidePainterlyTexture(): {
 
   return { map, bumpMap };
 }
+
+// ===========================================================================
+// WAVE H: DEDICATED 512×512 SEAMLESS PAINTERLY SURFACE TEXTURES & MICRO-DETAIL
+// ===========================================================================
+
+function drawWrappedEllipse(
+  ctx: CanvasRenderingContext2D,
+  size: number,
+  x: number,
+  y: number,
+  rx: number,
+  ry: number,
+  ang: number,
+) {
+  const reach = Math.max(rx, ry);
+  for (let ox = -size; ox <= size; ox += size) {
+    const px = x + ox;
+    if (px + reach < 0 || px - reach > size) continue;
+    for (let oy = -size; oy <= size; oy += size) {
+      const py = y + oy;
+      if (py + reach < 0 || py - reach > size) continue;
+      drawOrientedEllipse(ctx, px, py, rx, ry, ang);
+    }
+  }
+}
+
+/**
+ * 512×512 seamless Ink Studio painterly foliage diffuse + bump pair.
+ * High-key neutral-warm value map calibrated to multiply with species vertex colors
+ * (Alpine Pine, Golden Birch, Midground Oak) for rich overlapping impressionist leaf dabs,
+ * deep internal crown shade crevices, and crisp sunlit leaf-edge highlights matching tree.glb.
+ */
+export function createPainterlyFoliageTexture(): {
+  map: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+} {
+  const size = 512;
+  const diffCanvas = makeCanvas(size, size);
+  const ctx = diffCanvas.getContext("2d")!;
+  const bumpCanvas = makeCanvas(size, size);
+  const bctx = bumpCanvas.getContext("2d")!;
+  const rng = makeRng(31907);
+
+  // Neutral-warm leafy base so species vertex colors remain true & vivid
+  ctx.fillStyle = "#c8cfbc";
+  ctx.fillRect(0, 0, size, size);
+  bctx.fillStyle = "rgb(112,112,112)";
+  bctx.fillRect(0, 0, size, size);
+
+  // 1. Deep internal crown shadow crevices & shaded sub-cluster pockets
+  const shadeCavities = ["#6c7864", "#798570", "#5f6c5a", "#828f78"];
+  for (let i = 0; i < 240; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const rx = 18 + rng() * 34;
+    const ry = 12 + rng() * 24;
+    const ang = rng() * Math.PI;
+    ctx.fillStyle = shadeCavities[Math.floor(rng() * shadeCavities.length)];
+    ctx.globalAlpha = 0.42 + rng() * 0.26;
+    drawWrappedEllipse(ctx, size, x, y, rx, ry, ang);
+
+    const bv = 56 + Math.floor(rng() * 32);
+    bctx.fillStyle = `rgb(${bv},${bv},${bv})`;
+    bctx.globalAlpha = 0.50;
+    drawWrappedEllipse(ctx, size, x, y, rx * 0.85, ry * 0.85, ang);
+  }
+
+  // 2. Layered hand-painted overlapping impressionist leaf-tuft dabs (mid-value body)
+  const midDabs = ["#bac6a8", "#ccd6b8", "#aab89c", "#d6dfbf", "#c2cca8"];
+  for (let i = 0; i < 950; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const rx = 9 + rng() * 17;
+    const ry = 4.5 + rng() * 9.5;
+    const ang = -0.45 + (rng() - 0.5) * 1.85;
+    ctx.fillStyle = midDabs[Math.floor(rng() * midDabs.length)];
+    ctx.globalAlpha = 0.48 + rng() * 0.30;
+    drawWrappedEllipse(ctx, size, x, y, rx, ry, ang);
+
+    // Subtle dark underside rim beneath each leaf cluster for tactile depth
+    ctx.fillStyle = "#6e7a65";
+    ctx.globalAlpha = 0.22;
+    drawWrappedEllipse(ctx, size, x + 2.2, y + 3.0, rx * 0.88, ry * 0.72, ang);
+
+    const bv = 136 + Math.floor(rng() * 54);
+    bctx.fillStyle = `rgb(${bv},${bv},${bv})`;
+    bctx.globalAlpha = 0.46;
+    drawWrappedEllipse(ctx, size, x, y, rx * 0.9, ry * 0.88, ang);
+  }
+
+  // 3. Crisp individual painted leaf strokes & sunlit leaf-edge highlights
+  const leafHighlights = ["#eef4d6", "#f7f8dc", "#e2ecc6", "#faf9e0", "#d8e5b8"];
+  for (let i = 0; i < 1500; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const rx = 3.5 + rng() * 8.5;
+    const ry = 1.6 + rng() * 3.8;
+    const ang = rng() * Math.PI;
+    const isDarkFleck = i % 5 === 0;
+    ctx.fillStyle = isDarkFleck
+      ? "#5d6a56"
+      : leafHighlights[Math.floor(rng() * leafHighlights.length)];
+    ctx.globalAlpha = isDarkFleck ? 0.42 : 0.36 + rng() * 0.34;
+    drawWrappedEllipse(ctx, size, x, y, rx, ry, ang);
+
+    const bv = isDarkFleck ? 48 + Math.floor(rng() * 24) : 186 + Math.floor(rng() * 58);
+    bctx.fillStyle = `rgb(${bv},${bv},${bv})`;
+    bctx.globalAlpha = 0.52;
+    drawWrappedEllipse(ctx, size, x, y, rx * 0.85, ry * 0.85, ang);
+  }
+
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  bctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  bctx.globalAlpha = 1;
+
+  const map = new THREE.CanvasTexture(diffCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = 8;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.magFilter = THREE.LinearFilter;
+
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  bumpMap.colorSpace = THREE.NoColorSpace;
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.anisotropy = 8;
+  bumpMap.minFilter = THREE.LinearMipmapLinearFilter;
+  bumpMap.magFilter = THREE.LinearFilter;
+
+  return { map, bumpMap };
+}
+
+/**
+ * 512×512 seamless gnarled hand-painted cedar/oak bark diffuse + bump pair.
+ * Applied to Pine trunks, Midground Oak trunks, Birch bark relief, and wooden trail lantern posts.
+ */
+export function createPainterlyBarkTexture(): {
+  map: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+} {
+  const size = 512;
+  const diffCanvas = makeCanvas(size, size);
+  const ctx = diffCanvas.getContext("2d")!;
+  const bumpCanvas = makeCanvas(size, size);
+  const bctx = bumpCanvas.getContext("2d")!;
+  const rng = makeRng(47821);
+
+  // Warm neutral-toned wood/bark base (multiplies cleanly with species bark & timber color)
+  ctx.fillStyle = "#c2b6a6";
+  ctx.fillRect(0, 0, size, size);
+  bctx.fillStyle = "rgb(132,132,132)";
+  bctx.fillRect(0, 0, size, size);
+
+  // 1. Vertical gnarled bark plates & weathered timber grain bands
+  const plates = ["#d6cab8", "#b2a492", "#dfd4c4", "#a49684", "#cabda9"];
+  for (let i = 0; i < 220; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const rx = 5 + rng() * 14;
+    const ry = 32 + rng() * 76;
+    const ang = (rng() - 0.5) * 0.14;
+    ctx.fillStyle = plates[Math.floor(rng() * plates.length)];
+    ctx.globalAlpha = 0.36 + rng() * 0.26;
+    drawWrappedEllipse(ctx, size, x, y, rx, ry, ang);
+
+    const bv = 152 + Math.floor(rng() * 58);
+    bctx.fillStyle = `rgb(${bv},${bv},${bv})`;
+    bctx.globalAlpha = 0.44;
+    drawWrappedEllipse(ctx, size, x, y, rx * 0.85, ry * 0.92, ang);
+  }
+
+  // 2. Deep dark vertical bark fissures & gnarled grooves (high tactile contrast!)
+  const grooves = ["#574b40", "#685a4d", "#483e35", "#766759"];
+  for (let i = 0; i < 360; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const rx = 1.6 + rng() * 4.4;
+    const ry = 18 + rng() * 62;
+    const ang = (rng() - 0.5) * 0.16;
+    ctx.fillStyle = grooves[Math.floor(rng() * grooves.length)];
+    ctx.globalAlpha = 0.44 + rng() * 0.32;
+    drawWrappedEllipse(ctx, size, x, y, rx, ry, ang);
+
+    const bv = 34 + Math.floor(rng() * 42);
+    bctx.fillStyle = `rgb(${bv},${bv},${bv})`;
+    bctx.globalAlpha = 0.68;
+    drawWrappedEllipse(ctx, size, x, y, rx * 1.1, ry * 0.95, ang);
+  }
+
+  // 3. Subtle sunlit ridge crests, knots & mossy crevice flecks
+  for (let i = 0; i < 420; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const isMoss = i % 7 === 0;
+    const rx = isMoss ? 4.5 + rng() * 8.5 : 1.5 + rng() * 3.8;
+    const ry = isMoss ? 8.0 + rng() * 18.0 : 12.0 + rng() * 34.0;
+    const ang = (rng() - 0.5) * 0.22;
+    ctx.fillStyle = isMoss ? "#8ea176" : "#ece2d2";
+    ctx.globalAlpha = isMoss ? 0.34 + rng() * 0.22 : 0.24 + rng() * 0.22;
+    drawWrappedEllipse(ctx, size, x, y, rx, ry, ang);
+
+    const bv = isMoss ? 164 : 210 + Math.floor(rng() * 38);
+    bctx.fillStyle = `rgb(${bv},${bv},${bv})`;
+    bctx.globalAlpha = isMoss ? 0.34 : 0.42;
+    drawWrappedEllipse(ctx, size, x, y, rx * 0.9, ry * 0.85, ang);
+  }
+
+  // 4. Fine horizontal bark cracks & lenticel wood checks
+  for (let i = 0; i < 160; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const rx = 6 + rng() * 14;
+    const ry = 1.0 + rng() * 1.8;
+    ctx.fillStyle = "#54473c";
+    ctx.globalAlpha = 0.32 + rng() * 0.22;
+    drawWrappedEllipse(ctx, size, x, y, rx, ry, (rng() - 0.5) * 0.14);
+
+    bctx.fillStyle = "rgb(52,52,52)";
+    bctx.globalAlpha = 0.48;
+    drawWrappedEllipse(ctx, size, x, y, rx, ry * 1.2, (rng() - 0.5) * 0.14);
+  }
+
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  bctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  bctx.globalAlpha = 1;
+
+  const map = new THREE.CanvasTexture(diffCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = 8;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.magFilter = THREE.LinearFilter;
+
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  bumpMap.colorSpace = THREE.NoColorSpace;
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.anisotropy = 8;
+  bumpMap.minFilter = THREE.LinearMipmapLinearFilter;
+  bumpMap.magFilter = THREE.LinearFilter;
+
+  return { map, bumpMap };
+}
+
+/**
+ * 512×512 seamless hand-chiseled slate stone diffuse + bump pair.
+ * Features chiseled stone planes, crisp hairline mineral fractures, warm mineral flecks,
+ * and subtle mossy crevice edges for 3D flagstones & river boulders.
+ */
+export function createPainterlyStoneTexture(): {
+  map: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+} {
+  const size = 512;
+  const diffCanvas = makeCanvas(size, size);
+  const ctx = diffCanvas.getContext("2d")!;
+  const bumpCanvas = makeCanvas(size, size);
+  const bctx = bumpCanvas.getContext("2d")!;
+  const rng = makeRng(82463);
+
+  // High-key neutral slate-grey stone base (multiplies cleanly with flagstone vertex colors)
+  ctx.fillStyle = "#c8c8c0";
+  ctx.fillRect(0, 0, size, size);
+  bctx.fillStyle = "rgb(134,134,134)";
+  bctx.fillRect(0, 0, size, size);
+
+  // 1. Hand-chiseled slate cleavage planes & broad mineral mottling
+  const planes = ["#dad9cf", "#b6b8b2", "#cecec4", "#a9ada8", "#e2dfd3"];
+  for (let i = 0; i < 240; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const rx = 16 + rng() * 44;
+    const ry = 8 + rng() * 24;
+    const ang = -0.35 + (rng() - 0.5) * 1.4;
+    ctx.fillStyle = planes[Math.floor(rng() * planes.length)];
+    ctx.globalAlpha = 0.28 + rng() * 0.24;
+    drawWrappedEllipse(ctx, size, x, y, rx, ry, ang);
+
+    const bv = 112 + Math.floor(rng() * 68);
+    bctx.fillStyle = `rgb(${bv},${bv},${bv})`;
+    bctx.globalAlpha = 0.36;
+    drawWrappedEllipse(ctx, size, x, y, rx * 0.9, ry * 0.9, ang);
+  }
+
+  // 2. Crisp hairline stone fractures & chisel gouges
+  for (let i = 0; i < 64; i++) {
+    let x = rng() * size;
+    let y = rng() * size;
+    let ang = rng() * Math.PI * 2;
+    const segs = 4 + Math.floor(rng() * 5);
+    const pts: [number, number][] = [[x, y]];
+    for (let s = 0; s < segs; s++) {
+      ang += (rng() - 0.5) * 0.85;
+      const step = 12 + rng() * 22;
+      x += Math.cos(ang) * step;
+      y += Math.sin(ang) * step;
+      pts.push([x, y]);
+    }
+    for (let ox = -size; ox <= size; ox += size) {
+      for (let oy = -size; oy <= size; oy += size) {
+        // Dark fracture line
+        ctx.strokeStyle = i % 3 === 0 ? "rgba(74, 82, 72, 0.52)" : "rgba(66, 70, 74, 0.56)";
+        ctx.lineWidth = 1.1 + rng() * 1.2;
+        ctx.beginPath();
+        pts.forEach(([px, py], idx) => {
+          if (idx === 0) ctx.moveTo(px + ox, py + oy);
+          else ctx.lineTo(px + ox, py + oy);
+        });
+        ctx.stroke();
+
+        // Sunlit chiseled highlight edge beside fracture
+        ctx.strokeStyle = "rgba(244, 242, 232, 0.34)";
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        pts.forEach(([px, py], idx) => {
+          if (idx === 0) ctx.moveTo(px + ox - 1.5, py + oy - 1.5);
+          else ctx.lineTo(px + ox - 1.5, py + oy - 1.5);
+        });
+        ctx.stroke();
+
+        // Recessed groove in bumpMap
+        bctx.strokeStyle = "rgba(42, 42, 42, 0.72)";
+        bctx.lineWidth = 1.8;
+        bctx.beginPath();
+        pts.forEach(([px, py], idx) => {
+          if (idx === 0) bctx.moveTo(px + ox, py + oy);
+          else bctx.lineTo(px + ox, py + oy);
+        });
+        bctx.stroke();
+      }
+    }
+  }
+
+  // 3. Warm mineral flecks, weathered lichen speckles & mossy crevice touches
+  for (let i = 0; i < 1600; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const r = 0.8 + rng() * 2.2;
+    const roll = i % 9;
+    ctx.fillStyle =
+      roll === 0
+        ? "#8ca174" // mossy crevice fleck
+        : roll <= 3
+          ? "#ede7d4" // warm quartz/mica fleck
+          : roll <= 6
+            ? "#6e7275" // dark slate grit
+            : "#d6cab2"; // warm sandstone grain
+    ctx.globalAlpha = 0.30 + rng() * 0.36;
+    drawWrappedEllipse(ctx, size, x, y, r * (0.9 + rng() * 0.5), r * 0.8, rng() * Math.PI);
+
+    const bv = roll <= 3 ? 196 + Math.floor(rng() * 44) : roll <= 6 ? 68 + Math.floor(rng() * 28) : 158;
+    bctx.fillStyle = `rgb(${bv},${bv},${bv})`;
+    bctx.globalAlpha = 0.46;
+    drawWrappedEllipse(ctx, size, x, y, r, r * 0.85, rng() * Math.PI);
+  }
+
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  bctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  bctx.globalAlpha = 1;
+
+  const map = new THREE.CanvasTexture(diffCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = 8;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.magFilter = THREE.LinearFilter;
+
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  bumpMap.colorSpace = THREE.NoColorSpace;
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.anisotropy = 8;
+  bumpMap.minFilter = THREE.LinearMipmapLinearFilter;
+  bumpMap.magFilter = THREE.LinearFilter;
+
+  return { map, bumpMap };
+}
+
+/**
+ * 512×512 seamless high-frequency close-range terrain micro-detail data texture.
+ * Packed linear channels (NoColorSpace):
+ * - R: crisp soil grit, tiny pebbles, fine grass-root blades & impasto micro-albedo contrast (centered ~0.5)
+ * - G: organic mossy tuft & loam edge-breakup mask (sharpens soft moss-to-soil transitions!)
+ * - B: crisp micro-height & roughness grain for close-range micro-bump + satin pebble contrast
+ */
+export function createGroundMicroDetailTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const cR = makeCanvas(size, size);
+  const ctxR = cR.getContext("2d")!;
+  const cG = makeCanvas(size, size);
+  const ctxG = cG.getContext("2d")!;
+  const cB = makeCanvas(size, size);
+  const ctxB = cB.getContext("2d")!;
+
+  const rng = makeRng(99413);
+
+  ctxR.fillStyle = "rgb(128,128,128)";
+  ctxR.fillRect(0, 0, size, size);
+  ctxG.fillStyle = "rgb(128,128,128)";
+  ctxG.fillRect(0, 0, size, size);
+  ctxB.fillStyle = "rgb(128,128,128)";
+  ctxB.fillRect(0, 0, size, size);
+
+  // 1. Organic mossy tuft & loam patches in G (breaks up broad soft transitions into crisp tufted edges!)
+  for (let i = 0; i < 420; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const rx = 8 + rng() * 22;
+    const ry = 5 + rng() * 15;
+    const ang = rng() * Math.PI;
+    const gVal = rng() > 0.48 ? 168 + Math.floor(rng() * 72) : 48 + Math.floor(rng() * 58);
+    ctxG.fillStyle = `rgb(${gVal},${gVal},${gVal})`;
+    ctxG.globalAlpha = 0.34 + rng() * 0.28;
+    drawWrappedEllipse(ctxG, size, x, y, rx, ry, ang);
+
+    const rVal = gVal > 128 ? 142 + Math.floor(rng() * 26) : 96 + Math.floor(rng() * 22);
+    ctxR.fillStyle = `rgb(${rVal},${rVal},${rVal})`;
+    ctxR.globalAlpha = 0.22;
+    drawWrappedEllipse(ctxR, size, x, y, rx * 0.9, ry * 0.9, ang);
+  }
+
+  // 2. Crisp painterly impasto turf & grass-root blade strokes in R & B
+  for (let i = 0; i < 3400; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const rx = 2.6 + rng() * 8.2;
+    const ry = 0.8 + rng() * 1.9;
+    const ang = -0.35 + (rng() - 0.5) * 1.65;
+    const bright = rng() > 0.45;
+    const rVal = bright ? 160 + Math.floor(rng() * 72) : 52 + Math.floor(rng() * 54);
+    ctxR.fillStyle = `rgb(${rVal},${rVal},${rVal})`;
+    ctxR.globalAlpha = 0.28 + rng() * 0.30;
+    drawWrappedEllipse(ctxR, size, x, y, rx, ry, ang);
+
+    const bVal = bright ? 156 + Math.floor(rng() * 64) : 64 + Math.floor(rng() * 44);
+    ctxB.fillStyle = `rgb(${bVal},${bVal},${bVal})`;
+    bctxAlpha(ctxB, 0.34 + rng() * 0.26);
+    drawWrappedEllipse(ctxB, size, x, y, rx * 0.9, ry * 0.95, ang);
+  }
+
+  // 3. High-frequency soil grit, tiny embedded pebbles & dark humus speckles (razor-sharp close-up!)
+  for (let i = 0; i < 2400; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const rx = 0.9 + rng() * 2.8;
+    const ry = 0.7 + rng() * 2.0;
+    const ang = rng() * Math.PI;
+    const isPebble = i % 4 === 0;
+    const isPore = i % 4 === 1;
+
+    if (isPebble) {
+      // Dark socket rim + bright pebble crown
+      ctxR.fillStyle = "rgb(56,56,56)";
+      ctxR.globalAlpha = 0.48;
+      drawWrappedEllipse(ctxR, size, x + 0.8, y + 1.0, rx * 1.25, ry * 1.25, ang);
+      const pv = 188 + Math.floor(rng() * 58);
+      ctxR.fillStyle = `rgb(${pv},${pv},${pv})`;
+      ctxR.globalAlpha = 0.62;
+      drawWrappedEllipse(ctxR, size, x, y, rx, ry, ang);
+
+      ctxB.fillStyle = "rgb(48,48,48)";
+      ctxB.globalAlpha = 0.55;
+      drawWrappedEllipse(ctxB, size, x, y, rx * 1.28, ry * 1.28, ang);
+      ctxB.fillStyle = `rgb(${Math.min(252, pv + 12)},${Math.min(252, pv + 12)},${Math.min(252, pv + 12)})`;
+      ctxB.globalAlpha = 0.78;
+      drawWrappedEllipse(ctxB, size, x, y, rx, ry, ang);
+    } else if (isPore) {
+      ctxR.fillStyle = "rgb(44,44,44)";
+      ctxR.globalAlpha = 0.42;
+      drawWrappedEllipse(ctxR, size, x, y, rx, ry, ang);
+      ctxB.fillStyle = "rgb(40,40,40)";
+      ctxB.globalAlpha = 0.54;
+      drawWrappedEllipse(ctxB, size, x, y, rx, ry, ang);
+    } else {
+      const gv = 94 + Math.floor(rng() * 88);
+      ctxR.fillStyle = `rgb(${gv},${gv},${gv})`;
+      ctxR.globalAlpha = 0.34;
+      drawWrappedEllipse(ctxR, size, x, y, rx, ry, ang);
+      ctxG.fillStyle = `rgb(${gv},${gv},${gv})`;
+      ctxG.globalAlpha = 0.28;
+      drawWrappedEllipse(ctxG, size, x, y, rx * 1.2, ry * 1.2, ang);
+    }
+  }
+
+  ctxR.setTransform(1, 0, 0, 1, 0, 0);
+  ctxG.setTransform(1, 0, 0, 1, 0, 0);
+  ctxB.setTransform(1, 0, 0, 1, 0, 0);
+
+  // Pack R, G, B into one single linear RGBA canvas
+  const out = makeCanvas(size, size);
+  const octx = out.getContext("2d")!;
+  const imgOut = octx.createImageData(size, size);
+  const dR = ctxR.getImageData(0, 0, size, size).data;
+  const dG = ctxG.getImageData(0, 0, size, size).data;
+  const dB = ctxB.getImageData(0, 0, size, size).data;
+  for (let i = 0; i < imgOut.data.length; i += 4) {
+    imgOut.data[i] = dR[i];
+    imgOut.data[i + 1] = dG[i];
+    imgOut.data[i + 2] = dB[i];
+    imgOut.data[i + 3] = 255;
+  }
+  octx.putImageData(imgOut, 0, 0);
+
+  const tex = new THREE.CanvasTexture(out);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 8;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  return tex;
+}
+
+function bctxAlpha(ctx: CanvasRenderingContext2D, a: number) {
+  ctx.globalAlpha = a;
+}
+
+/**
+ * 256×256 organic multi-lobed dappled tree-canopy shadow texture.
+ * Replaces smooth uniform shadow ovals under distant & foreground trees with scalloped,
+ * sun-dappled irregular foliage shade pools!
+ */
+export function createDappledCanopyShadowTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const c = makeCanvas(size, size);
+  const ctx = c.getContext("2d")!;
+  const half = size * 0.5;
+  const rng = makeRng(73301);
+
+  // 1. Irregular multi-lobed core canopy shadow silhouette (9 asymmetric overlapping leafy lobes)
+  const lobes: [number, number, number, number][] = [
+    [0.0, 0.0, 0.44, 0.72],
+    [0.24, -0.14, 0.34, 0.60],
+    [-0.26, 0.10, 0.35, 0.58],
+    [0.14, 0.25, 0.32, 0.56],
+    [-0.18, -0.24, 0.31, 0.56],
+    [0.36, 0.08, 0.24, 0.46],
+    [-0.36, -0.06, 0.25, 0.44],
+    [0.04, -0.34, 0.23, 0.42],
+    [-0.06, 0.36, 0.24, 0.42],
+  ];
+  for (const [ox, oy, radF, alpha] of lobes) {
+    const cx = half + ox * half;
+    const cy = half + oy * half;
+    const r = radF * half;
+    const g = ctx.createRadialGradient(cx, cy, r * 0.14, cx, cy, r);
+    g.addColorStop(0.0, `rgba(16, 29, 20, ${alpha})`);
+    g.addColorStop(0.56, `rgba(18, 32, 22, ${alpha * 0.58})`);
+    g.addColorStop(0.84, `rgba(20, 35, 24, ${alpha * 0.16})`);
+    g.addColorStop(1.0, "rgba(20, 35, 24, 0.0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 2. Scalloped outer leaf-tuft fringe so silhouette breaks up organically
+  for (let i = 0; i < 28; i++) {
+    const a = (i / 28) * Math.PI * 2 + (rng() - 0.5) * 0.18;
+    const d = (0.34 + rng() * 0.34) * half;
+    const cx = half + Math.cos(a) * d;
+    const cy = half + Math.sin(a) * d;
+    const r = (0.10 + rng() * 0.11) * half;
+    const g = ctx.createRadialGradient(cx, cy, r * 0.1, cx, cy, r);
+    g.addColorStop(0.0, "rgba(18, 32, 22, 0.36)");
+    g.addColorStop(0.7, "rgba(18, 32, 22, 0.12)");
+    g.addColorStop(1.0, "rgba(18, 32, 22, 0.0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 3. Soft dappled sunlight pinholes filtering through outer canopy branches
+  ctx.save();
+  ctx.globalCompositeOperation = "destination-out";
+  for (let i = 0; i < 16; i++) {
+    const a = rng() * Math.PI * 2;
+    const d = (0.20 + rng() * 0.44) * half;
+    const cx = half + Math.cos(a) * d;
+    const cy = half + Math.sin(a) * d;
+    const r = (0.045 + rng() * 0.055) * half;
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+    g.addColorStop(0.0, "rgba(0, 0, 0, 0.48)");
+    g.addColorStop(0.65, "rgba(0, 0, 0, 0.16)");
+    g.addColorStop(1.0, "rgba(0, 0, 0, 0.0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
+/**
+ * 256×256 warm hand-painted amber lantern glass gradient texture with subtle wrought-iron
+ * frame muntins so trail lanterns glow with warm glass detail instead of clipping flat white.
+ */
+export function createAmberLanternGlassTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const c = makeCanvas(size, size);
+  const ctx = c.getContext("2d")!;
+
+  // Vertical warm honey-amber glass gradient (warmest flame heart in lower-mid pane)
+  const bg = ctx.createLinearGradient(0, 0, 0, size);
+  bg.addColorStop(0.0, "#7c4218");
+  bg.addColorStop(0.18, "#cb7224");
+  bg.addColorStop(0.52, "#f8c052");
+  bg.addColorStop(0.76, "#e8922c");
+  bg.addColorStop(1.0, "#6c3614");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle seeded-glass flame blooms per hex facet (6 panes across U)
+  const panes = 6;
+  const paneW = size / panes;
+  for (let i = 0; i < panes; i++) {
+    const cx = (i + 0.5) * paneW;
+    const cy = size * 0.56;
+    const g = ctx.createRadialGradient(cx, cy, 3, cx, cy, paneW * 0.85);
+    g.addColorStop(0.0, "rgba(255, 236, 168, 0.82)");
+    g.addColorStop(0.45, "rgba(255, 178, 72, 0.34)");
+    g.addColorStop(1.0, "rgba(180, 86, 22, 0.0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(i * paneW, 0, paneW, size);
+
+    // Subtle dark leaded iron vertical seam between glass panes
+    ctx.fillStyle = "rgba(42, 26, 18, 0.72)";
+    ctx.fillRect(i * paneW - 1.5, 0, 3.0, size);
+  }
+
+  // Subtle top & bottom iron collar bands + delicate mid-pane cross muntin
+  ctx.fillStyle = "rgba(42, 26, 18, 0.78)";
+  ctx.fillRect(0, 0, size, 16);
+  ctx.fillRect(0, size - 16, size, 16);
+  ctx.fillStyle = "rgba(56, 34, 20, 0.42)";
+  ctx.fillRect(0, size * 0.48, size, 5);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}

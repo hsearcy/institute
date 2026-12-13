@@ -145,7 +145,7 @@ export class OverlayManager {
     const controls = el(
       "div",
       "iw-controls-hint",
-      "WASD Move · Shift Sprint · Space Jump · [F] or Click Wild to Strike into Battle! · Hold [Q] / Right-Click Aim Orb · [E] Interact · [B] Bestiary",
+      "WASD Move · Shift Sprint · Space Jump · [F] / Click Wild: Battle · Hold [Q] / Right-Click: Aim Orb · [E] Interact · [B] Bestiary",
     );
     bottomWrap.append(this.promptChip, this.partyStrip, controls);
 
@@ -958,16 +958,43 @@ export class OverlayManager {
       const sp = MONSTER_SPECIES[active.speciesId];
       const stats = monsterStatsForLevel(active.speciesId, active.level);
       const nextXp = monsterXpForNextLevel(active.level);
+      const xpPct = Math.min(100, Math.round((active.xp / Math.max(1, nextXp)) * 100));
       right.innerHTML = `
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <span style="font-size:21px;font-weight:900;color:${sp.accentHex}">${monsterDisplayName(active)}</span>
-          <span class="iw-el-badge">${ELEMENT_LABELS[sp.element]}</span>
+        <div class="iw-bestiary-head">
+          <div>
+            <div class="iw-bestiary-name" style="color:${sp.accentHex}">${monsterDisplayName(active)}</div>
+            <div class="iw-bestiary-sub">${sp.name} · ${sp.title} · Lv ${active.level}</div>
+          </div>
+          <span class="iw-el-badge" style="border-color:${sp.accentHex}66;color:${sp.accentHex}">${ELEMENT_LABELS[sp.element]}</span>
         </div>
-        <div style="font-size:12px;color:#f5cd74;font-weight:700;">${sp.name} · ${sp.title} · Lv ${active.level}</div>
-        <div style="font-size:13px;color:#d6e3e6;line-height:1.4;">${sp.lore}</div>
-        <div style="font-size:12px;color:#b6c8cc;background:rgba(14,22,26,.65);padding:10px;border-radius:10px;">
-          HP ${active.hp}/${stats.maxHp} · ATK ${stats.attack} · DEF ${stats.defense} · SPD ${stats.speed}<br/>
-          XP ${active.xp} / ${nextXp} · Drag screen to rotate 3D view!
+        <div class="iw-bestiary-lore">${sp.lore}</div>
+        <div class="iw-stat-grid">
+          <div class="iw-stat-cell">
+            <span class="iw-stat-label">HP</span>
+            <span class="iw-stat-val">${active.hp}/${stats.maxHp}</span>
+          </div>
+          <div class="iw-stat-cell">
+            <span class="iw-stat-label">ATK</span>
+            <span class="iw-stat-val">${stats.attack}</span>
+          </div>
+          <div class="iw-stat-cell">
+            <span class="iw-stat-label">DEF</span>
+            <span class="iw-stat-val">${stats.defense}</span>
+          </div>
+          <div class="iw-stat-cell">
+            <span class="iw-stat-label">SPD</span>
+            <span class="iw-stat-val">${stats.speed}</span>
+          </div>
+        </div>
+        <div class="iw-xp-box">
+          <div class="iw-xp-meta">
+            <span>Experience</span>
+            <span>${active.xp} / ${nextXp} XP</span>
+          </div>
+          <div class="iw-xp-track">
+            <div class="iw-xp-fill" style="width:${xpPct}%"></div>
+          </div>
+          <div class="iw-bestiary-tip">Drag viewport to rotate 3D model · Scroll to zoom</div>
         </div>
       `;
 

@@ -306,7 +306,7 @@ const surfaces = {
 type Finish = keyof typeof surfaces;
 function shader(kind: Finish) {
   const displacement = {
-    flame: 0.21,
+    flame: 0.135,
     water: 0.14,
     air: 0.042,
     veil: 0.025,
@@ -607,8 +607,8 @@ export function createElementalVfx(
   const sphere = new THREE.SphereGeometry(1, 32, 24);
   const cuts = [0, 1, 2].map(crystalShape),
     crystal = cuts[0];
-  const flame = surface(24, 26, (u, v) =>
-    polar(-tau * u, 0.26 * Math.pow(sin(PI * v), 0.53) * (1.28 - v), v),
+  const flame = surface(28, 30, (u, v) =>
+    polar(-tau * u, 0.26 * Math.pow(sin(PI * v), 0.56) * (1.24 - v), v),
   );
   const vane = surface(
     6,
@@ -1475,14 +1475,14 @@ export function createElementalVfx(
 
     function fire(lob: boolean) {
       const flare = mesh("flash", sheet);
-      flare.position.copy(to).add(polar(cameraAngle, lob ? -0.35 : 0.69, -0.24));
+      flare.position.copy(to).add(polar(cameraAngle, lob ? -0.35 : 0.64, -0.18));
       track((t) => {
         const dt = after(t),
           open = sat((t - hit + 0.03) * 12);
         if (view) flare.quaternion.copy(view.quaternion);
         if (lob) flare.scale.set(0.48 + open * 0.27, 0.63 + open * 0.53, 1);
-        else flare.scale.set(0.36 + open * 1.19, 0.71 - 0.41 * open, 1);
-        show(flare, sat((t - hit + 0.035) * 33) * sat(1 - dt * 6));
+        else flare.scale.set(0.34 + open * 0.84, 0.58 + open * 0.26, 1);
+        show(flare, sat((t - hit + 0.035) * 33) * sat(1 - dt * 6.5) * (lob ? 1 : 0.78));
         illuminate(flare.position, 0xff862a, peak(t) * 8);
       });
       if (lob) {
@@ -1554,90 +1554,146 @@ export function createElementalVfx(
         ring(to, hit - 0.04, 2.05, 0.26);
         puff(to, hit + 0.13, 0.56, 0x5c3c2e, 0.5);
       } else {
-        // Continuous roaring turbulent flame stream bridging caster -> target + expanding contact flame front!
-        const span = from.distanceTo(to);
-        const streamGeo = surface(18, 52, (u, v) => {
-          const a = -u * tau;
-          const flow = v + 0.033 * sin(17 * v + a) + 0.017 * cos(29 * v - a * 2);
-          const teeth = sin(flow * 53 + a * 3) * cos(v * 21 - a) + 0.46 * sin(flow * 89 - a * 5);
-          const radius = (0.09 + 0.25 * sin(PI * v) + 0.14 * v) * (1 + 0.32 * teeth);
-          return polar(a, radius, v * span);
-        });
-        const stream = mesh("flame", streamGeo, 7);
-        const core = mesh("bolt", surface(9, 36, (u, v) =>
-          polar(-u * tau, 0.05 + 0.024 * sin(27 * v) + 0.04 * sin(PI * v), span * v),
-        ), 0, [0xff9400, 0xffca18, 0xffffbf]);
+        // Painterly Studio Ghibli flame jet: sleek warm-gold inner stream + translucent billowing orange mantle
+        // + spiraling flame tongues + drifting ember sparks + impact fireball burst rings!
         const streamDir = to.clone().sub(from).normalize();
-        stream.position.copy(from);
-        stream.quaternion.setFromUnitVectors(new V(0, 1, 0), streamDir);
-        core.position.copy(from);
-        core.quaternion.copy(stream.quaternion);
-        core.renderOrder = 1;
-        for (let i = 0; i < 9; i++) {
-          const u = 0.1 + 0.095 * (i + 0.78 * rand(i + 21));
-          const lick = mesh("flame", flame, i + 12);
-          const angle = i * 2.4 + rand(i + 32);
-          const edge = polar(PI / 2 - yaw, cos(angle), 0.38 + sin(angle));
-          const width = 0.28 + 0.55 * rand(i + 41);
-          const length = 0.46 + 1.08 * rand(i + 51);
-          const life = 0.22 + 0.21 * rand(i + 61);
-          const opacity = 0.52 + 0.48 * rand(i + 71);
+        const muzzleStart = from.clone().addScaledVector(streamDir, 0.12);
+        const jetSpan = Math.max(0.65, muzzleStart.distanceTo(to));
+        const jetQuat = new THREE.Quaternion().setFromUnitVectors(new V(0, 1, 0), streamDir);
+
+        // Smooth organic outer fiery-orange flame mantle (zero jagged triangular spikes!)
+        const streamGeo = surface(32, 56, (u, v) => {
+          const a = -u * tau;
+          const taper = Math.pow(v, 0.62);
+          const swell = sin(PI * Math.pow(v, 0.78));
+          const undulate =
+            0.10 * sin(8.5 * v + a * 2) +
+            0.055 * cos(13.5 * v - a * 3) +
+            0.03 * sin(19.0 * v + a);
+          const radius = (0.044 + 0.22 * taper + 0.12 * swell) * (1 + undulate);
+          return polar(a, radius, v * jetSpan);
+        });
+        const stream = mesh("flame", streamGeo, 7, [0x360a10, 0xf2460a, 0xffd25a]);
+        stream.position.copy(muzzleStart);
+        stream.quaternion.copy(jetQuat);
+
+        // Sleek tapered warm-gold central flame jet (replaces flat white horizontal bar!)
+        const innerJetGeo = surface(28, 48, (u, v) => {
+          const a = -u * tau;
+          const nozzle = Math.pow(sin(PI * Math.min(1, v * 0.96 + 0.04)), 0.68);
+          const wave = 0.075 * sin(10.5 * v - a * 2) + 0.04 * cos(16.0 * v + a);
+          const radius = (0.028 + 0.125 * nozzle + 0.055 * v) * (1 + wave);
+          return polar(a, radius, v * jetSpan);
+        });
+        const innerJet = mesh("flame", innerJetGeo, 3, [0xc23808, 0xff8a18, 0xffea88]);
+        innerJet.position.copy(muzzleStart);
+        innerJet.quaternion.copy(jetQuat);
+        innerJet.renderOrder = 1;
+
+        // Soft warm muzzle ignition flare right in front of snout
+        const muzzleGlow = mote(glowTex, 0xffc65c, true);
+        muzzleGlow.position.copy(muzzleStart);
+
+        // Billowing flame tongues unfurling downstream (u >= 0.18 keeps caster's face 100% clear!)
+        for (let i = 0; i < 11; i++) {
+          const u = 0.18 + 0.072 * (i + 0.65 * rand(i + 21));
+          const lick = mesh("flame", flame, i + 12, [0x450d12, 0xf64f0c, 0xffe06e]);
+          const angle = i * 2.38 + rand(i + 32);
+          const edge = polar(PI / 2 - yaw, cos(angle), 0.34 + sin(angle));
+          const width = 0.26 + 0.44 * rand(i + 41);
+          const length = 0.44 + 0.92 * rand(i + 51);
+          const life = 0.24 + 0.22 * rand(i + 61);
+          const opacity = 0.46 + 0.34 * rand(i + 71);
           const axis = new V(0, 1, 0);
           const dir = new V();
           track((t) => {
-            const age = sat((t - u * hit * 0.85) / life);
+            const age = sat((t - u * hit * 0.82) / life);
             const swell = sin(age * PI);
-            lick.position.copy(from).lerp(to, u + 0.11 * age)
-              .addScaledVector(edge, 0.18 + age * width * 0.65);
-            dir.copy(edge).addScaledVector(streamDir, 1.7 - age + 0.54 * cos(angle)).normalize();
+            lick.position
+              .copy(muzzleStart)
+              .lerp(to, Math.min(1, u + 0.12 * age))
+              .addScaledVector(edge, 0.14 + age * width * 0.56);
+            dir.copy(edge).addScaledVector(streamDir, 1.85 - age * 0.8 + 0.45 * cos(angle)).normalize();
             lick.quaternion.setFromUnitVectors(axis, dir);
-            lick.rotateY(angle + age * 3);
-            lick.scale.set(width, length * (0.8 + age), width * 0.64).multiplyScalar(swell);
+            lick.rotateY(angle + age * 2.6);
+            lick.scale.set(width, length * (0.78 + age * 0.85), width * 0.68).multiplyScalar(swell);
             show(lick, opacity * swell);
           });
         }
 
+        // Abundant drifting golden-orange ember sparks along the jet path
+        for (let i = 0; i < 14; i++) {
+          const u = 0.12 + (i / 14) * 0.84;
+          const spark = mote(i % 3 === 0 ? starTex : sparkTex, i % 2 === 0 ? 0xffd86b : 0xff7b24, true);
+          const ang = i * 2.15 + rand(i + 9);
+          const driftR = 0.28 + 0.42 * rand(i + 19);
+          track((t) => {
+            const age = sat((t - u * hit * 0.78) / 0.42);
+            const env = sin(PI * age);
+            spark.position
+              .copy(muzzleStart)
+              .lerp(to, Math.min(1.06, u + age * 0.26))
+              .add(polar(ang + age * 2.4, driftR * (0.35 + age * 0.85), 0.36 * age + 0.12 * sin(i + t * 14)));
+            spark.scale.setScalar((0.18 + 0.14 * rand(i + 27)) * env);
+            spark.material.rotation = ang + age * 3.5;
+          });
+        }
+
+        // Smooth curved parabolic impact blossom wrapping gently around the target hit point
         const contactFront = mesh(
           "flame",
-          surface(18, 10, (u, v) => {
+          surface(28, 16, (u, v) => {
             const a = u * tau;
-            const r = 0.22 + v * 0.92;
-            return new V(cos(a) * r, (1 - v) * 0.38, sin(a) * r);
+            const r = 0.18 + Math.pow(v, 0.82) * 0.96 * (1 + 0.08 * sin(a * 4 + v * 5));
+            const depthY = Math.cos(v * PI * 0.5) * 0.42;
+            return new V(cos(a) * r, depthY, sin(a) * r);
           }),
           9,
+          [0x3c0a10, 0xf8560c, 0xffe47c],
         );
         contactFront.position.copy(to);
         const frontRotation = new THREE.Quaternion().setFromUnitVectors(new V(0, 1, 0), streamDir.clone().negate());
 
-        track((t) => {
-          const extend = sat(t / (hit * 0.85));
-          const fadeOut = sat(1 - after(t) * 3.1);
-          const pulseScale = 0.88 + 0.18 * sin(t * 26);
-          stream.scale.set(pulseScale, Math.max(0.05, extend), pulseScale);
-          stream.quaternion.copy(core.quaternion);
-          stream.rotateY(t * 5);
-          core.scale.copy(stream.scale);
-          show(core, sat(t * 14) * fadeOut * 0.88);
-          show(stream, sat(t * 14) * fadeOut * 0.83, 1);
+        // Twin fiery impact shockwave rings for crisp hit readability
+        ring(to, hit - 0.04, 1.92, 0.28);
+        ring(to, hit + 0.02, 1.32, 0.22);
 
-          const frontAge = sat((t - hit * 0.78) * 6.5);
-          const frontVis = frontAge * sat(1 - after(t) * 3.4);
-          contactFront.scale.set(0.55 + frontAge * 0.95, 0.9, 0.55 + frontAge * 0.95);
+        track((t) => {
+          const extend = sat(t / (hit * 0.84));
+          const fadeOut = sat(1 - after(t) * 3.1);
+          const pulseScale = 0.92 + 0.12 * sin(t * 22);
+          stream.scale.set(pulseScale, Math.max(0.05, extend), pulseScale);
+          stream.quaternion.copy(jetQuat);
+          stream.rotateY(t * 4.2);
+
+          innerJet.scale.set(0.95 + 0.1 * sin(t * 28), Math.max(0.05, extend), 0.95 + 0.1 * sin(t * 28));
+          innerJet.quaternion.copy(jetQuat);
+          innerJet.rotateY(-t * 5.6);
+
+          const vis = sat(t * 14) * fadeOut;
+          show(innerJet, vis * 0.78, 0.45);
+          show(stream, vis * 0.68, 0.85);
+          muzzleGlow.scale.setScalar((0.36 + 0.08 * sin(t * 32)) * vis);
+          muzzleGlow.material.opacity = 0.68 * vis;
+
+          const frontAge = sat((t - hit * 0.76) * 6.2);
+          const frontVis = frontAge * sat(1 - after(t) * 3.3);
+          contactFront.scale.set(0.52 + frontAge * 0.92, 0.88, 0.52 + frontAge * 0.92);
           contactFront.quaternion.copy(frontRotation);
-          contactFront.rotateY(t * 7.2);
-          show(contactFront, frontVis * 0.88);
+          contactFront.rotateY(t * 6.0);
+          show(contactFront, frontVis * 0.78);
         });
 
         for (let i = 0; i < 10; i++) {
-          const u = 0.06 + (i + 0.9 * rand(i + 36)) * 0.088;
+          const u = 0.16 + (i + 0.8 * rand(i + 36)) * 0.08;
           const p = floor(
             path(u).add(
-              polar(PI / 2 - yaw, 1.04 * rand(i + 9) - 0.52),
+              polar(PI / 2 - yaw, 0.94 * rand(i + 9) - 0.47),
             ),
           );
           const start = u * hit * 0.85;
-          ignite(p, start, 0.29 + 1.03 * rand(i), i, false);
-          if (i % 3 === 0) puff(p, start + 0.12, 0.54, 0x453339, 0.55);
+          ignite(p, start, 0.26 + 0.88 * rand(i), i, false);
+          if (i % 3 === 0) puff(p, start + 0.12, 0.54, 0x453339, 0.52);
         }
       }
       function ignite(
@@ -1686,7 +1742,7 @@ export function createElementalVfx(
         );
         if (i % 2 === 0) puff(p, hit + 0.09, 0.74, 0x352d34, 0.62);
       }
-      spray("ember", 21);
+      spray("ember", lob ? 21 : 28);
     }
     function stars() {
       const pulse = mesh("flash", sheet, 1, [0x185551, 0xedab51, 0xfff9be]);

@@ -203,6 +203,11 @@ export class MonsterGame {
   private raycaster = new THREE.Raycaster();
   private pointerNdc = new THREE.Vector2();
 
+  private worldInteractAction: {
+    kind: "chest" | "campfire" | "shrine";
+    label: string;
+    run: () => void;
+  } | null = null;
   private contextAction: { label: string; run: () => void } | null = null;
   private lastPromptLabel: string | null = null;
 
@@ -364,15 +369,49 @@ export class MonsterGame {
     for (const s of this.starterShowcase) s.actor.setMood(mood);
   }
 
+  private resolveWorldPositionSafe(
+    pos: THREE.Vector3,
+    radius: number,
+    fallbackDirX = 1,
+    fallbackDirZ = 0,
+  ): THREE.Vector3 {
+    const fLen = Math.hypot(fallbackDirX, fallbackDirZ);
+    const nx = fLen > 1e-4 ? fallbackDirX / fLen : 1;
+    const nz = fLen > 1e-4 ? fallbackDirZ / fLen : 0;
+
+    // Guard exact pond-center singularity before delegating to ValleyWorld
+    if (Math.hypot(pos.x - POND_CENTER.x, pos.z - POND_CENTER.z) < 1e-4) {
+      pos.x = POND_CENTER.x + nx * 0.02;
+      pos.z = POND_CENTER.z + nz * 0.02;
+    }
+
+    // Guard exact collider-center singularity (dist < 1e-4) cleanly along fallback normal
+    const colliders = this.world.getColliders();
+    for (const c of colliders) {
+      const dx = pos.x - c.x;
+      const dz = pos.z - c.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 1e-4) {
+        const minD = c.r + radius + 0.002;
+        pos.x = c.x + nx * minD;
+        pos.z = c.z + nz * minD;
+      }
+    }
+
+    return this.world.resolveWorldPosition(pos, radius);
+  }
+
   private resolveActorMultiPass(
     pos: THREE.Vector3,
     radius: number,
     passes = 2,
+    fallbackDirX = 1,
+    fallbackDirZ = 0,
   ): THREE.Vector3 {
     for (let i = 0; i < passes; i++) {
       const beforeX = pos.x;
       const beforeZ = pos.z;
-      this.world.resolveWorldPosition(pos, radius);
+      this.resolveWorldPositionSafe(pos, radius, fallbackDirX, fallbackDirZ);
       if (i > 0 && Math.hypot(pos.x - beforeX, pos.z - beforeZ) < 0.0001) {
         break;
       }
@@ -811,7 +850,8 @@ export class MonsterGame {
 
   // ---- Fluid Overworld Moving-Attack Ambush -> Seamless Meadow Battle ----
 
-  private findAmbushTarget(maxRange = 13.5): WildInstance | null {
+  /** Shared wild combat selector used by BOTH [F] ambush key AND explore prompt for 100% sync */
+  private findBestWildCombatTarget(maxDist = 13.5): WildInstance | null {
     const camFwdX = -Math.sin(this.camYaw);
     const camFwdZ = -Math.cos(this.camYaw);
     let best: WildInstance | null = null;
@@ -821,7 +861,7 @@ export class MonsterGame {
       const dx = w.pos.x - this.tamerPos.x;
       const dz = w.pos.z - this.tamerPos.z;
       const d = Math.hypot(dx, dz);
-      if (d > maxRange) continue;
+      if (d > maxDist) continue;
       const align = d > 0.01 ? (dx * camFwdX + dz * camFwdZ) / d : 1;
       // Favor wild monsters ahead of camera view while still grabbing close flankers
       const score = d * (1.28 - 0.38 * align);
@@ -1038,64 +1078,133 @@ export class MonsterGame {
     wild.yaw = resolvedAxisYaw + Math.PI;
     this.applyBattleStance(wild.actor, wild.pos, wild.yaw);
 
+    // Heroic 3/4 framing: score candidate camera yaws against BOTH foreground obstructions
+    // AND background silhouette clutter (chests, campfire, shrine, trees) directly behind either combatant!
+    const battleCamDist = 5.55;
+    const battleCamPitch = 0.15;
+    const candidateYaws = [
+      resolvedAxisYaw - Math.PI * 0.62,
+      resolvedAxisYaw + Math.PI * 0.62,
+      resolvedAxisYaw - Math.PI * 0.54,
+      resolvedAxisYaw + Math.PI * 0.54,
+      resolvedAxisYaw - Math.PI * 0.70,
+      resolvedAxisYaw + Math.PI * 0.70,
+      resolvedAxisYaw - Math.PI * 0.46,
+      resolvedAxisYaw + Math.PI * 0.46,
+    ];
+    const worldColliders = this.world.getColliders();
+    // Include landmarks & chests explicitly so no chest/campfire/shrine photobombs a combatant's silhouette!
+    const silhouetteProps: Array<{ x: number; z: number; r: number; weight: number }> = [
+      ...worldColliders.map((c) => ({ x: c.x, z: c.z, r: c.r, weight: 1.0 })),
+      ...this.world.chests.map((ch) => ({ x: ch.x, z: ch.z, r: 1.05, weight: 2.2 })),
+      { x: CAMPFIRE_POS.x, z: CAMPFIRE_POS.z, r: 1.45, weight: 1.8 },
+      { x: SHRINE_POS.x, z: SHRINE_POS.z, r: 1.85, weight: 1.6 },
+    ];
+
+    const scoreRayObstacles = (
+      ax: number,
+      az: number,
+      bx: number,
+      bz: number,
+      tMin: number,
+      tMax: number,
+      pad: number,
+      scale: number,
+    ): number => {
+      const segX = bx - ax;
+      const segZ = bz - az;
+      const segLenSq = Math.max(0.001, segX * segX + segZ * segZ);
+      let pen = 0;
+      for (const prop of silhouetteProps) {
+        const rawT = ((prop.x - ax) * segX + (prop.z - az) * segZ) / segLenSq;
+        if (rawT < tMin || rawT > tMax) continue;
+        const t = THREE.MathUtils.clamp(rawT, tMin, tMax);
+        const px = ax + segX * t;
+        const pz = az + segZ * t;
+        const d = Math.hypot(prop.x - px, prop.z - pz);
+        const clearance = prop.r + pad;
+        if (d < clearance) {
+          pen += (clearance - d) * prop.weight * scale;
+        }
+      }
+      return pen;
+    };
+
+    let bestCamYaw = candidateYaws[0];
+    let bestObstruction = Infinity;
+    const horiz = battleCamDist * Math.cos(battleCamPitch);
+    for (const cy of candidateYaws) {
+      const camX = center.x + Math.sin(cy) * horiz;
+      const camZ = center.z + Math.cos(cy) * horiz;
+      let penalty = 0;
+
+      // 1. Foreground obstructions between camera and center / partner / wild
+      penalty += scoreRayObstacles(center.x, center.z, camX, camZ, 0.12, 1.08, 1.05, 3.2);
+      penalty += scoreRayObstacles(this.partnerPos.x, this.partnerPos.z, camX, camZ, 0.12, 1.04, 0.9, 2.6);
+      penalty += scoreRayObstacles(wild.pos.x, wild.pos.z, camX, camZ, 0.12, 1.04, 0.9, 2.6);
+
+      // 2. Background silhouette clutter directly behind partnerPos & wildPos along camera sightline!
+      for (const actorPos of [this.partnerPos, wild.pos]) {
+        const rayX = actorPos.x - camX;
+        const rayZ = actorPos.z - camZ;
+        const rayLen = Math.hypot(rayX, rayZ) || 1;
+        const ux = rayX / rayLen;
+        const uz = rayZ / rayLen;
+        const bgStartX = actorPos.x + ux * 0.5;
+        const bgStartZ = actorPos.z + uz * 0.5;
+        const bgEndX = actorPos.x + ux * 8.5;
+        const bgEndZ = actorPos.z + uz * 8.5;
+        // Close-behind props (0.5m..4.5m behind creature) get highest clutter penalty
+        penalty += scoreRayObstacles(bgStartX, bgStartZ, bgEndX, bgEndZ, 0.0, 0.55, 1.15, 2.8);
+        penalty += scoreRayObstacles(bgStartX, bgStartZ, bgEndX, bgEndZ, 0.55, 1.0, 0.95, 1.1);
+      }
+
+      // 3. Keep camera well inside valley bowl and out of deep pond water
+      const camR = Math.hypot(camX, camZ);
+      if (camR > 18.2) penalty += (camR - 18.2) * 3.0;
+      const pondNorm = Math.hypot(
+        (camX - POND_CENTER.x) / (POND_CENTER.rx * 0.95),
+        (camZ - POND_CENTER.z) / (POND_CENTER.rz * 0.95),
+      );
+      if (pondNorm < 1.0) penalty += (1.0 - pondNorm) * 4.0;
+
+      // 4. Tiny tie-breaker favoring classic partner-left / wild-right framing when equally unobstructed
+      if (Math.sin(resolvedAxisYaw - cy) < 0) {
+        penalty += 0.15;
+      }
+
+      if (penalty < bestObstruction) {
+        bestObstruction = penalty;
+        bestCamYaw = cy;
+      }
+    }
+
+    // Place Tamer gracefully behind partner & on the FAR flank away from camera so Tamer frames the
+    // battle heroically without crowding the foreground corner or blocking Partner's silhouette!
+    const camOffX = Math.sin(bestCamYaw);
+    const camOffZ = Math.cos(bestCamYaw);
+    const camOnRight = camOffX * rRightX + camOffZ * rRightZ >= 0;
+    const tamerFlankSign = camOnRight ? -1 : 1;
     this.tamerPos.set(
-      this.partnerPos.x - rFwdX * 0.65 + rRightX * 1.4,
+      this.partnerPos.x - rFwdX * 1.15 + rRightX * (1.55 * tamerFlankSign),
       0,
-      this.partnerPos.z - rFwdZ * 0.65 + rRightZ * 1.4,
+      this.partnerPos.z - rFwdZ * 1.15 + rRightZ * (1.55 * tamerFlankSign),
     );
-    this.resolveActorMultiPass(this.tamerPos, 0.5, 2);
+    this.resolveActorMultiPass(this.tamerPos, 0.5, 2, -rFwdX, -rFwdZ);
     this.tamerYaw = Math.atan2(
       wild.pos.x - this.tamerPos.x,
       wild.pos.z - this.tamerPos.z,
     );
     this.applyBattleStance(this.tamer, this.tamerPos, this.tamerYaw);
 
-    // Heroic 3/4 over-the-shoulder / cinematic side-angle framing so creatures dominate ~45% of the frame!
-    // Evaluate candidate camera angles against world colliders (chests, campfire, trees, boulders) so ZERO props photo-bomb the foreground!
-    const battleCamDist = 5.45;
-    const battleCamPitch = 0.15;
-    const candidateYaws = [
-      resolvedAxisYaw - Math.PI * 0.64,
-      resolvedAxisYaw + Math.PI * 0.64,
-      resolvedAxisYaw - Math.PI * 0.52,
-      resolvedAxisYaw + Math.PI * 0.52,
-      resolvedAxisYaw - Math.PI * 0.74,
-      resolvedAxisYaw + Math.PI * 0.74,
-    ];
-    const worldColliders = this.world.getColliders();
-    let bestCamYaw = candidateYaws[0];
-    let bestObstruction = Infinity;
-    for (const cy of candidateYaws) {
-      const horiz = battleCamDist * Math.cos(battleCamPitch);
-      const camX = center.x + Math.sin(cy) * horiz;
-      const camZ = center.z + Math.cos(cy) * horiz;
-      let penalty = 0;
-      for (const col of worldColliders) {
-        // Check closest point on segment (center -> cam) to each collider
-        const segX = camX - center.x;
-        const segZ = camZ - center.z;
-        const segLenSq = Math.max(0.001, segX * segX + segZ * segZ);
-        const t = THREE.MathUtils.clamp(((col.x - center.x) * segX + (col.z - center.z) * segZ) / segLenSq, 0.12, 1.08);
-        const px = center.x + segX * t;
-        const pz = center.z + segZ * t;
-        const d = Math.hypot(col.x - px, col.z - pz);
-        const clearance = col.r + 1.05;
-        if (d < clearance) {
-          penalty += (clearance - d) * (t > 0.55 ? 3.5 : 1.8);
-        }
-      }
-      if (penalty < bestObstruction) {
-        bestObstruction = penalty;
-        bestCamYaw = cy;
-        if (penalty === 0) break;
-      }
-    }
     this.camYaw = bestCamYaw;
     this.camPitch = battleCamPitch;
     this.camDist = battleCamDist;
     this.camClearDist = battleCamDist;
     this.camSnapClear = true;
     this.camLookTarget.set(center.x, center.y + 0.86, center.z);
+    this.positionOrbitCamera(this.camLookTarget, this.camDist, this.camPitch);
+    this.camera.updateMatrixWorld(true);
 
     // Compile against the visible combatants and their eye lights.
     this.post.withRenderTarget(() => this.vfx.warmup(this.renderer, this.camera));
@@ -1129,7 +1238,23 @@ export class MonsterGame {
       this.ui.pulseBattleCard("wild");
     }
 
+    this.syncBattleHudSideAlignment();
     this.renderBattleHud();
+  }
+
+  /** Projects both combatants into screen NDC X so left creature ALWAYS maps to left HP card */
+  private syncBattleHudSideAlignment() {
+    if (!this.battle) return;
+    const pCenter = this.partner
+      ? this.partner.getWorldCenter()
+      : this.partnerPos.clone().add(new THREE.Vector3(0, 0.7, 0));
+    const wCenter = this.battle.wild.actor.getWorldCenter();
+    const pNdc = pCenter.project(this.camera);
+    const wNdc = wCenter.project(this.camera);
+    // Small deadzone around exact overlap prevents flicker during camera cross-over
+    if (Math.abs(pNdc.x - wNdc.x) > 0.03) {
+      this.ui.setBattleHudSwapped(pNdc.x > wNdc.x);
+    }
   }
 
   private getBattlePlayer(): OwnedMonster | null {
@@ -1785,14 +1910,15 @@ export class MonsterGame {
         this.vfx.spawnDustPuff(this.tamerPos, this.surfacePuffColor(surf));
         this.sound.playJump();
       } else if (code === "KeyF") {
-        const target = this.findAmbushTarget(13.5);
+        const target = this.findBestWildCombatTarget(13.5);
         if (target) {
           this.launchOverworldAmbush(target);
         } else {
           this.ui.toast("Move a little closer to a wild creature to strike!", 1800);
         }
       } else if (code === "KeyE") {
-        this.contextAction?.run();
+        // [E] is strictly for world interactables (Campfire, Chest, Shrine) — never hijacked by wilds
+        this.worldInteractAction?.run();
       } else if (code === "KeyB") {
         void this.openBestiary();
       } else if (code === "KeyQ" && !this.sneakBusy) {
@@ -2018,6 +2144,8 @@ export class MonsterGame {
     const sprinting = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight");
     const maxSpd = sprinting ? 7.6 : 4.9;
     let turnRate = 0;
+    const prevVelX = this.tamerVel.x;
+    const prevVelZ = this.tamerVel.z;
 
     if (moving && !this.sneakBusy) {
       const len = Math.hypot(inX, inZ);
@@ -2030,22 +2158,29 @@ export class MonsterGame {
 
       const targetYaw = Math.atan2(wx, wz);
       const diff = wrapAngle(targetYaw - this.tamerYaw);
-      const step = diff * Math.min(1, dt * 11);
+      const turnAlpha = 1 - Math.exp(-11 * dt);
+      const step = diff * turnAlpha;
       this.tamerYaw = wrapAngle(this.tamerYaw + step);
       turnRate = step / safeDt;
 
-      this.tamerVel.x = THREE.MathUtils.lerp(this.tamerVel.x, wx * maxSpd, Math.min(1, dt * 10));
-      this.tamerVel.z = THREE.MathUtils.lerp(this.tamerVel.z, wz * maxSpd, Math.min(1, dt * 10));
+      this.tamerVel.x = THREE.MathUtils.damp(this.tamerVel.x, wx * maxSpd, 10, dt);
+      this.tamerVel.z = THREE.MathUtils.damp(this.tamerVel.z, wz * maxSpd, 10, dt);
     } else {
-      this.tamerVel.x = THREE.MathUtils.lerp(this.tamerVel.x, 0, Math.min(1, dt * 12));
-      this.tamerVel.z = THREE.MathUtils.lerp(this.tamerVel.z, 0, Math.min(1, dt * 12));
+      this.tamerVel.x = THREE.MathUtils.damp(this.tamerVel.x, 0, 12, dt);
+      this.tamerVel.z = THREE.MathUtils.damp(this.tamerVel.z, 0, 12, dt);
     }
 
+    // Midpoint step velocity gives <0.5% displacement variance across 15/30/60/120 FPS
+    let stepVx = (prevVelX + this.tamerVel.x) * 0.5;
+    let stepVz = (prevVelZ + this.tamerVel.z) * 0.5;
+
     // Hardened adaptive-substep swept collision integration with 2-pass iterative depenetration
-    // Handles diagonal wall-gliding, narrow boulder/pillar wedges, steep slopes & low-FPS steps cleanly
+    // Handles diagonal wall-gliding, narrow boulder/pillar wedges, exact centers, steep slopes & multi-FPS steps
     const prevX = this.tamerPos.x;
     const prevZ = this.tamerPos.z;
-    const plannedStep = Math.hypot(this.tamerVel.x, this.tamerVel.z) * dt;
+    const fallbackNx = Math.hypot(stepVx, stepVz) > 0.01 ? -stepVx : -Math.sin(this.tamerYaw);
+    const fallbackNz = Math.hypot(stepVx, stepVz) > 0.01 ? -stepVz : -Math.cos(this.tamerYaw);
+    const plannedStep = Math.hypot(stepVx, stepVz) * dt;
     const substeps = Math.max(
       3,
       Math.min(8, Math.ceil(Math.max(dt / 0.012, plannedStep / 0.16))),
@@ -2054,8 +2189,8 @@ export class MonsterGame {
     let contacted = false;
 
     for (let s = 0; s < substeps; s++) {
-      const targetX = this.tamerPos.x + this.tamerVel.x * subDt;
-      const targetZ = this.tamerPos.z + this.tamerVel.z * subDt;
+      const targetX = this.tamerPos.x + stepVx * subDt;
+      const targetZ = this.tamerPos.z + stepVz * subDt;
       this.tamerPos.x = targetX;
       this.tamerPos.z = targetZ;
 
@@ -2067,7 +2202,7 @@ export class MonsterGame {
       for (let pass = 0; pass < 2; pass++) {
         const beforeX = this.tamerPos.x;
         const beforeZ = this.tamerPos.z;
-        this.world.resolveWorldPosition(this.tamerPos, 0.55);
+        this.resolveWorldPositionSafe(this.tamerPos, 0.55, fallbackNx, fallbackNz);
 
         const pushX = this.tamerPos.x - beforeX;
         const pushZ = this.tamerPos.z - beforeZ;
@@ -2081,6 +2216,8 @@ export class MonsterGame {
             // Wedged between opposing colliders (narrow boulder/pillar gap): stop cleanly without jitter
             this.tamerVel.x = 0;
             this.tamerVel.z = 0;
+            stepVx = 0;
+            stepVz = 0;
             break;
           }
 
@@ -2089,6 +2226,11 @@ export class MonsterGame {
           if (vn < 0) {
             this.tamerVel.x -= vn * nx;
             this.tamerVel.z -= vn * nz;
+          }
+          const svn = stepVx * nx + stepVz * nz;
+          if (svn < 0) {
+            stepVx -= svn * nx;
+            stepVz -= svn * nz;
           }
 
           if (pass === 0) {
@@ -2210,6 +2352,8 @@ export class MonsterGame {
         this.tamerPos.z,
         CAMPFIRE_POS,
         POND_CENTER,
+        Math.cos(this.camYaw),
+        -Math.sin(this.camYaw),
       );
     }
     this.prevTamerSpeed = this.lastActualSpeed;
@@ -2280,9 +2424,7 @@ export class MonsterGame {
       }
     }
 
-    // 3. Wild Creature Roaming AI + Proximity Reactivity + Respawn + Nearest Context Selection
-    let nearestWild: WildInstance | null = null;
-    let nearestWildDist = Infinity;
+    // 3. Wild Creature Roaming AI + Proximity Reactivity + Respawn + Aim Selection
     let aimCandidate: WildInstance | null = null;
     let aimDist = Infinity;
     const nearestTwoPos: THREE.Vector3[] = [];
@@ -2305,10 +2447,6 @@ export class MonsterGame {
       }
 
       const distToTamer = w.pos.distanceTo(this.tamerPos);
-      if (distToTamer < nearestWildDist) {
-        nearestWildDist = distToTamer;
-        nearestWild = w;
-      }
       if (distToTamer < 11.5 && distToTamer < aimDist) {
         aimDist = distToTamer;
         aimCandidate = w;
@@ -2469,8 +2607,7 @@ export class MonsterGame {
       }
     }
 
-    // 5. Contextual Interaction Prompt ([E] Campfire / Chest / Shrine / Wild Battle)
-    let nextCtx: { label: string; run: () => void } | null = null;
+    // 5. Contextual Interaction Prompt: cleanly separate [E] World Interactables vs [F] Wild Combat
     const dCamp = Math.hypot(
       this.tamerPos.x - CAMPFIRE_POS.x,
       this.tamerPos.z - CAMPFIRE_POS.z,
@@ -2483,27 +2620,46 @@ export class MonsterGame {
       (c) => !c.opened && Math.hypot(this.tamerPos.x - c.x, this.tamerPos.z - c.z) < 2.8,
     );
 
-    if (nearestWild && nearestWildDist < 8.5) {
-      const sp = MONSTER_SPECIES[nearestWild.spec.speciesId];
-      const target = nearestWild;
-      nextCtx = {
-        label: `[F] / Click: Strike Wild ${sp.name} (Lv ${target.spec.level}) into Battle · Hold [Q] Sneak Orb`,
-        run: () => this.launchOverworldAmbush(target),
-      };
-    } else if (nearChest) {
-      nextCtx = {
+    let nextWorldInteract: {
+      kind: "chest" | "campfire" | "shrine";
+      label: string;
+      run: () => void;
+    } | null = null;
+    if (nearChest) {
+      nextWorldInteract = {
+        kind: "chest",
         label: `[E] Unlock ${nearChest.label}`,
         run: () => void this.tryOpenChest(nearChest),
       };
     } else if (dCamp < 3.2) {
-      nextCtx = {
+      nextWorldInteract = {
+        kind: "campfire",
         label: "[E] Warm up at Campfire (Full Heal + Refill Orbs)",
         run: () => void this.healAtCampfire(),
       };
     } else if (dShrine < 3.4) {
-      nextCtx = {
+      nextWorldInteract = {
+        kind: "shrine",
         label: "[E] Inspect 3D Bestiary Shrine",
         run: () => void this.openBestiary(),
+      };
+    }
+    this.worldInteractAction = nextWorldInteract;
+
+    // Use the exact same shared wild target helper as [F] so prompt & strike are 100% synchronized!
+    const combatWild = this.findBestWildCombatTarget(13.5);
+    let nextCtx: { label: string; run: () => void } | null = null;
+    if (nextWorldInteract) {
+      nextCtx = {
+        label: nextWorldInteract.label,
+        run: nextWorldInteract.run,
+      };
+    } else if (combatWild) {
+      const sp = MONSTER_SPECIES[combatWild.spec.speciesId];
+      const target = combatWild;
+      nextCtx = {
+        label: `[F] / Click: Strike Wild ${sp.name} (Lv ${target.spec.level}) into Battle · Hold [Q] Sneak Orb`,
+        run: () => this.launchOverworldAmbush(target),
       };
     }
 
@@ -2583,6 +2739,16 @@ export class MonsterGame {
       this.camLookTarget.lerp(look, Math.min(1, rawDt * 8.5));
       const dynDist = THREE.MathUtils.clamp(this.camDist + this.battleDistOffset, 3.85, 11.5);
       this.positionOrbitCamera(this.camLookTarget, dynDist, this.camPitch);
+      this.camera.updateMatrixWorld(true);
+      this.syncBattleHudSideAlignment();
+      this.sound.updateSpatialAmbience(
+        this.battle.center.x,
+        this.battle.center.z,
+        CAMPFIRE_POS,
+        POND_CENTER,
+        Math.cos(this.camYaw),
+        -Math.sin(this.camYaw),
+      );
     }
   }
 
@@ -2754,6 +2920,9 @@ export class MonsterGame {
       audioDuckTarget: mix.duckTarget,
       audioCampfireGain: mix.campfireGain,
       audioPondGain: mix.pondGain,
+      audioCampfirePan: mix.campfirePan,
+      audioPondPan: mix.pondPan,
+      audioActiveOneShots: mix.activeOneShots,
       camClearDist: this.camClearDist,
       online: this.client.online,
     };
@@ -2767,6 +2936,303 @@ export class MonsterGame {
   /** Automated QA audio mix state helper */
   getAudioMixStateForQa() {
     return this.sound.getMixStateForQa();
+  }
+
+  /** Automated QA interaction priority & [F]-sync verification helper */
+  getInteractionStateForQa() {
+    const wildTarget = this.findBestWildCombatTarget(13.5);
+    return {
+      worldInteractKind: this.worldInteractAction?.kind ?? null,
+      worldInteractLabel: this.worldInteractAction?.label ?? null,
+      wildCombatTargetId: wildTarget?.spec.id ?? null,
+      wildCombatTargetSpecies: wildTarget?.spec.speciesId ?? null,
+      promptLabel: this.contextAction?.label ?? null,
+    };
+  }
+
+  /** Automated QA battle HP card screen-side alignment check */
+  getBattleHudAlignmentForQa() {
+    if (!this.battle) return null;
+    this.camera.updateMatrixWorld(true);
+    const pCenter = this.partner
+      ? this.partner.getWorldCenter()
+      : this.partnerPos.clone().add(new THREE.Vector3(0, 0.7, 0));
+    const wCenter = this.battle.wild.actor.getWorldCenter();
+    const pNdc = pCenter.project(this.camera);
+    const wNdc = wCenter.project(this.camera);
+    const rects = this.ui.getBattleCardRects();
+    const partnerOnLeft = pNdc.x < wNdc.x;
+    const playerCardOnLeft =
+      rects.playerLeft !== null && rects.wildLeft !== null
+        ? rects.playerLeft < rects.wildLeft
+        : !rects.swapped;
+    return {
+      swapped: rects.swapped,
+      partnerNdcX: Number(pNdc.x.toFixed(3)),
+      wildNdcX: Number(wNdc.x.toFixed(3)),
+      playerCardLeft: rects.playerLeft,
+      wildCardLeft: rects.wildLeft,
+      aligned: partnerOnLeft === playerCardOnLeft,
+    };
+  }
+
+  /** QA helper to trigger a real battle move (bypassing math gate) for mid-impact screenshots */
+  triggerBattleMoveForQa(moveIndex = 1): boolean {
+    if (this.mode !== "battle" || !this.battle || this.battle.busy) return false;
+    const player = this.getBattlePlayer();
+    if (!player) return false;
+    const sp = MONSTER_SPECIES[player.speciesId];
+    const move = sp.moves[moveIndex] ?? sp.moves[0];
+    if (!move) return false;
+    this.sound.unlock();
+    this.battle.busy = true;
+    this.battle.streak += 1;
+    this.executePlayerAttack(player, move);
+    return true;
+  }
+
+  /** Alias for QA mid-impact battle showcase capture */
+  playBattleImpactShowcaseForQa(moveIndex = 1): boolean {
+    return this.triggerBattleMoveForQa(moveIndex);
+  }
+
+  /** QA helper to inspect or override creature blinking on active actor */
+  setBlinkForQa(value: number | null) {
+    this.bestiaryActor?.setBlinkForQa(value);
+    this.partner?.setBlinkForQa(value);
+    this.tamer?.setBlinkForQa(value);
+    this.battle?.wild.actor.setBlinkForQa(value);
+  }
+
+  getBlinkDebugStateForQa() {
+    return {
+      bestiary: this.bestiaryActor?.getBlinkDebugState() ?? null,
+      partner: this.partner?.getBlinkDebugState() ?? null,
+      tamer: this.tamer?.getBlinkDebugState() ?? null,
+      battleWild: this.battle?.wild.actor.getBlinkDebugState() ?? null,
+    };
+  }
+
+  /** Deterministic QA physics edge-case & multi-FPS displacement verification suite */
+  runPhysicsEdgeChecksForQa() {
+    const radius = 0.55;
+    const colliders = this.world.getColliders();
+
+    // (a) Exact collider-center singularity check
+    const targetCol = colliders[0] ?? { x: CAMPFIRE_POS.x, z: CAMPFIRE_POS.z, r: 1.0 };
+    const centerPos = new THREE.Vector3(targetCol.x, 0, targetCol.z);
+    this.resolveWorldPositionSafe(centerPos, radius, 1, 0);
+    const centerDist = Math.hypot(centerPos.x - targetCol.x, centerPos.z - targetCol.z);
+    const exactCenterPass =
+      Number.isFinite(centerPos.x) &&
+      Number.isFinite(centerPos.z) &&
+      Number.isFinite(centerPos.y) &&
+      centerDist >= targetCol.r + radius - 0.01;
+
+    // Helper: run pure swept-substep simulation using exact same physics as updateExplore
+    const simulateRun = (
+      startX: number,
+      startZ: number,
+      dirX: number,
+      dirZ: number,
+      maxSpd: number,
+      durationSec: number,
+      fps: number,
+    ) => {
+      const pos = new THREE.Vector3(startX, terrainHeight(startX, startZ), startZ);
+      let vx = 0;
+      let vz = 0;
+      const dt = 1 / fps;
+      const steps = Math.round(durationSec * fps);
+      let minClearanceOk = true;
+      for (let i = 0; i < steps; i++) {
+        const prevVx = vx;
+        const prevVz = vz;
+        vx = THREE.MathUtils.damp(vx, dirX * maxSpd, 10, dt);
+        vz = THREE.MathUtils.damp(vz, dirZ * maxSpd, 10, dt);
+        let svx = (prevVx + vx) * 0.5;
+        let svz = (prevVz + vz) * 0.5;
+        const planned = Math.hypot(svx, svz) * dt;
+        const substeps = Math.max(3, Math.min(8, Math.ceil(Math.max(dt / 0.012, planned / 0.16))));
+        const subDt = dt / substeps;
+        const fbX = Math.hypot(svx, svz) > 0.01 ? -svx : -dirX;
+        const fbZ = Math.hypot(svx, svz) > 0.01 ? -svz : -dirZ;
+        for (let s = 0; s < substeps; s++) {
+          pos.x += svx * subDt;
+          pos.z += svz * subDt;
+          let prevNx = 0;
+          let prevNz = 0;
+          let hadPass1 = false;
+          for (let pass = 0; pass < 2; pass++) {
+            const bx = pos.x;
+            const bz = pos.z;
+            this.resolveWorldPositionSafe(pos, radius, fbX, fbZ);
+            const px = pos.x - bx;
+            const pz = pos.z - bz;
+            const pl = Math.hypot(px, pz);
+            if (pl > 0.0002) {
+              const nx = px / pl;
+              const nz = pz / pl;
+              if (pass === 1 && hadPass1 && nx * prevNx + nz * prevNz < -0.35) {
+                vx = 0;
+                vz = 0;
+                svx = 0;
+                svz = 0;
+                break;
+              }
+              const vn = vx * nx + vz * nz;
+              if (vn < 0) {
+                vx -= vn * nx;
+                vz -= vn * nz;
+              }
+              const svn = svx * nx + svz * nz;
+              if (svn < 0) {
+                svx -= svn * nx;
+                svz -= svn * nz;
+              }
+              if (pass === 0) {
+                prevNx = nx;
+                prevNz = nz;
+                hadPass1 = true;
+              }
+            } else {
+              break;
+            }
+          }
+        }
+        if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y) || !Number.isFinite(pos.z)) {
+          minClearanceOk = false;
+        }
+      }
+      return { pos, vx, vz, ok: minClearanceOk };
+    };
+
+    // (b) Narrow archway pillar passage traversal (march cleanly through ARCH_POS center)
+    const archRun = simulateRun(ARCH_POS.x, ARCH_POS.z + 3.2, 0, -1, 5.5, 1.4, 60);
+    const archwayPass = archRun.ok && archRun.pos.z < ARCH_POS.z - 1.5;
+
+    // (c) Opposing obstacle wedge stability (synthetic tight pinch between two opposing circles)
+    const wedgeA = { x: -0.75, z: 0, r: 0.45 };
+    const wedgeB = { x: 0.75, z: 0, r: 0.45 }; // gap 0.60 < diameter 1.10 -> forces opposing normals
+    const wPos = new THREE.Vector3(0, 0, -1.2);
+    let wvx = 0;
+    let wvz = 4.9;
+    let maxWedgeJitter = 0;
+    let wedgedVelocityStopped = false;
+    for (let step = 0; step < 30; step++) {
+      const beforeX = wPos.x;
+      const beforeZ = wPos.z;
+      wPos.x += wvx * (1 / 60);
+      wPos.z += wvz * (1 / 60);
+      let prevNx = 0;
+      let prevNz = 0;
+      let hadPass1 = false;
+      for (let pass = 0; pass < 2; pass++) {
+        const bx = wPos.x;
+        const bz = wPos.z;
+        for (const c of [wedgeA, wedgeB]) {
+          const dx = wPos.x - c.x;
+          const dz = wPos.z - c.z;
+          const d = Math.hypot(dx, dz);
+          const minD = c.r + radius;
+          if (d < minD) {
+            const nx = d > 1e-4 ? dx / d : 0;
+            const nz = d > 1e-4 ? dz / d : -1;
+            wPos.x = c.x + nx * minD;
+            wPos.z = c.z + nz * minD;
+          }
+        }
+        const px = wPos.x - bx;
+        const pz = wPos.z - bz;
+        const pl = Math.hypot(px, pz);
+        if (pl > 0.0002) {
+          const nx = px / pl;
+          const nz = pz / pl;
+          if (pass === 1 && hadPass1 && nx * prevNx + nz * prevNz < -0.35) {
+            wvx = 0;
+            wvz = 0;
+            wedgedVelocityStopped = true;
+            break;
+          }
+          const vn = wvx * nx + wvz * nz;
+          if (vn < 0) {
+            wvx -= vn * nx;
+            wvz -= vn * nz;
+          }
+          if (pass === 0) {
+            prevNx = nx;
+            prevNz = nz;
+            hadPass1 = true;
+          }
+        }
+      }
+      if (step > 12) {
+        maxWedgeJitter = Math.max(maxWedgeJitter, Math.abs(wPos.x - beforeX));
+      }
+      // Match real updateExplore post-collision velocity grounding: when wedged displacement stalls, zero velocity cleanly!
+      const wedgeRealSpeed = Math.hypot(wPos.x - beforeX, wPos.z - beforeZ) / (1 / 60);
+      if (step > 12 && wedgeRealSpeed < 0.12) {
+        wvx = 0;
+        wvz = 0;
+        wedgedVelocityStopped = true;
+      }
+    }
+    const wedgeStablePass =
+      Number.isFinite(wPos.x) &&
+      Number.isFinite(wPos.z) &&
+      maxWedgeJitter < 0.02 &&
+      (wedgedVelocityStopped || Math.hypot(wvx, wvz) < 0.05);
+
+    // (d) Steep slope traversal & pond boundary clamp
+    const pondTest = new THREE.Vector3(POND_CENTER.x, 0, POND_CENTER.z);
+    this.resolveWorldPositionSafe(pondTest, radius, 1, 0);
+    const pondDist = Math.hypot(
+      (pondTest.x - POND_CENTER.x) / (POND_CENTER.rx * 0.84),
+      (pondTest.z - POND_CENTER.z) / (POND_CENTER.rz * 0.84),
+    );
+    const slopeRun = simulateRun(0, -14.0, 0, -1, 6.0, 1.4, 60);
+    const slopeRadius = Math.hypot(slopeRun.pos.x, slopeRun.pos.z);
+    const slopeAndPondPass =
+      Number.isFinite(pondTest.y) &&
+      pondDist >= 0.72 &&
+      slopeRun.ok &&
+      slopeRadius <= 19.65 &&
+      Math.abs(slopeRun.pos.y - terrainHeight(slopeRun.pos.x, slopeRun.pos.z)) < 0.02;
+
+    // (e) Multi-FPS movement displacement consistency (15, 30, 60, 120 FPS) across clear central meadow
+    const fpsList = [15, 30, 60, 120] as const;
+    const displacements: Record<number, number> = {};
+    for (const fps of fpsList) {
+      const r = simulateRun(0, 2.5, 0, -1, 7.6, 1.0, fps);
+      displacements[fps] = Number(Math.hypot(r.pos.x - 0, r.pos.z - 2.5).toFixed(3));
+    }
+    const vals = Object.values(displacements);
+    const minDisp = Math.min(...vals);
+    const maxDisp = Math.max(...vals);
+    const spreadPct = Number((((maxDisp - minDisp) / Math.max(0.001, maxDisp)) * 100).toFixed(2));
+    const multiFpsPass = spreadPct < 3.0;
+
+    return {
+      allPassed:
+        exactCenterPass && archwayPass && wedgeStablePass && slopeAndPondPass && multiFpsPass,
+      exactCenter: { pass: exactCenterPass, resolvedDist: Number(centerDist.toFixed(3)) },
+      archwayPassage: { pass: archwayPass, endZ: Number(archRun.pos.z.toFixed(3)) },
+      wedgeStability: {
+        pass: wedgeStablePass,
+        maxJitter: Number(maxWedgeJitter.toFixed(4)),
+        velocityZeroed: wedgedVelocityStopped,
+      },
+      slopeAndPond: {
+        pass: slopeAndPondPass,
+        pondNormDist: Number(pondDist.toFixed(3)),
+        rimRadius: Number(slopeRadius.toFixed(3)),
+      },
+      multiFps: {
+        pass: multiFpsPass,
+        displacements,
+        spreadPct,
+      },
+    };
   }
 
   /** Automated QA movement telemetry (proves post-collision velocity & footstep grounding) */

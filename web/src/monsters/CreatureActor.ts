@@ -175,6 +175,141 @@ function loadTemplate(url: string): Promise<CachedTemplate> {
   return cached;
 }
 
+interface FacialEyeSpec {
+  /** Left eye surface center in head-bone local space (+X fwd, +Y up, -Z left) */
+  lx: number;
+  ly: number;
+  lz: number;
+  /** Eye width and height radii in unscaled GLB space */
+  rx: number;
+  ry: number;
+  /** Outward surface normal at the left eye in head-bone local space */
+  lnx: number;
+  lny: number;
+  lnz: number;
+  /** Species-matched brow fur / skin / bark / stone color */
+  lidColor: string;
+  /** Subtle closed-lid lash crease color */
+  lashColor: string;
+  /** Catchlight specular dot radius multiplier */
+  glintScale?: number;
+}
+
+/** Exact eye coordinates & brow colors measured from each single-mesh Ink Studio GLB */
+const FACIAL_EYE_SPECS: Record<string, FacialEyeSpec> = {
+  emberfox: {
+    lx: 0.28,
+    ly: 0.188,
+    lz: -0.119,
+    rx: 0.062,
+    ry: 0.06,
+    lnx: 0.77,
+    lny: 0.03,
+    lnz: -0.64,
+    lidColor: "#a55c2a",
+    lashColor: "#2d160e",
+  },
+  dewshell: {
+    lx: 0.314,
+    ly: 0.319,
+    lz: -0.151,
+    rx: 0.064,
+    ry: 0.069,
+    lnx: 0.89,
+    lny: 0.09,
+    lnz: -0.44,
+    lidColor: "#267f71",
+    lashColor: "#11312b",
+  },
+  voltkit: {
+    lx: 0.295,
+    ly: 0.235,
+    lz: -0.176,
+    rx: 0.062,
+    ry: 0.072,
+    lnx: 0.91,
+    lny: 0.11,
+    lnz: -0.39,
+    lidColor: "#b87d1a",
+    lashColor: "#2d1a07",
+  },
+  twigkin: {
+    lx: 0.287,
+    ly: 0.197,
+    lz: -0.192,
+    rx: 0.056,
+    ry: 0.06,
+    lnx: 0.9,
+    lny: 0.1,
+    lnz: -0.42,
+    lidColor: "#4b2618",
+    lashColor: "#1d0e09",
+  },
+  puffowl: {
+    lx: 0.365,
+    ly: 0.129,
+    lz: -0.138,
+    rx: 0.074,
+    ry: 0.084,
+    lnx: 1.0,
+    lny: 0.0,
+    lnz: 0.02,
+    lidColor: "#3f2722",
+    lashColor: "#190f0d",
+  },
+  pebblit: {
+    lx: 0.323,
+    ly: 0.207,
+    lz: -0.188,
+    rx: 0.082,
+    ry: 0.068,
+    lnx: 0.82,
+    lny: 0.31,
+    lnz: -0.49,
+    lidColor: "#4a5c6e",
+    lashColor: "#1d252e",
+  },
+  briarstag: {
+    lx: 0.304,
+    ly: 0.19,
+    lz: -0.145,
+    rx: 0.052,
+    ry: 0.056,
+    lnx: 0.53,
+    lny: 0.11,
+    lnz: -0.84,
+    lidColor: "#6c6356",
+    lashColor: "#241f1a",
+  },
+  tamer: {
+    lx: 0.211,
+    ly: 0.17,
+    lz: -0.1,
+    rx: 0.044,
+    ry: 0.028,
+    lnx: 0.91,
+    lny: 0.08,
+    lnz: -0.42,
+    lidColor: "#b87654",
+    lashColor: "#2d1a12",
+    glintScale: 0.17,
+  },
+};
+
+function speciesKeyFromUrl(url: string): string | null {
+  const m = /\/([a-z0-9_-]+)\.glb(?:$|\?)/i.exec(url);
+  return m ? m[1].toLowerCase() : null;
+}
+
+export interface BlinkDebugState {
+  blinkClosed: number;
+  hasEyelids: boolean;
+  hasCatchlights: boolean;
+  lidVisible: boolean;
+  lidRotX: number;
+  speciesKey: string | null;
+}
+
 export interface CreatureActor {
   anchor: THREE.Group;
   motionRoot: THREE.Group;
@@ -186,6 +321,8 @@ export interface CreatureActor {
   setCaptured: (captured: boolean) => void;
   setCloakAccent: (hex: string) => void;
   setHighlight: (active: boolean) => void;
+  setBlinkForQa: (value: number | null) => void;
+  getBlinkDebugState: () => BlinkDebugState;
   getWorldCenter: (out?: THREE.Vector3) => THREE.Vector3;
   getCastOrigin: (out?: THREE.Vector3) => THREE.Vector3;
   consumeStep: () => boolean;
@@ -322,6 +459,127 @@ export async function createCreatureActor(
   eyeLight.position.set(0, targetHeight * 0.58, 0.48);
   motionRoot.add(eyeLight);
 
+  // Real animated curved eyelids + glossy eye catchlights parented directly to the head bone!
+  // Works on single-mesh GLBs so every creature genuinely blinks & sparkles locked to head motion.
+  const speciesKey = speciesKeyFromUrl(url);
+  const eyeSpec = speciesKey ? FACIAL_EYE_SPECS[speciesKey] ?? null : null;
+  const headBoneRef = bones.get("head");
+  const eyelidPivots: THREE.Group[] = [];
+  const catchlightGroups: THREE.Group[] = [];
+  const eyeExtraGeos: THREE.BufferGeometry[] = [];
+  const eyeExtraMats: THREE.Material[] = [];
+  let primaryGlintMat: THREE.MeshBasicMaterial | null = null;
+  let secondaryGlintMat: THREE.MeshBasicMaterial | null = null;
+
+  if (eyeSpec && headBoneRef) {
+    const lidGeo = new THREE.SphereGeometry(
+      1,
+      14,
+      10,
+      Math.PI * 0.12,
+      Math.PI * 0.76,
+      Math.PI * 0.08,
+      Math.PI * 0.54,
+    );
+    const lashGeo = new THREE.SphereGeometry(
+      1.015,
+      12,
+      4,
+      Math.PI * 0.16,
+      Math.PI * 0.68,
+      Math.PI * 0.56,
+      Math.PI * 0.08,
+    );
+    const glintGeo = new THREE.SphereGeometry(1, 10, 8);
+    eyeExtraGeos.push(lidGeo, lashGeo, glintGeo);
+
+    const lidMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(eyeSpec.lidColor),
+      roughness: 0.85,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+    });
+    const lashMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(eyeSpec.lashColor),
+      roughness: 0.78,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+    });
+    primaryGlintMat = new THREE.MeshBasicMaterial({
+      color: 0xfffef6,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+    });
+    secondaryGlintMat = new THREE.MeshBasicMaterial({
+      color: 0xf7fbff,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+    });
+    eyeExtraMats.push(lidMat, lashMat, primaryGlintMat, secondaryGlintMat);
+
+    const depth = Math.min(eyeSpec.rx, eyeSpec.ry) * 0.86;
+    const glintR = Math.min(eyeSpec.rx, eyeSpec.ry) * (eyeSpec.glintScale ?? 0.21);
+    const upVec = new THREE.Vector3(0, 1, 0);
+    const zAxis = new THREE.Vector3();
+    const xAxis = new THREE.Vector3();
+    const yAxis = new THREE.Vector3();
+    const basisMat = new THREE.Matrix4();
+
+    // side = -1 => left eye (lz < 0), side = +1 => right eye (lz > 0)
+    for (const side of [-1, 1] as const) {
+      const mount = new THREE.Group();
+      mount.name = side < 0 ? "eyeMountL" : "eyeMountR";
+      mount.position.set(eyeSpec.lx, eyeSpec.ly, side < 0 ? -Math.abs(eyeSpec.lz) : Math.abs(eyeSpec.lz));
+
+      zAxis
+        .set(eyeSpec.lnx, eyeSpec.lny, side < 0 ? -Math.abs(eyeSpec.lnz) : Math.abs(eyeSpec.lnz))
+        .normalize();
+      xAxis.crossVectors(upVec, zAxis).normalize();
+      yAxis.crossVectors(zAxis, xAxis).normalize();
+      basisMat.makeBasis(xAxis, yAxis, zAxis);
+      mount.quaternion.setFromRotationMatrix(basisMat);
+
+      // Curved fur/skin upper eyelid shell rotating from hidden inside brow down over eyeball
+      const lidPivot = new THREE.Group();
+      lidPivot.position.set(0, eyeSpec.ry * 0.14, -depth * 0.42);
+      lidPivot.rotation.x = -0.8;
+      lidPivot.visible = false;
+
+      const lidMesh = new THREE.Mesh(lidGeo, lidMat);
+      lidMesh.scale.set(eyeSpec.rx * 1.24, eyeSpec.ry * 1.18, depth * 0.96);
+      lidMesh.castShadow = false;
+      lidMesh.receiveShadow = true;
+
+      const lashMesh = new THREE.Mesh(lashGeo, lashMat);
+      lashMesh.scale.set(eyeSpec.rx * 1.24, eyeSpec.ry * 1.18, depth * 0.96);
+      lashMesh.castShadow = false;
+
+      lidPivot.add(lidMesh, lashMesh);
+      mount.add(lidPivot);
+      eyelidPivots.push(lidPivot);
+
+      // Glossy specular eye catchlights (primary upper-outer glint + secondary subtle lower-inner pin)
+      const glintGroup = new THREE.Group();
+      const mainGlint = new THREE.Mesh(glintGeo, primaryGlintMat);
+      mainGlint.position.set(-side * eyeSpec.rx * 0.24, eyeSpec.ry * 0.27, 0.013);
+      mainGlint.scale.set(glintR, glintR * 1.16, glintR * 0.42);
+      mainGlint.renderOrder = 3;
+
+      const subGlint = new THREE.Mesh(glintGeo, secondaryGlintMat);
+      subGlint.position.set(side * eyeSpec.rx * 0.2, -eyeSpec.ry * 0.2, 0.012);
+      subGlint.scale.set(glintR * 0.45, glintR * 0.45, glintR * 0.3);
+      subGlint.renderOrder = 3;
+
+      glintGroup.add(mainGlint, subGlint);
+      mount.add(glintGroup);
+      catchlightGroups.push(glintGroup);
+
+      headBoneRef.bone.add(mount);
+    }
+  }
+
   // Dual-layered rich soft AO contact shadow — lives in anchor (outside motionRoot) so it stays planted on terrain!
   // Layer 1: wider feathered ambient penumbra; Layer 2: tight darker umbra core directly under paws/boots.
   const contactShadowGeo = new THREE.PlaneGeometry(1, 1);
@@ -358,6 +616,33 @@ export async function createCreatureActor(
   penumbraShadow.scale.set(shadowBaseW * 1.34, 1, shadowBaseD * 1.34);
   umbraShadow.scale.set(shadowBaseW * 0.74, 1, shadowBaseD * 0.74);
   anchor.add(penumbraShadow, umbraShadow);
+
+  // Quadruped dual-pair paw contact shadow footprints (front & hind paw umbras for crisp trail/slope grounding)
+  let pawShadowMat: THREE.MeshBasicMaterial | null = null;
+  let frontPawShadow: THREE.Mesh | null = null;
+  let hindPawShadow: THREE.Mesh | null = null;
+  if (isQuad) {
+    pawShadowMat = new THREE.MeshBasicMaterial({
+      map: getContactShadowUmbraTexture(),
+      transparent: true,
+      opacity: 0.52,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    });
+    frontPawShadow = new THREE.Mesh(contactShadowGeo, pawShadowMat);
+    frontPawShadow.position.set(0, 0.021, targetHeight * 0.3);
+    frontPawShadow.scale.set(shadowBaseW * 0.56, 1, shadowBaseD * 0.25);
+    frontPawShadow.renderOrder = 2;
+
+    hindPawShadow = new THREE.Mesh(contactShadowGeo, pawShadowMat);
+    hindPawShadow.position.set(0, 0.021, -targetHeight * 0.31);
+    hindPawShadow.scale.set(shadowBaseW * 0.58, 1, shadowBaseD * 0.26);
+    hindPawShadow.renderOrder = 2;
+
+    anchor.add(frontPawShadow, hindPawShadow);
+  }
 
   let moodShadowOpacity = 0.58;
   function setMood(mood: "inkwellDusk" | "sunlitMeadow" | "slateStudio") {
@@ -450,6 +735,8 @@ export async function createCreatureActor(
   let blinkTimer = 1.4 + Math.random() * 2.8;
   let blinkAge = 1.0;
   let blinkDoublePending = false;
+  let qaBlinkOverride: number | null = null;
+  let lastBlinkClosed = 0;
   let earTwitchTimer = 2.0 + Math.random() * 3.5;
   let earTwitchAge = 1.0;
   let earTwitchSide = 1;
@@ -528,6 +815,22 @@ export async function createCreatureActor(
     highlightTarget = active ? 1 : 0;
   }
 
+  function setBlinkForQa(value: number | null) {
+    qaBlinkOverride = value === null ? null : clamp(value, 0, 1);
+  }
+
+  function getBlinkDebugState(): BlinkDebugState {
+    const firstLid = eyelidPivots[0];
+    return {
+      blinkClosed: Number(lastBlinkClosed.toFixed(3)),
+      hasEyelids: eyelidPivots.length > 0,
+      hasCatchlights: catchlightGroups.length > 0,
+      lidVisible: Boolean(firstLid?.visible),
+      lidRotX: firstLid ? Number(firstLid.rotation.x.toFixed(3)) : 0,
+      speciesKey,
+    };
+  }
+
   function getWorldCenter(out = new THREE.Vector3()): THREE.Vector3 {
     anchor.updateMatrixWorld(true);
     out.set(0, targetHeight * 0.52, 0);
@@ -567,13 +870,13 @@ export async function createCreatureActor(
     // Responsive start-up, weighty deceleration ease into idle
     speedNorm = damp(speedNorm, targetSpeedNorm, targetSpeedNorm > speedNorm ? 10.5 : 8.5, dt);
     const speedDelta = (targetSpeedNorm - prevSpeedNorm) / Math.max(dt, 0.012);
-    // Subtle forward sprint-burst acceleration lean & deceleration weight transfer
-    const accelTarget = !airborne ? clamp(speedDelta * 0.075, -0.16, 0.22) : 0;
-    accelLean = damp(accelLean, accelTarget, 9.0, dt);
-    if (prevSpeedNorm > 0.42 && targetSpeedNorm < 0.14 && !airborne) {
-      decelSettle = Math.max(decelSettle, clamp((prevSpeedNorm - targetSpeedNorm) * 0.85, 0, 0.75));
+    // Expressive forward sprint-burst launch lean & braking deceleration weight transfer
+    const accelTarget = !airborne ? clamp(speedDelta * 0.095, -0.2, 0.28) : 0;
+    accelLean = damp(accelLean, accelTarget, 8.8, dt);
+    if (prevSpeedNorm > 0.36 && targetSpeedNorm < 0.16 && !airborne) {
+      decelSettle = Math.max(decelSettle, clamp((prevSpeedNorm - targetSpeedNorm) * 0.98, 0, 0.88));
     }
-    decelSettle = damp(decelSettle, 0, 6.5, dt);
+    decelSettle = damp(decelSettle, 0, 6.2, dt);
 
     turnSmooth = damp(turnSmooth, clamp(turnRate, -5, 5), 11, dt);
     bankRoll = damp(
@@ -662,10 +965,14 @@ export async function createCreatureActor(
         blinkTimer = 2.2 + Math.random() * 3.6;
       }
     }
-    const blinkClosed =
+    const naturalBlink =
       blinkAge < 0.14
         ? smoothstep(blinkAge, 0.0, 0.042) * (1 - smoothstep(blinkAge, 0.068, 0.14))
         : 0;
+    // Brief instinctive wince blink during hit impact contact!
+    const hitWince = type === "hit" ? smoothstep(t, 0.0, 0.08) * (1 - smoothstep(t, 0.22, 0.46)) * 0.88 : 0;
+    const blinkClosed = qaBlinkOverride !== null ? qaBlinkOverride : Math.max(naturalBlink, hitWince);
+    lastBlinkClosed = blinkClosed;
 
     earTwitchTimer -= dt;
     if (earTwitchAge < 0.36) earTwitchAge += dt;
@@ -761,30 +1068,32 @@ export async function createCreatureActor(
         actionFrontLeg = -0.52 * sustain;
         actionBackLeg = 0.46 * sustain;
       } else if (style === "lunge") {
-        // Deep crouched coil -> rear legs drive forward explosively, shoulders thrust!
-        z = -0.38 * coil + 1.02 * surge;
-        y = -0.18 * coil + 0.22 * surge;
-        pitch += 0.32 * coil - 0.24 * surge + 0.08 * settle;
-        yaw += -0.28 * coil + 0.38 * surge;
-        sy += -0.18 * coil + 0.12 * surge - 0.05 * settle;
-        sx += 0.14 * coil - 0.08 * surge;
-        sz += 0.14 * coil + 0.2 * surge;
-        headPitch += -0.24 * coil + 0.16 * surge;
+        // Deep crouched coil -> rear legs drive forward explosively, shoulders thrust + snappy recovery!
+        const recoil = pulse(t, 0.56, 0.72, 0.94);
+        z = -0.42 * coil + 1.1 * surge - 0.14 * recoil;
+        y = -0.2 * coil + 0.25 * surge - 0.06 * recoil;
+        pitch += 0.36 * coil - 0.28 * surge + 0.12 * recoil + 0.08 * settle;
+        yaw += -0.3 * coil + 0.4 * surge;
+        sy += -0.2 * coil + 0.14 * surge - 0.07 * recoil - 0.05 * settle;
+        sx += 0.15 * coil - 0.08 * surge + 0.05 * recoil;
+        sz += 0.15 * coil + 0.22 * surge;
+        headPitch += -0.26 * coil + 0.18 * surge;
         actionArmL = -0.45 * coil - 1.2 * surge;
         actionArmR = 0.72 * coil - 1.35 * surge;
         actionWing = 0.65 * coil - 1.1 * surge;
         actionFrontLeg = 0.35 * coil - 0.6 * surge;
         actionBackLeg = -0.45 * coil + 0.78 * surge;
       } else {
-        // Snappy athletic projectile heave + follow-through recovery step
-        z = -0.3 * coil + 0.66 * surge;
-        y = -0.12 * coil + 0.28 * surge;
-        pitch += 0.26 * coil - 0.3 * surge + 0.08 * settle;
-        yaw += -0.24 * coil + 0.32 * surge;
-        sy += -0.13 * coil + 0.14 * surge - 0.06 * settle;
-        sx += 0.1 * coil - 0.07 * surge;
-        sz += 0.1 * coil + 0.12 * surge;
-        headPitch += -0.22 * coil + 0.24 * surge;
+        // Snappy athletic projectile heave + weighty recoil follow-through recovery step
+        const followBack = pulse(t, 0.52, 0.68, 0.92);
+        z = -0.34 * coil + 0.72 * surge - 0.14 * followBack;
+        y = -0.14 * coil + 0.3 * surge - 0.05 * followBack;
+        pitch += 0.3 * coil - 0.34 * surge + 0.11 * followBack + 0.08 * settle;
+        yaw += -0.26 * coil + 0.34 * surge;
+        sy += -0.15 * coil + 0.15 * surge - 0.06 * followBack - 0.06 * settle;
+        sx += 0.11 * coil - 0.07 * surge + 0.04 * followBack;
+        sz += 0.11 * coil + 0.13 * surge;
+        headPitch += -0.24 * coil + 0.26 * surge;
         actionArmL = -0.6 * coil - 1.0 * surge;
         actionArmR = -0.85 * coil - 1.2 * surge;
         actionWing = 0.8 * coil - 0.95 * surge;
@@ -913,18 +1222,18 @@ export async function createCreatureActor(
     // Grounded, alert battle stance poise (slight ready crouch & rhythmic focus breathing)
     const battleCrouch = battleStance * (isQuad ? 0.032 : 0.022);
     const battlePulse = battleStance * sin(elapsed * 3.1 + lifeSeed * 0.5);
-    y += slopeSeatY - battleCrouch - Math.max(0, accelLean) * 0.09;
+    y += slopeSeatY - battleCrouch - Math.max(0, accelLean) * 0.11 - settleLean * 0.028;
     pitch +=
       groundPitch * (1 - air) +
-      settleLean * 0.15 +
-      accelLean * 0.55 +
+      settleLean * 0.21 +
+      accelLean * 0.68 +
       battleStance * (isQuad ? 0.055 : 0.035) +
       battlePulse * 0.018;
     roll += groundRoll * (1 - air) + bankRoll + battleStance * 0.014 * sin(elapsed * 1.9 + lifeSeed);
-    headPitch -= battleStance * 0.055;
-    sy -= 0.15 * landBounce + 0.045 * settleLean + battleStance * 0.02;
-    sx += 0.075 * landBounce + 0.022 * settleLean + battleStance * 0.014;
-    sz += 0.075 * landBounce + 0.022 * settleLean + battleStance * 0.014;
+    headPitch -= battleStance * 0.055 + accelLean * 0.22;
+    sy -= 0.15 * landBounce + 0.058 * settleLean + battleStance * 0.02;
+    sx += 0.075 * landBounce + 0.028 * settleLean + battleStance * 0.014;
+    sz += 0.075 * landBounce + 0.028 * settleLean + battleStance * 0.014;
 
     if (rig === "tamer") {
       // Grounded stance foot contact — stance boot kisses terrain instead of hovering mid-air
@@ -1145,6 +1454,28 @@ export async function createCreatureActor(
       emesh.mesh.scale.y = emesh.baseScaleY * (1 - 0.9 * blinkClosed);
     }
 
+    // Animate curved fur-matched upper eyelid shells & glossy eye catchlights
+    const lidVisible = blinkClosed > 0.03;
+    const lidRotX = lerp(-0.76, 0.24, blinkClosed);
+    const lidScaleY = lerp(0.18, 1.04, smoothstep(blinkClosed, 0.02, 0.36));
+    for (const lidPivot of eyelidPivots) {
+      lidPivot.visible = lidVisible;
+      if (lidVisible) {
+        lidPivot.rotation.x = lidRotX;
+        lidPivot.scale.y = lidScaleY;
+      }
+    }
+    const glintVis = 1 - smoothstep(blinkClosed, 0.14, 0.54);
+    const glintAlive = 0.9 + 0.1 * sin(elapsed * 4.2 + lifeSeed * 1.7);
+    if (primaryGlintMat) primaryGlintMat.opacity = 0.92 * glintVis * glintAlive;
+    if (secondaryGlintMat) secondaryGlintMat.opacity = 0.62 * glintVis * glintAlive;
+    for (const g of catchlightGroups) {
+      g.visible = glintVis > 0.04 && capturedState < 0.9;
+      if (g.visible) {
+        g.scale.setScalar(0.84 + 0.16 * glintVis);
+      }
+    }
+
     // Capture Orb absorption spin/shrink
     const capRate = captureTarget > capturedState ? 6.5 : 4.5;
     capturedState = lerp(capturedState, captureTarget, Math.min(1, dt * capRate));
@@ -1183,6 +1514,37 @@ export async function createCreatureActor(
     umbraMat.opacity = moodShadowOpacity * 1.0 * shadowFade;
     umbraShadow.visible = umbraMat.opacity > 0.015;
 
+    if (frontPawShadow && hindPawShadow && pawShadowMat) {
+      const strideShift = 0.075 * cos(gaitPhase) * legCycle;
+      const pawSpan = targetHeight * 0.3;
+      frontPawShadow.position.set(
+        poseX * 0.82,
+        0.021 - jumpHeight,
+        poseZ * 0.82 + pawSpan + strideShift,
+      );
+      frontPawShadow.rotation.set(groundPitch * 0.9, 0, groundRoll * 0.9);
+      frontPawShadow.scale.set(
+        shadowBaseW * 0.56 * umbraShrink * landSpread,
+        1,
+        shadowBaseD * 0.24 * umbraShrink * landSpread,
+      );
+      hindPawShadow.position.set(
+        poseX * 0.82,
+        0.021 - jumpHeight,
+        poseZ * 0.82 - pawSpan - strideShift,
+      );
+      hindPawShadow.rotation.set(groundPitch * 0.9, 0, groundRoll * 0.9);
+      hindPawShadow.scale.set(
+        shadowBaseW * 0.58 * umbraShrink * landSpread,
+        1,
+        shadowBaseD * 0.25 * umbraShrink * landSpread,
+      );
+      pawShadowMat.opacity = moodShadowOpacity * 0.78 * shadowFade;
+      const showPaws = pawShadowMat.opacity > 0.02;
+      frontPawShadow.visible = showPaws;
+      hindPawShadow.visible = showPaws;
+    }
+
     // Selection/aim ring pulse
     highlightAlpha = damp(highlightAlpha, highlightTarget, 10, dt);
     highlightRing.visible = highlightAlpha > 0.02;
@@ -1200,9 +1562,12 @@ export async function createCreatureActor(
 
   function dispose() {
     for (const m of clonedMaterials) m.dispose();
+    for (const g of eyeExtraGeos) g.dispose();
+    for (const m of eyeExtraMats) m.dispose();
     contactShadowGeo.dispose();
     penumbraMat.dispose();
     umbraMat.dispose();
+    pawShadowMat?.dispose();
     ringGeo.dispose();
     ringMat.dispose();
   }
@@ -1218,6 +1583,8 @@ export async function createCreatureActor(
     setCaptured,
     setCloakAccent,
     setHighlight,
+    setBlinkForQa,
+    getBlinkDebugState,
     getWorldCenter,
     getCastOrigin,
     consumeStep,

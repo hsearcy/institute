@@ -117,10 +117,15 @@ export class SoundEngine {
   private ambienceRequested = false;
   private campfireSource: AudioBufferSourceNode | null = null;
   private campfireGain: GainNode | null = null;
+  private campfirePanner: StereoPannerNode | null = null;
   private campfireTargetGain = 0;
+  private campfirePan = 0;
   private pondSource: AudioBufferSourceNode | null = null;
   private pondGain: GainNode | null = null;
+  private pondPanner: StereoPannerNode | null = null;
   private pondTargetGain = 0;
+  private pondPan = 0;
+  private activeOneShots = 0;
   private spatialAmbienceRequested = false;
   private disposed = false;
   private preloadStarted = false;
@@ -302,6 +307,9 @@ export class SoundEngine {
     duckTarget: number;
     campfireGain: number;
     pondGain: number;
+    campfirePan: number;
+    pondPan: number;
+    activeOneShots: number;
     meadowActive: boolean;
     muted: boolean;
   } {
@@ -311,6 +319,9 @@ export class SoundEngine {
       duckTarget: this.duckTarget,
       campfireGain: Number(this.campfireTargetGain.toFixed(3)),
       pondGain: Number(this.pondTargetGain.toFixed(3)),
+      campfirePan: Number(this.campfirePan.toFixed(3)),
+      pondPan: Number(this.pondPan.toFixed(3)),
+      activeOneShots: this.activeOneShots,
       meadowActive: Boolean(this.ambienceSource),
       muted: this.muted,
     };
@@ -322,6 +333,9 @@ export class SoundEngine {
     duckTarget: number;
     campfireGain: number;
     pondGain: number;
+    campfirePan: number;
+    pondPan: number;
+    activeOneShots: number;
   } {
     return {
       loaded: this.buffers.size,
@@ -329,6 +343,9 @@ export class SoundEngine {
       duckTarget: this.duckTarget,
       campfireGain: Number(this.campfireTargetGain.toFixed(3)),
       pondGain: Number(this.pondTargetGain.toFixed(3)),
+      campfirePan: Number(this.campfirePan.toFixed(3)),
+      pondPan: Number(this.pondPan.toFixed(3)),
+      activeOneShots: this.activeOneShots,
     };
   }
 
@@ -401,7 +418,14 @@ export class SoundEngine {
       gain.gain.setValueAtTime(0.0001, now);
       gain.gain.setTargetAtTime(this.campfireTargetGain, now, 0.15);
 
-      src.connect(gain).connect(this.groups.ambience);
+      if (typeof this.ctx.createStereoPanner === "function") {
+        const panner = this.ctx.createStereoPanner();
+        panner.pan.setValueAtTime(this.campfirePan, now);
+        src.connect(gain).connect(panner).connect(this.groups.ambience);
+        this.campfirePanner = panner;
+      } else {
+        src.connect(gain).connect(this.groups.ambience);
+      }
       src.start(now);
       this.campfireSource = src;
       this.campfireGain = gain;
@@ -416,11 +440,39 @@ export class SoundEngine {
       gain.gain.setValueAtTime(0.0001, now);
       gain.gain.setTargetAtTime(this.pondTargetGain, now, 0.15);
 
-      src.connect(gain).connect(this.groups.ambience);
+      if (typeof this.ctx.createStereoPanner === "function") {
+        const panner = this.ctx.createStereoPanner();
+        panner.pan.setValueAtTime(this.pondPan, now);
+        src.connect(gain).connect(panner).connect(this.groups.ambience);
+        this.pondPanner = panner;
+      } else {
+        src.connect(gain).connect(this.groups.ambience);
+      }
       src.start(now);
       this.pondSource = src;
       this.pondGain = gain;
     }
+  }
+
+  private computeSpatialPan(
+    listenerX: number,
+    listenerZ: number,
+    sourceX: number,
+    sourceZ: number,
+    camRightX?: number,
+    camRightZ?: number,
+  ): number {
+    if (camRightX === undefined || camRightZ === undefined) return 0;
+    const rightLen = Math.hypot(camRightX, camRightZ);
+    if (rightLen < 1e-4) return 0;
+    const dx = sourceX - listenerX;
+    const dz = sourceZ - listenerZ;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.2) return 0;
+    const dot = (dx * (camRightX / rightLen) + dz * (camRightZ / rightLen)) / dist;
+    // Soften pan when standing right on top of the landmark so stereo stays grounded
+    const distAtten = Math.min(1, dist / 2.2);
+    return Math.max(-0.65, Math.min(0.65, dot * 0.65 * distAtten));
   }
 
   updateSpatialAmbience(
@@ -428,16 +480,22 @@ export class SoundEngine {
     z: number,
     campfire: { x: number; z: number },
     pond: { x: number; z: number },
+    camRightX?: number,
+    camRightZ?: number,
   ) {
-    if (this.disposed || !this.ctx || !this.groups.ambience) return;
+    if (this.disposed) return;
 
     const campfireDist = Math.hypot(x - campfire.x, z - campfire.z);
     const cfT = Math.max(0, Math.min(1, (10.0 - campfireDist) / (10.0 - 2.8)));
     this.campfireTargetGain = cfT * cfT * (3 - 2 * cfT) * 0.95;
+    this.campfirePan = this.computeSpatialPan(x, z, campfire.x, campfire.z, camRightX, camRightZ);
 
     const pondDist = Math.hypot(x - pond.x, z - pond.z);
     const pondT = Math.max(0, Math.min(1, (11.0 - pondDist) / (11.0 - 4.5)));
     this.pondTargetGain = pondT * pondT * (3 - 2 * pondT) * 0.85;
+    this.pondPan = this.computeSpatialPan(x, z, pond.x, pond.z, camRightX, camRightZ);
+
+    if (!this.ctx || !this.groups.ambience) return;
 
     if (!this.spatialAmbienceRequested) {
       this.spatialAmbienceRequested = true;
@@ -448,8 +506,14 @@ export class SoundEngine {
     if (this.campfireGain) {
       this.campfireGain.gain.setTargetAtTime(this.campfireTargetGain, now, 0.12);
     }
+    if (this.campfirePanner) {
+      this.campfirePanner.pan.setTargetAtTime(this.campfirePan, now, 0.09);
+    }
     if (this.pondGain) {
       this.pondGain.gain.setTargetAtTime(this.pondTargetGain, now, 0.12);
+    }
+    if (this.pondPanner) {
+      this.pondPanner.pan.setTargetAtTime(this.pondPan, now, 0.09);
     }
   }
 
@@ -525,6 +589,10 @@ export class SoundEngine {
       } else {
         src.connect(gain).connect(groupNode);
       }
+      this.activeOneShots += 1;
+      src.onended = () => {
+        this.activeOneShots = Math.max(0, this.activeOneShots - 1);
+      };
       src.start(this.ctx.currentTime + (opts?.delay ?? 0));
     };
 
@@ -738,8 +806,11 @@ export class SoundEngine {
     this.ambienceSource = null;
     this.campfireSource = null;
     this.campfireGain = null;
+    this.campfirePanner = null;
     this.pondSource = null;
     this.pondGain = null;
+    this.pondPanner = null;
+    this.activeOneShots = 0;
     if (this.ctx) void this.ctx.close();
   }
 }

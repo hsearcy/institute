@@ -113,6 +113,7 @@ export class OverlayManager {
   private lastPlayerHpPct = 100;
   private lastWildHpPct = 100;
   private hitSidePulse: { side: "player" | "wild"; at: number } | null = null;
+  private battleHudSwapped = false;
 
   constructor(mount: HTMLElement, cb: OverlayCallbacks) {
     this.cb = cb;
@@ -511,6 +512,30 @@ export class OverlayManager {
     this.lastPlayerHpPct = 100;
     this.lastWildHpPct = 100;
     this.hitSidePulse = null;
+  }
+
+  /** Aligns battle HP cards with actual screen sides (left creature = left card, right creature = right card) */
+  setBattleHudSwapped(swapped: boolean) {
+    this.battleHudSwapped = swapped;
+    this.battleLayer.classList.toggle("iw-battle-hud--swapped", swapped);
+  }
+
+  isBattleHudSwapped(): boolean {
+    return this.battleHudSwapped;
+  }
+
+  getBattleCardRects(): {
+    playerLeft: number | null;
+    wildLeft: number | null;
+    swapped: boolean;
+  } {
+    const pEl = this.battleLayer.querySelector<HTMLElement>(".iw-status-player");
+    const wEl = this.battleLayer.querySelector<HTMLElement>(".iw-status-wild");
+    return {
+      playerLeft: pEl ? Math.round(pEl.getBoundingClientRect().left) : null,
+      wildLeft: wEl ? Math.round(wEl.getBoundingClientRect().left) : null,
+      swapped: this.battleHudSwapped,
+    };
   }
 
   renderBattleHud(b: BattleHudState) {

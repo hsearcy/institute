@@ -604,6 +604,21 @@ body,
   border-right: 3.5px solid var(--card-accent, var(--ink-teal));
 }
 
+/* Dynamically mirror top battle HP cards so left creature ALWAYS maps to left card */
+.iw-battle-hud--swapped .iw-battle-top {
+  flex-direction: row-reverse;
+}
+
+.iw-battle-hud--swapped .iw-status-player {
+  border-left: 1px solid rgba(235, 208, 148, 0.28);
+  border-right: 3.5px solid var(--card-accent, var(--ink-gold));
+}
+
+.iw-battle-hud--swapped .iw-status-wild {
+  border-right: 1px solid rgba(235, 208, 148, 0.28);
+  border-left: 3.5px solid var(--card-accent, var(--ink-teal));
+}
+
 .iw-status-head {
   display: flex;
   justify-content: space-between;

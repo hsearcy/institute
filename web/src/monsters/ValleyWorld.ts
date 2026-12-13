@@ -6,6 +6,7 @@ import {
   POND_CENTER,
   SHRINE_POS,
   createContactShadowTexture,
+  createHillsidePainterlyTexture,
   createSoftGlowTexture,
   createStarSparkTexture,
   createTerrainPaintSystem,
@@ -406,19 +407,121 @@ function buildUnderstoryShrubGeometry(): THREE.BufferGeometry {
 }
 
 /**
- * Procedurally sculpted stratified granite & mossy slate crag ledge with horizontal sedimentary
- * terrace steps, angular fracture planes, rooted talus base, and mossy cap (zero UV stretching!).
+ * Distinct broad-leaf clover & wild-herb ground mat (5 low radiating 3-leaf clover rosettes &
+ * broad cupped meadow herb leaves hugging the ground at 0.06..0.16m) to frame clearings & trails
+ * gracefully without spiky grass clutter!
+ */
+function buildCloverMatGeometry(): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const colors: number[] = [];
+  const indices: number[] = [];
+  let vOff = 0;
+
+  const baseCol = new THREE.Color(0x2a451c);
+  const midCol = new THREE.Color(0x466d29);
+  const tipCol = new THREE.Color(0x6c8c36);
+  const paleHerb = new THREE.Color(0x88a244);
+  const cTmp = new THREE.Color();
+
+  const rosettes = [
+    { ox: 0.0, oz: 0.0, y: 0.065, sc: 1.0, phase: 0.2 },
+    { ox: 0.14, oz: 0.08, y: 0.052, sc: 0.86, phase: 1.4 },
+    { ox: -0.13, oz: 0.10, y: 0.058, sc: 0.90, phase: 2.6 },
+    { ox: -0.10, oz: -0.12, y: 0.048, sc: 0.82, phase: 3.9 },
+    { ox: 0.12, oz: -0.11, y: 0.055, sc: 0.88, phase: 5.1 },
+  ];
+
+  for (let rIdx = 0; rIdx < rosettes.length; rIdx++) {
+    const ros = rosettes[rIdx];
+    const leaflets = rIdx === 0 ? 4 : 3;
+    for (let l = 0; l < leaflets; l++) {
+      const ang = (l / leaflets) * Math.PI * 2 + ros.phase;
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      const px = -sa;
+      const pz = ca;
+      const len = 0.125 * ros.sc;
+      const hw = 0.072 * ros.sc;
+
+      // Broad heart/obovate clover leaflet slightly cupped upward
+      const p0: [number, number, number] = [ros.ox, ros.y * 0.45, ros.oz];
+      const p1: [number, number, number] = [
+        ros.ox + ca * len * 0.48 + px * hw,
+        ros.y + 0.022 * ros.sc,
+        ros.oz + sa * len * 0.48 + pz * hw,
+      ];
+      const p2: [number, number, number] = [
+        ros.ox + ca * len * 0.48 - px * hw,
+        ros.y + 0.022 * ros.sc,
+        ros.oz + sa * len * 0.48 - pz * hw,
+      ];
+      const p3: [number, number, number] = [
+        ros.ox + ca * len * 1.02 + px * hw * 0.55,
+        ros.y + 0.012 * ros.sc,
+        ros.oz + sa * len * 1.02 + pz * hw * 0.55,
+      ];
+      const p4: [number, number, number] = [
+        ros.ox + ca * len * 0.88,
+        ros.y + 0.018 * ros.sc,
+        ros.oz + sa * len * 0.88,
+      ];
+      const p5: [number, number, number] = [
+        ros.ox + ca * len * 1.02 - px * hw * 0.55,
+        ros.y + 0.012 * ros.sc,
+        ros.oz + sa * len * 1.02 - pz * hw * 0.55,
+      ];
+
+      const n: [number, number, number] = [ca * 0.18, 0.97, sa * 0.18];
+      const usePale = (rIdx + l) % 4 === 0;
+      const outerC = usePale ? paleHerb : tipCol;
+      const pts = [p0, p1, p2, p3, p4, p5];
+      const cols = [baseCol, midCol, midCol, outerC, outerC, outerC];
+      for (let k = 0; k < pts.length; k++) {
+        positions.push(...pts[k]);
+        normals.push(...n);
+        cTmp.copy(cols[k]);
+        colors.push(cTmp.r, cTmp.g, cTmp.b);
+      }
+      indices.push(
+        vOff + 0, vOff + 1, vOff + 4,
+        vOff + 0, vOff + 4, vOff + 2,
+        vOff + 1, vOff + 3, vOff + 4,
+        vOff + 2, vOff + 4, vOff + 5,
+      );
+      vOff += 6;
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  return geo;
+}
+
+type CragProfile = "ledge" | "pinnacle" | "buttress";
+
+/**
+ * Procedurally sculpted stratified granite & mossy slate crag with 3 genuinely distinct cliff profiles:
+ * - "ledge": dramatic cantilevered overhanging slate ledge with deeply undercut shadow cavity
+ * - "pinnacle": jagged stepped irregular pinnacle spire with angular fracture flutes
+ * - "buttress": wide grounded mossy boulder buttress with terraced granite ribs
  */
 function buildStratifiedCragGeometry(
   seed: number,
   rx: number,
   ry: number,
   rz: number,
+  profile: CragProfile = "ledge",
 ): THREE.BufferGeometry {
   const geo = new THREE.SphereGeometry(1, 28, 18);
   const pos = geo.attributes.position;
   const s1 = seed * 1.37 + 0.8;
   const s2 = seed * 2.13 - 1.4;
+  const overhangDirX = Math.cos(s1);
+  const overhangDirZ = Math.sin(s1);
 
   for (let i = 0; i < pos.count; i++) {
     let x = pos.getX(i);
@@ -428,27 +531,53 @@ function buildStratifiedCragGeometry(
     const ang = Math.atan2(z, x);
     // Angular stepped cliff facet ridges + horizontal sedimentary ledges
     const facet =
-      0.86 +
-      0.16 * Math.cos(ang * 3.0 + s1) +
-      0.10 * Math.sin(ang * 5.0 - s2) +
-      0.06 * Math.cos(ang * 7.0 + y * 2.8 + s1);
+      0.84 +
+      0.18 * Math.cos(ang * 3.0 + s1) +
+      0.11 * Math.sin(ang * 5.0 - s2) +
+      0.07 * Math.cos(ang * 7.0 + y * 2.8 + s1);
     const strataStep =
-      0.085 * Math.sin(y * 7.2 + Math.sin(ang * 2.0 + s1) * 0.9) +
-      0.045 * Math.cos(y * 13.5 - ang * 3.0 + s2);
+      0.095 * Math.sin(y * 7.6 + Math.sin(ang * 2.0 + s1) * 0.9) +
+      0.048 * Math.cos(y * 14.0 - ang * 3.0 + s2);
 
-    // Broad rooted talus base tapering into terraced crag shoulder + softly flattened mossy ledge cap
-    const baseFlare = y < 0.0 ? 1.0 + Math.pow(-y, 1.3) * 0.32 : 1.0 - y * 0.14;
+    let baseFlare: number;
     let shapedY = y;
-    if (y > 0.58) {
-      shapedY = 0.58 + (y - 0.58) * 0.42;
-    } else if (y < -0.55) {
-      shapedY = -0.55 + (y + 0.55) * 0.55;
+    let leanX = 0;
+    let leanZ = 0;
+
+    if (profile === "ledge") {
+      // Overhanging cantilevered slate shelf: undercut lower face -> jutting upper terrace -> flat mossy cap
+      const shelfCantilever = THREE.MathUtils.smoothstep(y, -0.05, 0.62) * 0.36;
+      const undercut = 1.0 - Math.abs(y + 0.18) * 1.65;
+      baseFlare =
+        y < -0.32
+          ? 1.0 + Math.pow(-(y + 0.32), 1.2) * 0.38
+          : 0.94 + shelfCantilever - Math.max(0, undercut) * 0.18;
+      leanX = overhangDirX * THREE.MathUtils.smoothstep(y, -0.25, 0.75) * 0.38;
+      leanZ = overhangDirZ * THREE.MathUtils.smoothstep(y, -0.25, 0.75) * 0.38;
+      if (y > 0.52) shapedY = 0.52 + (y - 0.52) * 0.30;
+      else if (y < -0.58) shapedY = -0.58 + (y + 0.58) * 0.52;
+    } else if (profile === "pinnacle") {
+      // Rugged stepped granite crag ridge: wide talus anchor -> 3 receding rock terraces -> broad asymmetric mossy crest
+      const stepQuant = Math.floor((y + 1.0) * 2.5) * 0.10;
+      const taper = 1.0 - THREE.MathUtils.smoothstep(y, -0.25, 0.95) * 0.34;
+      const flute = 0.08 * Math.abs(Math.sin(ang * 4.0 + s2));
+      baseFlare = (y < -0.15 ? 1.10 + Math.pow(-y, 1.3) * 0.30 : taper + stepQuant * 0.20) + flute;
+      leanX = overhangDirX * y * 0.14;
+      leanZ = overhangDirZ * y * 0.12;
+      if (y > 0.56) shapedY = 0.56 + (y - 0.56) * 0.36;
+      else if (y < -0.55) shapedY = -0.55 + (y + 0.55) * 0.52;
+      else shapedY = y * 1.02;
+    } else {
+      // Broad mossy boulder buttress: sturdy stepped shoulder tapering organically
+      baseFlare = y < 0.0 ? 1.08 + Math.pow(-y, 1.25) * 0.36 : 1.02 - Math.pow(y, 1.35) * 0.36;
+      if (y > 0.60) shapedY = 0.60 + (y - 0.60) * 0.44;
+      else if (y < -0.55) shapedY = -0.55 + (y + 0.55) * 0.52;
     }
 
-    const rMod = facet * baseFlare + strataStep;
-    x = x * rx * rMod;
-    y = (shapedY + 0.42) * ry * (1.0 + 0.05 * Math.sin(ang * 4.0 + s2));
-    z = z * rz * rMod;
+    const rMod = Math.max(0.28, facet * baseFlare + strataStep);
+    x = (x * rMod + leanX) * rx;
+    y = (shapedY + 0.44) * ry * (1.0 + 0.07 * Math.sin(ang * 4.0 + s2));
+    z = (z * rMod + leanZ) * rz;
     pos.setXYZ(i, x, y, z);
   }
 
@@ -462,9 +591,9 @@ function buildStratifiedCragGeometry(
     const ny = norm.getY(i);
     const hNorm = THREE.MathUtils.clamp(py / Math.max(0.2, ry * 1.45), 0, 1);
     // Subtle vertex-baked basal AO & overhang cavity darkening (world-space shader adds strata + moss)
-    const baseAO = THREE.MathUtils.lerp(0.62, 1.04, THREE.MathUtils.smoothstep(hNorm, 0.0, 0.42));
-    const overhangAO = ny < -0.05 ? THREE.MathUtils.lerp(1.0, 0.68, THREE.MathUtils.smoothstep(-ny, 0.05, 0.65)) : 1.0;
-    const v = THREE.MathUtils.clamp(baseAO * overhangAO, 0.45, 1.08);
+    const baseAO = THREE.MathUtils.lerp(0.58, 1.05, THREE.MathUtils.smoothstep(hNorm, 0.0, 0.42));
+    const overhangAO = ny < -0.05 ? THREE.MathUtils.lerp(1.0, 0.58, THREE.MathUtils.smoothstep(-ny, 0.05, 0.65)) : 1.0;
+    const v = THREE.MathUtils.clamp(baseAO * overhangAO, 0.42, 1.08);
     c.setRGB(v, v, v);
     cols[i * 3] = c.r;
     cols[i * 3 + 1] = c.g;
@@ -978,6 +1107,149 @@ function buildRiverBoulderGeometry(
 }
 
 /**
+ * Irregular hand-hewn 6–8 sided polygonal mossy slate flagstone slab:
+ * beveled chiseled rim, subtle slate cleavage & stone grain micro-relief on walking face,
+ * warm-cool weathered slate tones, mossy corners, and darkened earth-embedded skirt (ZERO smooth ovals!).
+ */
+function buildChiseledFlagstoneGeometry(
+  seed: number,
+  rx: number,
+  ry: number,
+  rz: number,
+  mossy = true,
+): THREE.BufferGeometry {
+  const rng = makeRng(Math.floor(Math.abs(seed * 9137)) + 17);
+  const sides = 6 + (Math.floor(rng() * 3) % 3); // 6, 7, or 8 irregular hewn sides
+
+  const baseAngles: number[] = [];
+  const radii: number[] = [];
+  for (let i = 0; i < sides; i++) {
+    const a = (i / sides) * Math.PI * 2 + (rng() - 0.5) * (Math.PI / sides) * 0.44;
+    baseAngles.push(a);
+    radii.push(0.76 + rng() * 0.38);
+  }
+  const contour: { x: number; z: number; chip: number }[] = [];
+  for (let i = 0; i < sides; i++) {
+    const j = (i + 1) % sides;
+    const x0 = Math.cos(baseAngles[i]) * rx * radii[i];
+    const z0 = Math.sin(baseAngles[i]) * rz * radii[i];
+    const x1 = Math.cos(baseAngles[j]) * rx * radii[j];
+    const z1 = Math.sin(baseAngles[j]) * rz * radii[j];
+    contour.push({ x: x0, z: z0, chip: rng() });
+    const midScale = 0.94 + rng() * 0.12;
+    contour.push({
+      x: (x0 + x1) * 0.5 * midScale,
+      z: (z0 + z1) * 0.5 * midScale,
+      chip: rng(),
+    });
+  }
+  const N = contour.length;
+
+  const positions: number[] = [];
+  const indices: number[] = [];
+
+  // Ring 0: center vertex
+  const centerY = ry * (0.94 + (rng() - 0.5) * 0.14);
+  positions.push(0, centerY, 0);
+
+  // Ring 1 (mid walking face, r = 0.54): subtle natural slate cleavage undulation
+  const ring1Start = 1;
+  for (let i = 0; i < N; i++) {
+    const pt = contour[i];
+    const grain = Math.sin(pt.x * 13.0 + seed) * Math.cos(pt.z * 11.5 - seed * 0.7) * ry * 0.14;
+    positions.push(pt.x * 0.54, ry * 0.96 + grain, pt.z * 0.54);
+  }
+
+  // Ring 2 (top chiseled bevel shoulder, r = 0.88): crisp hand-hewn rim
+  const ring2Start = ring1Start + N;
+  for (let i = 0; i < N; i++) {
+    const pt = contour[i];
+    const chipDrop = (pt.chip - 0.5) * ry * 0.16;
+    positions.push(pt.x * 0.88, ry * 0.88 + chipDrop, pt.z * 0.88);
+  }
+
+  // Ring 3 (beveled stone cheek, r = 1.00)
+  const ring3Start = ring2Start + N;
+  for (let i = 0; i < N; i++) {
+    const pt = contour[i];
+    positions.push(pt.x * 1.0, ry * (0.40 + (pt.chip - 0.5) * 0.14), pt.z * 1.0);
+  }
+
+  // Ring 4 (rough earth-embedded base skirt, r = 1.06)
+  const ring4Start = ring3Start + N;
+  for (let i = 0; i < N; i++) {
+    const pt = contour[i];
+    positions.push(pt.x * 1.06, -ry * 0.36, pt.z * 1.06);
+  }
+
+  for (let i = 0; i < N; i++) {
+    const next = (i + 1) % N;
+    indices.push(0, ring1Start + next, ring1Start + i);
+    indices.push(
+      ring1Start + i, ring1Start + next, ring2Start + i,
+      ring1Start + next, ring2Start + next, ring2Start + i,
+    );
+    indices.push(
+      ring2Start + i, ring2Start + next, ring3Start + i,
+      ring2Start + next, ring3Start + next, ring3Start + i,
+    );
+    indices.push(
+      ring3Start + i, ring3Start + next, ring4Start + i,
+      ring3Start + next, ring4Start + next, ring4Start + i,
+    );
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+
+  const posAttr = geo.attributes.position;
+  const normAttr = geo.attributes.normal;
+  const cols = new Float32Array(posAttr.count * 3);
+  const slateWarm = new THREE.Color(0x6e6a5e);
+  const slateCool = new THREE.Color(0x555c5e);
+  const bevelHi = new THREE.Color(0x888477);
+  const skirtDark = new THREE.Color(0x2c2924);
+  const mossEdge = new THREE.Color(0x465e30);
+  const c = new THREE.Color();
+  const baseMix = rng();
+
+  for (let i = 0; i < posAttr.count; i++) {
+    const px = posAttr.getX(i);
+    const py = posAttr.getY(i);
+    const pz = posAttr.getZ(i);
+    const ny = normAttr.getY(i);
+
+    const grain = 0.5 + 0.5 * Math.sin(px * 9.5 + seed * 1.9) * Math.cos(pz * 8.8 - seed * 1.3);
+    const fineCrevice = Math.sin((px - pz) * 16.5 + seed) * 0.5 + 0.5;
+    c.copy(slateWarm).lerp(slateCool, THREE.MathUtils.clamp(baseMix * 0.6 + grain * 0.4, 0, 1));
+    c.multiplyScalar(0.84 + fineCrevice * 0.24);
+
+    if (i >= ring2Start && i < ring3Start) {
+      c.lerp(bevelHi, 0.28 + (contour[i - ring2Start]?.chip ?? 0.5) * 0.22);
+    }
+    if (i >= ring3Start) {
+      const sideT = i >= ring4Start ? 0.92 : 0.55;
+      c.lerp(skirtDark, sideT);
+    }
+    if (mossy && i >= ring1Start && i < ring4Start && ny > 0.22) {
+      const mossPatch = 0.5 + 0.5 * Math.sin(px * 6.2 - seed * 2.1 + pz * 5.4);
+      const rimBias = i >= ring2Start ? 0.72 : 0.24;
+      const mMix = THREE.MathUtils.smoothstep(mossPatch, 0.42, 0.85) * rimBias;
+      c.lerp(mossEdge, mMix);
+    }
+    if (py < ry * 0.25) c.multiplyScalar(0.82);
+
+    cols[i * 3] = c.r;
+    cols[i * 3 + 1] = c.g;
+    cols[i * 3 + 2] = c.b;
+  }
+  geo.setAttribute("color", new THREE.BufferAttribute(cols, 3));
+  return geo;
+}
+
+/**
  * Notched painterly lily pad disc with subtle upward lip and vein shading.
  */
 function buildLilyPadGeometry(radius = 0.42): THREE.BufferGeometry {
@@ -1074,6 +1346,8 @@ interface MountainBandOpts {
   vistaDip?: number;
   cragAmp?: number;
   stitchToTerrain?: boolean;
+  uvTileU?: number;
+  uvTileV?: number;
   lowColor: THREE.Color;
   midColor: THREE.Color;
   peakColor: THREE.Color;
@@ -1167,8 +1441,11 @@ function evalMountainBandY(opts: MountainBandOpts, ang: number, rad: number): nu
 function buildMountainRingGeometry(opts: MountainBandOpts): THREE.BufferGeometry {
   const { innerR, peakR, outerR, radialSegs, baseY, maxPeakH, seed, lowColor, midColor, peakColor } =
     opts;
+  const uvTileU = opts.uvTileU ?? 16;
+  const uvTileV = opts.uvTileV ?? 3;
   const rings = 18;
   const positions: number[] = [];
+  const uvs: number[] = [];
   const colors: number[] = [];
   const indices: number[] = [];
 
@@ -1190,6 +1467,7 @@ function buildMountainRingGeometry(opts: MountainBandOpts): THREE.BufferGeometry
       const x = Math.cos(ang) * rad;
       const z = Math.sin(ang) * rad;
       positions.push(x, y, z);
+      uvs.push(u * uvTileU, v * uvTileV);
 
       // Vertical painterly elevation gradient + organic wooded/rocky slope color breakup
       const elev = THREE.MathUtils.clamp((y - baseY) / Math.max(1.0, maxPeakH + 2.5), 0, 1);
@@ -1229,10 +1507,568 @@ function buildMountainRingGeometry(opts: MountainBandOpts): THREE.BufferGeometry
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
+}
+
+// ===========================================================================
+// THREE GENUINELY DISTINCT PAINTERLY TREE SPECIES (~840–900 tris each!)
+// Separate bark & foliage geometries/materials so bark & canopy tint cleanly
+// and midground groves stay ~7× leaner (~50K tris vs 345K tris!)
+// ===========================================================================
+
+interface TreeSpeciesParts {
+  barkGeo: THREE.BufferGeometry;
+  foliageGeo: THREE.BufferGeometry;
+  barkMat: THREE.MeshStandardMaterial;
+  foliageMat: THREE.MeshStandardMaterial;
+  triCount: number;
+}
+
+interface MeshAccumulator {
+  positions: number[];
+  normals: number[];
+  colors: number[];
+  indices: number[];
+  vOff: number;
+}
+
+function createMeshAcc(): MeshAccumulator {
+  return { positions: [], normals: [], colors: [], indices: [], vOff: 0 };
+}
+
+function finalizeMeshAcc(acc: MeshAccumulator): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(acc.positions, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(acc.normals, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(acc.colors, 3));
+  geo.setIndex(acc.indices);
+  return geo;
+}
+
+function appendTaperedTube(
+  acc: MeshAccumulator,
+  pts: [number, number, number][],
+  radii: number[],
+  sides: number,
+  colorFn: (t: number, ringIdx: number, ang: number, y: number) => THREE.Color,
+  fluteAmp = 0.0,
+) {
+  const rings = pts.length;
+  const startV = acc.vOff;
+  const upRef = new THREE.Vector3(0, 1, 0);
+  const altRef = new THREE.Vector3(1, 0, 0);
+  const tangent = new THREE.Vector3();
+  const right = new THREE.Vector3();
+  const fwd = new THREE.Vector3();
+  const prevP = new THREE.Vector3();
+  const nextP = new THREE.Vector3();
+
+  for (let r = 0; r < rings; r++) {
+    const t = r / Math.max(1, rings - 1);
+    const p = pts[r];
+    const pPrev = pts[Math.max(0, r - 1)];
+    const pNext = pts[Math.min(rings - 1, r + 1)];
+    prevP.set(pPrev[0], pPrev[1], pPrev[2]);
+    nextP.set(pNext[0], pNext[1], pNext[2]);
+    tangent.subVectors(nextP, prevP);
+    if (tangent.lengthSq() < 1e-6) tangent.set(0, 1, 0);
+    else tangent.normalize();
+
+    const ref = Math.abs(tangent.dot(upRef)) > 0.92 ? altRef : upRef;
+    right.crossVectors(ref, tangent).normalize();
+    fwd.crossVectors(tangent, right).normalize();
+
+    const rad = radii[r];
+    for (let s = 0; s < sides; s++) {
+      const ang = (s / sides) * Math.PI * 2;
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      const fluting = fluteAmp > 0 ? 1.0 + fluteAmp * Math.sin(ang * 4.0 + t * 5.0) * (1.0 - t * 0.7) : 1.0;
+      const rr = rad * fluting;
+      const nx = right.x * ca + fwd.x * sa;
+      const ny = right.y * ca + fwd.y * sa;
+      const nz = right.z * ca + fwd.z * sa;
+      const vx = p[0] + nx * rr;
+      const vy = p[1] + ny * rr;
+      const vz = p[2] + nz * rr;
+      acc.positions.push(vx, vy, vz);
+      acc.normals.push(nx, ny, nz);
+      const col = colorFn(t, r, ang, vy);
+      acc.colors.push(col.r, col.g, col.b);
+    }
+  }
+
+  for (let r = 0; r < rings - 1; r++) {
+    for (let s = 0; s < sides; s++) {
+      const sNext = (s + 1) % sides;
+      const a = startV + r * sides + s;
+      const b = startV + r * sides + sNext;
+      const c = startV + (r + 1) * sides + s;
+      const d = startV + (r + 1) * sides + sNext;
+      acc.indices.push(a, b, c, b, d, c);
+    }
+  }
+  acc.vOff += rings * sides;
+}
+
+function appendLeafBillow(
+  acc: MeshAccumulator,
+  cx: number,
+  cy: number,
+  cz: number,
+  rx: number,
+  ry: number,
+  rz: number,
+  seed: number,
+  crownCenterY: number,
+  shadeCol: THREE.Color,
+  midCol: THREE.Color,
+  litCol: THREE.Color,
+) {
+  const base = new THREE.IcosahedronGeometry(1, 1); // 80 tris per painterly leaf cluster!
+  const pos = base.attributes.position;
+  const idx = base.index;
+  const vStart = acc.vOff;
+  const cTmp = new THREE.Color();
+
+  for (let i = 0; i < pos.count; i++) {
+    const ux = pos.getX(i);
+    const uy = pos.getY(i);
+    const uz = pos.getZ(i);
+    const ruffle =
+      1.0 +
+      0.16 * Math.sin(ux * 3.8 + uz * 3.1 + seed) +
+      0.11 * Math.cos(uy * 4.5 - ux * 2.9 + seed * 1.4);
+    const px = cx + ux * rx * ruffle;
+    const py = cy + uy * ry * ruffle;
+    const pz = cz + uz * rz * ruffle;
+    acc.positions.push(px, py, pz);
+
+    // Ghibli-style blended spherical canopy normals so directional sun wraps softly across the whole crown
+    const gnx = px * 0.42 + ux * 0.58;
+    const gny = Math.max(-0.25, (py - crownCenterY) * 0.35 + uy * 0.65 + 0.28);
+    const gnz = pz * 0.42 + uz * 0.58;
+    const nLen = Math.hypot(gnx, gny, gnz) || 1;
+    acc.normals.push(gnx / nLen, gny / nLen, gnz / nLen);
+
+    const upT = THREE.MathUtils.clamp(uy * 0.45 + 0.52 + (py - crownCenterY) * 0.14, 0, 1);
+    const leafBreakup = 0.5 + 0.5 * Math.sin(px * 2.8 + py * 2.2 - pz * 2.4 + seed);
+    const t = THREE.MathUtils.clamp(upT * 0.78 + leafBreakup * 0.22, 0, 1);
+    if (t < 0.48) cTmp.copy(shadeCol).lerp(midCol, t / 0.48);
+    else cTmp.copy(midCol).lerp(litCol, (t - 0.48) / 0.52);
+    acc.colors.push(cTmp.r, cTmp.g, cTmp.b);
+  }
+
+  if (idx) {
+    for (let i = 0; i < idx.count; i++) acc.indices.push(vStart + idx.getX(i));
+  } else {
+    for (let i = 0; i < pos.count; i++) acc.indices.push(vStart + i);
+  }
+  acc.vOff += pos.count;
+  base.dispose();
+}
+
+function applyPainterlyTreeShader(
+  mat: THREE.MeshStandardMaterial,
+  cacheKey: string,
+  mode: "foliage" | "bark" | "birchBark",
+) {
+  mat.customProgramCacheKey = () => cacheKey;
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+         varying vec3 vTreeWPos;
+         varying vec3 vTreeWNorm;
+         varying vec3 vTreeLPos;`,
+      )
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+         vTreeLPos = transformed;
+         #ifdef USE_INSTANCING
+           mat4 tWm = modelMatrix * instanceMatrix;
+         #else
+           mat4 tWm = modelMatrix;
+         #endif
+         vTreeWPos = (tWm * vec4(transformed, 1.0)).xyz;
+         vTreeWNorm = normalize(mat3(tWm) * objectNormal);`,
+      );
+    const fragExtra =
+      mode === "foliage"
+        ? `
+          vec3 wp = vTreeWPos;
+          float dapple = 0.5 + 0.5 * sin(wp.x * 3.4 + sin(wp.z * 3.1 + wp.y * 2.6)) * cos(wp.y * 4.2 - wp.x * 2.4);
+          float stroke = 0.5 + 0.5 * sin(wp.x * 9.2 - wp.z * 8.4 + wp.y * 7.1);
+          float upSun = smoothstep(-0.2, 0.9, normalize(vTreeWNorm).y);
+          diffuseColor.rgb *= mix(0.84, 1.16, dapple * 0.65 + stroke * 0.35);
+          diffuseColor.rgb += diffuseColor.rgb * vec3(0.24, 0.22, 0.06) * upSun * dapple;
+        `
+        : mode === "birchBark"
+          ? `
+            vec3 lp = vTreeLPos;
+            float ring = sin(lp.y * 21.0 + sin(lp.x * 8.0 + lp.z * 8.0) * 1.6);
+            float lenticel = smoothstep(0.76, 0.94, ring) * (0.45 + 0.55 * sin(atan(lp.z, lp.x + 1e-4) * 3.0 + lp.y * 6.5));
+            float baseMoss = 1.0 - smoothstep(0.0, 0.95, lp.y);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.028, 0.024, 0.022), lenticel * 0.78);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.055, 0.088, 0.032), baseMoss * 0.62);
+          `
+          : `
+            vec3 lp = vTreeLPos;
+            float furrow = 0.5 + 0.5 * sin(atan(lp.z, lp.x + 1e-4) * 10.0 + lp.y * 2.2 + sin(lp.y * 5.0));
+            diffuseColor.rgb *= mix(0.76, 1.14, furrow);
+          `;
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+         varying vec3 vTreeWPos;
+         varying vec3 vTreeWNorm;
+         varying vec3 vTreeLPos;`,
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+         {
+           ${fragExtra}
+         }`,
+      );
+  };
+}
+
+/**
+ * Species 1 (Midground): Lean Sculpted Broadleaf Valley Oak (~880 tris)
+ * Wide gnarled spreading branches + painterly overlapping mossy leaf clusters!
+ */
+function buildMidgroundOakParts(): TreeSpeciesParts {
+  const barkAcc = createMeshAcc();
+  const foliageAcc = createMeshAcc();
+  const cTmp = new THREE.Color();
+  const rootMoss = new THREE.Color(0x2a3820);
+  const barkMid = new THREE.Color(0x523c2b);
+  const barkLit = new THREE.Color(0x6e533c);
+
+  const barkColFn = (t: number) => {
+    if (t < 0.25) return cTmp.copy(rootMoss).lerp(barkMid, t / 0.25);
+    return cTmp.copy(barkMid).lerp(barkLit, (t - 0.25) / 0.75);
+  };
+
+  // Gnarled tapering oak trunk
+  appendTaperedTube(
+    barkAcc,
+    [
+      [0.0, -0.35, 0.0],
+      [0.05, 0.55, -0.04],
+      [-0.08, 1.45, 0.06],
+      [0.04, 2.35, -0.05],
+      [0.02, 3.15, 0.02],
+    ],
+    [0.44, 0.34, 0.27, 0.21, 0.13],
+    7,
+    barkColFn,
+    0.10,
+  );
+  // 4 flared gnarled root buttresses
+  for (let r = 0; r < 4; r++) {
+    const a = (r / 4) * Math.PI * 2 + 0.4;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    appendTaperedTube(
+      barkAcc,
+      [
+        [ca * 0.22, 0.62, sa * 0.22],
+        [ca * 0.56, 0.08, sa * 0.56],
+        [ca * 0.84, -0.34, sa * 0.84],
+      ],
+      [0.16, 0.12, 0.07],
+      5,
+      () => cTmp.copy(rootMoss),
+    );
+  }
+  // 4 thick spreading forked limbs
+  const limbs: [number, number, number, number][] = [
+    [0.4, 2.25, 1.45, 3.55],
+    [2.0, 2.40, 1.38, 3.65],
+    [3.65, 2.15, 1.50, 3.45],
+    [5.15, 2.55, 1.28, 3.80],
+  ];
+  for (const [ang, startY, reach, endY] of limbs) {
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    appendTaperedTube(
+      barkAcc,
+      [
+        [ca * 0.12, startY, sa * 0.12],
+        [ca * reach * 0.55, (startY + endY) * 0.52, sa * reach * 0.55],
+        [ca * reach, endY, sa * reach],
+      ],
+      [0.16, 0.11, 0.06],
+      5,
+      (t) => cTmp.copy(barkMid).lerp(barkLit, t),
+    );
+  }
+
+  // 8 wide spreading mossy oak leaf billows
+  const oakShade = new THREE.Color(0x16321a);
+  const oakMid = new THREE.Color(0x2d5824);
+  const oakLit = new THREE.Color(0x5b7c32);
+  const clusters: [number, number, number, number, number, number, number][] = [
+    [0.0, 4.35, 0.0, 1.42, 1.05, 1.38, 1.1],
+    [1.25, 3.68, 0.52, 1.18, 0.86, 1.08, 2.3],
+    [-1.28, 3.56, 0.65, 1.22, 0.88, 1.10, 3.5],
+    [0.62, 3.58, -1.24, 1.16, 0.84, 1.12, 4.7],
+    [-0.78, 3.74, -1.05, 1.12, 0.82, 1.08, 5.9],
+    [0.18, 3.42, 1.30, 1.10, 0.80, 1.02, 7.1],
+    [0.82, 4.48, -0.42, 0.96, 0.78, 0.92, 8.3],
+    [-0.68, 4.55, 0.36, 0.94, 0.76, 0.90, 9.5],
+  ];
+  for (const [cx, cy, cz, rx, ry, rz, sd] of clusters) {
+    appendLeafBillow(foliageAcc, cx, cy, cz, rx, ry, rz, sd, 3.85, oakShade, oakMid, oakLit);
+  }
+
+  const barkGeo = finalizeMeshAcc(barkAcc);
+  const foliageGeo = finalizeMeshAcc(foliageAcc);
+  const barkMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0.0 });
+  const foliageMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0.0 });
+  applyPainterlyTreeShader(barkMat, "tree-oak-bark-v1", "bark");
+  applyPainterlyTreeShader(foliageMat, "tree-oak-foliage-v1", "foliage");
+
+  const triCount = (barkAcc.indices.length + foliageAcc.indices.length) / 3;
+  return { barkGeo, foliageGeo, barkMat, foliageMat, triCount };
+}
+
+/**
+ * Species 2: Tall Layered Alpine Pine (~840 tris)
+ * Tall tapering weathered redwood/cedar trunk with mossy root buttresses +
+ * 5 irregular drooping tiered dark-emerald bough whorls with sunlit needle tips!
+ */
+function buildAlpinePineTreeParts(): TreeSpeciesParts {
+  const barkAcc = createMeshAcc();
+  const foliageAcc = createMeshAcc();
+  const cTmp = new THREE.Color();
+  const rootMoss = new THREE.Color(0x283820);
+  const cedarBark = new THREE.Color(0x5a3525);
+  const cedarDark = new THREE.Color(0x3a241b);
+
+  // Tall tapering redwood/cedar trunk
+  appendTaperedTube(
+    barkAcc,
+    [
+      [0.0, -0.38, 0.0],
+      [0.03, 0.9, -0.02],
+      [-0.02, 2.2, 0.03],
+      [0.02, 3.6, -0.02],
+      [0.0, 5.0, 0.01],
+      [0.0, 6.25, 0.0],
+    ],
+    [0.34, 0.27, 0.21, 0.15, 0.095, 0.045],
+    7,
+    (t) =>
+      t < 0.18
+        ? cTmp.copy(rootMoss).lerp(cedarBark, t / 0.18)
+        : cTmp.copy(cedarBark).lerp(cedarDark, (t - 0.18) / 0.82),
+    0.08,
+  );
+  // 4 mossy root buttresses gripping the earth
+  for (let r = 0; r < 4; r++) {
+    const a = (r / 4) * Math.PI * 2 + 0.7;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    appendTaperedTube(
+      barkAcc,
+      [
+        [ca * 0.18, 0.56, sa * 0.18],
+        [ca * 0.48, 0.04, sa * 0.48],
+        [ca * 0.74, -0.36, sa * 0.74],
+      ],
+      [0.13, 0.10, 0.06],
+      5,
+      () => cTmp.copy(rootMoss),
+    );
+  }
+
+  // 5 irregular drooping tiered dark-emerald bough whorls with sunlit outer tips
+  const pineDeep = new THREE.Color(0x0d241e);
+  const pineMid = new THREE.Color(0x1c4530);
+  const pineTip = new THREE.Color(0x4c743e);
+
+  const whorls = [
+    { yTop: 2.75, yMid: 2.02, yTip: 1.56, yUnder: 1.82, rOuter: 1.92, rNotch: 1.12, boughs: 9, phase: 0.2 },
+    { yTop: 3.72, yMid: 3.05, yTip: 2.62, yUnder: 2.86, rOuter: 1.62, rNotch: 0.94, boughs: 9, phase: 0.95 },
+    { yTop: 4.66, yMid: 4.04, yTip: 3.64, yUnder: 3.88, rOuter: 1.32, rNotch: 0.76, boughs: 8, phase: 1.75 },
+    { yTop: 5.52, yMid: 4.96, yTip: 4.62, yUnder: 4.84, rOuter: 0.98, rNotch: 0.58, boughs: 8, phase: 2.5 },
+    { yTop: 6.26, yMid: 5.76, yTip: 5.48, yUnder: 5.66, rOuter: 0.66, rNotch: 0.39, boughs: 7, phase: 3.2 },
+  ];
+
+  for (let wIdx = 0; wIdx < whorls.length; wIdx++) {
+    const w = whorls[wIdx];
+    const ptsPerRing = w.boughs * 2;
+    const vStart = foliageAcc.vOff;
+
+    for (let s = 0; s < ptsPerRing; s++) {
+      const isTip = s % 2 === 0;
+      const ang = (s / ptsPerRing) * Math.PI * 2 + w.phase + Math.sin(s * 2.3 + wIdx) * 0.08;
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      const irr = 0.86 + 0.26 * (0.5 + 0.5 * Math.sin(s * 3.7 + wIdx * 2.1));
+      const r2 = (isTip ? w.rOuter : w.rNotch) * irr;
+      const r1 = r2 * 0.54;
+      const r0 = Math.max(0.08, w.rOuter * 0.14);
+      const r3 = r2 * 0.42;
+      const droop = isTip ? -0.14 * irr : 0.06;
+
+      foliageAcc.positions.push(ca * r0, w.yTop, sa * r0);
+      foliageAcc.normals.push(ca * 0.35, 0.92, sa * 0.35);
+      cTmp.copy(pineDeep).lerp(pineMid, 0.35);
+      foliageAcc.colors.push(cTmp.r, cTmp.g, cTmp.b);
+
+      foliageAcc.positions.push(ca * r1, w.yMid + droop * 0.35, sa * r1);
+      foliageAcc.normals.push(ca * 0.55, 0.82, sa * 0.55);
+      cTmp.copy(pineMid).lerp(pineTip, 0.35 + wIdx * 0.08);
+      foliageAcc.colors.push(cTmp.r, cTmp.g, cTmp.b);
+
+      foliageAcc.positions.push(ca * r2, w.yTip + droop, sa * r2);
+      foliageAcc.normals.push(ca * 0.78, 0.56, sa * 0.78);
+      cTmp.copy(pineMid).lerp(pineTip, isTip ? 0.78 + wIdx * 0.05 : 0.28);
+      foliageAcc.colors.push(cTmp.r, cTmp.g, cTmp.b);
+
+      foliageAcc.positions.push(ca * r3, w.yUnder, sa * r3);
+      foliageAcc.normals.push(ca * 0.25, -0.92, sa * 0.25);
+      cTmp.copy(pineDeep);
+      foliageAcc.colors.push(cTmp.r, cTmp.g, cTmp.b);
+    }
+
+    for (let s = 0; s < ptsPerRing; s++) {
+      const sN = (s + 1) % ptsPerRing;
+      for (let band = 0; band < 3; band++) {
+        const a = vStart + s * 4 + band;
+        const b = vStart + sN * 4 + band;
+        const c = vStart + s * 4 + band + 1;
+        const d = vStart + sN * 4 + band + 1;
+        foliageAcc.indices.push(a, b, c, b, d, c);
+      }
+    }
+    foliageAcc.vOff += ptsPerRing * 4;
+  }
+
+  // Slender tufted pine crown spire at apex (y = 6.1..7.05m)
+  appendLeafBillow(foliageAcc, 0.0, 6.52, 0.0, 0.38, 0.58, 0.36, 4.4, 5.2, pineDeep, pineMid, pineTip);
+
+  const barkGeo = finalizeMeshAcc(barkAcc);
+  const foliageGeo = finalizeMeshAcc(foliageAcc);
+  const barkMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0.0 });
+  const foliageMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.86,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
+  });
+  applyPainterlyTreeShader(barkMat, "tree-pine-bark-v1", "bark");
+  applyPainterlyTreeShader(foliageMat, "tree-pine-foliage-v1", "foliage");
+
+  const triCount = (barkAcc.indices.length + foliageAcc.indices.length) / 3;
+  return { barkGeo, foliageGeo, barkMat, foliageMat, triCount };
+}
+
+/**
+ * Species 3: Graceful Pale-Bark Golden Birch (~860 tris)
+ * Slender twin/forked pale silver-cream bark trunks with crisp dark birch lenticel stripes +
+ * airy sunlit golden-olive canopy clusters so pale branches peek clearly through!
+ */
+function buildSunlitBirchTreeParts(): TreeSpeciesParts {
+  const barkAcc = createMeshAcc();
+  const foliageAcc = createMeshAcc();
+  const cTmp = new THREE.Color();
+  const birchBase = new THREE.Color(0x7c7b72);
+  const birchCream = new THREE.Color(0xdfd9cc);
+  const birchSilver = new THREE.Color(0xeee9dd);
+
+  const birchBarkColFn = (t: number, _r: number, _ang: number, y: number) => {
+    cTmp.copy(birchBase).lerp(birchCream, THREE.MathUtils.smoothstep(t, 0.0, 0.25));
+    cTmp.lerp(birchSilver, THREE.MathUtils.smoothstep(t, 0.35, 0.95) * 0.55);
+    const stripe = Math.sin(y * 15.0 + t * 4.0);
+    if (stripe > 0.72) cTmp.multiplyScalar(0.56);
+    return cTmp;
+  };
+
+  // Graceful primary slender silver-cream trunk leaning gently
+  appendTaperedTube(
+    barkAcc,
+    [
+      [-0.08, -0.35, 0.04],
+      [-0.14, 0.85, 0.08],
+      [-0.24, 2.05, 0.14],
+      [-0.36, 3.25, 0.22],
+      [-0.48, 4.35, 0.28],
+    ],
+    [0.21, 0.16, 0.125, 0.095, 0.055],
+    6,
+    birchBarkColFn,
+  );
+  // Graceful companion twin trunk diverging into a delicate V silhouette
+  appendTaperedTube(
+    barkAcc,
+    [
+      [0.10, -0.35, -0.05],
+      [0.20, 0.90, -0.10],
+      [0.36, 2.15, -0.18],
+      [0.54, 3.35, -0.24],
+      [0.68, 4.45, -0.30],
+    ],
+    [0.18, 0.135, 0.105, 0.08, 0.045],
+    6,
+    birchBarkColFn,
+  );
+  // 4 slender ascending upper forks reaching into the airy golden canopy
+  const forks: [number, number, number][][] = [
+    [[-0.24, 2.25, 0.14], [-0.72, 3.15, 0.58], [-1.05, 3.95, 0.86]],
+    [[-0.32, 2.85, 0.18], [-0.15, 3.78, -0.46], [-0.08, 4.55, -0.82]],
+    [[0.36, 2.35, -0.18], [0.92, 3.28, 0.34], [1.24, 4.02, 0.62]],
+    [[0.50, 3.05, -0.22], [0.42, 3.95, -0.78], [0.36, 4.72, -1.08]],
+  ];
+  for (const pts of forks) {
+    appendTaperedTube(barkAcc, pts, [0.085, 0.06, 0.032], 5, birchBarkColFn);
+  }
+
+  // 7 airy, separated sunlit golden-olive canopy clusters so pale forked trunks remain visible!
+  const birchShade = new THREE.Color(0x3a5422);
+  const birchMid = new THREE.Color(0x7c9735);
+  const birchGold = new THREE.Color(0xccb84a);
+  const clusters: [number, number, number, number, number, number, number][] = [
+    [-0.58, 4.78, 0.26, 0.92, 0.72, 0.86, 1.3],
+    [0.72, 4.92, -0.28, 0.96, 0.76, 0.90, 2.7],
+    [-1.12, 4.12, 0.88, 0.84, 0.62, 0.80, 4.1],
+    [1.26, 4.18, 0.64, 0.86, 0.64, 0.82, 5.5],
+    [-0.12, 4.72, -0.88, 0.82, 0.66, 0.78, 6.9],
+    [0.38, 5.05, -1.05, 0.76, 0.62, 0.74, 8.2],
+    [0.06, 5.42, 0.08, 0.88, 0.68, 0.84, 9.6],
+  ];
+  for (const [cx, cy, cz, rx, ry, rz, sd] of clusters) {
+    appendLeafBillow(foliageAcc, cx, cy, cz, rx, ry, rz, sd, 4.45, birchShade, birchMid, birchGold);
+  }
+
+  const barkGeo = finalizeMeshAcc(barkAcc);
+  const foliageGeo = finalizeMeshAcc(foliageAcc);
+  const barkMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0.02 });
+  const foliageMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.0 });
+  applyPainterlyTreeShader(barkMat, "tree-birch-bark-v1", "birchBark");
+  applyPainterlyTreeShader(foliageMat, "tree-birch-foliage-v1", "foliage");
+
+  const triCount = (barkAcc.indices.length + foliageAcc.indices.length) / 3;
+  return { barkGeo, foliageGeo, barkMat, foliageMat, triCount };
+}
+
+function buildForegroundTreeGroup(parts: TreeSpeciesParts): THREE.Group {
+  const g = new THREE.Group();
+  const bark = new THREE.Mesh(parts.barkGeo, parts.barkMat);
+  bark.castShadow = true;
+  bark.receiveShadow = true;
+  const foliage = new THREE.Mesh(parts.foliageGeo, parts.foliageMat);
+  foliage.castShadow = true;
+  foliage.receiveShadow = true;
+  g.add(bark, foliage);
+  return g;
 }
 
 /**
@@ -1556,25 +2392,26 @@ export interface ValleyWorldHandle {
   studioStageGroup: THREE.Group;
   envPropsGroup: THREE.Group;
   sunLight: THREE.DirectionalLight;
+  getRenderStats?: () => { groveTriangles: number; treeSpecies: number };
 }
 
-type TreeArchetype = "oak" | "sunlit" | "grove";
+type TreeArchetype = "oak" | "pine" | "birch";
 
 const TREE_SPECS: [number, number, number, number, TreeArchetype][] = [
   [-6.8, 10.6, 0.4, 1.05, "oak"],
-  [7.4, 10.2, -0.7, 1.12, "sunlit"],
-  [-13.5, 6.2, 1.2, 1.08, "grove"],
+  [7.4, 10.2, -0.7, 1.10, "birch"],
+  [-13.5, 6.2, 1.2, 1.08, "pine"],
   [12.8, 5.4, 2.1, 1.06, "oak"],
-  [-15.6, -7.8, 0.8, 1.14, "sunlit"],
+  [-15.6, -7.8, 0.8, 1.12, "pine"],
   [-4.2, -14.8, 1.9, 1.04, "oak"],
-  [13.4, -4.4, -1.1, 1.12, "sunlit"],
-  [6.2, -14.4, 0.2, 0.96, "grove"],
-  [-11.2, 12.2, -0.5, 0.95, "grove"],
-  [11.0, 12.6, 1.6, 0.98, "oak"],
-  // Extra perimeter framing trees for richer silhouette variety
-  [-16.2, -1.0, 2.3, 1.08, "oak"],
-  [15.6, -0.8, -0.4, 1.02, "grove"],
-  [0.8, -17.2, 1.1, 1.16, "sunlit"],
+  [13.4, -4.4, -1.1, 1.12, "birch"],
+  [6.2, -14.4, 0.2, 1.06, "pine"],
+  [-11.2, 12.2, -0.5, 1.04, "pine"],
+  [11.0, 12.6, 1.6, 1.02, "oak"],
+  // Extra perimeter framing trees for rich multi-species silhouette variety
+  [-16.2, -1.0, 2.3, 1.08, "birch"],
+  [15.6, -0.8, -0.4, 1.08, "pine"],
+  [0.8, -17.2, 1.1, 1.14, "birch"],
   [-9.5, -14.8, -1.5, 1.04, "oak"],
 ];
 
@@ -1591,15 +2428,17 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
 
   const worldSpan = 58;
   const terrainPaint = createTerrainPaintSystem(worldSpan);
+  const hillsideTex = createHillsidePainterlyTexture();
   const glowTex = createSoftGlowTexture();
   const starSparkTex = createStarSparkTexture();
   const contactShadowTex = createContactShadowTexture();
   const rng = makeRng(202612);
   let activeEnvMap: THREE.Texture | null = null;
+  let totalGroveTriangles = 0;
 
-  // Lightweight single-draw-call InstancedMesh of terrain-normal-aligned radial AO contact shadow discs
-  // seated flush at surfaceY + 0.024 underneath EVERY world prop (trees, groves, boulders, cliffs, landmarks!).
-  const MAX_CONTACT_SHADOWS = 320;
+  // Lightweight single-draw-call InstancedMesh of terrain-normal-aligned radial AO & directional cast shadow decals
+  // seated flush at surfaceY + 0.026 underneath EVERY world prop (trees, groves, boulders, flagstones, cliffs, landmarks!).
+  const MAX_CONTACT_SHADOWS = 760;
   const contactShadowGeo = new THREE.PlaneGeometry(2, 2, 1, 1);
   contactShadowGeo.rotateX(-Math.PI / 2);
   const contactShadowAlphas = new Float32Array(MAX_CONTACT_SHADOWS);
@@ -1688,6 +2527,36 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     contactShadowCount++;
   }
 
+  // Horizontal sun-cast shadow direction (sun sits at [-17, 13.5, 12] -> casts shadow toward [+0.817, -0.577])
+  const SUN_CAST_DX = 0.817;
+  const SUN_CAST_DZ = -0.577;
+  const SUN_CAST_YAW = Math.atan2(-SUN_CAST_DZ, SUN_CAST_DX);
+
+  function addDirectionalTreeShadow(
+    tx: number,
+    tz: number,
+    coreRad: number,
+    castLen: number,
+    castWidth: number,
+    coreOpacity: number,
+    castOpacity: number,
+    useFoothillSurface = false,
+  ) {
+    // 1. Tight dark root/canopy core AO disc right under the tree
+    addContactShadow(tx, tz, coreRad, coreRad * 0.94, coreOpacity, 0, useFoothillSurface);
+    // 2. Elongated directional sun-cast canopy shade pool offset along the sun direction
+    const shift = castLen * 0.62;
+    addContactShadow(
+      tx + SUN_CAST_DX * shift,
+      tz + SUN_CAST_DZ * shift,
+      castLen,
+      castWidth,
+      castOpacity,
+      SUN_CAST_YAW,
+      useFoothillSurface,
+    );
+  }
+
   function flushContactShadows() {
     contactShadowInst.count = contactShadowCount;
     contactShadowInst.instanceMatrix.needsUpdate = true;
@@ -1715,7 +2584,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   const terrainMat = new THREE.MeshStandardMaterial({
     map: terrainPaint.texture,
     bumpMap: tp.bumpMap ?? null,
-    bumpScale: tp.bumpMap ? 0.16 : 0.0,
+    bumpScale: tp.bumpMap ? 0.26 : 0.0,
     roughnessMap: tp.roughnessMap ?? null,
     roughness: tp.roughnessMap ? 1.0 : 0.94,
     metalness: 0.0,
@@ -1800,7 +2669,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   terrainMesh.receiveShadow = true;
   envPropsGroup.add(terrainMesh);
 
-  // 2. Natural Depth-Rich Shoreline Pebble Pond (Crisp 512×512 Planar Reflection + Snell Refractive Shimmer + Interactive Wading Ripples!)
+  // 2. Natural Depth-Rich Shoreline Pebble Pond (512×512 Planar Reflection + 256×256 True Scene Refraction + Motion-Coupled Ripples!)
   const pondReflectRT = new THREE.WebGLRenderTarget(512, 512, {
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
@@ -1810,6 +2679,18 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     stencilBuffer: false,
   });
   pondReflectRT.texture.generateMipmaps = false;
+
+  // Lightweight 256×256 screen-space underwater scene refraction target (captured only when distToPond < 22m!)
+  const pondRefractRT = new THREE.WebGLRenderTarget(256, 256, {
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    format: THREE.RGBAFormat,
+    type: THREE.HalfFloatType,
+    depthBuffer: true,
+    stencilBuffer: false,
+  });
+  pondRefractRT.texture.generateMipmaps = false;
+
   const reflectCam = new THREE.PerspectiveCamera();
   const reflectBiasMatrix = new THREE.Matrix4().set(
     0.5, 0.0, 0.0, 0.5,
@@ -1836,7 +2717,9 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     uReflectTex: { value: pondReflectRT.texture },
     uReflectMatrix: { value: new THREE.Matrix4() },
     uHasPlanarReflect: { value: 0.0 },
-    // Up to 4 interactive wading/nearby actors: vec4(worldX, worldZ, rippleStrength, moveSpeed)
+    uRefractTex: { value: pondRefractRT.texture },
+    uHasRefract: { value: 0.0 },
+    // Up to 4 motion-coupled interactive wading actors: vec4(worldX, worldZ, rippleStrength, moveSpeed)
     uWaterActor0: { value: new THREE.Vector4(99, 99, 0, 0) },
     uWaterActor1: { value: new THREE.Vector4(99, 99, 0, 0) },
     uWaterActor2: { value: new THREE.Vector4(99, 99, 0, 0) },
@@ -1876,6 +2759,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
       varying float vDepth;
       varying float vShoreBoulder;
       varying vec3 vWorld;
+      varying vec4 vClipPos;
       void main() {
         vDepth = aDepth;
         vShoreBoulder = aShoreBoulder;
@@ -1887,7 +2771,9 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
           cos(wp.z * 2.3 - uTime * 1.25 - wp.x * 0.6) * 0.007;
         wp.y += swell * depthFade;
         vWorld = wp.xyz;
-        gl_Position = projectionMatrix * viewMatrix * wp;
+        vec4 clipPos = projectionMatrix * viewMatrix * wp;
+        vClipPos = clipPos;
+        gl_Position = clipPos;
       }
     `,
     fragmentShader: `
@@ -1905,6 +2791,8 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
       uniform sampler2D uReflectTex;
       uniform mat4 uReflectMatrix;
       uniform float uHasPlanarReflect;
+      uniform sampler2D uRefractTex;
+      uniform float uHasRefract;
       uniform vec4 uWaterActor0;
       uniform vec4 uWaterActor1;
       uniform vec4 uWaterActor2;
@@ -1912,6 +2800,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
       varying float vDepth;
       varying float vShoreBoulder;
       varying vec3 vWorld;
+      varying vec4 vClipPos;
 
       float causticPattern(vec2 uv, float t) {
         vec2 warp = vec2(
@@ -1942,7 +2831,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
         float dPos = max(0.0, vDepth + shoreWave);
         float dNorm = clamp(dPos / 0.92, 0.0, 1.0);
 
-        // Multi-octave calm painterly wave gradients + interactive concentric wading ripples!
+        // Multi-octave calm painterly wave gradients + motion-coupled concentric wading ripples!
         vec2 p = vWorld.xz;
         float t = uTime;
         float dhx =
@@ -1954,7 +2843,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
           0.018 * cos(p.y * 5.1 + p.x * 3.8 + t * 2.0) +
           0.012 * sin(p.y * 8.7 - p.x * 5.9 - t * 2.8);
 
-        // Interactive expanding concentric ripple rings from up to 4 actors wading/standing near Pebble Pond
+        // Motion-coupled concentric ripples from up to 4 moving wading actors (decays cleanly to 0 when stationary!)
         vec4 wActors[4];
         wActors[0] = uWaterActor0;
         wActors[1] = uWaterActor1;
@@ -1963,7 +2852,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
         float actorRippleCrest = 0.0;
         for (int i = 0; i < 4; i++) {
           float str = wActors[i].z;
-          if (str > 0.005) {
+          if (str > 0.004) {
             vec2 delta = p - wActors[i].xy;
             float dist = length(delta);
             if (dist > 0.02 && dist < 4.2) {
@@ -1986,14 +2875,14 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
         vec3 V = normalize(cameraPosition - vWorld);
         float ndotv = clamp(dot(N, V), 0.0, 1.0);
 
-        // Crisp Schlick Fresnel tuned so trees, cliffs, chests & nearby creatures read clearly on water
-        float fresnel = clamp(0.22 + 0.76 * pow(1.0 - ndotv, 2.65), 0.22, 0.96);
+        // Crisp Schlick Fresnel tuned so trees, reeds, cliffs, chests & Dewshell reflect clearly on water
+        float fresnel = clamp(0.18 + 0.80 * pow(1.0 - ndotv, 2.75), 0.18, 0.95);
         vec3 R = reflect(-V, N);
         vec3 skyRefl = mix(uSkyHorizon, uSkyZenith, smoothstep(-0.04, 0.62, max(R.y, 0.0)));
         float sunAlign = max(dot(R, normalize(uSunDir)), 0.0);
         skyRefl += uSunColor * (pow(sunAlign, 16.0) * 0.28 + pow(sunAlign, 128.0) * 1.35);
 
-        // Razor-crisp planar reflection: tightened UV ripple distortion (0.008..0.013) + boosted reflection contrast!
+        // Razor-crisp planar reflection including shoreline reeds, lily pads, boulders, trees & creatures!
         vec3 reflCol = skyRefl;
         if (uHasPlanarReflect > 0.001) {
           vec4 reflClip = uReflectMatrix * vec4(vWorld.x, uWaterY, vWorld.z, 1.0);
@@ -2005,16 +2894,28 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
               smoothstep(0.0, 0.04, perturbedUV.x) * (1.0 - smoothstep(0.96, 1.0, perturbedUV.x)) *
               smoothstep(0.0, 0.04, perturbedUV.y) * (1.0 - smoothstep(0.96, 1.0, perturbedUV.y));
             vec3 planarTex = texture2D(uReflectTex, clamp(perturbedUV, vec2(0.003), vec2(0.997))).rgb;
-            // Subtle crisp reflection contrast curve so dark tree/cliff/creature silhouettes pop clearly
-            vec3 crispPlanar = clamp((planarTex - vec3(0.03)) * 1.14 + vec3(0.015), vec3(0.0), vec3(2.2));
+            vec3 crispPlanar = clamp((planarTex - vec3(0.025)) * 1.15 + vec3(0.012), vec3(0.0), vec3(2.2));
             reflCol = mix(skyRefl, crispPlanar, uHasPlanarReflect * inBounds);
           }
         }
 
-        // Depth-tinted clear refractive water body (crystal-clear warm-aqua shallows -> deep emerald-teal center)
+        // Depth-tinted clear refractive water body + TRUE screen-space underwater scene refraction with Beer-Lambert absorption!
         vec3 bodyCol = mix(uWaterShallow, uWaterDeep, smoothstep(0.10, 0.88, dNorm));
+        vec3 underwaterCol = bodyCol;
+        if (uHasRefract > 0.001 && vClipPos.w > 0.001) {
+          vec2 screenUv = (vClipPos.xy / vClipPos.w) * 0.5 + 0.5;
+          float depthFactor = smoothstep(0.018, 0.46, dPos) * pondBound;
+          vec2 waveNormalXZ = clamp(N.xz * 2.2, vec2(-0.36), vec2(0.36));
+          vec2 refractUv = clamp(screenUv + waveNormalXZ * (0.024 * depthFactor), vec2(0.004), vec2(0.996));
+          vec3 refrScene = texture2D(uRefractTex, refractUv).rgb;
+          // Beer-Lambert wavelength absorption (red absorbs fastest -> luminous jade-teal shallows -> deep emerald-indigo)
+          vec3 absorption = vec3(1.85, 0.72, 0.52);
+          vec3 transmittance = exp(-dPos * absorption * 1.42);
+          vec3 beerTinted = refrScene * transmittance + bodyCol * (1.0 - transmittance) * 0.86;
+          underwaterCol = mix(bodyCol, beerTinted, uHasRefract);
+        }
 
-        // Snell-law refractive underwater ray shimmer + subtle RGB chromatic caustic dispersion on pond bed
+        // Snell-law refractive RGB chromatic caustics dancing across the refracted pond bed & cobbles
         vec3 refrRay = refract(-V, N, 1.0 / 1.333);
         vec2 snellOffset = refrRay.xz * (dPos / max(0.28, -refrRay.y));
         vec2 refractP = p + snellOffset * 0.45 + N.xz * (0.16 * (1.0 - dNorm * 0.4));
@@ -2025,21 +2926,17 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
         vec3 causticRGB = vec3(cR, cG, cB);
         float shallowBand = smoothstep(0.016, 0.14, dPos) * (1.0 - smoothstep(0.46, 0.90, dPos));
         vec3 causticTint = mix(vec3(0.56, 0.96, 0.90), uSunColor * 1.15, 0.46);
-        bodyCol += causticTint * causticRGB * shallowBand * 0.58;
+        underwaterCol += causticTint * causticRGB * shallowBand * 0.56;
 
-        // Subtle refractive bed shimmer modulation so submerged stones & pebbles visibly shimmer beneath surface
-        float refrShimmer = 0.5 + 0.5 * sin(refractP.x * 6.4 - refractP.y * 5.2 + t * 2.4);
-        bodyCol += uWaterShallow * refrShimmer * shallowBand * 0.12;
-
-        // Blend optically clear water body with razor-crisp planar + Fresnel reflection
+        // Blend true refracted underwater scene cleanly via Fresnel with crisp planar reflections
         float reflWeight = clamp(
-          fresnel * (0.68 + 0.24 * uEnvStrength) * mix(0.60, 1.0, smoothstep(0.03, 0.30, dNorm)),
-          0.16,
-          0.94
+          fresnel * (0.64 + 0.24 * uEnvStrength) * mix(0.52, 1.0, smoothstep(0.03, 0.30, dNorm)),
+          0.14,
+          0.92
         );
-        vec3 col = mix(bodyCol, reflCol, reflWeight);
+        vec3 col = mix(underwaterCol, reflCol, reflWeight);
 
-        // Crisp sparkling sun glints on wave crests + subtle sheen on interactive wading ripple crests
+        // Crisp sparkling sun glints on wave crests + subtle sheen on active motion-coupled ripple crests
         float crestGlint = pow(sunAlign, 108.0) * (0.65 + 0.35 * causticNet);
         col += uSunColor * crestGlint * 0.72;
         vec3 rippleCol = mix(vec3(0.90, 0.97, 0.98), uSunColor * 1.08, 0.30);
@@ -2064,15 +2961,18 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
         vec3 foamCol = mix(vec3(0.93, 0.98, 0.97), uSkyHorizon * 1.06, 0.20);
         col = mix(col, foamCol, foamMask * 0.74);
 
-        // Crystal-clear refractive alpha: 0.20 in shallows (submerged cobbles stay clear!) -> 0.80 in center
-        float edgeFeather = smoothstep(0.006, 0.072, vDepth) * pondBound;
-        float depthAlpha = mix(0.20, 0.80, smoothstep(0.03, 0.78, dNorm));
+        // When true scene refraction is active, composite optically refracted bed cleanly (no ghost double-blend!);
+        // when distant (uHasRefract == 0), fall back smoothly to translucent depth alpha.
+        float edgeFeather = smoothstep(0.006, 0.068, vDepth) * pondBound;
+        float depthAlpha = mix(0.22, 0.82, smoothstep(0.03, 0.78, dNorm));
         float reflAlpha = fresnel * mix(0.38, 0.82, smoothstep(0.04, 0.38, dNorm));
-        float alpha = edgeFeather * clamp(
+        float legacyAlpha = clamp(
           max(depthAlpha, reflAlpha) + foamMask * 0.38 + actorRippleCrest * 0.24 + causticNet * shallowBand * 0.10,
           0.0,
           0.92
         );
+        float refractAlpha = mix(legacyAlpha, 0.97, uHasRefract * smoothstep(0.018, 0.09, vDepth));
+        float alpha = edgeFeather * clamp(refractAlpha, 0.0, 0.98);
 
         // Match scene FogExp2
         float camDist = length(cameraPosition - vWorld);
@@ -2168,18 +3068,18 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   }
   pondBoulderAttr.needsUpdate = true;
 
-  // 4 flat half-submerged mossy stepping stones at the pond trail water's edge
+  // 4 flat half-submerged chiseled mossy flagstones at the pond trail water's edge
   const shoreSteppingAngles = [0.22, 0.36, 0.50, 0.64];
   shoreSteppingAngles.forEach((ang, i) => {
     const rFactor = 0.90 + (i % 2) * 0.12;
     const sx = POND_CENTER.x + Math.cos(ang) * POND_CENTER.rx * rFactor;
     const sz = POND_CENTER.z + Math.sin(ang) * POND_CENTER.rz * rFactor;
     const stone = new THREE.Mesh(
-      buildRiverBoulderGeometry(90 + i * 5.1, 0.42, 0.14, 0.34, true, false),
+      buildChiseledFlagstoneGeometry(90 + i * 5.1, 0.44, 0.11, 0.35, true),
       wetShoreStoneMat,
     );
-    stone.position.set(sx, Math.max(terrainHeight(sx, sz) + 0.03, POND_WATER_Y - 0.03), sz);
-    stone.rotation.y = ang + 0.4;
+    stone.position.set(sx, Math.max(terrainHeight(sx, sz) + 0.01, POND_WATER_Y - 0.04), sz);
+    stone.rotation.y = ang + 0.4 + i * 0.6;
     stone.receiveShadow = true;
     stone.castShadow = true;
     envPropsGroup.add(stone);
@@ -2414,16 +3314,17 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   const cTmp = new THREE.Color();
   let placed = 0;
 
-  // Habitat-based organic meadow density & clearing mask (distinct lush clusters, sunlit clearings & height bands!)
+  // Habitat-based organic meadow density & quieter hero clearing mask (low-cut clover frames landmarks cleanly!)
   const WILD_CLEARING_CENTERS: [number, number, number][] = [
-    [4.8, -1.4, 2.6], // Voltkit sunny glade
-    [-3.2, -4.2, 2.5], // Puffowl birch glade
-    [-6.2, 2.2, 2.2], // Dewshell pond bank clearing
-    [8.0, -8.6, 2.6], // Pebblit ridge clearing
-    [10.6, -1.8, 2.5], // East meadow clearing
-    [CAMPFIRE_POS.x, CAMPFIRE_POS.z, 3.6], // Campfire Glade breathing room
-    [SHRINE_POS.x, SHRINE_POS.z, 3.9], // Starter Shrine clearing
-    [ARCH_POS.x, ARCH_POS.z + 1.6, 3.2], // Ruined Archway sanctuary clearing
+    [4.8, -1.4, 3.0], // Voltkit sunny battle glade
+    [-3.2, -4.2, 2.9], // Puffowl birch battle glade
+    [-6.2, 2.2, 2.8], // Dewshell pond bank clearing
+    [8.0, -8.6, 2.9], // Pebblit ridge clearing
+    [10.6, -1.8, 2.8], // East meadow clearing
+    [CAMPFIRE_POS.x, CAMPFIRE_POS.z, 4.35], // Campfire Glade breathing room
+    [SHRINE_POS.x, SHRINE_POS.z, 4.65], // Starter Shrine clearing
+    [ARCH_POS.x, ARCH_POS.z + 1.6, 3.65], // Ruined Archway sanctuary clearing
+    [-4.0, 2.8, 2.4], // Pond walkway clearing
   ];
 
   const meadowHabitatDensity = (x: number, z: number): { density: number; clump: number; clearing: number; barePocket: number } => {
@@ -2438,21 +3339,21 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     const pocketNoise =
       Math.sin(x * 0.58 + 1.9) * Math.cos(z * 0.62 - 0.8) * 0.62 +
       Math.sin((x - z) * 0.39 + 0.4) * 0.38;
-    const barePocket = THREE.MathUtils.smoothstep(pocketNoise, 0.54, 0.84);
+    const barePocket = THREE.MathUtils.smoothstep(pocketNoise, 0.50, 0.82);
 
-    // Preserve natural breathing room in key gameplay clearings so characters pop cleanly
+    // Preserve natural low-cut breathing room in key hero clearings so characters & landmarks shine cleanly
     let clearing = 0;
     for (let i = 0; i < WILD_CLEARING_CENTERS.length; i++) {
       const [cx, cz, cr] = WILD_CLEARING_CENTERS[i];
       const d = Math.hypot(x - cx, z - cz);
       if (d < cr) {
-        clearing = Math.max(clearing, 1.0 - THREE.MathUtils.smoothstep(d, cr * 0.45, cr));
+        clearing = Math.max(clearing, 1.0 - THREE.MathUtils.smoothstep(d, cr * 0.48, cr));
       }
     }
 
     const density = THREE.MathUtils.clamp(
-      (clump * (1.0 - clearing * 0.84) + 0.08 * (1.0 - clearing)) * (1.0 - barePocket * 0.86),
-      0.02,
+      (clump * (1.0 - clearing * 0.92) + 0.06 * (1.0 - clearing)) * (1.0 - barePocket * 0.86),
+      0.015,
       1.0,
     );
     return { density, clump, clearing, barePocket };
@@ -2482,23 +3383,23 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     const { density: baseHabitat, clump, clearing, barePocket } = meadowHabitatDensity(x, z);
     const pondClusterBoost = pd < 1.38 ? (1.0 - (pd - 1.04) / 0.34) * 0.55 : 0;
     const treeClusterBoost = treeShade * 0.48;
-    const pathSuppress = dPath < 1.15 ? 0.35 + 0.65 * (dPath / 1.15) : 1.0;
+    const pathSuppress = dPath < 1.55 ? 0.22 + 0.78 * (dPath / 1.55) : 1.0;
     const acceptProb = THREE.MathUtils.clamp(
       (baseHabitat + pondClusterBoost + treeClusterBoost) * pathSuppress,
-      0.03,
+      0.02,
       0.98,
     );
     if (rng() > acceptProb) continue;
 
-    // Multi-species habitat-driven width & height bands (wide clover clumps vs slender tall plumes):
+    // Multi-species habitat-driven width & height bands (low tender turf at path/clearing rims vs slender tall plumes):
     let baseScale: number;
     let widthVar = 0.78 + rng() * 0.52;
     let heightMult: number;
-    if (dPath < 1.35 || clearing > 0.45 || barePocket > 0.52) {
-      const edge = Math.min(dPath / 1.35, 1.0 - Math.max(clearing, barePocket * 0.8) * 0.85);
-      baseScale = THREE.MathUtils.lerp(0.40 + rng() * 0.22, 0.70 + rng() * 0.36, THREE.MathUtils.clamp(edge, 0, 1));
-      heightMult = THREE.MathUtils.lerp(0.48 + rng() * 0.18, 0.80 + rng() * 0.28, THREE.MathUtils.clamp(edge, 0, 1));
-      widthVar = 1.05 + rng() * 0.35; // Broader low clover tufts at clearing/pocket rims
+    if (dPath < 1.65 || clearing > 0.35 || barePocket > 0.48) {
+      const edge = Math.min(dPath / 1.65, 1.0 - Math.max(clearing, barePocket * 0.8) * 0.88);
+      baseScale = THREE.MathUtils.lerp(0.36 + rng() * 0.20, 0.68 + rng() * 0.34, THREE.MathUtils.clamp(edge, 0, 1));
+      heightMult = THREE.MathUtils.lerp(0.42 + rng() * 0.16, 0.76 + rng() * 0.26, THREE.MathUtils.clamp(edge, 0, 1));
+      widthVar = 1.10 + rng() * 0.35; // Broader low tender turf at clearing/pocket rims
     } else if (pd < 1.38) {
       baseScale = 0.86 + rng() * 0.46;
       heightMult = 1.12 + rng() * 0.48; // Upright sedge blades near pond
@@ -2569,6 +3470,73 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   grassMesh.instanceMatrix.needsUpdate = true;
   if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
   envPropsGroup.add(grassMesh);
+
+  // 3a2. Distinct Broad-Leaf Clover & Wild-Herb Ground Mat framing clearings, trails, tree roots & mossy pockets!
+  const cloverCount = 920;
+  const cloverGeo = buildCloverMatGeometry();
+  const cloverMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.92,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
+    envMapIntensity: 0.0,
+  });
+  applyFoliageWakeShader(cloverMat, "clover-mat-v1", 0.16, { windScale: 0.32 });
+  const cloverMesh = new THREE.InstancedMesh(cloverGeo, cloverMat, cloverCount);
+  cloverMesh.receiveShadow = true;
+  let cloverPlaced = 0;
+  for (let i = 0; i < 3600 && cloverPlaced < cloverCount; i++) {
+    let x: number;
+    let z: number;
+    if (i < 520) {
+      // Concentrate softly around clearing borders (Campfire, Shrine, Archway, battle glades)
+      const cl = WILD_CLEARING_CENTERS[i % WILD_CLEARING_CENTERS.length];
+      const a = rng() * Math.PI * 2;
+      const d = cl[2] * (0.64 + rng() * 0.56);
+      x = cl[0] + Math.cos(a) * d;
+      z = cl[1] + Math.sin(a) * d;
+    } else if (i < 980) {
+      // Cluster around tree root collars
+      const tr = TREE_SPECS[i % TREE_SPECS.length];
+      const a = rng() * Math.PI * 2;
+      const d = 0.95 + rng() * 2.5;
+      x = tr[0] + Math.cos(a) * d;
+      z = tr[1] + Math.sin(a) * d;
+    } else {
+      const rad = 2.0 + Math.sqrt(rng()) * 19.6;
+      const ang = rng() * Math.PI * 2;
+      x = Math.cos(ang) * rad;
+      z = Math.sin(ang) * rad;
+    }
+    if (pondNormalizedDist(x, z).organic < 1.05) continue;
+    const dPath = distanceToDirtPath(x, z);
+    // Allow clover mats right up to trail verges (outside bare center) & inside quiet mossy pockets!
+    if (terrainPaint.isOnDirtPath(x, z) && dPath <= 0.0) {
+      // Keep dirt center clean, only allow sparse edge tufts near outer clearing margins
+      const nearCamp = Math.hypot(x - CAMPFIRE_POS.x, z - CAMPFIRE_POS.z) < 2.35;
+      const nearShrine = Math.hypot(x - SHRINE_POS.x, z - SHRINE_POS.z) < 2.65;
+      if (nearCamp || nearShrine || rng() > 0.16) continue;
+    }
+    const { clearing, barePocket } = meadowHabitatDensity(x, z);
+    const keepBias = dPath < 1.8 || clearing > 0.18 || barePocket > 0.32 ? 0.85 : 0.34;
+    if (rng() > keepBias) continue;
+
+    const y = terrainHeight(x, z);
+    dummy.position.set(x, y - 0.015, z);
+    dummy.rotation.set((rng() - 0.5) * 0.14, rng() * Math.PI * 2, (rng() - 0.5) * 0.14);
+    const sc = 0.78 + rng() * 0.68;
+    dummy.scale.set(sc * (0.92 + rng() * 0.28), sc * (0.76 + rng() * 0.34), sc * (0.92 + rng() * 0.28));
+    dummy.updateMatrix();
+    cloverMesh.setMatrixAt(cloverPlaced, dummy.matrix);
+    const tintJ = 0.86 + rng() * 0.26;
+    cTmp.setRGB(tintJ * 0.96, tintJ * 1.04, tintJ * 0.84);
+    cloverMesh.setColorAt(cloverPlaced, cTmp);
+    cloverPlaced++;
+  }
+  cloverMesh.count = cloverPlaced;
+  cloverMesh.instanceMatrix.needsUpdate = true;
+  if (cloverMesh.instanceColor) cloverMesh.instanceColor.needsUpdate = true;
+  envPropsGroup.add(cloverMesh);
 
   // 3b. Swaying Shoreline Reeds & Cattails (InstancedMesh animated softly in the breeze!)
   const reedGeo = buildReedClusterGeometry();
@@ -2749,8 +3717,8 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   if (plumeMesh.instanceColor) plumeMesh.instanceColor.needsUpdate = true;
   envPropsGroup.add(plumeMesh);
 
-  // 3f. Broad Leafy Dark-Emerald Understory Fern/Shrub Bushes clustered around trees, cliffs, pond & grove edges!
-  const shrubMaxCount = 240;
+  // 3f. Broad Leafy Dark-Emerald Understory Fern/Shrub Bushes clustered around trees, cliffs, pond & woodland-edge hedgerows!
+  const shrubMaxCount = 460;
   const shrubGeo = buildUnderstoryShrubGeometry();
   const shrubMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -2959,7 +3927,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     };
   };
 
-  // Layer 1 (r = 23.5..68m): Seamlessly stitched rolling sunlit/dusk wooded foothills (ZERO gap from any azimuth!)
+  // Layer 1 (r = 23.5..68m): Hand-painted textured rolling sunlit/dusk wooded foothills (ZERO uniform flat slopes!)
   const foothillOpts: MountainBandOpts = {
     innerR: 23.5,
     peakR: 45.0,
@@ -2973,20 +3941,25 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     vistaDip: 0.34,
     cragAmp: 0.78,
     stitchToTerrain: true,
-    lowColor: new THREE.Color("#3b522c"),
-    midColor: new THREE.Color("#425c3c"),
-    peakColor: new THREE.Color("#5f7b4f"),
+    uvTileU: 16,
+    uvTileV: 2.5,
+    lowColor: new THREE.Color("#547240"),
+    midColor: new THREE.Color("#5e7c50"),
+    peakColor: new THREE.Color("#7e9a66"),
   };
   const foothillGeo = buildMountainRingGeometry(foothillOpts);
   const foothillMat = new THREE.MeshStandardMaterial({
+    map: hillsideTex.map,
+    bumpMap: hillsideTex.bumpMap,
+    bumpScale: 0.30,
     vertexColors: true,
-    roughness: 0.97,
+    roughness: 0.96,
     metalness: 0.0,
     envMapIntensity: 0.14,
   });
-  applyHorizonBandShader(foothillMat, "horizon-band-1-v2", 0.12, 0.18, 3.8, 8.2, 1.0);
+  applyHorizonBandShader(foothillMat, "horizon-band-1-v3", 0.075, 0.18, 3.8, 8.2, 1.0);
   const foothillMesh = new THREE.Mesh(foothillGeo, foothillMat);
-  foothillMesh.receiveShadow = false;
+  foothillMesh.receiveShadow = true;
   envPropsGroup.add(foothillMesh);
 
   // Exact true rendered ground height across BOTH meadow & seamless Layer-1 foothills
@@ -3003,7 +3976,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     return fY;
   };
 
-  // Layer 2 (r = 54..102m): Overlapping mid-distant sculpted forested mountain ridges with misty aerial separation
+  // Layer 2 (r = 54..102m): Hand-painted mid-distant sculpted forested mountain ridges with misty aerial separation
   const midRidgeOpts: MountainBandOpts = {
     innerR: 54.0,
     peakR: 76.0,
@@ -3016,18 +3989,23 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     northernMassif: false,
     vistaDip: 0.28,
     cragAmp: 1.38,
-    lowColor: new THREE.Color("#2f4850"),
-    midColor: new THREE.Color("#45616d"),
-    peakColor: new THREE.Color("#6e8991"),
+    uvTileU: 20,
+    uvTileV: 3.5,
+    lowColor: new THREE.Color("#46646a"),
+    midColor: new THREE.Color("#5e7c86"),
+    peakColor: new THREE.Color("#88a2aa"),
   };
   const midRidgeGeo = buildMountainRingGeometry(midRidgeOpts);
   const midRidgeMat = new THREE.MeshStandardMaterial({
+    map: hillsideTex.map,
+    bumpMap: hillsideTex.bumpMap,
+    bumpScale: 0.22,
     vertexColors: true,
-    roughness: 0.97,
+    roughness: 0.96,
     metalness: 0.0,
     envMapIntensity: 0.12,
   });
-  applyHorizonBandShader(midRidgeMat, "horizon-band-2-v2", 0.34, 0.28, 8.0, 15.2, 0.85);
+  applyHorizonBandShader(midRidgeMat, "horizon-band-2-v3", 0.30, 0.28, 8.0, 15.2, 0.85);
   const midRidgeMesh = new THREE.Mesh(midRidgeGeo, midRidgeMat);
   midRidgeMesh.receiveShadow = false;
   envPropsGroup.add(midRidgeMesh);
@@ -3060,8 +4038,8 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   const farMountainMesh = new THREE.Mesh(farMountainGeo, farMountainMat);
   envPropsGroup.add(farMountainMesh);
 
-  // Far Foothill Continuous Woodland Canopy Masses (r = 44..94m, NO exposed trunks/sticks, hugging slopes into haze!)
-  const canopyMassCount = 152;
+  // Continuous Woodland Canopy Masses + Stepped Woodland-to-Meadow Edge Skirts (r = 28..94m, hugging slopes cleanly!)
+  const canopyMassCount = 216;
   const canopyMassGeo = buildWoodlandCanopyMassGeometry();
   const canopyMassMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -3069,15 +4047,45 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     metalness: 0.0,
     envMapIntensity: 0.12,
   });
-  applyHorizonBandShader(canopyMassMat, "woodland-canopy-mass-v1", 0.24, 0.22, 4.2, 14.5, 0.75);
+  applyHorizonBandShader(canopyMassMat, "woodland-canopy-mass-v2", 0.18, 0.22, 4.2, 14.5, 0.78);
   const canopyMassMesh = new THREE.InstancedMesh(canopyMassGeo, canopyMassMat, canopyMassCount);
-  const canopyDark = new THREE.Color(0x526e5a);
-  const canopyMid = new THREE.Color(0x7c9774);
-  const canopyWarm = new THREE.Color(0xa6b888);
+  const canopyDark = new THREE.Color(0x4c6854);
+  const canopyMid = new THREE.Color(0x78946e);
+  const canopyWarm = new THREE.Color(0xa2b682);
   let canopyPlaced = 0;
 
+  // Band 0: Stepped rolling woodland edge canopy skirts behind Shrine (south/SW) & Pebble Pond (west) (r = 29..42m)
+  for (let i = 0; i < 64; i++) {
+    const baseAng = (i / 64) * Math.PI * 2;
+    const ang = baseAng + (rng() - 0.5) * 0.08;
+    const dNorth = Math.abs(Math.atan2(Math.sin(ang + Math.PI * 0.5), Math.cos(ang + Math.PI * 0.5)));
+    if (dNorth < 0.34) continue; // Keep northern alpine vista wide open
+    // Concentrate tighter & richer behind Shrine (south/SW: ang ~ 0.8..2.6) & Pebble Pond (west: ang ~ 2.4..3.8)
+    const isSouthOrWest = (ang > 0.65 && ang < 3.65) || ang < -2.45;
+    if (!isSouthOrWest && i % 2 === 1) continue;
+    const rad = (isSouthOrWest ? 29.5 : 34.0) + rng() * 11.5;
+    const tx = Math.cos(ang) * rad;
+    const tz = Math.sin(ang) * rad;
+    const surfaceY = evalVisibleSurfaceY(tx, tz);
+
+    dummy.position.set(tx, surfaceY - 0.82, tz);
+    dummy.rotation.set((rng() - 0.5) * 0.08, ang + Math.PI * 0.5 + (rng() - 0.5) * 0.6, (rng() - 0.5) * 0.08);
+    const sx = 1.05 + rng() * 0.68;
+    const sy = 0.74 + rng() * 0.42;
+    const sz = 0.92 + rng() * 0.56;
+    dummy.scale.set(sx, sy, sz);
+    dummy.updateMatrix();
+    canopyMassMesh.setMatrixAt(canopyPlaced, dummy.matrix);
+    cTmp.copy(canopyDark).lerp(rng() < 0.52 ? canopyMid : canopyWarm, 0.38 + rng() * 0.62);
+    canopyMassMesh.setColorAt(canopyPlaced, cTmp);
+    canopyPlaced++;
+
+    // Elongated directional hillside shade pool under each stepped woodland-edge canopy cluster
+    addDirectionalTreeShadow(tx, tz, sx * 2.2, sx * 3.0, sz * 1.9, 0.52, 0.44, true);
+  }
+
   // Band A: Outer Layer-1 rolling wooded treeline ridges (r = 44..62m)
-  for (let i = 0; i < 92; i++) {
+  for (let i = 0; i < 92 && canopyPlaced < canopyMassCount; i++) {
     const baseAng = (i / 92) * Math.PI * 2;
     const ang = baseAng + Math.sin(baseAng * 6.0 + 0.8) * 0.07 + (rng() - 0.5) * 0.05;
     const dNorth = Math.abs(Math.atan2(Math.sin(ang + Math.PI * 0.5), Math.cos(ang + Math.PI * 0.5)));
@@ -3100,7 +4108,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     canopyPlaced++;
   }
   // Band B: Layer-2 distant forested slope bands (r = 64..92m)
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 60 && canopyPlaced < canopyMassCount; i++) {
     const baseAng = (i / 60) * Math.PI * 2 + 0.05;
     const ang = baseAng + (rng() - 0.5) * 0.08;
     const dNorth = Math.abs(Math.atan2(Math.sin(ang + Math.PI * 0.5), Math.cos(ang + Math.PI * 0.5)));
@@ -3132,54 +4140,65 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   const pulsingLights: { light: THREE.PointLight; base: number; phase: number; amp: number; flicker?: boolean }[] = [];
   const colliders: { x: number; z: number; r: number }[] = [];
 
-  // Warm weathered 3D mossy flagstones sunk naturally into the main winding trail & glade thresholds
+  // Irregular Chiseled Polygonal Mossy Slate Flagstones along trails, pond path & glade thresholds + crisp ground AO!
   const stepStoneMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.84,
     metalness: 0.02,
   });
-  for (let i = 0; i < 16; i++) {
-    const t = 0.07 + (i / 15) * 0.86;
-    const wz = 13.0 - t * 27.5;
-    const wx = Math.sin(t * Math.PI * 1.4) * 2.4 + t * 2.2 + (i % 2 === 0 ? 0.34 : -0.34);
-    if (Math.hypot(wx - CAMPFIRE_POS.x, wz - CAMPFIRE_POS.z) < 2.2) continue;
+  const placeChiseledFlagstone = (
+    wx: number,
+    wz: number,
+    rx: number,
+    rz: number,
+    seed: number,
+    mossy: boolean,
+  ) => {
+    const ry = 0.072 + (seed % 3) * 0.012;
     const st = new THREE.Mesh(
-      buildRiverBoulderGeometry(
-        400 + i * 2.7,
-        0.38 + (i % 3) * 0.06,
-        0.085,
-        0.29 + ((i + 1) % 2) * 0.06,
-        i % 2 === 0,
-        false,
-        "flagstone",
-      ),
+      buildChiseledFlagstoneGeometry(seed, rx, ry, rz, mossy),
       stepStoneMat,
     );
-    st.position.set(wx, terrainHeight(wx, wz) - 0.022, wz);
-    st.rotation.y = rng() * Math.PI * 2;
+    const rotY = rng() * Math.PI * 2;
+    st.position.set(wx, terrainHeight(wx, wz) - 0.018, wz);
+    st.rotation.set((rng() - 0.5) * 0.05, rotY, (rng() - 0.5) * 0.05);
     st.receiveShadow = true;
+    st.castShadow = true;
     envPropsGroup.add(st);
+    // Crisp dark ground AO socket rim under every chiseled flagstone!
+    addContactShadow(wx, wz, rx * 1.18, rz * 1.18, 0.54, rotY);
+  };
+
+  for (let i = 0; i < 18; i++) {
+    const t = 0.06 + (i / 17) * 0.88;
+    const wz = 13.0 - t * 27.5;
+    const wx = Math.sin(t * Math.PI * 1.4) * 2.4 + t * 2.2 + (i % 2 === 0 ? 0.36 : -0.34) + (rng() - 0.5) * 0.18;
+    if (Math.hypot(wx - CAMPFIRE_POS.x, wz - CAMPFIRE_POS.z) < 2.3) continue;
+    const rx = 0.32 + (i % 4) * 0.075;
+    const rz = 0.25 + ((i + 2) % 3) * 0.07;
+    placeChiseledFlagstone(wx, wz, rx, rz, 400 + i * 3.7, i % 3 !== 2);
   }
-  // Sculpted 3D flagstones framing Campfire Glade & Shrine plaza (replacing removed 2D painted polka dots!)
+  // Chiseled mossy flagstones leading down the pond spur walkway
+  for (let i = 0; i < 7; i++) {
+    const t = 0.14 + (i / 6) * 0.76;
+    const wx = 0.6 - t * 7.4;
+    const wz = 5.5 - t * 5.8 + Math.sin(t * Math.PI) * 1.4 + (i % 2 === 0 ? 0.24 : -0.22);
+    if (Math.hypot(wx - CAMPFIRE_POS.x, wz - CAMPFIRE_POS.z) < 2.2) continue;
+    placeChiseledFlagstone(wx, wz, 0.30 + (i % 3) * 0.065, 0.24 + ((i + 1) % 3) * 0.055, 510 + i * 4.3, true);
+  }
+  // Chiseled polygonal flagstones framing Campfire Glade & Shrine plaza (varied sizes & hand-hewn shapes!)
   const gladeFlagstones: [number, number, number, number][] = [
-    [CAMPFIRE_POS.x - 1.9, CAMPFIRE_POS.z - 1.5, 0.36, 0.28],
-    [CAMPFIRE_POS.x + 2.0, CAMPFIRE_POS.z - 1.2, 0.34, 0.26],
-    [CAMPFIRE_POS.x + 1.8, CAMPFIRE_POS.z + 1.6, 0.38, 0.29],
-    [CAMPFIRE_POS.x - 1.8, CAMPFIRE_POS.z + 1.7, 0.32, 0.25],
-    [SHRINE_POS.x - 2.1, SHRINE_POS.z - 1.4, 0.42, 0.32],
-    [SHRINE_POS.x + 2.1, SHRINE_POS.z - 1.3, 0.40, 0.30],
-    [SHRINE_POS.x - 0.6, SHRINE_POS.z - 2.2, 0.44, 0.32],
-    [SHRINE_POS.x + 0.8, SHRINE_POS.z - 2.1, 0.38, 0.29],
+    [CAMPFIRE_POS.x - 2.0, CAMPFIRE_POS.z - 1.5, 0.42, 0.31],
+    [CAMPFIRE_POS.x + 2.1, CAMPFIRE_POS.z - 1.2, 0.36, 0.29],
+    [CAMPFIRE_POS.x + 1.85, CAMPFIRE_POS.z + 1.65, 0.44, 0.32],
+    [CAMPFIRE_POS.x - 1.85, CAMPFIRE_POS.z + 1.75, 0.34, 0.27],
+    [SHRINE_POS.x - 2.2, SHRINE_POS.z - 1.4, 0.48, 0.36],
+    [SHRINE_POS.x + 2.15, SHRINE_POS.z - 1.35, 0.44, 0.33],
+    [SHRINE_POS.x - 0.68, SHRINE_POS.z - 2.25, 0.50, 0.35],
+    [SHRINE_POS.x + 0.85, SHRINE_POS.z - 2.15, 0.41, 0.31],
   ];
   gladeFlagstones.forEach(([fx, fz, rx, rz], idx) => {
-    const st = new THREE.Mesh(
-      buildRiverBoulderGeometry(460 + idx * 3.9, rx, 0.075, rz, idx % 2 === 0, false, "flagstone"),
-      stepStoneMat,
-    );
-    st.position.set(fx, terrainHeight(fx, fz) - 0.02, fz);
-    st.rotation.y = rng() * Math.PI * 2;
-    st.receiveShadow = true;
-    envPropsGroup.add(st);
+    placeChiseledFlagstone(fx, fz, rx, rz, 460 + idx * 5.3, idx % 2 === 0);
   });
 
   // 2 Warm Glowing Wooden Trail Lanterns (Campfire Glade junction + Archway entrance)
@@ -3273,6 +4292,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
           std.envMapIntensity = 0.22;
         } else if (
           std === grassMat ||
+          std === cloverMat ||
           std === fernMat ||
           std === flowerMat ||
           std === reedMat ||
@@ -3364,26 +4384,12 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   }
 
   /**
-   * Build 3 distinct tree archetype templates from tree.glb by subtly tinting canopy & bark
-   * materials so valley oaks, sunlit amber-olive canopies, and mossy grove trees read clearly apart.
+   * Prepare hero foreground Valley Oak template from tree.glb with gentle mossy-oak tonal balance.
    */
-  function buildTreeArchetypeTemplate(
-    baseTpl: THREE.Group,
-    archetype: TreeArchetype,
-  ): THREE.Group {
+  function prepareHeroOakTemplate(baseTpl: THREE.Group): THREE.Group {
     const clone = baseTpl.clone(true);
-    const canopyTint =
-      archetype === "oak"
-        ? new THREE.Color(0xd2f0d2) // Rich emerald-forest oak
-        : archetype === "sunlit"
-          ? new THREE.Color(0xf7e49e) // Warm golden-olive sunlit canopy
-          : new THREE.Color(0xbce0c8); // Cool sage-moss grove tree
-    const barkTint =
-      archetype === "grove"
-        ? new THREE.Color(0xc8d8be) // Mossy bark undertone
-        : archetype === "sunlit"
-          ? new THREE.Color(0xf4e4d0)
-          : new THREE.Color(0xe5ddd4);
+    const oakCanopyTint = new THREE.Color(0xd2f0d2);
+    const oakBarkTint = new THREE.Color(0xe5ddd4);
 
     clone.updateMatrixWorld(true);
     clone.traverse((obj) => {
@@ -3399,7 +4405,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
         const isGreenish = c ? c.g > c.r * 0.94 && c.g > c.b * 1.02 : false;
         const isCanopy = isFoliageByName || isGreenish || midY > 2.0;
         if (clonedMat.color) {
-          clonedMat.color.multiply(isCanopy ? canopyTint : barkTint);
+          clonedMat.color.multiply(isCanopy ? oakCanopyTint : oakBarkTint);
         }
         return clonedMat;
       });
@@ -3514,21 +4520,39 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
         loadNormalizedGlb("/assets/world/tree.glb", 5.2, 1.0),
         loadNormalizedGlb("/assets/world/chest.glb", 0.92, 1.5),
         loadNormalizedGlb("/assets/world/crystals.glb", 1.55, 1.15),
-        loadNormalizedGlb("/assets/world/campfire.glb", 0.78, 2.2),
+        loadNormalizedGlb("/assets/world/campfire.glb", 0.78, 1.65),
         loadNormalizedGlb("/assets/world/shrine.glb", 2.35, 1.8),
       ]);
 
-    // Campfire Glade Hub + grounded stone-ring AO + warm flickering bounce light
+    // Campfire Glade Hub: gently soften white-hot flame core emissive & point light peak (~15%)
+    // so flame petals keep warm orange-gold detail while bathing logs, rocks & Emberfox in rich firelight!
+    if (campfireTpl) {
+      campfireTpl.traverse((obj) => {
+        if (!(obj as THREE.Mesh).isMesh) return;
+        const mesh = obj as THREE.Mesh;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const m of mats) {
+          const std = m as THREE.MeshStandardMaterial;
+          if (!std) continue;
+          if (std.emissiveIntensity && std.emissiveIntensity > 1.2) {
+            std.emissiveIntensity = Math.min(std.emissiveIntensity * 0.84, 1.72);
+            if (std.emissive) {
+              std.emissive.multiply(new THREE.Color(1.0, 0.88, 0.72));
+            }
+          }
+        }
+      });
+    }
     placeProp(campfireTpl, CAMPFIRE_POS.x, CAMPFIRE_POS.z, 0.2, 1.15, -0.02, 1.05);
     addContactShadow(CAMPFIRE_POS.x, CAMPFIRE_POS.z, 1.58, 1.54, 0.78);
-    const campLight = new THREE.PointLight(0xff9b42, 4.6, 13.5, 1.48);
+    const campLight = new THREE.PointLight(0xff943a, 3.9, 13.2, 1.5);
     campLight.position.set(
       CAMPFIRE_POS.x,
       terrainHeight(CAMPFIRE_POS.x, CAMPFIRE_POS.z) + 1.1,
       CAMPFIRE_POS.z,
     );
     envPropsGroup.add(campLight);
-    pulsingLights.push({ light: campLight, base: 4.6, phase: 0, amp: 0.85, flicker: true });
+    pulsingLights.push({ light: campLight, base: 3.9, phase: 0, amp: 0.68, flicker: true });
 
     // Starter Shrine / Bestiary Pedestal + grounded base AO + cool teal rune glow
     placeProp(shrineTpl, SHRINE_POS.x, SHRINE_POS.z, Math.PI, 1.08, -0.05, 1.65);
@@ -3588,41 +4612,60 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
       { x: ARCH_POS.x + 0.25, y: terrainHeight(ARCH_POS.x, ARCH_POS.z) + 4.15, z: ARCH_POS.z + 0.48, rotY: 0.16, sc: 0.72 },
     ];
 
-    // [x, z, rotY, sx, sy, sz, mirrorX, tiltX, tiltZ, colliderR, variantIdx, pureCrag]
-    const cliffSpecs: [number, number, number, number, number, number, boolean, number, number, number, number, boolean][] = [
-      [-17.5, -10.0, 0.42, 1.28, 1.18, 1.22, false, 0.04, -0.05, 2.6, 0, false],
-      [-7.5, -16.8, -0.28, 1.48, 1.36, 1.34, true, -0.04, 0.05, 2.8, 1, true],
-      [9.5, -16.4, -0.78, 1.34, 1.28, 1.28, false, 0.05, 0.04, 2.8, 2, false],
-      [16.8, -8.5, -1.22, 1.42, 1.26, 1.32, true, -0.05, -0.04, 2.6, 0, false],
-      [17.8, 3.2, -1.78, 1.24, 1.22, 1.32, false, 0.04, -0.05, 2.3, 1, true],
-      [13.4, 14.5, 2.38, 1.36, 1.18, 1.24, true, -0.03, 0.05, 2.2, 2, false],
-      [-14.2, 13.8, 1.08, 1.26, 1.20, 1.30, false, 0.05, -0.04, 2.3, 0, false],
-      [-18.2, 2.4, 1.58, 1.38, 1.24, 1.22, true, -0.04, 0.05, 2.2, 2, true],
-      [11.8, -11.5, 0.72, 0.92, 0.96, 0.94, false, 0.06, -0.05, 1.5, 1, false],
-      [-15.8, -3.5, 1.14, 0.96, 0.88, 0.90, true, -0.05, 0.06, 1.35, 0, false],
+    // Irregular 3-Profile Cliff Formations:
+    // - 7 of 10 formations are pure sculpted multi-profile stratified crags ("ledge" | "pinnacle" | "buttress")
+    // - Only 3 varied cliff-rock.glb accents kept asymmetrically tucked inside multi-rock clusters (ZERO repeated flat-topped cylinders!)
+    // [x, z, rotY, sx, sy, sz, mirrorX, tiltX, tiltZ, colliderR, variantIdx, useGlbAccent, primaryProfile]
+    const cliffSpecs: [number, number, number, number, number, number, boolean, number, number, number, number, boolean, CragProfile][] = [
+      [-17.5, -10.0, 0.42, 1.16, 1.12, 1.14, false, 0.06, -0.06, 2.6, 0, true, "ledge"],
+      [-7.5, -16.8, -0.28, 1.48, 1.36, 1.34, true, -0.04, 0.05, 2.8, 1, false, "pinnacle"],
+      [9.5, -16.4, -0.78, 1.22, 1.18, 1.16, false, 0.06, 0.05, 2.8, 2, true, "pinnacle"],
+      [16.8, -8.5, -1.22, 1.42, 1.26, 1.32, true, -0.05, -0.04, 2.6, 0, false, "ledge"],
+      [17.8, 3.2, -1.78, 1.24, 1.22, 1.32, false, 0.04, -0.05, 2.3, 1, false, "buttress"],
+      [13.4, 14.5, 2.38, 1.36, 1.18, 1.24, true, -0.03, 0.05, 2.2, 2, false, "ledge"],
+      [-14.2, 13.8, 1.08, 1.14, 1.10, 1.16, false, 0.06, -0.05, 2.3, 0, true, "buttress"],
+      [-18.2, 2.4, 1.58, 1.38, 1.24, 1.22, true, -0.04, 0.05, 2.2, 2, false, "pinnacle"],
+      [11.8, -11.5, 0.72, 0.92, 0.96, 0.94, false, 0.06, -0.05, 1.5, 1, false, "pinnacle"],
+      [-15.8, -3.5, 1.14, 0.96, 0.88, 0.90, true, -0.05, 0.06, 1.35, 0, false, "buttress"],
     ];
 
-    cliffSpecs.forEach(([cx, cz, ry, sx, sy, sz, mirrorX, tiltX, tiltZ, cr, vIdx, pureCrag], idx) => {
+    const secondaryProfiles: CragProfile[] = ["ledge", "pinnacle", "buttress"];
+
+    cliffSpecs.forEach(([cx, cz, ry, sx, sy, sz, mirrorX, tiltX, tiltZ, cr, vIdx, useGlbAccent, primaryProfile], idx) => {
       const baseGroundY = terrainHeight(cx, cz);
 
-      if (pureCrag) {
-        // Pure multi-tier sculpted stratified granite & mossy slate monolith (zero boxy cylinder silhouette!)
-        const mainH = 2.15 + (idx % 3) * 0.42;
+      if (!useGlbAccent) {
+        // Pure sculpted 3-profile stratified granite & mossy slate monolith (zero boxy cylinder silhouette!)
+        const mainH =
+          primaryProfile === "pinnacle"
+            ? 2.65 + (idx % 3) * 0.42
+            : primaryProfile === "ledge"
+              ? 2.25 + (idx % 2) * 0.38
+              : 1.90 + (idx % 3) * 0.28;
         const mainCrag = new THREE.Mesh(
-          buildStratifiedCragGeometry(110 + idx * 13.7, cr * 0.95, mainH, cr * 0.82),
+          buildStratifiedCragGeometry(110 + idx * 13.7, cr * 0.98, mainH, cr * 0.84, primaryProfile),
           cliffCragMat,
         );
-        mainCrag.position.set(cx, baseGroundY - 0.55, cz);
+        mainCrag.position.set(cx, baseGroundY - 0.52, cz);
         mainCrag.rotation.set(tiltX, ry, tiltZ);
         mainCrag.castShadow = true;
         mainCrag.receiveShadow = true;
         envPropsGroup.add(mainCrag);
         colliders.push({ x: cx, z: cz, r: cr });
       } else {
-        // Unstretched natural-aspect cliff-rock.glb core deeply nested inside stratified crag ledges!
+        // Only 3 varied cliff-rock.glb accents tucked asymmetrically into sculpted multi-profile crag ensembles!
         const tpl = cliffVariants[vIdx] ?? cliffTpl;
         const scaleVec: [number, number, number] = [mirrorX ? -sx : sx, sy, sz];
-        const cliff = placeProp(tpl, cx, cz, ry, scaleVec, -0.48, cr);
+        const tuckAng = ry + 1.1;
+        const cliff = placeProp(
+          tpl,
+          cx + Math.cos(tuckAng) * 0.55,
+          cz + Math.sin(tuckAng) * 0.55,
+          ry,
+          scaleVec,
+          -0.62,
+          cr,
+        );
         if (cliff) {
           cliff.rotation.x = tiltX;
           cliff.rotation.z = tiltZ;
@@ -3630,19 +4673,26 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
       }
       addContactShadow(cx, cz, cr * 1.48, cr * 1.34, 0.82, ry);
 
-      // Wrap 2-3 overlapping terraced stratified crag slabs/spires around every cliff zone to break silhouettes!
+      // Wrap 2-3 varied-profile stratified crag slabs/pinnacles/buttresses around every cliff zone!
       const cragCount = idx < 8 ? 3 : 2;
       for (let s = 0; s < cragCount; s++) {
-        const sAng = ry + s * 2.05 + idx * 0.91;
-        const sDist = cr * (s === 0 ? 0.54 : 0.78);
+        const sAng = ry + s * 2.08 + idx * 0.91;
+        const sDist = cr * (s === 0 ? 0.52 : 0.80);
         const sxPos = cx + Math.cos(sAng) * sDist;
         const szPos = cz + Math.sin(sAng) * sDist;
-        const crx = cr * (s === 0 ? 0.68 : 0.54 + (s % 2) * 0.14);
-        const cry = (s === 0 ? 1.85 + (idx % 3) * 0.35 : 1.15 + ((idx + s) % 3) * 0.32) * (cr / 2.4);
+        const subProfile = secondaryProfiles[(idx + s + 1) % secondaryProfiles.length];
+        const crx = cr * (s === 0 ? 0.72 : 0.54 + (s % 2) * 0.14);
+        const cry =
+          (subProfile === "pinnacle"
+            ? 2.15 + ((idx + s) % 3) * 0.38
+            : subProfile === "ledge"
+              ? 1.72 + (idx % 3) * 0.30
+              : 1.25 + ((idx + s) % 3) * 0.28) *
+          (cr / 2.4);
         const crz = cr * (0.52 + ((idx + s) % 3) * 0.12);
 
         const slab = new THREE.Mesh(
-          buildStratifiedCragGeometry(240 + idx * 19 + s * 8.3, crx, cry, crz),
+          buildStratifiedCragGeometry(240 + idx * 19 + s * 8.3, crx, cry, crz, subProfile),
           cliffCragMat,
         );
         const sGroundY = terrainHeight(sxPos, szPos);
@@ -3709,6 +4759,63 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
       }
     });
 
+    // Overlapping Woodland-Edge Skirts (r = 18.5..34m, especially behind Shrine in south/SW & Pebble Pond in west!):
+    // Clustered mossy rock outcrops + dense rolling dark-emerald berry/fern hedgerows seamlessly linking meadow to forested slopes!
+    const edgeOutcropSpecs: [number, number, number, CragProfile][] = [
+      // South / Southwest behind Starter Shrine (eliminates bare slope gap in Campfire Glade view!)
+      [-6.5, 20.8, 1.55, "buttress"],
+      [0.4, 22.6, 1.85, "ledge"],
+      [6.8, 21.4, 1.65, "buttress"],
+      [-11.8, 22.2, 1.70, "pinnacle"],
+      [11.4, 22.8, 1.60, "buttress"],
+      [-3.2, 26.5, 2.05, "ledge"],
+      [5.2, 27.2, 1.95, "buttress"],
+      // West behind Pebble Pond (frames pond bank seamlessly into hillside forest!)
+      [-21.2, -0.5, 1.75, "buttress"],
+      [-22.8, 5.2, 1.85, "ledge"],
+      [-20.5, -6.2, 1.65, "pinnacle"],
+      [-24.2, -11.4, 2.05, "buttress"],
+      // East & Southeast rim transitions
+      [21.6, -2.8, 1.70, "buttress"],
+      [20.4, 8.6, 1.80, "ledge"],
+      [18.8, -14.2, 1.75, "pinnacle"],
+    ];
+    edgeOutcropSpecs.forEach(([ox, oz, orad, prof], idx) => {
+      const oy = evalVisibleSurfaceY(ox, oz);
+      const rock = new THREE.Mesh(
+        buildStratifiedCragGeometry(710 + idx * 11.3, orad * 1.15, orad * 0.88, orad * 0.92, prof),
+        cliffCragMat,
+      );
+      rock.position.set(ox, oy - 0.48, oz);
+      rock.rotation.set((rng() - 0.5) * 0.14, rng() * Math.PI * 2, (rng() - 0.5) * 0.14);
+      rock.castShadow = false;
+      rock.receiveShadow = true;
+      envPropsGroup.add(rock);
+      addDirectionalTreeShadow(ox, oz, orad * 1.35, orad * 1.85, orad * 1.15, 0.62, 0.46, true);
+
+      // Dense mossy hedgerow shrub cluster hugging each woodland-edge rock outcrop
+      for (let k = 0; k < 4; k++) {
+        const a = (k / 4) * Math.PI * 2 + rng() * 0.8;
+        const d = orad * (0.75 + rng() * 0.85);
+        pushShrub(ox + Math.cos(a) * d, oz + Math.sin(a) * d, 1.10 + rng() * 0.72, true, k === 0);
+      }
+    });
+
+    // Dense rolling dark-emerald berry/fern hedgerow belts along r = 18.5..33m (heaviest behind Shrine & Pond!)
+    const hedgeRng = makeRng(55219);
+    for (let i = 0; i < 115; i++) {
+      const isSouthWestFocus = i < 72;
+      const ang = isSouthWestFocus
+        ? 0.55 + hedgeRng() * 3.15 // South, Southwest (behind Shrine), and West (behind Pebble Pond)
+        : (i / 115) * Math.PI * 2 + (hedgeRng() - 0.5) * 0.25;
+      const dNorth = Math.abs(Math.atan2(Math.sin(ang + Math.PI * 0.5), Math.cos(ang + Math.PI * 0.5)));
+      if (dNorth < 0.24) continue; // Keep northern archway vista clean
+      const rad = 18.8 + hedgeRng() * 14.2;
+      const hx = Math.cos(ang) * rad;
+      const hz = Math.sin(ang) * rad;
+      pushShrub(hx, hz, 1.05 + hedgeRng() * 0.85, rad > 22.0, i % 4 === 0);
+    }
+
     // Instanced Hanging Vine Garlands draping softly down cliff faces & ruined archway!
     if (vineAnchors.length > 0) {
       const vineGeo = buildHangingVineGeometry();
@@ -3736,193 +4843,233 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
       envPropsGroup.add(vineMesh);
     }
 
-    // 3 Distinct Storybook Tree Archetypes around glades & perimeter + grounded canopy/trunk AO
-    const treeTemplates: Record<TreeArchetype, THREE.Group | null> = treeTpl
-      ? {
-          oak: buildTreeArchetypeTemplate(treeTpl, "oak"),
-          sunlit: buildTreeArchetypeTemplate(treeTpl, "sunlit"),
-          grove: buildTreeArchetypeTemplate(treeTpl, "grove"),
-        }
-      : { oak: null, sunlit: null, grove: null };
+    // THREE GENUINELY DISTINCT PAINTERLY TREE SPECIES (separate bark & foliage geometries/materials!):
+    // 1. Hero Broadleaf Valley Oak (tree.glb in foreground + lean ~900-tri sculpted oak in midground)
+    // 2. Tall Layered Alpine Pine (~840 tris, drooping dark-emerald bough whorls + cedar trunk)
+    // 3. Graceful Pale-Bark Golden Birch (~860 tris, twin silver-cream forked trunks + airy golden canopy)
+    const midOakParts = buildMidgroundOakParts();
+    const alpinePineParts = buildAlpinePineTreeParts();
+    const sunlitBirchParts = buildSunlitBirchTreeParts();
+    for (const parts of [midOakParts, alpinePineParts, sunlitBirchParts]) {
+      parts.barkMat.envMapIntensity = activeEnvMap ? 0.20 : 0.0;
+      parts.foliageMat.envMapIntensity = activeEnvMap ? 0.22 : 0.0;
+    }
 
+    const heroOakTpl = treeTpl ? prepareHeroOakTemplate(treeTpl) : buildForegroundTreeGroup(midOakParts);
+    const fgPineTpl = buildForegroundTreeGroup(alpinePineParts);
+    const fgBirchTpl = buildForegroundTreeGroup(sunlitBirchParts);
+
+    // Place all 3 genuinely distinct species around foreground valley perimeter + deep canopy shade pools!
     for (const [tx, tz, ry, sc, archetype] of TREE_SPECS) {
-      const tpl = treeTemplates[archetype];
+      const tpl =
+        archetype === "oak" ? heroOakTpl : archetype === "pine" ? fgPineTpl : fgBirchTpl;
       const propScale: [number, number, number] =
         archetype === "oak"
-          ? [sc * 0.92, sc * 1.24, sc * 0.96]
-          : archetype === "sunlit"
-            ? [sc * 1.24, sc * 0.95, sc * 1.22]
-            : [sc * 0.88, sc * 0.84, sc * 0.90];
-      const t = placeProp(tpl, tx, tz, ry, propScale, -0.18, 1.05);
+          ? [sc * 1.02, sc * 1.12, sc * 1.02]
+          : archetype === "pine"
+            ? [sc * 0.98, sc * 1.08, sc * 0.98]
+            : [sc * 1.04, sc * 1.02, sc * 1.04];
+      const t = placeProp(tpl, tx, tz, ry, propScale, -0.18, archetype === "birch" ? 0.85 : 1.05);
       if (t) {
-        const leanX = archetype === "oak" ? Math.sin(tx * 0.7) * 0.055 : Math.sin(tz * 0.5) * 0.025;
-        const leanZ = archetype === "oak" ? Math.cos(tz * 0.6) * 0.055 : Math.cos(tx * 0.5) * 0.025;
+        const leanX = archetype === "oak" ? Math.sin(tx * 0.7) * 0.045 : Math.sin(tz * 0.5) * 0.024;
+        const leanZ = archetype === "oak" ? Math.cos(tz * 0.6) * 0.045 : Math.cos(tx * 0.5) * 0.024;
         t.rotation.x = leanX;
         t.rotation.z = leanZ;
         animatedTrees.push({ obj: t, phase: tx * 0.4 + tz * 0.35, baseLeanX: leanX, baseLeanZ: leanZ });
       }
-      const shadowRad = archetype === "sunlit" ? 2.28 * sc : archetype === "oak" ? 1.88 * sc : 1.68 * sc;
-      addContactShadow(tx, tz, shadowRad, shadowRad * 0.94, 0.78, ry);
+      // Deepen ambient tree-crown shade underneath every foreground tree (trunk core AO + directional canopy shade pool!)
+      const coreRad = archetype === "oak" ? 2.35 * sc : archetype === "pine" ? 2.05 * sc : 1.95 * sc;
+      const castLen = archetype === "pine" ? 3.5 * sc : 3.0 * sc;
+      addDirectionalTreeShadow(tx, tz, coreRad, castLen, coreRad * 0.88, 0.82, 0.48, false);
     }
 
-    // Midground Woodland Groves (r = 21.5..43.5m):
-    // Built directly as InstancedMesh(es) from the ACTUAL painterly tree.glb so midground trees
-    // match foreground tree quality 100% at minimal draw calls, deeply seated + AO + shrub bases!
-    if (treeTpl) {
-      treeTpl.updateMatrixWorld(true);
-      const bakedParts: { geo: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial; isCanopy: boolean }[] = [];
-      treeTpl.traverse((obj) => {
-        if (!(obj as THREE.Mesh).isMesh) return;
-        const mesh = obj as THREE.Mesh;
-        const g = mesh.geometry.clone();
-        g.applyMatrix4(mesh.matrixWorld);
-        const box = new THREE.Box3().setFromBufferAttribute(g.attributes.position as THREE.BufferAttribute);
-        const midY = (box.min.y + box.max.y) * 0.5;
-        const origMat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
-        const mat = origMat.clone();
-        const c = mat.color;
-        const isGreenish = c ? c.g > c.r * 0.94 && c.g > c.b * 1.02 : false;
-        const isCanopy = /leaf|leaves|foliage|canopy|crown|bush/i.test(mesh.name) || isGreenish || midY > 2.0;
-        mat.envMapIntensity = activeEnvMap ? 0.20 : 0.0;
-        bakedParts.push({ geo: g, mat, isCanopy });
+    // Midground Woodland Groves (r = 21.5..35.5m):
+    // Mix ALL 3 genuinely distinct species via 6 lean InstancedMeshes (bark + foliage per species) ->
+    // cuts midground grove triangle budget from ~345,000 tris down to ~48,000 tris (~7× leaner!)
+    // while casting directional sun-elongated hillside shadow pools under EVERY single grove tree!
+    interface GrovePlacement {
+      species: TreeArchetype;
+      x: number;
+      y: number;
+      z: number;
+      rotX: number;
+      rotY: number;
+      rotZ: number;
+      sx: number;
+      sy: number;
+      sz: number;
+      canopyColor: THREE.Color;
+      barkColor: THREE.Color;
+      rad: number;
+    }
+
+    const grovePlacements: GrovePlacement[] = [];
+    const targetGroveCount = 54;
+    const groveRng = makeRng(88421);
+    // 13 organic woodland grove clusters ringing the valley (heavier lush groves behind Shrine & Pebble Pond!)
+    const groveCenters: { ang: number; rad: number; spreadAng: number; spreadRad: number }[] = [
+      { ang: -2.65, rad: 25.5, spreadAng: 0.32, spreadRad: 5.5 },
+      { ang: -2.05, rad: 26.8, spreadAng: 0.28, spreadRad: 5.8 },
+      { ang: -0.95, rad: 25.8, spreadAng: 0.28, spreadRad: 5.5 },
+      { ang: -0.35, rad: 25.0, spreadAng: 0.32, spreadRad: 5.2 },
+      { ang: 0.32, rad: 26.2, spreadAng: 0.34, spreadRad: 5.8 },
+      { ang: 0.98, rad: 25.2, spreadAng: 0.34, spreadRad: 5.8 }, // SE behind Shrine
+      { ang: 1.52, rad: 26.2, spreadAng: 0.36, spreadRad: 6.2 }, // Direct south behind Shrine!
+      { ang: 2.08, rad: 25.8, spreadAng: 0.36, spreadRad: 6.0 }, // SW behind Shrine!
+      { ang: 2.75, rad: 25.6, spreadAng: 0.34, spreadRad: 5.8 }, // West behind Pebble Pond!
+      { ang: 3.12, rad: 27.4, spreadAng: 0.30, spreadRad: 5.5 }, // WNW behind Pebble Pond!
+      { ang: 1.32, rad: 31.8, spreadAng: 0.32, spreadRad: 3.6 }, // Upper hillside tier behind Shrine
+      { ang: -1.26, rad: 30.2, spreadAng: 0.20, spreadRad: 3.4 }, // Soft framing east of arch vista
+      { ang: -1.88, rad: 30.2, spreadAng: 0.20, spreadRad: 3.4 }, // Soft framing west of arch vista
+    ];
+
+    const oakTintA = new THREE.Color(0xeaf5e2);
+    const oakTintB = new THREE.Color(0xcde2c4);
+    const pineTintA = new THREE.Color(0xdcf0e2);
+    const pineTintB = new THREE.Color(0xb8d8c8);
+    const birchTintA = new THREE.Color(0xfff0b8);
+    const birchTintB = new THREE.Color(0xe6e4a0);
+    const farCoolTint = new THREE.Color(0x9ec0ba);
+    const barkWarm = new THREE.Color(0xf0e8dc);
+    const barkMoss = new THREE.Color(0xc8d4c0);
+
+    for (let attempt = 0; attempt < 720 && grovePlacements.length < targetGroveCount; attempt++) {
+      const gc = groveCenters[attempt % groveCenters.length];
+      const ang = gc.ang + (groveRng() - 0.5) * gc.spreadAng * 2.0;
+      const dNorth = Math.abs(Math.atan2(Math.sin(ang + Math.PI * 0.5), Math.cos(ang + Math.PI * 0.5)));
+      if (dNorth < 0.20) continue; // Keep northern archway alpine skyline vista clear!
+
+      const rad = THREE.MathUtils.clamp(
+        gc.rad + (groveRng() - 0.5) * gc.spreadRad * 2.0,
+        21.2,
+        35.5,
+      );
+      const tx = Math.cos(ang) * rad;
+      const tz = Math.sin(ang) * rad;
+
+      // Avoid colliding with foreground trees, cliffs, or previously placed grove trees
+      let tooClose = false;
+      for (const [fx, fz] of TREE_SPECS) {
+        if (Math.hypot(tx - fx, tz - fz) < 3.4) {
+          tooClose = true;
+          break;
+        }
+      }
+      if (tooClose) continue;
+      for (const cs of cliffSpecs) {
+        if (Math.hypot(tx - cs[0], tz - cs[1]) < cs[9] + 2.3) {
+          tooClose = true;
+          break;
+        }
+      }
+      if (tooClose) continue;
+      for (const gp of grovePlacements) {
+        if (Math.hypot(tx - gp.x, tz - gp.z) < 2.55) {
+          tooClose = true;
+          break;
+        }
+      }
+      if (tooClose) continue;
+
+      const surfaceY = evalVisibleSurfaceY(tx, tz);
+      const distT = THREE.MathUtils.clamp((rad - 21.2) / 18.0, 0, 1);
+      const baseSc = 0.88 + groveRng() * 0.44;
+      // Natural ecological species mix: higher ridges lean Pine, sunlit pockets lean Birch, mid-slopes mix Oak!
+      const roll = groveRng();
+      const species: TreeArchetype =
+        rad > 30.0 && roll < 0.54
+          ? "pine"
+          : roll < 0.36
+            ? "oak"
+            : roll < 0.70
+              ? "pine"
+              : "birch";
+
+      const cCol = new THREE.Color();
+      if (species === "oak") cCol.copy(oakTintA).lerp(oakTintB, groveRng());
+      else if (species === "pine") cCol.copy(pineTintA).lerp(pineTintB, groveRng());
+      else cCol.copy(birchTintA).lerp(birchTintB, groveRng());
+      cCol.lerp(farCoolTint, distT * 0.24);
+
+      const bCol =
+        species === "birch"
+          ? new THREE.Color(0xf6f2ea).lerp(new THREE.Color(0xded9ce), groveRng() * 0.45)
+          : barkWarm.clone().lerp(barkMoss, groveRng() * 0.65);
+
+      grovePlacements.push({
+        species,
+        x: tx,
+        y: surfaceY - 0.38, // Deeply seated so root buttresses grip slopes with zero floating!
+        z: tz,
+        rotX: (groveRng() - 0.5) * 0.08,
+        rotY: groveRng() * Math.PI * 2,
+        rotZ: (groveRng() - 0.5) * 0.08,
+        sx: baseSc * (0.90 + groveRng() * 0.26),
+        sy: baseSc * (0.92 + groveRng() * 0.30),
+        sz: baseSc * (0.90 + groveRng() * 0.26),
+        canopyColor: cCol,
+        barkColor: bCol,
+        rad,
       });
 
-      interface GrovePlacement {
-        x: number;
-        y: number;
-        z: number;
-        rotX: number;
-        rotY: number;
-        rotZ: number;
-        sx: number;
-        sy: number;
-        sz: number;
-        canopyColor: THREE.Color;
-        barkColor: THREE.Color;
-        rad: number;
+      // Tight core AO + elongated directional sun-cast hillside shadow pool under EVERY midground grove tree!
+      const coreR = (species === "oak" ? 2.15 : species === "pine" ? 1.85 : 1.65) * baseSc;
+      const castL = (species === "pine" ? 3.45 : 2.85) * baseSc;
+      addDirectionalTreeShadow(
+        tx,
+        tz,
+        coreR,
+        castL,
+        coreR * 0.82,
+        0.74 - distT * 0.14,
+        0.54 - distT * 0.12,
+        true,
+      );
+
+      // Cluster mossy dark-emerald understory shrubs around the closer midground grove trees
+      if (rad < 34.0 && groveRng() < 0.64) {
+        const sa = groveRng() * Math.PI * 2;
+        const sd = 0.95 + groveRng() * 1.15;
+        pushShrub(tx + Math.cos(sa) * sd, tz + Math.sin(sa) * sd, 0.98 + groveRng() * 0.58, true, false);
       }
+    }
 
-      const grovePlacements: GrovePlacement[] = [];
-      const targetGroveCount = 46;
-      const groveRng = makeRng(88421);
-      // 11 organic woodland grove cluster centers hugging the lush green valley rim (no isolated sticks on far blue slopes!)
-      const groveCenters: { ang: number; rad: number; spreadAng: number; spreadRad: number }[] = [
-        { ang: -2.65, rad: 25.5, spreadAng: 0.32, spreadRad: 5.5 },
-        { ang: -2.05, rad: 26.8, spreadAng: 0.28, spreadRad: 5.8 },
-        { ang: -0.95, rad: 25.8, spreadAng: 0.28, spreadRad: 5.5 },
-        { ang: -0.35, rad: 25.0, spreadAng: 0.32, spreadRad: 5.2 },
-        { ang: 0.32, rad: 26.2, spreadAng: 0.34, spreadRad: 5.8 },
-        { ang: 0.98, rad: 25.5, spreadAng: 0.32, spreadRad: 5.2 },
-        { ang: 1.62, rad: 27.0, spreadAng: 0.34, spreadRad: 5.8 },
-        { ang: 2.25, rad: 25.8, spreadAng: 0.32, spreadRad: 5.4 },
-        { ang: 2.88, rad: 26.5, spreadAng: 0.30, spreadRad: 5.6 },
-        { ang: -1.26, rad: 30.2, spreadAng: 0.20, spreadRad: 3.4 }, // Soft framing east of arch vista
-        { ang: -1.88, rad: 30.2, spreadAng: 0.20, spreadRad: 3.4 }, // Soft framing west of arch vista
-      ];
+    const speciesPartsMap: Record<TreeArchetype, TreeSpeciesParts> = {
+      oak: midOakParts,
+      pine: alpinePineParts,
+      birch: sunlitBirchParts,
+    };
 
-      const canopyOak = new THREE.Color(0xbce0be);
-      const canopySunlit = new THREE.Color(0xe6d692);
-      const canopySage = new THREE.Color(0x9fc8b6);
-      const canopyFarCool = new THREE.Color(0x88b0a8);
-      const barkBase = new THREE.Color(0xd2c8bc);
-      const barkMoss = new THREE.Color(0xb2c0ac);
+    totalGroveTriangles = 0;
+    for (const spKey of ["oak", "pine", "birch"] as TreeArchetype[]) {
+      const list = grovePlacements.filter((gp) => gp.species === spKey);
+      if (list.length === 0) continue;
+      const parts = speciesPartsMap[spKey];
+      totalGroveTriangles += Math.round(parts.triCount * list.length);
 
-      for (let attempt = 0; attempt < 550 && grovePlacements.length < targetGroveCount; attempt++) {
-        const gc = groveCenters[attempt % groveCenters.length];
-        const ang = gc.ang + (groveRng() - 0.5) * gc.spreadAng * 2.0;
-        const dNorth = Math.abs(Math.atan2(Math.sin(ang + Math.PI * 0.5), Math.cos(ang + Math.PI * 0.5)));
-        if (dNorth < 0.20) continue; // Keep northern archway alpine skyline vista clear!
+      const barkIm = new THREE.InstancedMesh(parts.barkGeo, parts.barkMat, list.length);
+      barkIm.castShadow = false;
+      barkIm.receiveShadow = true;
+      const foliageIm = new THREE.InstancedMesh(parts.foliageGeo, parts.foliageMat, list.length);
+      foliageIm.castShadow = false;
+      foliageIm.receiveShadow = true;
 
-        const rad = THREE.MathUtils.clamp(
-          gc.rad + (groveRng() - 0.5) * gc.spreadRad * 2.0,
-          21.5,
-          33.8,
-        );
-        const tx = Math.cos(ang) * rad;
-        const tz = Math.sin(ang) * rad;
-
-        // Avoid colliding with foreground trees, cliffs, or previously placed grove trees
-        let tooClose = false;
-        for (const [fx, fz] of TREE_SPECS) {
-          if (Math.hypot(tx - fx, tz - fz) < 3.4) {
-            tooClose = true;
-            break;
-          }
-        }
-        if (tooClose) continue;
-        for (const cs of cliffSpecs) {
-          if (Math.hypot(tx - cs[0], tz - cs[1]) < cs[9] + 2.4) {
-            tooClose = true;
-            break;
-          }
-        }
-        if (tooClose) continue;
-        for (const gp of grovePlacements) {
-          if (Math.hypot(tx - gp.x, tz - gp.z) < 2.65) {
-            tooClose = true;
-            break;
-          }
-        }
-        if (tooClose) continue;
-
-        const surfaceY = evalVisibleSurfaceY(tx, tz);
-        const distT = THREE.MathUtils.clamp((rad - 21.5) / 22.0, 0, 1);
-        const baseSc = 0.86 + groveRng() * 0.46;
-        const roll = groveRng();
-        const cCol = new THREE.Color();
-        if (roll < 0.42) cCol.copy(canopyOak);
-        else if (roll < 0.72) cCol.copy(canopySunlit);
-        else cCol.copy(canopySage);
-        // Subtle distance atmospheric cool-shift so outer groves blend naturally into Layer-1 hills
-        cCol.lerp(canopyFarCool, distT * 0.32);
-
-        const bCol = barkBase.clone().lerp(barkMoss, groveRng() * 0.65);
-
-        grovePlacements.push({
-          x: tx,
-          y: surfaceY - 0.42, // Deeply seated so trunk roots NEVER float on hillside slopes!
-          z: tz,
-          rotX: (groveRng() - 0.5) * 0.08,
-          rotY: groveRng() * Math.PI * 2,
-          rotZ: (groveRng() - 0.5) * 0.08,
-          sx: baseSc * (0.90 + groveRng() * 0.28),
-          sy: baseSc * (0.88 + groveRng() * 0.34),
-          sz: baseSc * (0.90 + groveRng() * 0.28),
-          canopyColor: cCol,
-          barkColor: bCol,
-          rad,
-        });
-
-        // Soft dark ground AO contact shadow disc underneath every midground grove tree!
-        addContactShadow(tx, tz, 1.95 * baseSc, 1.85 * baseSc, 0.74 - distT * 0.16, groveRng() * Math.PI, true);
-
-        // Cluster mossy dark-emerald understory shrubs around the closer midground grove trees (r = 21.5..33.5m)!
-        if (rad < 33.5 && groveRng() < 0.62) {
-          const sa = groveRng() * Math.PI * 2;
-          const sd = 0.95 + groveRng() * 1.15;
-          pushShrub(tx + Math.cos(sa) * sd, tz + Math.sin(sa) * sd, 0.95 + groveRng() * 0.55, true, false);
-        }
-      }
-
-      if (grovePlacements.length > 0) {
-        for (const part of bakedParts) {
-          const im = new THREE.InstancedMesh(part.geo, part.mat, grovePlacements.length);
-          im.castShadow = false;
-          im.receiveShadow = true;
-          grovePlacements.forEach((gp, idx) => {
-            dummy.position.set(gp.x, gp.y, gp.z);
-            dummy.rotation.set(gp.rotX, gp.rotY, gp.rotZ);
-            dummy.scale.set(gp.sx, gp.sy, gp.sz);
-            dummy.updateMatrix();
-            im.setMatrixAt(idx, dummy.matrix);
-            im.setColorAt(idx, part.isCanopy ? gp.canopyColor : gp.barkColor);
-          });
-          im.instanceMatrix.needsUpdate = true;
-          if (im.instanceColor) im.instanceColor.needsUpdate = true;
-          envPropsGroup.add(im);
-          midgroundGroveMeshes.push(im);
-        }
-      }
+      list.forEach((gp, idx) => {
+        dummy.position.set(gp.x, gp.y, gp.z);
+        dummy.rotation.set(gp.rotX, gp.rotY, gp.rotZ);
+        dummy.scale.set(gp.sx, gp.sy, gp.sz);
+        dummy.updateMatrix();
+        barkIm.setMatrixAt(idx, dummy.matrix);
+        foliageIm.setMatrixAt(idx, dummy.matrix);
+        barkIm.setColorAt(idx, gp.barkColor);
+        foliageIm.setColorAt(idx, gp.canopyColor);
+      });
+      barkIm.instanceMatrix.needsUpdate = true;
+      foliageIm.instanceMatrix.needsUpdate = true;
+      if (barkIm.instanceColor) barkIm.instanceColor.needsUpdate = true;
+      if (foliageIm.instanceColor) foliageIm.instanceColor.needsUpdate = true;
+      envPropsGroup.add(barkIm, foliageIm);
+      midgroundGroveMeshes.push(barkIm, foliageIm);
     }
 
     // Glowing Amethyst Crystal Clusters + grounded AO contact shadows
@@ -4218,6 +5365,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   ) {
     if (currentMood === "slateStudio" || !envPropsGroup.visible) {
       waterUniforms.uHasPlanarReflect.value = 0.0;
+      waterUniforms.uHasRefract.value = 0.0;
       return;
     }
     const distToPond = Math.hypot(
@@ -4226,6 +5374,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     );
     if (distToPond > 32.0) {
       waterUniforms.uHasPlanarReflect.value = 0.0;
+      waterUniforms.uHasRefract.value = 0.0;
       return;
     }
 
@@ -4262,9 +5411,11 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     renderer.xr.enabled = false;
     renderer.shadowMap.autoUpdate = false;
     pondMesh.visible = false;
+    // Keep shoreline reeds/cattails, lily pads, pond boulders, flowers, shrubs, Dewshell & all creatures,
+    // foreground trees, and cliffs VISIBLE in the reflection pass; skip only distant rim masses & ground grass!
     submergedCobblesGroup.visible = false;
     grassMesh.visible = false;
-    flowerMesh.visible = false;
+    cloverMesh.visible = false;
     plumeMesh.visible = false;
     canopyMassMesh.visible = false;
     for (const gm of midgroundGroveMeshes) gm.visible = false;
@@ -4273,10 +5424,22 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     renderer.clear();
     renderer.render(scene, reflectCam);
 
+    // Lightweight 256×256 underwater scene refraction capture (ONLY when distToPond < 22m!)
+    // Keeps submergedCobblesGroup, terrain, shoreline reeds, boulders & wading creatures visible!
+    if (distToPond < 22.0) {
+      submergedCobblesGroup.visible = true;
+      waterUniforms.uHasRefract.value = THREE.MathUtils.clamp((22.0 - distToPond) / 4.0, 0, 1);
+      renderer.setRenderTarget(pondRefractRT);
+      renderer.clear();
+      renderer.render(scene, camera);
+    } else {
+      waterUniforms.uHasRefract.value = 0.0;
+    }
+
     pondMesh.visible = true;
     submergedCobblesGroup.visible = true;
     grassMesh.visible = true;
-    flowerMesh.visible = true;
+    cloverMesh.visible = true;
     plumeMesh.visible = true;
     canopyMassMesh.visible = true;
     for (const gm of midgroundGroveMeshes) gm.visible = true;
@@ -4343,10 +5506,10 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
       bounceIntensity: 0.22,
       waterDeep: "#0e3743",
       waterShallow: "#3e8b8a",
-      foothillTint: "#b2a4b0",
-      midRidgeTint: "#a292b2",
+      foothillTint: "#cec6b4",
+      midRidgeTint: "#aba0bc",
       farMountainTint: "#9f94b6",
-      horizonHaze: "#8f7592",
+      horizonHaze: "#88738e",
       horizonSunRim: "#ffb36e",
       showEnv: true,
     },
@@ -4481,6 +5644,19 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   setMood("inkwellDusk");
 
   let hasExplicitWaterActors = false;
+  // Motion-coupled per-slot ripple state: moving actors (speed > 0.15) drive expanding ripples;
+  // stopping decays ripple strength cleanly to 0.0 over ~1.4s (ZERO phantom ripples while stationary!)
+  const waterRippleStates = [0, 1, 2, 3].map(() => ({
+    x: 99,
+    z: 99,
+    targetStrength: 0,
+    currentStrength: 0,
+    targetSpeed: 0,
+    currentSpeed: 0,
+    prevFallbackX: 99,
+    prevFallbackZ: 99,
+    hasFallbackPrev: false,
+  }));
 
   function setWaterActors(
     actors: Array<{ x: number; z: number; speed: number }>,
@@ -4493,18 +5669,26 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
       if (pd < 1.38) {
         const proximity = 1.0 - THREE.MathUtils.smoothstep(pd, 0.85, 1.38);
         const spd = THREE.MathUtils.clamp(a.speed, 0, 6);
-        const strength = proximity * THREE.MathUtils.clamp(0.42 + spd * 0.24, 0.36, 1.35);
+        const motionFactor = spd > 0.15 ? THREE.MathUtils.smoothstep(spd, 0.15, 0.85) : 0.0;
+        const strength =
+          motionFactor > 0
+            ? proximity * motionFactor * THREE.MathUtils.clamp(0.45 + spd * 0.25, 0.0, 1.30)
+            : 0.0;
         nearby.push({ x: a.x, z: a.z, strength, speed: Math.min(spd, 2.5), pd });
       }
     }
     nearby.sort((a, b) => a.pd - b.pd);
     for (let i = 0; i < 4; i++) {
-      const slot = waterActorSlots[i];
+      const st = waterRippleStates[i];
       const item = nearby[i];
       if (item) {
-        slot.set(item.x, item.z, item.strength, item.speed);
+        st.x = item.x;
+        st.z = item.z;
+        st.targetStrength = item.strength;
+        st.targetSpeed = item.speed;
       } else {
-        slot.set(99, 99, 0, 0);
+        st.targetStrength = 0;
+        st.targetSpeed = 0;
       }
     }
   }
@@ -4520,22 +5704,36 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     if (p2) grassUniforms.uActor2.value.copy(p2);
     if (p3) grassUniforms.uActor3.value.copy(p3);
 
-    // Gentle automatic wading ripple fallback if caller has not invoked setWaterActors directly
+    // Motion-coupled fallback if caller has not invoked setWaterActors directly
     if (!hasExplicitWaterActors) {
       const pts = [p0, p1, p2, p3];
       for (let i = 0; i < 4; i++) {
         const pt = pts[i];
-        const slot = waterActorSlots[i];
+        const st = waterRippleStates[i];
         if (pt) {
+          const moved = st.hasFallbackPrev
+            ? Math.hypot(pt.x - st.prevFallbackX, pt.z - st.prevFallbackZ)
+            : 0;
+          st.prevFallbackX = pt.x;
+          st.prevFallbackZ = pt.z;
+          st.hasFallbackPrev = true;
+          const estSpeed = moved / 0.016;
           const pd = pondNormalizedDist(pt.x, pt.z).organic;
-          if (pd < 1.32) {
+          if (pd < 1.32 && estSpeed > 0.15) {
             const prox = 1.0 - THREE.MathUtils.smoothstep(pd, 0.86, 1.32);
-            slot.set(pt.x, pt.z, prox * 0.52, 0.45);
+            const motion = THREE.MathUtils.smoothstep(estSpeed, 0.15, 0.85);
+            st.x = pt.x;
+            st.z = pt.z;
+            st.targetStrength = prox * motion * 0.72;
+            st.targetSpeed = Math.min(estSpeed, 2.2);
           } else {
-            slot.set(99, 99, 0, 0);
+            st.targetStrength = 0;
+            st.targetSpeed = 0;
           }
         } else {
-          slot.set(99, 99, 0, 0);
+          st.targetStrength = 0;
+          st.targetSpeed = 0;
+          st.hasFallbackPrev = false;
         }
       }
     }
@@ -4607,6 +5805,25 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     waterUniforms.uTime.value = elapsed;
     skyUniforms.uTime.value = elapsed;
     horizonUniforms.uTime.value = elapsed;
+
+    // Smoothly ramp active wading ripples up and decay stationary ripples cleanly to 0.0 over ~1.4s
+    const safeDt = Math.min(Math.max(dt, 0), 0.1);
+    for (let i = 0; i < 4; i++) {
+      const st = waterRippleStates[i];
+      if (st.targetStrength > st.currentStrength) {
+        st.currentStrength = Math.min(st.targetStrength, st.currentStrength + safeDt * 5.5);
+      } else {
+        st.currentStrength = Math.max(st.targetStrength, st.currentStrength - safeDt / 1.4);
+      }
+      if (st.currentStrength < 0.004 && st.targetStrength === 0) {
+        st.currentStrength = 0;
+        st.currentSpeed = 0;
+        waterActorSlots[i].set(99, 99, 0, 0);
+      } else {
+        st.currentSpeed += (st.targetSpeed - st.currentSpeed) * Math.min(1, safeDt * 6.0);
+        waterActorSlots[i].set(st.x, st.z, st.currentStrength, st.currentSpeed);
+      }
+    }
 
     if (grassUniforms.uBlastStrength.value > 0) {
       grassUniforms.uWake.value.y += dt;
@@ -4689,5 +5906,9 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     studioStageGroup,
     envPropsGroup,
     sunLight,
+    getRenderStats: () => ({
+      groveTriangles: totalGroveTriangles,
+      treeSpecies: 3,
+    }),
   };
 }

@@ -48,6 +48,7 @@ type GameMode = "profile" | "starter" | "explore" | "battle" | "bestiary";
 
 type ExtendedValleyWorld = ValleyWorldHandle & {
   updateShadowFocus?: (x: number, z: number) => void;
+  setWaterActors?: (actors: Array<{ x: number; z: number; speed: number }>) => void;
   renderPondReflection?: (
     renderer: THREE.WebGLRenderer,
     camera: THREE.PerspectiveCamera,
@@ -142,6 +143,7 @@ export class MonsterGame {
   private qaStepCount = 0;
   private lastActualSpeed = 0;
   private prevTamerSpeed = 0;
+  private prevSurface: "water" | "dirt" | "grass" = "grass";
   private turnDustCooldown = 0;
 
   private partner: CreatureActor | null = null;
@@ -303,6 +305,7 @@ export class MonsterGame {
       yaw: this.tamerYaw,
       eyeLightHex: "#ffe09a",
     });
+    this.tamer.setMood(this.world.getMood());
     this.scene.add(this.tamer.anchor);
   }
 
@@ -325,6 +328,7 @@ export class MonsterGame {
         });
         const shouldShow =
           !spec.guardianOnly || (this.state ? guardianUnlocked(this.state) : false);
+        actor.setMood(this.world.getMood());
         actor.anchor.visible = shouldShow && this.mode === "explore";
         this.scene.add(actor.anchor);
         this.wilds.push({
@@ -352,10 +356,53 @@ export class MonsterGame {
     return 1.06;
   }
 
+  private syncActorMoods(mood: WorldMood) {
+    this.tamer?.setMood(mood);
+    this.partner?.setMood(mood);
+    this.bestiaryActor?.setMood(mood);
+    for (const w of this.wilds) w.actor.setMood(mood);
+    for (const s of this.starterShowcase) s.actor.setMood(mood);
+  }
+
+  private resolveActorMultiPass(
+    pos: THREE.Vector3,
+    radius: number,
+    passes = 2,
+  ): THREE.Vector3 {
+    for (let i = 0; i < passes; i++) {
+      const beforeX = pos.x;
+      const beforeZ = pos.z;
+      this.world.resolveWorldPosition(pos, radius);
+      if (i > 0 && Math.hypot(pos.x - beforeX, pos.z - beforeZ) < 0.0001) {
+        break;
+      }
+    }
+    return pos;
+  }
+
+  private applyBattleStance(actor: CreatureActor | null, pos: THREE.Vector3, yaw: number) {
+    if (!actor) return;
+    pos.y = terrainHeight(pos.x, pos.z);
+    const slope = terrainSlope(pos.x, pos.z);
+    const fwdX = Math.sin(yaw);
+    const fwdZ = Math.cos(yaw);
+    const rightX = Math.cos(yaw);
+    const rightZ = -Math.sin(yaw);
+    actor.anchor.position.copy(pos);
+    actor.anchor.rotation.y = yaw;
+    actor.setLocomotion({
+      speed: 0,
+      slopePitch: -(slope.hx * fwdX + slope.hz * fwdZ) * 0.42,
+      slopeRoll: (slope.hx * rightX + slope.hz * rightZ) * 0.34,
+      inBattle: true,
+    });
+  }
+
   private applyMood(mood: WorldMood) {
     this.world.setMood(mood);
     this.world.setEnvironmentMap(createStylizedEnvMap(this.renderer, mood));
     this.post.setMood(mood);
+    this.syncActorMoods(mood);
     this.exposureTarget = this.getBaseExposure();
   }
 
@@ -425,6 +472,7 @@ export class MonsterGame {
         yaw,
         eyeLightHex: sp.accentHex,
       });
+      actor.setMood(this.world.getMood());
       this.scene.add(actor.anchor);
       this.starterShowcase.push({ speciesId: id, actor });
     }
@@ -509,6 +557,7 @@ export class MonsterGame {
       eyeLightHex: sp.accentHex,
       mass: massForSpecies(lead.speciesId),
     });
+    this.partner.setMood(this.world.getMood());
     this.partnerSpeciesId = lead.speciesId;
     this.scene.add(this.partner.anchor);
   }
@@ -526,6 +575,7 @@ export class MonsterGame {
     this.prevTamerSpeed = 0;
     this.vfx.hideAimArc();
     this.ui.setAimIndicator(false);
+    this.sound.setBattleDuck(false);
     this.applyMood(this.savedExploreMood);
 
     await this.ensureLeadPartnerActor();
@@ -938,6 +988,7 @@ export class MonsterGame {
     this.lastActualSpeed = 0;
     this.prevTamerSpeed = 0;
     this.sound.unlock();
+    this.sound.setBattleDuck(true);
     this.sound.playBattleStart();
     this.sneakAiming = false;
     this.vfx.hideAimArc();
@@ -958,50 +1009,93 @@ export class MonsterGame {
     const savedTamerPos = this.tamerPos.clone();
     const savedPartnerPos = this.partnerPos.clone();
 
-    // Position partner and wild monster facing each other right in the meadow grass, Tamer cheering on sideline!
+    // Position partner and wild monster in a crisp dramatic triangle right in the meadow grass!
+    // Partner & wild face off at ±1.95m; Tamer stands dynamically behind-and-beside Partner (~1.55m offset).
     const fwdX = Math.sin(axisYaw);
     const fwdZ = Math.cos(axisYaw);
-    const rightX = Math.cos(axisYaw);
-    const rightZ = -Math.sin(axisYaw);
 
-    this.partnerPos.set(center.x - fwdX * 2.5, 0, center.z - fwdZ * 2.5);
-    this.world.resolveWorldPosition(this.partnerPos, 0.5);
-    this.partnerYaw = axisYaw;
-    if (this.partner) {
-      this.partner.anchor.position.copy(this.partnerPos);
-      this.partner.anchor.rotation.y = this.partnerYaw;
-      this.partner.setLocomotion({ speed: 0 });
-    }
+    this.partnerPos.set(center.x - fwdX * 1.95, 0, center.z - fwdZ * 1.95);
+    this.resolveActorMultiPass(this.partnerPos, 0.5, 2);
 
-    wild.pos.set(center.x + fwdX * 2.5, 0, center.z + fwdZ * 2.5);
-    this.world.resolveWorldPosition(wild.pos, 0.5);
-    wild.yaw = axisYaw + Math.PI;
-    wild.actor.anchor.position.copy(wild.pos);
-    wild.actor.anchor.rotation.y = wild.yaw;
-    wild.actor.setLocomotion({ speed: 0 });
+    wild.pos.set(center.x + fwdX * 1.95, 0, center.z + fwdZ * 1.95);
+    this.resolveActorMultiPass(wild.pos, 0.5, 2);
+
+    // Recenter on the exact resolved midpoint and face combatants cleanly toward each other
+    center.copy(this.partnerPos).lerp(wild.pos, 0.5);
+    center.y = terrainHeight(center.x, center.z);
+    const resolvedAxisYaw = Math.atan2(
+      wild.pos.x - this.partnerPos.x,
+      wild.pos.z - this.partnerPos.z,
+    );
+    const rFwdX = Math.sin(resolvedAxisYaw);
+    const rFwdZ = Math.cos(resolvedAxisYaw);
+    const rRightX = Math.cos(resolvedAxisYaw);
+    const rRightZ = -Math.sin(resolvedAxisYaw);
+
+    this.partnerYaw = resolvedAxisYaw;
+    this.applyBattleStance(this.partner, this.partnerPos, this.partnerYaw);
+
+    wild.yaw = resolvedAxisYaw + Math.PI;
+    this.applyBattleStance(wild.actor, wild.pos, wild.yaw);
 
     this.tamerPos.set(
-      this.partnerPos.x - fwdX * 1.9 + rightX * 1.65,
+      this.partnerPos.x - rFwdX * 0.65 + rRightX * 1.4,
       0,
-      this.partnerPos.z - fwdZ * 1.9 + rightZ * 1.65,
+      this.partnerPos.z - rFwdZ * 0.65 + rRightZ * 1.4,
     );
-    this.world.resolveWorldPosition(this.tamerPos, 0.5);
+    this.resolveActorMultiPass(this.tamerPos, 0.5, 2);
     this.tamerYaw = Math.atan2(
       wild.pos.x - this.tamerPos.x,
       wild.pos.z - this.tamerPos.z,
     );
-    if (this.tamer) {
-      this.tamer.anchor.position.copy(this.tamerPos);
-      this.tamer.anchor.rotation.y = this.tamerYaw;
-      this.tamer.setLocomotion({ speed: 0 });
-    }
+    this.applyBattleStance(this.tamer, this.tamerPos, this.tamerYaw);
 
-    // Smooth cinematic 3/4 side angle right over the meadow clearing (orbitable!)
-    this.camYaw = axisYaw + Math.PI * 0.34;
-    this.camPitch = 0.24;
-    this.camDist = 8.4;
-    this.camClearDist = 8.4;
+    // Heroic 3/4 over-the-shoulder / cinematic side-angle framing so creatures dominate ~45% of the frame!
+    // Evaluate candidate camera angles against world colliders (chests, campfire, trees, boulders) so ZERO props photo-bomb the foreground!
+    const battleCamDist = 5.45;
+    const battleCamPitch = 0.15;
+    const candidateYaws = [
+      resolvedAxisYaw - Math.PI * 0.64,
+      resolvedAxisYaw + Math.PI * 0.64,
+      resolvedAxisYaw - Math.PI * 0.52,
+      resolvedAxisYaw + Math.PI * 0.52,
+      resolvedAxisYaw - Math.PI * 0.74,
+      resolvedAxisYaw + Math.PI * 0.74,
+    ];
+    const worldColliders = this.world.getColliders();
+    let bestCamYaw = candidateYaws[0];
+    let bestObstruction = Infinity;
+    for (const cy of candidateYaws) {
+      const horiz = battleCamDist * Math.cos(battleCamPitch);
+      const camX = center.x + Math.sin(cy) * horiz;
+      const camZ = center.z + Math.cos(cy) * horiz;
+      let penalty = 0;
+      for (const col of worldColliders) {
+        // Check closest point on segment (center -> cam) to each collider
+        const segX = camX - center.x;
+        const segZ = camZ - center.z;
+        const segLenSq = Math.max(0.001, segX * segX + segZ * segZ);
+        const t = THREE.MathUtils.clamp(((col.x - center.x) * segX + (col.z - center.z) * segZ) / segLenSq, 0.12, 1.08);
+        const px = center.x + segX * t;
+        const pz = center.z + segZ * t;
+        const d = Math.hypot(col.x - px, col.z - pz);
+        const clearance = col.r + 1.05;
+        if (d < clearance) {
+          penalty += (clearance - d) * (t > 0.55 ? 3.5 : 1.8);
+        }
+      }
+      if (penalty < bestObstruction) {
+        bestObstruction = penalty;
+        bestCamYaw = cy;
+        if (penalty === 0) break;
+      }
+    }
+    this.camYaw = bestCamYaw;
+    this.camPitch = battleCamPitch;
+    this.camDist = battleCamDist;
+    this.camClearDist = battleCamDist;
     this.camSnapClear = true;
+    this.camLookTarget.set(center.x, center.y + 0.86, center.z);
 
     // Compile against the visible combatants and their eye lights.
     this.post.withRenderTarget(() => this.vfx.warmup(this.renderer, this.camera));
@@ -1029,7 +1123,7 @@ export class MonsterGame {
       savedTamerPos,
       savedPartnerPos,
       center,
-      axisYaw,
+      axisYaw: resolvedAxisYaw,
     };
     if (ambush) {
       this.ui.pulseBattleCard("wild");
@@ -1132,12 +1226,12 @@ export class MonsterGame {
     const superHit = opts.isCrit || opts.effectiveness === "super";
     // 1. Real impact hitstop freeze-frame!
     this.hitstopTimer = superHit ? 0.115 : opts.heavy ? 0.088 : 0.052;
-    // 2. Dynamic FOV punch + directional camera impulse along attack vector (no muddy random vibration!)
-    this.battleFovOffset = superHit ? -6.4 : opts.heavy ? -5.0 : -3.1;
-    this.battleDistOffset = superHit ? -1.45 : opts.heavy ? -1.1 : -0.6;
+    // 2. Dynamic FOV punch + directional camera impulse along attack vector (punchy without clipping!)
+    this.battleFovOffset = superHit ? -6.2 : opts.heavy ? -4.8 : -3.0;
+    this.battleDistOffset = superHit ? -1.05 : opts.heavy ? -0.78 : -0.42;
     this.battleCamBiasPos.copy(opts.targetCenter);
-    this.battleCamBiasWeight = 0.58;
-    this.battleCamBiasHold = superHit ? 0.58 : opts.heavy ? 0.48 : 0.34;
+    this.battleCamBiasWeight = 0.44;
+    this.battleCamBiasHold = superHit ? 0.56 : opts.heavy ? 0.46 : 0.34;
 
     const impulseDir = opts.targetPos.clone().sub(opts.attackerPos);
     impulseDir.y = 0;
@@ -1206,9 +1300,9 @@ export class MonsterGame {
     // Anticipation camera focus on caster + subtle dramatic dim on Power moves!
     if (this.partner) {
       this.battleCamBiasPos.copy(this.partner.getWorldCenter());
-      this.battleCamBiasWeight = heavy ? 0.46 : 0.3;
+      this.battleCamBiasWeight = heavy ? 0.36 : 0.24;
       this.battleCamBiasHold = 0.42;
-      this.battleDistOffset = heavy ? -0.95 : -0.4;
+      this.battleDistOffset = heavy ? -0.68 : -0.32;
       if (heavy) this.exposureTarget = 0.88;
     }
 
@@ -1288,9 +1382,9 @@ export class MonsterGame {
 
     // Anticipation focus toward wild caster
     this.battleCamBiasPos.copy(wild.actor.getWorldCenter());
-    this.battleCamBiasWeight = heavy ? 0.42 : 0.28;
+    this.battleCamBiasWeight = heavy ? 0.34 : 0.22;
     this.battleCamBiasHold = 0.42;
-    this.battleDistOffset = heavy ? -0.8 : -0.35;
+    this.battleDistOffset = heavy ? -0.58 : -0.28;
     if (heavy) this.exposureTarget = 0.9;
 
     this.sound.playSpellCharge(wildMove.vfx);
@@ -1467,8 +1561,7 @@ export class MonsterGame {
     this.state = res.state;
     await this.ensureLeadPartnerActor();
     if (this.partner) {
-      this.partner.anchor.position.copy(this.partnerPos);
-      this.partner.anchor.rotation.y = this.partnerYaw;
+      this.applyBattleStance(this.partner, this.partnerPos, this.partnerYaw);
       this.partner.playAction("cheer");
     }
     this.vfx.spawnHealBurst(this.partnerPos);
@@ -1575,6 +1668,7 @@ export class MonsterGame {
       yaw: 0,
       eyeLightHex: sp.accentHex,
     });
+    this.bestiaryActor.setMood(this.world.getMood());
     this.bestiarySpeciesId = mon.speciesId;
     this.scene.add(this.bestiaryActor.anchor);
   }
@@ -1754,8 +1848,8 @@ export class MonsterGame {
   };
 
   private onWheel = (e: WheelEvent) => {
-    const minD = this.mode === "bestiary" ? 2.6 : 5.2;
-    const maxD = this.mode === "bestiary" ? 6.5 : 14.5;
+    const minD = this.mode === "bestiary" ? 2.6 : this.mode === "battle" ? 3.9 : 5.2;
+    const maxD = this.mode === "bestiary" ? 6.5 : this.mode === "battle" ? 10.5 : 14.5;
     this.camDist = THREE.MathUtils.clamp(this.camDist + e.deltaY * 0.004, minD, maxD);
   };
 
@@ -1947,10 +2041,15 @@ export class MonsterGame {
       this.tamerVel.z = THREE.MathUtils.lerp(this.tamerVel.z, 0, Math.min(1, dt * 12));
     }
 
-    // Continuous 3-substep swept collision integration with tangent-plane velocity projection
+    // Hardened adaptive-substep swept collision integration with 2-pass iterative depenetration
+    // Handles diagonal wall-gliding, narrow boulder/pillar wedges, steep slopes & low-FPS steps cleanly
     const prevX = this.tamerPos.x;
     const prevZ = this.tamerPos.z;
-    const substeps = 3;
+    const plannedStep = Math.hypot(this.tamerVel.x, this.tamerVel.z) * dt;
+    const substeps = Math.max(
+      3,
+      Math.min(8, Math.ceil(Math.max(dt / 0.012, plannedStep / 0.16))),
+    );
     const subDt = dt / substeps;
     let contacted = false;
 
@@ -1959,20 +2058,46 @@ export class MonsterGame {
       const targetZ = this.tamerPos.z + this.tamerVel.z * subDt;
       this.tamerPos.x = targetX;
       this.tamerPos.z = targetZ;
-      this.world.resolveWorldPosition(this.tamerPos, 0.55);
 
-      const pushX = this.tamerPos.x - targetX;
-      const pushZ = this.tamerPos.z - targetZ;
-      const pushLen = Math.hypot(pushX, pushZ);
-      if (pushLen > 0.00025) {
-        contacted = true;
-        // Project velocity onto obstacle tangent so sliding around multi-collider corners is silky-smooth
-        const nx = pushX / pushLen;
-        const nz = pushZ / pushLen;
-        const vn = this.tamerVel.x * nx + this.tamerVel.z * nz;
-        if (vn < 0) {
-          this.tamerVel.x -= vn * nx;
-          this.tamerVel.z -= vn * nz;
+      let prevNx = 0;
+      let prevNz = 0;
+      let hadPass1 = false;
+
+      // 2-pass iterative depenetration across all static colliders + pond rim + arena boundary
+      for (let pass = 0; pass < 2; pass++) {
+        const beforeX = this.tamerPos.x;
+        const beforeZ = this.tamerPos.z;
+        this.world.resolveWorldPosition(this.tamerPos, 0.55);
+
+        const pushX = this.tamerPos.x - beforeX;
+        const pushZ = this.tamerPos.z - beforeZ;
+        const pushLen = Math.hypot(pushX, pushZ);
+        if (pushLen > 0.0002) {
+          contacted = true;
+          const nx = pushX / pushLen;
+          const nz = pushZ / pushLen;
+
+          if (pass === 1 && hadPass1 && nx * prevNx + nz * prevNz < -0.35) {
+            // Wedged between opposing colliders (narrow boulder/pillar gap): stop cleanly without jitter
+            this.tamerVel.x = 0;
+            this.tamerVel.z = 0;
+            break;
+          }
+
+          // Project velocity onto obstacle tangent so sliding along diagonal walls is silky-smooth
+          const vn = this.tamerVel.x * nx + this.tamerVel.z * nz;
+          if (vn < 0) {
+            this.tamerVel.x -= vn * nx;
+            this.tamerVel.z -= vn * nz;
+          }
+
+          if (pass === 0) {
+            prevNx = nx;
+            prevNz = nz;
+            hadPass1 = true;
+          }
+        } else {
+          break;
         }
       }
     }
@@ -1982,18 +2107,36 @@ export class MonsterGame {
     const actualSpeed = Math.hypot(actualVx, actualVz);
     this.lastActualSpeed = actualSpeed;
 
-    // If pinned in a tight corner wedge, sync velocity to true realized slide vector (zero phantom speed)
+    // Strictly derive velocity from real post-collision displacement whenever blocked or pinned
     if (contacted) {
-      const velSpd = Math.hypot(this.tamerVel.x, this.tamerVel.z);
-      if (velSpd > actualSpeed + 0.35) {
-        this.tamerVel.x = actualVx;
-        this.tamerVel.z = actualVz;
+      if (actualSpeed < 0.06) {
+        this.tamerVel.x = 0;
+        this.tamerVel.z = 0;
+        this.lastActualSpeed = 0;
+      } else {
+        const velSpd = Math.hypot(this.tamerVel.x, this.tamerVel.z);
+        if (velSpd > actualSpeed + 0.08) {
+          this.tamerVel.x = actualVx;
+          this.tamerVel.z = actualVz;
+        }
       }
     }
 
     const surface = this.detectSurface(this.tamerPos.x, this.tamerPos.z);
     const puffColor = this.surfacePuffColor(surface);
     this.turnDustCooldown = Math.max(0, this.turnDustCooldown - dt);
+
+    // Crisp entry splash when wading into Pebble Pond's shallows
+    if (
+      surface === "water" &&
+      this.prevSurface !== "water" &&
+      !this.tamerAirborne &&
+      this.lastActualSpeed > 0.65
+    ) {
+      this.sound.playWaterSplash();
+      this.vfx.spawnDustPuff(this.tamerPos, 0x8beeff);
+    }
+    this.prevSurface = surface;
 
     if (this.tamerAirborne) {
       this.tamerJumpVel -= 17.5 * dt;
@@ -2040,7 +2183,7 @@ export class MonsterGame {
       );
       this.tamer.anchor.rotation.y = this.tamerYaw;
       this.tamer.setLocomotion({
-        speed: actualSpeed,
+        speed: this.lastActualSpeed,
         maxSpeed: 7.6,
         turnRate,
         airborne: this.tamerAirborne,
@@ -2050,12 +2193,12 @@ export class MonsterGame {
         slopeRoll: (tSlope.hx * tRightX + tSlope.hz * tRightZ) * 0.32,
       });
       this.tamer.update(dt, this.elapsed);
-      if (this.tamer.consumeStep() && actualSpeed > 0.85 && !this.tamerAirborne) {
+      if (this.tamer.consumeStep() && this.lastActualSpeed > 0.85 && !this.tamerAirborne) {
         this.qaStepCount += 1;
-        this.sound.playFootstep(sprinting && actualSpeed > 5.2, surface);
+        this.sound.playFootstep(sprinting && this.lastActualSpeed > 5.2, surface);
         if (surface === "water") {
           this.vfx.spawnDustPuff(this.tamerPos, 0x8beeff);
-        } else if (sprinting && actualSpeed > 5.2) {
+        } else if (sprinting && this.lastActualSpeed > 5.2) {
           this.vfx.spawnDustPuff(this.tamerPos, puffColor);
           if (surface === "grass" && this.qaStepCount % 3 === 0) {
             this.sound.playGrassRustle();
@@ -2069,9 +2212,10 @@ export class MonsterGame {
         POND_CENTER,
       );
     }
-    this.prevTamerSpeed = actualSpeed;
+    this.prevTamerSpeed = this.lastActualSpeed;
 
     // 2. Companion Lead Monster Follow AI (actual-speed grounded so it never runs in place!)
+    let actualPartnerSpeed = 0;
     if (this.partner) {
       if (this.ambushLockTimer > 0) this.ambushLockTimer = Math.max(0, this.ambushLockTimer - dt);
       const prevPX = this.partnerPos.x;
@@ -2099,7 +2243,7 @@ export class MonsterGame {
           const step = Math.min(dist, desiredPSpeed * dt);
           this.partnerPos.x += (dx / dist) * step;
           this.partnerPos.z += (dz / dist) * step;
-          this.world.resolveWorldPosition(this.partnerPos, 0.48);
+          this.resolveActorMultiPass(this.partnerPos, 0.48, 2);
           const wantYaw = Math.atan2(dx, dz);
           const diff = wrapAngle(wantYaw - this.partnerYaw);
           const yStep = diff * Math.min(1, dt * 10);
@@ -2112,6 +2256,7 @@ export class MonsterGame {
 
       const actualPSpeed =
         Math.hypot(this.partnerPos.x - prevPX, this.partnerPos.z - prevPZ) / safeDt;
+      actualPartnerSpeed = actualPSpeed;
       const slope = terrainSlope(this.partnerPos.x, this.partnerPos.z);
       const fwdX = Math.sin(this.partnerYaw);
       const fwdZ = Math.cos(this.partnerYaw);
@@ -2141,6 +2286,7 @@ export class MonsterGame {
     let aimCandidate: WildInstance | null = null;
     let aimDist = Infinity;
     const nearestTwoPos: THREE.Vector3[] = [];
+    const nearestPondWilds: Array<{ x: number; z: number; speed: number; pondDist: number }> = [];
 
     for (const w of this.wilds) {
       const unlocked =
@@ -2200,7 +2346,7 @@ export class MonsterGame {
           const awayLen = Math.hypot(awayX, awayZ) || 1;
           w.pos.x += (awayX / awayLen) * 1.7 * dt;
           w.pos.z += (awayZ / awayLen) * 1.7 * dt;
-          this.world.resolveWorldPosition(w.pos, 0.5);
+          this.resolveActorMultiPass(w.pos, 0.5, 2);
         }
         w.wasNearTamer = true;
       } else {
@@ -2220,7 +2366,7 @@ export class MonsterGame {
           const desiredWSpeed = 1.45;
           w.pos.x += (toTargetX / dTarget) * desiredWSpeed * dt;
           w.pos.z += (toTargetZ / dTarget) * desiredWSpeed * dt;
-          this.world.resolveWorldPosition(w.pos, 0.5);
+          this.resolveActorMultiPass(w.pos, 0.5, 2);
           const wantYaw = Math.atan2(toTargetX, toTargetZ);
           const yDiff = wrapAngle(wantYaw - w.yaw);
           const yStep = yDiff * Math.min(1, dt * 6);
@@ -2264,6 +2410,8 @@ export class MonsterGame {
       if (nearestTwoPos.length < 2 && distToTamer < 12) {
         nearestTwoPos.push(w.pos);
       }
+      const pondDist = Math.hypot(w.pos.x - POND_CENTER.x, w.pos.z - POND_CENTER.z);
+      nearestPondWilds.push({ x: w.pos.x, z: w.pos.z, speed: actualWSpeed, pondDist });
     }
 
     // Update parting grass around Tamer, partner, and up to 2 nearby wild creatures!
@@ -2273,6 +2421,27 @@ export class MonsterGame {
       nearestTwoPos[0],
       nearestTwoPos[1],
     );
+
+    // Feed active actor positions & speeds to Pebble Pond's optional interactive water-ripple shader hook
+    nearestPondWilds.sort((a, b) => a.pondDist - b.pondDist);
+    const waterActors: Array<{ x: number; z: number; speed: number }> = [
+      { x: this.tamerPos.x, z: this.tamerPos.z, speed: this.lastActualSpeed },
+    ];
+    if (this.partner) {
+      waterActors.push({ x: this.partnerPos.x, z: this.partnerPos.z, speed: actualPartnerSpeed });
+    }
+    for (let i = 0; i < Math.min(2, nearestPondWilds.length); i++) {
+      waterActors.push({
+        x: nearestPondWilds[i].x,
+        z: nearestPondWilds[i].z,
+        speed: nearestPondWilds[i].speed,
+      });
+    }
+    (
+      this.world as {
+        setWaterActors?: (actors: Array<{ x: number; z: number; speed: number }>) => void;
+      }
+    ).setWaterActors?.(waterActors);
 
     // 4. Sneak Aim Parabolic Capture Orb Preview
     if (this.sneakAiming) {
@@ -2387,6 +2556,15 @@ export class MonsterGame {
         this.battle.wild.pos,
         this.tamerPos,
       );
+      (
+        this.world as {
+          setWaterActors?: (actors: Array<{ x: number; z: number; speed: number }>) => void;
+        }
+      ).setWaterActors?.([
+        { x: this.tamerPos.x, z: this.tamerPos.z, speed: 0 },
+        { x: this.partnerPos.x, z: this.partnerPos.z, speed: 0 },
+        { x: this.battle.wild.pos.x, z: this.battle.wild.pos.z, speed: 0 },
+      ]);
       if (this.battleCamBiasHold > 0) {
         this.battleCamBiasHold = Math.max(0, this.battleCamBiasHold - rawDt);
       } else {
@@ -2396,14 +2574,14 @@ export class MonsterGame {
       }
       const look = new THREE.Vector3(
         this.battle.center.x,
-        this.battle.center.y + 1.05,
+        this.battle.center.y + 0.86,
         this.battle.center.z,
       );
       if (this.battleCamBiasWeight > 0.01) {
         look.lerp(this.battleCamBiasPos, this.battleCamBiasWeight);
       }
       this.camLookTarget.lerp(look, Math.min(1, rawDt * 8.5));
-      const dynDist = THREE.MathUtils.clamp(this.camDist + this.battleDistOffset, 5.4, 13.5);
+      const dynDist = THREE.MathUtils.clamp(this.camDist + this.battleDistOffset, 3.85, 11.5);
       this.positionOrbitCamera(this.camLookTarget, dynDist, this.camPitch);
     }
   }
@@ -2464,8 +2642,9 @@ export class MonsterGame {
     const horiz = cosP * dist;
     const desiredX = target.x + sinY * horiz;
     const desiredZ = target.z + cosY * horiz;
+    const groundPad = this.mode === "battle" ? 0.62 : 0.75;
     const desiredMinGround =
-      this.mode === "bestiary" ? 0.35 : terrainHeight(desiredX, desiredZ) + 0.75;
+      this.mode === "bestiary" ? 0.35 : terrainHeight(desiredX, desiredZ) + groundPad;
     const desiredY = Math.max(desiredMinGround, target.y + sinP * dist);
 
     let clearTargetDist = dist;
@@ -2507,7 +2686,8 @@ export class MonsterGame {
             }
           }
           if (minHitDist < desiredLen + 0.35) {
-            clearTargetDist = THREE.MathUtils.clamp(minHitDist - 0.62, 3.2, dist);
+            const minClear = this.mode === "battle" ? 3.4 : 3.2;
+            clearTargetDist = THREE.MathUtils.clamp(minHitDist - 0.62, minClear, dist);
           }
         }
       }
@@ -2533,7 +2713,7 @@ export class MonsterGame {
     const x = target.x + sinY * useHoriz;
     const z = target.z + cosY * useHoriz;
     const minGround =
-      this.mode === "bestiary" ? 0.35 : terrainHeight(x, z) + 0.75;
+      this.mode === "bestiary" ? 0.35 : terrainHeight(x, z) + groundPad;
     const y = Math.max(minGround, target.y + sinP * useDist);
 
     let sx = 0;
@@ -2559,7 +2739,7 @@ export class MonsterGame {
 
   /** QA & inspection helper */
   getDebugSnapshot() {
-    const mix = this.sound.getMixStateForQa();
+    const mix = this.sound.getAudioDebugState();
     return {
       mode: this.mode,
       profileId: this.state?.profileId ?? null,
@@ -2572,9 +2752,16 @@ export class MonsterGame {
       audioLoaded: mix.loaded,
       audioTotal: mix.total,
       audioDuckTarget: mix.duckTarget,
+      audioCampfireGain: mix.campfireGain,
+      audioPondGain: mix.pondGain,
       camClearDist: this.camClearDist,
       online: this.client.online,
     };
+  }
+
+  /** Automated QA audio debug state helper */
+  getAudioDebugState() {
+    return this.sound.getAudioDebugState();
   }
 
   /** Automated QA audio mix state helper */

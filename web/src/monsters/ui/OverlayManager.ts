@@ -537,40 +537,42 @@ export class OverlayManager {
     // Player status card
     const pCard = el(
       "div",
-      `iw-status-card iw-interactive${shakePlayer ? " iw-card-hit" : ""}`,
+      `iw-status-card iw-status-player iw-interactive${shakePlayer ? " iw-card-hit" : ""}`,
     );
+    pCard.style.setProperty("--card-accent", pSp.accentHex);
     pCard.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-        <span style="font-size:18px;font-weight:900;color:${pSp.accentHex}">${monsterDisplayName(b.player)}</span>
-        <span class="iw-el-badge">${ELEMENT_LABELS[pSp.element]} · Lv ${b.player.level}</span>
+      <div class="iw-status-head">
+        <span class="iw-status-name" style="color:${pSp.accentHex}">${monsterDisplayName(b.player)}</span>
+        <span class="iw-el-badge" style="border-color:${pSp.accentHex}55;color:${pSp.accentHex}">${ELEMENT_LABELS[pSp.element]} · Lv ${b.player.level}</span>
       </div>
-      <div class="iw-hp-track" style="height:10px;margin-top:8px;">
+      <div class="iw-hp-track iw-battle-hp-track">
         <div class="iw-hp-ghost" data-ghost="player" style="width:${pGhostStart}%"></div>
         <div class="iw-hp-fill ${hpClass(pRatio)}" style="width:${pPct}%"></div>
       </div>
-      <div style="display:flex;justify-content:space-between;font-size:12px;color:#c9d8dc;margin-top:6px;">
-        <span>HP ${b.player.hp} / ${b.player.maxHp}</span>
-        <span style="color:#f5cd74;font-weight:800;">${b.streak > 0 ? `Streak ×${b.streak}` : "Solve to Attack!"}</span>
+      <div class="iw-status-meta">
+        <span>HP ${b.player.hp}/${b.player.maxHp}</span>
+        <span style="color:#f5cd74;font-weight:800;">${b.streak > 0 ? `Streak ×${b.streak}` : "Solve to Attack"}</span>
       </div>
     `;
 
     // Wild monster status card
     const wCard = el(
       "div",
-      `iw-status-card iw-interactive${shakeWild ? " iw-card-hit" : ""}`,
+      `iw-status-card iw-status-wild iw-interactive${shakeWild ? " iw-card-hit" : ""}`,
     );
+    wCard.style.setProperty("--card-accent", wildSp.accentHex);
     wCard.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-        <span style="font-size:18px;font-weight:900;color:${wildSp.accentHex}">Wild ${wildSp.name}</span>
-        <span class="iw-el-badge">${ELEMENT_LABELS[wildSp.element]} · Lv ${b.wildLevel}</span>
+      <div class="iw-status-head">
+        <span class="iw-status-name" style="color:${wildSp.accentHex}">Wild ${wildSp.name}</span>
+        <span class="iw-el-badge" style="border-color:${wildSp.accentHex}55;color:${wildSp.accentHex}">${ELEMENT_LABELS[wildSp.element]} · Lv ${b.wildLevel}</span>
       </div>
-      <div class="iw-hp-track" style="height:10px;margin-top:8px;">
+      <div class="iw-hp-track iw-battle-hp-track">
         <div class="iw-hp-ghost" data-ghost="wild" style="width:${wildGhostStart}%"></div>
         <div class="iw-hp-fill ${hpClass(wildRatio)}" style="width:${wildPct}%"></div>
       </div>
-      <div style="display:flex;justify-content:space-between;font-size:12px;color:#c9d8dc;margin-top:6px;">
-        <span>HP ${b.wildHp} / ${b.wildMaxHp}</span>
-        <span style="color:#5fd6cc;font-weight:800;">Catch Odds: ${b.catchPercent}%</span>
+      <div class="iw-status-meta">
+        <span>HP ${b.wildHp}/${b.wildMaxHp}</span>
+        <span style="color:#5fd6cc;font-weight:800;">Catch ${b.catchPercent}%</span>
       </div>
     `;
 
@@ -585,16 +587,10 @@ export class OverlayManager {
     });
 
     // Bottom action bar
-    const bottomCol = el("div");
-    bottomCol.style.display = "flex";
-    bottomCol.style.flexDirection = "column";
-    bottomCol.style.alignItems = "center";
-    bottomCol.style.gap = "10px";
+    const bottomCol = el("div", "iw-battle-bottom");
 
     if (b.statusText) {
-      const banner = el("div", "iw-pill", b.statusText);
-      banner.style.fontSize = "15px";
-      banner.style.color = "#f5cd74";
+      const banner = el("div", "iw-pill iw-battle-banner", b.statusText);
       bottomCol.appendChild(banner);
     }
 
@@ -604,9 +600,10 @@ export class OverlayManager {
       btn.type = "button";
       btn.disabled = b.busy;
       btn.setAttribute("data-move-id", mv.id);
+      btn.style.setProperty("--move-accent", pSp.accentHex);
       btn.innerHTML = `
-        <div style="font-weight:900;font-size:15px;color:${pSp.accentHex}">${mv.name}</div>
-        <div style="font-size:11px;color:#b6c8cc;margin-top:2px;">${mv.slot === "power" ? "Power" : "Quick"} · Pow ${mv.power}</div>
+        <div class="iw-move-title" style="color:${pSp.accentHex}">${mv.name}</div>
+        <div class="iw-move-sub">${mv.slot === "power" ? "Power" : "Quick"} · Pow ${mv.power}</div>
       `;
       btn.onclick = () => this.cb.onBattleMove(mv);
       actions.appendChild(btn);

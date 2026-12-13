@@ -108,6 +108,7 @@ export class SoundEngine {
   };
   private ambienceDuckGain: GainNode | null = null;
   private duckTarget = 1.0;
+  private battleDuckActive = false;
   private duckHoldUntilMs = 0;
   private duckReleaseTimer: ReturnType<typeof setTimeout> | null = null;
   private buffers = new Map<string, AudioBuffer>();
@@ -126,6 +127,7 @@ export class SoundEngine {
   private muted = false;
   private stepParity = 0;
   private lastPlayedAt = new Map<string, number>();
+  private lastPitchSign = new Map<string, number>();
 
   constructor() {
     if (typeof document !== "undefined") {
@@ -213,21 +215,58 @@ export class SoundEngine {
   }
 
   /**
+   * Sustained combat ambience ducking: keeps meadow/campfire/pond beds gently tucked beneath
+   * battle casts & dialogue while in battle, then releases smoothly when returning to explore.
+   */
+  setBattleDuck(active: boolean) {
+    if (this.disposed) return;
+    this.battleDuckActive = active;
+    const baseLevel = active ? 0.34 : 1.0;
+    const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const holdingEventDuck = nowMs < this.duckHoldUntilMs;
+    if (active) {
+      this.duckTarget = holdingEventDuck ? Math.min(this.duckTarget, baseLevel) : baseLevel;
+    } else if (!holdingEventDuck) {
+      this.duckTarget = 1.0;
+    }
+    if (this.ctx && this.ambienceDuckGain) {
+      const now = this.ctx.currentTime;
+      const g = this.ambienceDuckGain.gain;
+      if (typeof g.cancelAndHoldAtTime === "function") {
+        g.cancelAndHoldAtTime(now);
+      } else {
+        g.cancelScheduledValues(now);
+        g.setValueAtTime(g.value, now);
+      }
+      g.setTargetAtTime(this.duckTarget, now, active ? 0.14 : 0.28);
+    }
+  }
+
+  /**
    * Event-driven dynamic audio ducking: smoothly dips all ambient loops (meadow, campfire, pond)
    * during important attacks, capture beats, and reward fanfares, then swells them gracefully back.
    */
-  duckAmbience(holdSec = 0.55, duckLevel = 0.32, releaseSec = 0.65) {
+  duckAmbience(holdSec = 0.55, duckLevel = 0.32, releaseSec = 0.72) {
     if (this.disposed) return;
     const clampedLevel = Math.max(0.05, Math.min(1.0, duckLevel));
     const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
     const stillHolding = nowMs < this.duckHoldUntilMs;
-    this.duckTarget = stillHolding ? Math.min(this.duckTarget, clampedLevel) : clampedLevel;
+    const baseLevel = this.battleDuckActive ? 0.34 : 1.0;
+    this.duckTarget = stillHolding
+      ? Math.min(this.duckTarget, clampedLevel)
+      : Math.min(baseLevel, clampedLevel);
     this.duckHoldUntilMs = Math.max(this.duckHoldUntilMs, nowMs + Math.max(0.05, holdSec) * 1000);
 
     if (this.ctx && this.ambienceDuckGain) {
       const now = this.ctx.currentTime;
-      this.ambienceDuckGain.gain.cancelScheduledValues(now);
-      this.ambienceDuckGain.gain.setTargetAtTime(this.duckTarget, now, 0.045);
+      const g = this.ambienceDuckGain.gain;
+      if (typeof g.cancelAndHoldAtTime === "function") {
+        g.cancelAndHoldAtTime(now);
+      } else {
+        g.cancelScheduledValues(now);
+        g.setValueAtTime(g.value, now);
+      }
+      g.setTargetAtTime(this.duckTarget, now, 0.055);
     }
 
     if (this.duckReleaseTimer !== null) {
@@ -236,25 +275,60 @@ export class SoundEngine {
     }
 
     const waitMs = Math.max(40, this.duckHoldUntilMs - nowMs);
-    const tau = Math.max(0.08, releaseSec / 3);
+    const tau = Math.max(0.14, releaseSec / 2.6);
     this.duckReleaseTimer = setTimeout(() => {
       this.duckReleaseTimer = null;
       if (this.disposed) return;
-      this.duckTarget = 1.0;
+      const releaseTarget = this.battleDuckActive ? 0.34 : 1.0;
+      this.duckTarget = releaseTarget;
       this.duckHoldUntilMs = 0;
       if (this.ctx && this.ambienceDuckGain) {
         const t = this.ctx.currentTime;
-        this.ambienceDuckGain.gain.cancelScheduledValues(t);
-        this.ambienceDuckGain.gain.setTargetAtTime(1.0, t, tau);
+        const g = this.ambienceDuckGain.gain;
+        if (typeof g.cancelAndHoldAtTime === "function") {
+          g.cancelAndHoldAtTime(t);
+        } else {
+          g.cancelScheduledValues(t);
+          g.setValueAtTime(g.value, t);
+        }
+        g.setTargetAtTime(releaseTarget, t, tau);
       }
     }, waitMs);
   }
 
-  getMixStateForQa(): { loaded: number; total: number; duckTarget: number } {
+  getAudioDebugState(): {
+    loaded: number;
+    total: number;
+    duckTarget: number;
+    campfireGain: number;
+    pondGain: number;
+    meadowActive: boolean;
+    muted: boolean;
+  } {
     return {
       loaded: this.buffers.size,
       total: Object.keys(AUDIO_MANIFEST).length,
       duckTarget: this.duckTarget,
+      campfireGain: Number(this.campfireTargetGain.toFixed(3)),
+      pondGain: Number(this.pondTargetGain.toFixed(3)),
+      meadowActive: Boolean(this.ambienceSource),
+      muted: this.muted,
+    };
+  }
+
+  getMixStateForQa(): {
+    loaded: number;
+    total: number;
+    duckTarget: number;
+    campfireGain: number;
+    pondGain: number;
+  } {
+    return {
+      loaded: this.buffers.size,
+      total: Object.keys(AUDIO_MANIFEST).length,
+      duckTarget: this.duckTarget,
+      campfireGain: Number(this.campfireTargetGain.toFixed(3)),
+      pondGain: Number(this.pondTargetGain.toFixed(3)),
     };
   }
 
@@ -401,8 +475,11 @@ export class SoundEngine {
     opts?: {
       group?: AudioGroup;
       vol?: number;
+      volJitter?: number;
       rate?: number;
       rateJitter?: number;
+      filterFreq?: number;
+      filterJitter?: number;
       cooldownMs?: number;
       delay?: number;
     },
@@ -422,13 +499,32 @@ export class SoundEngine {
       if (!groupNode) return;
       const src = this.ctx.createBufferSource();
       src.buffer = buf;
-      const jitter = opts?.rateJitter ? (Math.random() * 2 - 1) * opts.rateJitter : 0;
+
+      // Alternate pitch-jitter sign slightly on consecutive plays so repeats never sound mechanical
+      let jitter = 0;
+      if (opts?.rateJitter) {
+        const prevSign = this.lastPitchSign.get(key) ?? (Math.random() < 0.5 ? 1 : -1);
+        const sign = Math.random() < 0.72 ? -prevSign : prevSign;
+        this.lastPitchSign.set(key, sign);
+        jitter = sign * (0.25 + Math.random() * 0.75) * opts.rateJitter;
+      }
       src.playbackRate.value = Math.max(0.5, (opts?.rate ?? 1.0) + jitter);
 
       const gain = this.ctx.createGain();
-      gain.gain.value = opts?.vol ?? 1.0;
+      const baseVol = opts?.vol ?? 1.0;
+      const vJit = opts?.volJitter ? 1 + (Math.random() * 2 - 1) * opts.volJitter : 1;
+      gain.gain.value = Math.max(0.01, baseVol * vJit);
 
-      src.connect(gain).connect(groupNode);
+      if (opts?.filterFreq && opts.filterFreq > 0) {
+        const lpf = this.ctx.createBiquadFilter();
+        lpf.type = "lowpass";
+        const fJit = opts.filterJitter ? 1 + (Math.random() * 2 - 1) * opts.filterJitter : 1;
+        lpf.frequency.value = Math.max(600, Math.min(18000, opts.filterFreq * fJit));
+        lpf.Q.value = 0.65;
+        src.connect(lpf).connect(gain).connect(groupNode);
+      } else {
+        src.connect(gain).connect(groupNode);
+      }
       src.start(this.ctx.currentTime + (opts?.delay ?? 0));
     };
 
@@ -447,10 +543,13 @@ export class SoundEngine {
     if (surface === "water") {
       this.playSample("water-splash", {
         group: "sfx",
-        vol: sprinting ? 0.62 : 0.44,
-        rate: sprinting ? 1.12 : 0.96,
-        rateJitter: 0.09,
-        cooldownMs: 170,
+        vol: sprinting ? 0.66 : 0.48,
+        volJitter: 0.08,
+        rate: sprinting ? 1.1 : 0.96,
+        rateJitter: 0.055,
+        filterFreq: sprinting ? 6400 : 5200,
+        filterJitter: 0.2,
+        cooldownMs: 145,
       });
       return;
     }
@@ -465,9 +564,12 @@ export class SoundEngine {
     this.playSample(key, {
       group: "sfx",
       vol: sprinting ? 0.54 : 0.38,
-      rate: sprinting ? 1.08 : 0.98,
-      rateJitter: 0.08,
-      cooldownMs: 135,
+      volJitter: 0.08,
+      rate: sprinting ? 1.07 : 0.98,
+      rateJitter: 0.055,
+      filterFreq: surface === "dirt" ? 4600 : 3900,
+      filterJitter: 0.22,
+      cooldownMs: 130,
     });
   }
 
@@ -475,28 +577,41 @@ export class SoundEngine {
     this.playSample("water-splash", {
       group: "sfx",
       vol: 0.68,
+      volJitter: 0.07,
       rate: 1.0,
-      rateJitter: 0.07,
-      cooldownMs: 180,
+      rateJitter: 0.055,
+      filterFreq: 5800,
+      filterJitter: 0.18,
+      cooldownMs: 165,
     });
   }
 
   playGrassRustle() {
     this.playSample("grass-rustle", {
       group: "sfx",
-      vol: 0.5,
+      vol: 0.48,
+      volJitter: 0.09,
       rate: 1.0,
-      rateJitter: 0.09,
-      cooldownMs: 220,
+      rateJitter: 0.06,
+      filterFreq: 4200,
+      filterJitter: 0.24,
+      cooldownMs: 210,
     });
   }
 
   playJump() {
-    this.playSample("jump", { group: "sfx", vol: 0.52, rateJitter: 0.05 });
+    this.playSample("jump", { group: "sfx", vol: 0.52, volJitter: 0.05, rateJitter: 0.05 });
   }
 
   playLand() {
-    this.playSample("land", { group: "sfx", vol: 0.56, rateJitter: 0.06 });
+    this.playSample("land", {
+      group: "sfx",
+      vol: 0.56,
+      volJitter: 0.06,
+      rateJitter: 0.05,
+      filterFreq: 4800,
+      filterJitter: 0.16,
+    });
   }
 
   playUiPop(pitch = 1.0) {
@@ -525,9 +640,16 @@ export class SoundEngine {
   // ---- Bespoke ElevenLabs Elemental Spells (All 14 Moves!) ----
 
   playSpellCharge(vfx: MonsterMove["vfx"]) {
-    this.duckAmbience(0.4, 0.55, 0.45);
+    this.duckAmbience(0.45, 0.52, 0.55);
     const key = SPELL_CAST_KEY[vfx] ?? "fire-cast";
-    this.playSample(key, { group: "sfx", vol: 0.76, rateJitter: 0.04 });
+    this.playSample(key, {
+      group: "sfx",
+      vol: 0.76,
+      volJitter: 0.05,
+      rateJitter: 0.05,
+      filterFreq: 7200,
+      filterJitter: 0.14,
+    });
   }
 
   playSpellImpact(
@@ -538,14 +660,15 @@ export class SoundEngine {
     const superHit = Boolean(opts?.isCrit || opts?.effectiveness === "super");
     const heavy = Boolean(opts?.heavy || superHit);
 
-    this.duckAmbience(0.75, heavy ? 0.26 : 0.42, 0.65);
+    this.duckAmbience(0.8, heavy ? 0.25 : 0.4, 0.78);
 
     // Primary authentic elemental impact!
     this.playSample(key, {
       group: "sfx",
       vol: heavy ? 1.0 : 0.86,
+      volJitter: 0.04,
       rate: opts?.effectiveness === "resist" ? 0.92 : 1.0,
-      rateJitter: 0.035,
+      rateJitter: 0.045,
     });
 
     // Heavy sub-bass impact layer on Power moves, Crits, and Super-Effective strikes!

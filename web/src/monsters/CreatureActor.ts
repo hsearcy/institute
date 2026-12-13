@@ -18,6 +18,7 @@ export interface ActorLocomotion {
   jumpHeight?: number;
   slopePitch?: number;
   slopeRoll?: number;
+  inBattle?: boolean;
 }
 
 export type ActorActionType = "cast" | "throw" | "hit" | "cheer";
@@ -109,27 +110,50 @@ interface CachedTemplate {
 }
 
 const templateCache = new Map<string, Promise<CachedTemplate>>();
-let contactShadowTextureCache: THREE.CanvasTexture | null = null;
+let contactShadowUmbraCache: THREE.CanvasTexture | null = null;
+let contactShadowPenumbraCache: THREE.CanvasTexture | null = null;
 
-function getContactShadowTexture(): THREE.CanvasTexture {
-  if (contactShadowTextureCache) return contactShadowTextureCache;
+/** Tight darker umbra core directly beneath paws & boots (cool deep-forest #101d13) */
+function getContactShadowUmbraTexture(): THREE.CanvasTexture {
+  if (contactShadowUmbraCache) return contactShadowUmbraCache;
   const size = 128;
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext("2d")!;
   const r = size * 0.5;
-  // Soft painterly dark-olive-charcoal ambient contact shadow matching Inkwell Valley turf
-  const g = ctx.createRadialGradient(r, r, r * 0.06, r, r, r * 0.96);
-  g.addColorStop(0.0, "rgba(18, 22, 16, 0.76)");
-  g.addColorStop(0.36, "rgba(20, 25, 18, 0.52)");
-  g.addColorStop(0.68, "rgba(22, 27, 19, 0.18)");
-  g.addColorStop(1.0, "rgba(22, 27, 19, 0.0)");
+  const g = ctx.createRadialGradient(r, r, r * 0.04, r, r, r * 0.94);
+  g.addColorStop(0.0, "rgba(16, 29, 19, 0.94)");
+  g.addColorStop(0.38, "rgba(16, 29, 19, 0.72)");
+  g.addColorStop(0.7, "rgba(16, 29, 19, 0.22)");
+  g.addColorStop(1.0, "rgba(16, 29, 19, 0.0)");
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, size);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  contactShadowTextureCache = tex;
+  contactShadowUmbraCache = tex;
+  return tex;
+}
+
+/** Wider feathered ambient AO penumbra skirt around the actor's ground footprint (#101d13) */
+function getContactShadowPenumbraTexture(): THREE.CanvasTexture {
+  if (contactShadowPenumbraCache) return contactShadowPenumbraCache;
+  const size = 128;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d")!;
+  const r = size * 0.5;
+  const g = ctx.createRadialGradient(r, r, r * 0.1, r, r, r * 0.98);
+  g.addColorStop(0.0, "rgba(16, 29, 19, 0.52)");
+  g.addColorStop(0.45, "rgba(16, 29, 19, 0.30)");
+  g.addColorStop(0.78, "rgba(16, 29, 19, 0.09)");
+  g.addColorStop(1.0, "rgba(16, 29, 19, 0.0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  contactShadowPenumbraCache = tex;
   return tex;
 }
 
@@ -157,6 +181,7 @@ export interface CreatureActor {
   rigKind: ActorRigKind;
   targetHeight: number;
   setLocomotion: (state: ActorLocomotion) => void;
+  setMood: (mood: "inkwellDusk" | "sunlitMeadow" | "slateStudio") => void;
   playAction: (type: ActorActionType, opts?: ActorActionOptions) => void;
   setCaptured: (captured: boolean) => void;
   setCloakAccent: (hex: string) => void;
@@ -193,11 +218,16 @@ export async function createCreatureActor(
   const model = SkeletonUtils.clone(tpl.scene);
   motionRoot.add(model);
 
+  const rig = opts.rigKind;
+  const isQuad = rig === "quadruped" || rig === "stag";
+
   const scale = tpl.size.y > 0.01 ? targetHeight / tpl.size.y : 1;
+  // Tiny turf-seat offset removes bind-pose bounding-box float so paws & boots sit flush on terrain
+  const turfSeat = targetHeight * (isQuad ? 0.022 : rig === "tamer" ? 0.012 : 0.016);
   model.scale.setScalar(scale);
   model.position.set(
     -tpl.center.x * scale,
-    -tpl.minY * scale,
+    -tpl.minY * scale - turfSeat,
     -tpl.center.z * scale,
   );
 
@@ -214,7 +244,9 @@ export async function createCreatureActor(
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
-      if (/eye|lid/i.test(mesh.name)) {
+      const isEyeMesh = /eye|lid/i.test(mesh.name);
+      const isGlossPart = /eye|crystal|gem|claw|horn|shell|lantern|glass/i.test(mesh.name);
+      if (isEyeMesh) {
         eyeMeshes.push({ mesh, baseScaleY: mesh.scale.y });
       }
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -228,14 +260,22 @@ export async function createCreatureActor(
           c.emissiveIntensity = 1.45;
           emissiveMaterials.push({ mat: c, baseIntensity: 1.45 });
         }
-        // Balance PMREM reflections: matte fur/skin stays soft & painterly while glossy eyes,
-        // Dewshell's wet shell, crystals, and Tamer's lantern/belt catch crisp sky reflections.
+        // Calibrate PBR response: glossy eyes/claws/crystals/shells catch vivid sky catchlights
+        // while painted fur stays velvety with rich daylight contrast and warm silhouette readability.
         if (c.isMeshStandardMaterial) {
-          c.envMapIntensity =
-            c.roughness < 0.48 || c.metalness > 0.25 ? 1.15 : 0.68;
+          const glossy = isGlossPart || c.roughness < 0.45 || c.metalness > 0.22;
+          if (isEyeMesh) {
+            c.envMapIntensity = 1.55;
+            if (!c.roughnessMap) c.roughness = Math.min(c.roughness, 0.22);
+          } else if (glossy) {
+            c.envMapIntensity = 1.28;
+          } else {
+            c.envMapIntensity = 0.54;
+            if (!c.roughnessMap) c.roughness = Math.max(c.roughness, 0.72);
+          }
         }
-        // Tint before the color map so the flash preserves painted markings.
-        c.customProgramCacheKey = () => "actor-hit-rim";
+        // Tint before the color map so the flash preserves painted markings, plus a subtle warm silhouette rim.
+        c.customProgramCacheKey = () => "actor-hit-rim-v2";
         c.onBeforeCompile = (shader) => {
           shader.uniforms.hitStrength = flashStrength;
           shader.uniforms.hitTint = flashTint;
@@ -250,6 +290,8 @@ export async function createCreatureActor(
                float hitEdge = 1.0 - abs(dot(normal, normalize(vViewPosition)));
                float detail = dot(diffuseColor.rgb, vec3(.299, .587, .114));
                float rim = smoothstep(.08, .78, hitEdge);
+               float warmRim = smoothstep(.46, .92, hitEdge) * (0.45 + 0.55 * max(normal.y, 0.0));
+               totalEmissiveRadiance += vec3(0.062, 0.052, 0.036) * warmRim * (0.4 + 0.6 * sqrt(detail));
                vec3 hot = mix(vec3(1., .94, .84), hitTint, .18 + .46 * rim);
                float relief = .012 + .39 * sqrt(detail) + .19 * rim * smoothstep(.0, .08, detail);
                totalEmissiveRadiance += hot * (1.55 * hitStrength * relief);`,
@@ -280,28 +322,48 @@ export async function createCreatureActor(
   eyeLight.position.set(0, targetHeight * 0.58, 0.48);
   motionRoot.add(eyeLight);
 
-  const rig = opts.rigKind;
-  const isQuad = rig === "quadruped" || rig === "stag";
-
-  // Soft painted ground contact shadow — lives in anchor (outside motionRoot) so it stays planted on terrain!
+  // Dual-layered rich soft AO contact shadow — lives in anchor (outside motionRoot) so it stays planted on terrain!
+  // Layer 1: wider feathered ambient penumbra; Layer 2: tight darker umbra core directly under paws/boots.
   const contactShadowGeo = new THREE.PlaneGeometry(1, 1);
   contactShadowGeo.rotateX(-Math.PI / 2);
-  const contactShadowMat = new THREE.MeshBasicMaterial({
-    map: getContactShadowTexture(),
+
+  const penumbraMat = new THREE.MeshBasicMaterial({
+    map: getContactShadowPenumbraTexture(),
     transparent: true,
-    opacity: 0.88,
+    opacity: 0.42,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-  const contactShadow = new THREE.Mesh(contactShadowGeo, contactShadowMat);
-  contactShadow.position.y = 0.02;
-  contactShadow.renderOrder = 1;
-  const shadowBaseW = targetHeight * (isQuad ? 0.88 : rig === "ent" ? 0.76 : 0.68);
-  const shadowBaseD = targetHeight * (isQuad ? 1.18 : rig === "ent" ? 0.76 : 0.68);
-  contactShadow.scale.set(shadowBaseW, 1, shadowBaseD);
-  anchor.add(contactShadow);
+  const penumbraShadow = new THREE.Mesh(contactShadowGeo, penumbraMat);
+  penumbraShadow.position.y = 0.012;
+  penumbraShadow.renderOrder = 1;
+
+  const umbraMat = new THREE.MeshBasicMaterial({
+    map: getContactShadowUmbraTexture(),
+    transparent: true,
+    opacity: 0.62,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
+  const umbraShadow = new THREE.Mesh(contactShadowGeo, umbraMat);
+  umbraShadow.position.y = 0.018;
+  umbraShadow.renderOrder = 2;
+
+  const shadowBaseW = targetHeight * (isQuad ? 0.92 : rig === "ent" ? 0.8 : 0.7);
+  const shadowBaseD = targetHeight * (isQuad ? 1.24 : rig === "ent" ? 0.8 : 0.7);
+  penumbraShadow.scale.set(shadowBaseW * 1.34, 1, shadowBaseD * 1.34);
+  umbraShadow.scale.set(shadowBaseW * 0.74, 1, shadowBaseD * 0.74);
+  anchor.add(penumbraShadow, umbraShadow);
+
+  let moodShadowOpacity = 0.58;
+  function setMood(mood: "inkwellDusk" | "sunlitMeadow" | "slateStudio") {
+    moodShadowOpacity =
+      mood === "sunlitMeadow" ? 0.68 : mood === "slateStudio" ? 0.62 : 0.56;
+  }
 
   // Selection/target ring under feet (shown during target aim or starter inspect)
   const ringGeo = new THREE.RingGeometry(0.55, 0.72, 32);
@@ -349,6 +411,7 @@ export async function createCreatureActor(
   let movement: ActorLocomotion = {};
   let speedNorm = 0;
   let strideBlend = 0;
+  let accelLean = 0;
   let decelSettle = 0;
   let turnSmooth = 0;
   let bankRoll = 0;
@@ -360,11 +423,27 @@ export async function createCreatureActor(
   let air = 0;
   let rise = 0;
   let wasAirborne = false;
+  let lastAirVel = 0;
+  let landImpact = 1.0;
   let landingAge = 1;
   let moving = 0;
   let legReturnBlend = 0;
   let groundPitch = 0;
   let groundRoll = 0;
+  let battleStance = 0;
+  // Smoothed pose channels so idle <-> walk <-> sprint <-> jump <-> land <-> battle never snap
+  let poseX = 0,
+    poseY = 0,
+    poseZ = 0;
+  let posePitch = 0,
+    poseYaw = 0,
+    poseRoll = 0;
+  let poseSx = 1,
+    poseSy = 1,
+    poseSz = 1;
+  let poseHeadPitch = 0,
+    poseHeadYaw = 0,
+    poseHeadRoll = 0;
 
   // Organic living micro-motion state (randomized per actor so creatures never sync up!)
   const lifeSeed = Math.random() * Math.PI * 2;
@@ -480,12 +559,17 @@ export async function createCreatureActor(
       jumpHeight = 0,
       slopePitch = 0,
       slopeRoll = 0,
+      inBattle = false,
     } = movement;
 
     const targetSpeedNorm = maxSpeed > 0 ? clamp(speed / maxSpeed, 0, 1) : 0;
     const prevSpeedNorm = speedNorm;
     // Responsive start-up, weighty deceleration ease into idle
     speedNorm = damp(speedNorm, targetSpeedNorm, targetSpeedNorm > speedNorm ? 10.5 : 8.5, dt);
+    const speedDelta = (targetSpeedNorm - prevSpeedNorm) / Math.max(dt, 0.012);
+    // Subtle forward sprint-burst acceleration lean & deceleration weight transfer
+    const accelTarget = !airborne ? clamp(speedDelta * 0.075, -0.16, 0.22) : 0;
+    accelLean = damp(accelLean, accelTarget, 9.0, dt);
     if (prevSpeedNorm > 0.42 && targetSpeedNorm < 0.14 && !airborne) {
       decelSettle = Math.max(decelSettle, clamp((prevSpeedNorm - targetSpeedNorm) * 0.85, 0, 0.75));
     }
@@ -494,20 +578,30 @@ export async function createCreatureActor(
     turnSmooth = damp(turnSmooth, clamp(turnRate, -5, 5), 11, dt);
     bankRoll = damp(
       bankRoll,
-      clamp(-turnSmooth * 0.14 * speedNorm, -0.26, 0.26),
+      clamp(-turnSmooth * 0.16 * (0.25 + 0.75 * speedNorm), -0.28, 0.28),
       10,
       dt,
     );
     groundPitch = damp(groundPitch, slopePitch, 11, dt);
     groundRoll = damp(groundRoll, slopeRoll, 11, dt);
+    battleStance = damp(battleStance, inBattle && !cur ? 1 : 0, 7.5, dt);
 
     strideBlend = damp(strideBlend, smoothstep(speedNorm, 0.04, 0.96), 9.5, dt);
     gallop = damp(gallop, smoothstep(speedNorm, 0.5, 0.98), 7.5, dt);
     air = damp(air, airborne ? 1 : 0, 18, dt);
     rise = damp(rise, smoothstep(jumpVel, -2, 2), 16, dt);
-    landingAge = wasAirborne && !airborne ? 0 : landingAge + dt;
+    if (airborne) {
+      lastAirVel = Math.min(lastAirVel, jumpVel);
+    }
+    if (wasAirborne && !airborne) {
+      landingAge = 0;
+      landImpact = clamp(Math.abs(lastAirVel) / 6.2, 0.45, 1.25);
+      lastAirVel = 0;
+    } else {
+      landingAge += dt;
+    }
     wasAirborne = airborne;
-    const landBounce = spring(landingAge, 0, 26, 11);
+    const landBounce = spring(landingAge, 0, 26, 10.5) * landImpact;
     moving = damp(moving, smoothstep(speedNorm, 0.03, 0.24), 11, dt);
     const running = moving * (1 - air);
 
@@ -807,21 +901,30 @@ export async function createCreatureActor(
       actionWing = 0.65 * sin(t * PI * 6);
     }
 
-    // Locomotion bounce, body lean & terrain-aware foot grounding compensation
+    // Locomotion bounce, weight transfer, battle poise & terrain-aware foot grounding compensation
     const beat = sin(gaitPhase);
     const bounce = cos(2 * gaitPhase);
     const settleLean = decelSettle * (1 - running * 0.72) * (1 - air);
     const slopeMag = Math.hypot(groundPitch, groundRoll);
-    const footHalfSpan = targetHeight * (isQuad ? 0.36 : 0.2);
-    // Subtly seat motionRoot into steep hills so downhill/uphill paws & boots stay firmly planted
+    const footHalfSpan = targetHeight * (isQuad ? 0.38 : 0.22);
+    // Seat motionRoot subtly on steep hills so downhill/uphill paws & boots stay firmly planted
     const slopeSeatY =
-      -clamp(Math.sin(slopeMag) * footHalfSpan * 0.52, 0, 0.13) * (1 - air);
-    y += slopeSeatY;
-    pitch += groundPitch * (1 - air) + settleLean * 0.14;
-    roll += groundRoll * (1 - air) + bankRoll;
-    sy -= 0.14 * landBounce + 0.04 * settleLean;
-    sx += 0.07 * landBounce + 0.02 * settleLean;
-    sz += 0.07 * landBounce + 0.02 * settleLean;
+      -clamp(Math.sin(slopeMag) * footHalfSpan * 0.58, 0, 0.14) * (1 - air);
+    // Grounded, alert battle stance poise (slight ready crouch & rhythmic focus breathing)
+    const battleCrouch = battleStance * (isQuad ? 0.032 : 0.022);
+    const battlePulse = battleStance * sin(elapsed * 3.1 + lifeSeed * 0.5);
+    y += slopeSeatY - battleCrouch - Math.max(0, accelLean) * 0.09;
+    pitch +=
+      groundPitch * (1 - air) +
+      settleLean * 0.15 +
+      accelLean * 0.55 +
+      battleStance * (isQuad ? 0.055 : 0.035) +
+      battlePulse * 0.018;
+    roll += groundRoll * (1 - air) + bankRoll + battleStance * 0.014 * sin(elapsed * 1.9 + lifeSeed);
+    headPitch -= battleStance * 0.055;
+    sy -= 0.15 * landBounce + 0.045 * settleLean + battleStance * 0.02;
+    sx += 0.075 * landBounce + 0.022 * settleLean + battleStance * 0.014;
+    sz += 0.075 * landBounce + 0.022 * settleLean + battleStance * 0.014;
 
     if (rig === "tamer") {
       // Grounded stance foot contact — stance boot kisses terrain instead of hovering mid-air
@@ -853,22 +956,37 @@ export async function createCreatureActor(
       pitch += running * (0.06 + 0.05 * strideBlend);
     }
 
-    motionRoot.position.set(x, y, z);
-    motionRoot.scale.set(sx, sy, sz);
+    // Smooth pose cross-fading so idle <-> walk <-> sprint <-> jump <-> land <-> battle never snaps
+    const poseLambda = cur ? 24 : 14;
+    poseX = damp(poseX, x, poseLambda, dt);
+    poseY = damp(poseY, y, poseLambda, dt);
+    poseZ = damp(poseZ, z, poseLambda, dt);
+    posePitch = damp(posePitch, pitch, poseLambda, dt);
+    poseYaw = damp(poseYaw, yaw, poseLambda, dt);
+    poseRoll = damp(poseRoll, roll, poseLambda, dt);
+    poseSx = damp(poseSx, sx, poseLambda, dt);
+    poseSy = damp(poseSy, sy, poseLambda, dt);
+    poseSz = damp(poseSz, sz, poseLambda, dt);
+    poseHeadPitch = damp(poseHeadPitch, headPitch, poseLambda, dt);
+    poseHeadYaw = damp(poseHeadYaw, headYaw, poseLambda, dt);
+    poseHeadRoll = damp(poseHeadRoll, headRoll, poseLambda, dt);
+
+    motionRoot.position.set(poseX, poseY, poseZ);
+    motionRoot.scale.set(poseSx, poseSy, poseSz);
     motionRoot.rotation.set(0, 0, 0);
 
     if (bodyRef) {
       bodyRef.bone.position.copy(bodyRef.pos);
       bodyRef.bone.position.y += 0.015 * breath;
-      turn("body", pitch, yaw, roll);
+      turn("body", posePitch, poseYaw, poseRoll);
     }
 
-    // Head & facial tracking
+    // Head & facial tracking (leads smoothly into turns and focuses crisply in battle)
     turn(
       "head",
-      headPitch - 0.03 * idle,
-      headYaw + 0.1 * turnSmooth,
-      headRoll - 0.35 * bankRoll,
+      poseHeadPitch - 0.03 * idle,
+      poseHeadYaw + 0.12 * turnSmooth,
+      poseHeadRoll - 0.38 * bankRoll,
     );
 
     // Tail wag
@@ -967,26 +1085,35 @@ export async function createCreatureActor(
       turn("armR", armSwing + actionArmR + 0.08 * follow, 0, -0.12 - 0.038 * breathShoulder - 0.08 * legCycle);
     }
 
-    // Quadruped legs (legFL/FR/BL/BR) + slope-plumb grounding + combat bracing & hind-leg lunge drive!
+    // Quadruped legs (legFL/FR/BL/BR) + individual paw slope & stride grounding + battle stance brace!
     if (hasBone("legFL") && hasBone("legFR") && hasBone("legBL") && hasBone("legBR")) {
       const swing = 0.62 * (0.28 + 0.72 * strideBlend);
-      const slopeLegPlumb = -groundPitch * 0.38 * (1 - air);
-      const fL = cos(gaitPhase) * swing * legCycle + air * -0.45 + actionFrontLeg + slopeLegPlumb;
-      const fR = cos(gaitPhase + lerp(PI, 0.45, gallop)) * swing * legCycle + air * -0.35 + actionFrontLeg + slopeLegPlumb;
-      const bL = cos(gaitPhase + PI) * swing * legCycle + air * 0.42 + actionBackLeg + slopeLegPlumb * 0.85;
-      const bR = cos(gaitPhase + lerp(0, PI - 0.45, gallop)) * swing * legCycle + air * 0.38 + actionBackLeg + slopeLegPlumb * 0.85;
-      turn("legFL", fL, 0, 0);
-      turn("legFR", fR, 0, 0);
-      turn("legBL", bL, 0, 0);
-      turn("legBR", bR, 0, 0);
+      const grounded = 1 - air;
+      // Front legs brace downhill & lift slightly uphill; hind legs drive uphill & tuck slightly downhill
+      const slopeFront = -groundPitch * 0.46 * grounded;
+      const slopeBack = -groundPitch * 0.36 * grounded;
+      const slopeRollL = clamp(groundRoll * 0.34, -0.22, 0.22) * grounded;
+      const slopeRollR = -slopeRollL;
+      const battleFrontBrace = battleStance * 0.11;
+      const battleBackBrace = -battleStance * 0.09;
+      const fL = cos(gaitPhase) * swing * legCycle + air * -0.45 + actionFrontLeg + slopeFront + battleFrontBrace;
+      const fR = cos(gaitPhase + lerp(PI, 0.45, gallop)) * swing * legCycle + air * -0.35 + actionFrontLeg + slopeFront + battleFrontBrace;
+      const bL = cos(gaitPhase + PI) * swing * legCycle + air * 0.42 + actionBackLeg + slopeBack + battleBackBrace;
+      const bR = cos(gaitPhase + lerp(0, PI - 0.45, gallop)) * swing * legCycle + air * 0.38 + actionBackLeg + slopeBack + battleBackBrace;
+      turn("legFL", fL, 0, slopeRollL);
+      turn("legFR", fR, 0, slopeRollR);
+      turn("legBL", bL, 0, slopeRollL * 0.85);
+      turn("legBR", bR, 0, slopeRollR * 0.85);
     }
 
-    // Biped legs (legL/legR for Tamer, Twigkin, Puffowl)
+    // Biped legs (legL/legR for Tamer, Twigkin, Puffowl) + side-slope grounding
     if (!articulated && hasBone("legL") && hasBone("legR")) {
       const swing = (rig === "tamer" ? 0.75 : 0.48) * (0.25 + 0.75 * strideBlend);
-      const slopeLeg = -groundPitch * 0.32 * (1 - air);
-      turn("legL", beat * swing * legCycle + air * 0.28 + slopeLeg, 0, 0);
-      turn("legR", -beat * swing * legCycle + air * -0.22 + slopeLeg, 0, 0);
+      const grounded = 1 - air;
+      const slopeLeg = -groundPitch * 0.36 * grounded;
+      const sideRoll = clamp(groundRoll * 0.26, -0.18, 0.18) * grounded;
+      turn("legL", beat * swing * legCycle + air * 0.28 + slopeLeg, 0, sideRoll);
+      turn("legR", -beat * swing * legCycle + air * -0.22 + slopeLeg, 0, -sideRoll);
     }
 
     // Fire action trigger callback at peak frame
@@ -1026,22 +1153,35 @@ export async function createCreatureActor(
     motionRoot.rotation.y = capturedState * PI * 3;
     motionRoot.scale.multiplyScalar(Math.max(0.001, 1 - capturedState));
 
-    // Grounded soft contact shadow — stays firmly on terrain while jumping/hopping, softens & shrinks with height!
-    const liftHeight = Math.max(0, y + jumpHeight);
+    // Dual-layered grounded soft AO contact shadow — stays flush on terrain, shrinks/softens smoothly with lift!
+    const liftHeight = Math.max(0, poseY + jumpHeight);
     const captureVis = 1 - capturedState;
-    const shadowFade = clamp(1 - liftHeight * 0.32 - air * 0.12, 0.22, 1.0) * captureVis;
-    const shadowShrink =
-      clamp(1 - liftHeight * 0.15 - air * 0.08, 0.52, 1.0) * (1 - capturedState * 0.65);
-    const landSpread = 1 + 0.08 * Math.max(0, landBounce) + 0.04 * settleLean;
-    contactShadow.position.set(x * 0.72, 0.02 - jumpHeight, z * 0.72);
-    contactShadow.rotation.set(groundPitch * 0.65, 0, groundRoll * 0.65);
-    contactShadow.scale.set(
-      shadowBaseW * shadowShrink * landSpread,
+    const shadowFade = clamp(1 - liftHeight * 0.34 - air * 0.14, 0.18, 1.0) * captureVis;
+    const umbraShrink =
+      clamp(1 - liftHeight * 0.2 - air * 0.12, 0.44, 1.0) * (1 - capturedState * 0.65);
+    const penumbraSpread =
+      (1 + liftHeight * 0.12) * clamp(1 - liftHeight * 0.08, 0.68, 1.05) * (1 - capturedState * 0.65);
+    const landSpread = 1 + 0.09 * Math.max(0, landBounce) + 0.04 * settleLean;
+
+    penumbraShadow.position.set(poseX * 0.72, 0.012 - jumpHeight, poseZ * 0.72);
+    penumbraShadow.rotation.set(groundPitch * 0.85, 0, groundRoll * 0.85);
+    penumbraShadow.scale.set(
+      shadowBaseW * 1.34 * penumbraSpread * landSpread,
       1,
-      shadowBaseD * shadowShrink * landSpread,
+      shadowBaseD * 1.34 * penumbraSpread * landSpread,
     );
-    contactShadowMat.opacity = 0.88 * shadowFade;
-    contactShadow.visible = contactShadowMat.opacity > 0.02;
+    penumbraMat.opacity = moodShadowOpacity * 0.62 * shadowFade;
+    penumbraShadow.visible = penumbraMat.opacity > 0.015;
+
+    umbraShadow.position.set(poseX * 0.78, 0.018 - jumpHeight, poseZ * 0.78);
+    umbraShadow.rotation.set(groundPitch * 0.88, 0, groundRoll * 0.88);
+    umbraShadow.scale.set(
+      shadowBaseW * 0.74 * umbraShrink * landSpread,
+      1,
+      shadowBaseD * 0.74 * umbraShrink * landSpread,
+    );
+    umbraMat.opacity = moodShadowOpacity * 1.0 * shadowFade;
+    umbraShadow.visible = umbraMat.opacity > 0.015;
 
     // Selection/aim ring pulse
     highlightAlpha = damp(highlightAlpha, highlightTarget, 10, dt);
@@ -1061,7 +1201,8 @@ export async function createCreatureActor(
   function dispose() {
     for (const m of clonedMaterials) m.dispose();
     contactShadowGeo.dispose();
-    contactShadowMat.dispose();
+    penumbraMat.dispose();
+    umbraMat.dispose();
     ringGeo.dispose();
     ringMat.dispose();
   }
@@ -1072,6 +1213,7 @@ export async function createCreatureActor(
     rigKind: rig,
     targetHeight,
     setLocomotion,
+    setMood,
     playAction,
     setCaptured,
     setCloakAccent,

@@ -38,34 +38,34 @@ interface MoodPostPreset {
 
 const POST_MOOD_PRESETS: Record<WorldMood, MoodPostPreset> = {
   inkwellDusk: {
-    bloomThreshold: 0.88,
-    bloomStrength: 0.3,
-    bloomRadius: 0.54,
-    shadowTint: [0.78, 0.86, 1.18],
-    highlightTint: [1.11, 1.01, 0.86],
-    splitStrength: 0.48,
-    vignette: 0.26,
-    vignetteColor: [0.24, 0.22, 0.38],
-    vibrance: 0.13,
-    contrast: 0.11,
-    toeDepth: 0.16,
-    highlightRolloff: 0.24,
-    coolSatBoost: 0.06,
+    bloomThreshold: 0.90,
+    bloomStrength: 0.27,
+    bloomRadius: 0.50,
+    shadowTint: [0.78, 0.86, 1.16],
+    highlightTint: [1.10, 1.01, 0.87],
+    splitStrength: 0.46,
+    vignette: 0.25,
+    vignetteColor: [0.22, 0.21, 0.36],
+    vibrance: 0.14,
+    contrast: 0.12,
+    toeDepth: 0.18,
+    highlightRolloff: 0.26,
+    coolSatBoost: 0.07,
   },
   sunlitMeadow: {
-    bloomThreshold: 1.05,
-    bloomStrength: 0.16,
-    bloomRadius: 0.42,
-    shadowTint: [0.8, 0.98, 1.1],
-    highlightTint: [1.03, 1.01, 0.96],
-    splitStrength: 0.38,
-    vignette: 0.16,
-    vignetteColor: [0.34, 0.44, 0.46],
-    vibrance: 0.11,
-    contrast: 0.12,
-    toeDepth: 0.22,
-    highlightRolloff: 0.48,
-    coolSatBoost: 0.14,
+    bloomThreshold: 1.12,
+    bloomStrength: 0.11,
+    bloomRadius: 0.38,
+    shadowTint: [0.75, 0.96, 1.03],
+    highlightTint: [1.03, 1.005, 0.955],
+    splitStrength: 0.36,
+    vignette: 0.15,
+    vignetteColor: [0.23, 0.35, 0.33],
+    vibrance: 0.13,
+    contrast: 0.15,
+    toeDepth: 0.27,
+    highlightRolloff: 0.54,
+    coolSatBoost: 0.16,
   },
   slateStudio: {
     bloomThreshold: 0.96,
@@ -129,35 +129,42 @@ const PainterlyGradeShader = {
       // Perceptual luminance in sRGB
       float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
 
-      // 1. Filmic highlight shoulder rolloff (preserves sunlit stone, sand, face & cloud detail)
-      if (uHighlightRolloff > 0.001 && luma > 0.66) {
-        float hi = luma - 0.66;
-        float rolledHi = hi / (1.0 + hi * uHighlightRolloff * 2.15);
-        float targetLuma = 0.66 + rolledHi;
-        col *= targetLuma / max(luma, 0.0001);
+      // 1. Filmic highlight shoulder rolloff (preserves crisp sunlit stone, fur, sand & cloud detail without washout)
+      if (uHighlightRolloff > 0.001 && luma > 0.62) {
+        float hi = luma - 0.62;
+        float rolledHi = hi / (1.0 + hi * uHighlightRolloff * 2.25);
+        float targetLuma = 0.62 + rolledHi;
+        float ratio = targetLuma / max(luma, 0.0001);
+        // Preserve subtle chroma separation in sunlit fur & stone highlights
+        vec3 scaled = col * ratio;
+        float hiSatKeep = smoothstep(0.62, 0.96, luma) * uHighlightRolloff * 0.14;
+        col = mix(scaled, mix(vec3(targetLuma), scaled, 1.0 + hiSatKeep), 0.75);
         luma = targetLuma;
       }
 
-      // 2. Calibrated toe contrast deepening (preserves rich cool shadow depth without crushing blacks)
-      float toeMask = (1.0 - smoothstep(0.05, 0.48, luma)) * smoothstep(0.0, 0.04, luma);
+      // 2. Calibrated toe contrast deepening (rich deep-emerald grass shadow contrast without crushing blacks)
+      float toeMask = (1.0 - smoothstep(0.04, 0.52, luma)) * smoothstep(0.0, 0.035, luma);
       vec3 deepened = pow(max(col, vec3(0.0001)), vec3(1.0 + uToeDepth));
-      col = mix(col, deepened, toeMask * 0.85);
+      col = mix(col, deepened, toeMask * 0.88);
       luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
 
       // 3. Mood-calibrated warm-highlights / cool-shadows split toning
       // Protects deep blacks and pure-white glints from color cast
-      float shadowMask = (1.0 - smoothstep(0.05, 0.54, luma)) * smoothstep(0.0, 0.07, luma);
+      float shadowMask = (1.0 - smoothstep(0.04, 0.56, luma)) * smoothstep(0.0, 0.06, luma);
       float highMask = smoothstep(0.46, 0.90, luma) * (1.0 - smoothstep(0.95, 1.0, luma));
       col = mix(col, col * uShadowTint, shadowMask * uSplitStrength);
       col = mix(col, col * uHighlightTint, highMask * uSplitStrength);
 
-      // 4. Selective painterly vibrance + gentle emerald/sky cool-channel richness
+      // 4. Selective painterly vibrance + rich emerald-foliage & sky cool-channel richness
       float maxC = max(col.r, max(col.g, col.b));
       float minC = min(col.r, min(col.g, col.b));
       float sat = maxC - minC;
       float vibAmt = uVibrance * (1.0 - smoothstep(0.25, 0.85, sat));
       float coolWeight = clamp((col.g + col.b) * 0.5 - col.r + 0.24, 0.0, 1.0);
-      float coolBoost = uCoolSatBoost * coolWeight * (1.0 - smoothstep(0.42, 0.88, sat));
+      float emeraldShadowLift = (1.0 - smoothstep(0.18, 0.62, luma)) * clamp(col.g - col.r * 0.85, 0.0, 0.5);
+      float coolBoost =
+        uCoolSatBoost * coolWeight * (1.0 - smoothstep(0.42, 0.88, sat)) +
+        emeraldShadowLift * uCoolSatBoost * 0.55;
       col = mix(vec3(luma), col, 1.0 + vibAmt + coolBoost);
 
       // 5. Subtle filmic S-curve micro-contrast lift (preserves painted brushwork)

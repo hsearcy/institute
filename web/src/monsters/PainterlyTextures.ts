@@ -686,60 +686,61 @@ export function createTerrainPaintSystem(worldSpan = 58): TerrainPaintSystem {
     bctx.globalAlpha = 1;
     hctx.globalAlpha = 1;
 
-    // Pass D: Embedded speckled trail pebbles & flat stepping-stone patches
-    const pebblePalette: [string, string, string][] = [
-      ["#8e816e", "#b3a792", "#473b2f"],
-      ["#796f62", "#9b9182", "#3f352b"],
-      ["#9e8f77", "#c1b39b", "#4e4133"],
-      ["#6d6a62", "#8e8b82", "#3a3832"],
-      ["#846b55", "#a78c72", "#46362a"],
+  // Pass D: Crisp fine irregular gravel, sand & micro-pebble soil grit (NO blurry 2D polka-dot stepping stones!)
+    const gritPalette: [string, string, string][] = [
+      ["#7b6a56", "#9d8b74", "#3d3126"],
+      ["#685c4e", "#877a6b", "#352d24"],
+      ["#8a7860", "#ad9a80", "#45392c"],
+      ["#5e5a50", "#7c776b", "#312f29"],
+      ["#765d48", "#967a62", "#3d2e22"],
     ];
 
     for (let i = 0; i < samples.length; i++) {
       const s = samples[i];
-      // Embedded small trail pebbles
-      const pebCount = 3 + Math.floor(rng() * 3);
-      for (let p = 0; p < pebCount; p++) {
-        const lat = (rng() - 0.5) * baseHalfWidth * 2.15;
-        const along = (rng() - 0.5) * 0.55;
+      // High-frequency fine gravel & sand grit along ruts and verges (crisp close-range soil texture!)
+      const gritCount = 10 + Math.floor(rng() * 6);
+      for (let p = 0; p < gritCount; p++) {
+        const lat = (rng() - 0.5) * baseHalfWidth * 2.18;
+        const along = (rng() - 0.5) * 0.62;
         const wx = s.wx + s.nx * lat + s.tx * along;
         const wz = s.wz + s.nz * lat + s.tz * along;
-        const pal = pebblePalette[Math.floor(rng() * pebblePalette.length)];
-        const pr = 0.045 + rng() * 0.075;
+        const pal = gritPalette[Math.floor(rng() * gritPalette.length)];
+        const pr = 0.022 + rng() * 0.042;
         paintStone(
           wx,
           wz,
-          pr * (0.95 + rng() * 0.45),
-          pr * (0.7 + rng() * 0.35),
+          pr * (0.9 + rng() * 0.55),
+          pr * (0.65 + rng() * 0.4),
           rng() * Math.PI,
           pal[0],
           pal[1],
           pal[2],
-          184 + Math.floor(rng() * 36),
-          166 + Math.floor(rng() * 24),
+          158 + Math.floor(rng() * 44),
+          178 + Math.floor(rng() * 30),
           false,
         );
       }
 
-      // Periodic flat sandstone stepping stones along scenic trail sections
-      if (i > 2 && i < samples.length - 2 && i % 5 === 0) {
-        const lat = (rng() - 0.5) * baseHalfWidth * 0.45;
-        const wx = s.wx + s.nx * lat;
-        const wz = s.wz + s.nz * lat;
-        const pal = pebblePalette[Math.floor(rng() * 3)];
-        paintStone(
-          wx,
-          wz,
-          0.26 + rng() * 0.14,
-          0.19 + rng() * 0.1,
-          Math.atan2(s.tz, s.tx) + (rng() - 0.5) * 0.4,
-          pal[0],
-          pal[1],
-          pal[2],
-          196 + Math.floor(rng() * 20),
-          152 + Math.floor(rng() * 20),
-          true,
-        );
+      // Fine warm sand & soil grain flecks in albedo + bumpMap
+      for (let g = 0; g < 12; g++) {
+        const lat = (rng() - 0.5) * baseHalfWidth * 1.95;
+        const along = (rng() - 0.5) * 0.58;
+        const wx = s.wx + s.nx * lat + s.tx * along;
+        const wz = s.wz + s.nz * lat + s.tz * along;
+        const [ux, uy] = worldToUV(wx, wz);
+        bctx.fillStyle = g % 3 === 0 ? "#9c8568" : g % 3 === 1 ? "#4c3b2c" : "#79634c";
+        bctx.globalAlpha = 0.28 + rng() * 0.24;
+        bctx.beginPath();
+        bctx.arc(ux, uy, 1.0 + rng() * 1.6, 0, Math.PI * 2);
+        bctx.fill();
+
+        const [px, py] = worldToPbr(wx, wz);
+        const bv = g % 2 === 0 ? 148 + Math.floor(rng() * 26) : 96 + Math.floor(rng() * 22);
+        hctx.fillStyle = `rgb(${bv},${bv},${bv})`;
+        hctx.globalAlpha = 0.42;
+        hctx.beginPath();
+        hctx.arc(px, py, 0.8 + rng() * 1.2, 0, Math.PI * 2);
+        hctx.fill();
       }
     }
     bctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -874,35 +875,56 @@ export function createTerrainPaintSystem(worldSpan = 58): TerrainPaintSystem {
       bctx.fill();
     }
 
-    // Weathered stepping flagstones ringing clearings
-    for (let i = 0; i < cl.ringStones; i++) {
-      const a = (i / cl.ringStones) * Math.PI * 2 + (rng() - 0.5) * 0.22;
-      const dist = cl.mossyPlaza
-        ? 1.55 + rng() * 1.45
-        : 1.45 + rng() * 1.3;
+    // Fine irregular gravel grit + subtle mossy cobble clusters (no blurry 2D polka-dot ovals!)
+    const gritCount = cl.mossyPlaza ? 54 : 44;
+    for (let i = 0; i < gritCount; i++) {
+      const a = rng() * Math.PI * 2;
+      const dist = 0.95 + Math.sqrt(rng()) * (cl.rad * 0.72);
       const wx = cl.cx + Math.cos(a) * dist;
       const wz = cl.cz + Math.sin(a) * dist;
       const stoneFace = cl.mossyPlaza
         ? i % 2 === 0
-          ? "#8b8577"
-          : "#7a776d"
+          ? "#726f64"
+          : "#646158"
         : i % 2 === 0
-          ? "#8e7e6a"
-          : "#7d6f5d";
-      const stoneHi = cl.mossyPlaza ? "#b0aa9b" : "#b3a28b";
+          ? "#766654"
+          : "#665747";
+      const stoneHi = cl.mossyPlaza ? "#938f82" : "#96856f";
+      const pr = 0.028 + rng() * 0.048;
       paintStone(
         wx,
         wz,
-        0.28 + rng() * 0.16,
-        0.2 + rng() * 0.11,
-        a + Math.PI * 0.5 + (rng() - 0.5) * 0.35,
+        pr * (0.9 + rng() * 0.5),
+        pr * (0.68 + rng() * 0.35),
+        rng() * Math.PI,
         stoneFace,
         stoneHi,
-        "#3f382e",
-        202 + Math.floor(rng() * 18),
-        148 + Math.floor(rng() * 20),
-        true,
+        "#383128",
+        164 + Math.floor(rng() * 34),
+        178 + Math.floor(rng() * 26),
+        false,
       );
+    }
+
+    // Subtle mossy soil pockets & worn earth cracks inside mossy plazas
+    if (cl.mossyPlaza) {
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2 + (rng() - 0.5) * 0.28;
+        const dist = 1.65 + rng() * 1.45;
+        const [mx, my] = worldToUV(cl.cx + Math.cos(a) * dist, cl.cz + Math.sin(a) * dist);
+        bctx.fillStyle = i % 2 === 0 ? "#4c6130" : "#3f5228";
+        bctx.globalAlpha = 0.38 + rng() * 0.22;
+        drawOrientedEllipse(
+          bctx,
+          mx,
+          my,
+          (0.14 + rng() * 0.22) * pxPerMeter,
+          (0.08 + rng() * 0.14) * pxPerMeter,
+          rng() * Math.PI,
+        );
+      }
+      bctx.setTransform(1, 0, 0, 1, 0, 0);
+      bctx.globalAlpha = 1;
     }
 
     // Feathered mossy grass creepers around clearing edges
@@ -939,24 +961,24 @@ export function createTerrainPaintSystem(worldSpan = 58): TerrainPaintSystem {
   const pondPbrRx = POND_CENTER.rx * pbrPxPerMeter;
   const pondPbrRy = POND_CENTER.rz * pbrPxPerMeter;
 
-  // 4A. Outer damp mossy-sedge perimeter (feathered into meadow)
+  // 4A. Outer damp mossy-sedge perimeter (feathered smoothly into meadow, dark damp loam at waterline)
   bctx.save();
   bctx.translate(pondUx, pondUy);
   bctx.scale(1, pondRy / pondRx);
-  const outerPondGrad = bctx.createRadialGradient(0, 0, pondRx * 0.78, 0, 0, pondRx * 1.32);
-  outerPondGrad.addColorStop(0, "rgba(56, 52, 38, 0.88)");
-  outerPondGrad.addColorStop(0.42, "rgba(52, 58, 36, 0.62)");
-  outerPondGrad.addColorStop(0.76, "rgba(44, 58, 32, 0.26)");
-  outerPondGrad.addColorStop(1, "rgba(54, 68, 38, 0)");
+  const outerPondGrad = bctx.createRadialGradient(0, 0, pondRx * 0.80, 0, 0, pondRx * 1.32);
+  outerPondGrad.addColorStop(0, "rgba(42, 38, 28, 0.90)");
+  outerPondGrad.addColorStop(0.38, "rgba(44, 52, 30, 0.66)");
+  outerPondGrad.addColorStop(0.72, "rgba(40, 54, 28, 0.30)");
+  outerPondGrad.addColorStop(1, "rgba(50, 64, 34, 0)");
   bctx.fillStyle = outerPondGrad;
   bctx.beginPath();
   bctx.arc(0, 0, pondRx * 1.32, 0, Math.PI * 2);
   bctx.fill();
   bctx.restore();
 
-  // 4B. Layered organic pond basin clipped to irregular natural shoreline
+  // 4B. Layered organic pond basin clipped tightly to shoreline so pale sand NEVER bleeds onto dry banks
   bctx.save();
-  traceOrganicOval(bctx, pondUx, pondUy, pondRx * 1.12, pondRy * 1.12, 0.85, 0.042, 64);
+  traceOrganicOval(bctx, pondUx, pondUy, pondRx * 1.03, pondRy * 1.03, 0.85, 0.042, 64);
   bctx.clip();
 
   bctx.save();
@@ -968,19 +990,19 @@ export function createTerrainPaintSystem(worldSpan = 58): TerrainPaintSystem {
     pondRx * 0.06,
     0,
     0,
-    pondRx * 1.14,
+    pondRx * 1.04,
   );
-  // Deep mineral blue-teal center -> jade-teal shelf -> warm sandy gravel -> dark damp shoreline mud
-  basinGrad.addColorStop(0.0, "#0f2a35");
-  basinGrad.addColorStop(0.32, "#173d4a");
-  basinGrad.addColorStop(0.56, "#265a62");
-  basinGrad.addColorStop(0.74, "#6f775d");
-  basinGrad.addColorStop(0.86, "#9a8b6b");
-  basinGrad.addColorStop(0.95, "#4c4132");
-  basinGrad.addColorStop(1.0, "#373026");
+  // Deep mineral blue-teal center -> jade-teal shelf -> submerged warm river gravel -> dark damp river peat at waterline
+  basinGrad.addColorStop(0.0, "#0d2732");
+  basinGrad.addColorStop(0.32, "#153a46");
+  basinGrad.addColorStop(0.56, "#23555d");
+  basinGrad.addColorStop(0.73, "#586652");
+  basinGrad.addColorStop(0.84, "#6f694f");
+  basinGrad.addColorStop(0.93, "#3c3528");
+  basinGrad.addColorStop(1.0, "#2f3323");
   bctx.fillStyle = basinGrad;
   bctx.beginPath();
-  bctx.arc(0, 0, pondRx * 1.16, 0, Math.PI * 2);
+  bctx.arc(0, 0, pondRx * 1.06, 0, Math.PI * 2);
   bctx.fill();
   bctx.restore();
 
@@ -1006,18 +1028,18 @@ export function createTerrainPaintSystem(worldSpan = 58): TerrainPaintSystem {
   bctx.globalAlpha = 1;
   bctx.restore();
 
-  // 4C. Glossy damp wet mud/pebble roughness sheen around Pebble Pond shoreline (~0.28 -> rgb 71)!
+  // 4C. Damp river-bed & tight waterline roughness (kept strictly inside pond rim so dry SW bank never produces a pale specular smudge!)
   rctx.save();
   rctx.translate(pondPx, pondPy);
   rctx.scale(1, pondPbrRy / pondPbrRx);
-  const wetRoughGrad = rctx.createRadialGradient(0, 0, pondPbrRx * 0.18, 0, 0, pondPbrRx * 1.24);
-  wetRoughGrad.addColorStop(0.0, "rgba(62, 62, 62, 0.96)");
-  wetRoughGrad.addColorStop(0.76, "rgba(68, 68, 68, 0.96)");
-  wetRoughGrad.addColorStop(0.92, "rgba(74, 74, 74, 0.94)"); // ~0.29 glossy wet shoreline mud!
-  wetRoughGrad.addColorStop(1.0, "rgba(182, 182, 182, 0)");
+  const wetRoughGrad = rctx.createRadialGradient(0, 0, pondPbrRx * 0.18, 0, 0, pondPbrRx * 1.07);
+  wetRoughGrad.addColorStop(0.0, "rgba(116, 116, 116, 0.90)");
+  wetRoughGrad.addColorStop(0.76, "rgba(128, 128, 128, 0.88)");
+  wetRoughGrad.addColorStop(0.92, "rgba(156, 156, 156, 0.72)"); // damp earthy bank (~0.61), zero mirror-plastic smudge!
+  wetRoughGrad.addColorStop(1.0, "rgba(228, 228, 228, 0)");
   rctx.fillStyle = wetRoughGrad;
   rctx.beginPath();
-  rctx.arc(0, 0, pondPbrRx * 1.24, 0, Math.PI * 2);
+  rctx.arc(0, 0, pondPbrRx * 1.07, 0, Math.PI * 2);
   rctx.fill();
   rctx.restore();
 
@@ -1025,40 +1047,40 @@ export function createTerrainPaintSystem(worldSpan = 58): TerrainPaintSystem {
   hctx.save();
   hctx.translate(pondPx, pondPy);
   hctx.scale(1, pondPbrRy / pondPbrRx);
-  const basinBumpGrad = hctx.createRadialGradient(0, 0, pondPbrRx * 0.2, 0, 0, pondPbrRx * 1.12);
+  const basinBumpGrad = hctx.createRadialGradient(0, 0, pondPbrRx * 0.2, 0, 0, pondPbrRx * 1.06);
   basinBumpGrad.addColorStop(0, "rgba(104, 104, 104, 0.62)");
   basinBumpGrad.addColorStop(0.82, "rgba(116, 116, 116, 0.45)");
   basinBumpGrad.addColorStop(1, "rgba(128, 128, 128, 0)");
   hctx.fillStyle = basinBumpGrad;
   hctx.beginPath();
-  hctx.arc(0, 0, pondPbrRx * 1.12, 0, Math.PI * 2);
+  hctx.arc(0, 0, pondPbrRx * 1.06, 0, Math.PI * 2);
   hctx.fill();
   hctx.restore();
 
-  // 4D. Crisp hand-painted smooth river cobbles & wet shoreline pebbles!
+  // 4D. Crisp hand-painted submerged river gravel & mossy shoreline micro-pebbles (3D boulders own the big shore stones!)
   const riverCobblePalette: [string, string, string][] = [
-    ["#74827f", "#a3b2ad", "#243538"], // slate riverstone
-    ["#9f8f72", "#c7b99b", "#3d3629"], // warm sandstone cobble
-    ["#667157", "#8f9a7c", "#2a3324"], // mossy riverstone
-    ["#b3a78e", "#d8ceb6", "#463f32"], // pale river quartz
-    ["#4b585c", "#74858a", "#1e2a2d"], // smooth wet basalt
-    ["#87755f", "#b29e83", "#362c22"], // ochre river pebble
+    ["#62706d", "#879691", "#223134"], // slate riverstone
+    ["#84765e", "#a99c82", "#352f24"], // warm sandstone cobble
+    ["#525e46", "#748264", "#242c1f"], // mossy riverstone
+    ["#8d846f", "#b0a68e", "#3c362a"], // muted river quartz
+    ["#424f52", "#65757a", "#1c2629"], // smooth wet basalt
+    ["#736350", "#97856d", "#30271e"], // ochre river pebble
   ];
 
-  // Dense shallow gravel ring + wet shoreline stones (0.58× to 1.07× pond radius)
-  for (let i = 0; i < 380; i++) {
+  // Dense submerged shallow gravel ring (0.54× to 0.99× pond radius — inside water edge!)
+  for (let i = 0; i < 420; i++) {
     const a = rng() * Math.PI * 2;
     const mod =
       1 +
       0.042 * Math.sin(a * 3 + 0.85) +
       0.026 * Math.cos(a * 5 - 1.1) +
       0.014 * Math.sin(a * 8 + 0.6);
-    const band = 0.56 + Math.pow(rng(), 0.72) * 0.51; // concentrated in shallow sandy shelf & shore
+    const band = 0.54 + Math.pow(rng(), 0.72) * 0.45;
     const wx = POND_CENTER.x + Math.cos(a) * POND_CENTER.rx * band * mod;
     const wz = POND_CENTER.z + Math.sin(a) * POND_CENTER.rz * band * mod;
     const pal = riverCobblePalette[Math.floor(rng() * riverCobblePalette.length)];
-    const sizeScale = band > 0.9 ? 0.08 + rng() * 0.14 : 0.06 + rng() * 0.12;
-    const isWet = band < 1.04;
+    const sizeScale = 0.036 + rng() * 0.068;
+    const isWet = band < 0.95;
     paintStone(
       wx,
       wz,
@@ -1068,50 +1090,28 @@ export function createTerrainPaintSystem(worldSpan = 58): TerrainPaintSystem {
       pal[0],
       pal[1],
       pal[2],
-      188 + Math.floor(rng() * 44),
-      isWet ? 48 + Math.floor(rng() * 24) : 138 + Math.floor(rng() * 32), // wet cobbles gleam at ~0.19-0.28!
+      182 + Math.floor(rng() * 44),
+      isWet ? 108 + Math.floor(rng() * 28) : 172 + Math.floor(rng() * 30),
       false,
     );
   }
 
-  // A few larger smooth river stepping boulders nestled right along the wet shore
-  for (let i = 0; i < 24; i++) {
-    const a = (i / 24) * Math.PI * 2 + (rng() - 0.5) * 0.2;
-    const band = 0.86 + rng() * 0.18;
-    const wx = POND_CENTER.x + Math.cos(a) * POND_CENTER.rx * band;
-    const wz = POND_CENTER.z + Math.sin(a) * POND_CENTER.rz * band;
-    const pal = riverCobblePalette[i % riverCobblePalette.length];
-    paintStone(
-      wx,
-      wz,
-      0.22 + rng() * 0.18,
-      0.16 + rng() * 0.13,
-      rng() * Math.PI,
-      pal[0],
-      pal[1],
-      pal[2],
-      212 + Math.floor(rng() * 26),
-      56 + Math.floor(rng() * 24),
-      false,
-    );
-  }
-
-  // Feathered shoreline sedge & damp moss tufts softening the pond rim into the meadow
-  const shoreMoss = ["#3e5229", "#4f6432", "#314424", "#5c7039"];
-  for (let i = 0; i < 96; i++) {
-    const a = (i / 96) * Math.PI * 2 + (rng() - 0.5) * 0.08;
-    const band = 1.04 + rng() * 0.16;
+  // Feathered shoreline sedge, dark damp soil & mossy tufts blending pond rim naturally into meadow
+  const shoreMoss = ["#384c25", "#475c2e", "#2c3f21", "#526634", "#3c3627"];
+  for (let i = 0; i < 140; i++) {
+    const a = (i / 140) * Math.PI * 2 + (rng() - 0.5) * 0.08;
+    const band = 0.96 + rng() * 0.22;
     const wx = POND_CENTER.x + Math.cos(a) * POND_CENTER.rx * band;
     const wz = POND_CENTER.z + Math.sin(a) * POND_CENTER.rz * band;
     const [ux, uy] = worldToUV(wx, wz);
     bctx.fillStyle = shoreMoss[Math.floor(rng() * shoreMoss.length)];
-    bctx.globalAlpha = 0.48 + rng() * 0.28;
+    bctx.globalAlpha = 0.46 + rng() * 0.30;
     drawOrientedEllipse(
       bctx,
       ux,
       uy,
-      (0.18 + rng() * 0.28) * pxPerMeter,
-      (0.06 + rng() * 0.11) * pxPerMeter,
+      (0.16 + rng() * 0.28) * pxPerMeter,
+      (0.06 + rng() * 0.12) * pxPerMeter,
       a + (rng() - 0.5) * 0.8,
     );
   }
@@ -1653,13 +1653,13 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
   const ctx = c.getContext("2d")!;
   const half = size * 0.5;
 
-  // Painterly warm dark-olive-charcoal radial AO falloff (zero harsh clipping at quad edge)
+  // Painterly deep mossy-slate (#121f15) radial AO falloff (zero harsh clipping at quad edge)
   const g = ctx.createRadialGradient(half, half, 2, half, half, half * 0.94);
-  g.addColorStop(0.0, "rgba(19, 25, 16, 0.78)");
-  g.addColorStop(0.32, "rgba(22, 29, 18, 0.62)");
-  g.addColorStop(0.62, "rgba(28, 36, 22, 0.28)");
-  g.addColorStop(0.84, "rgba(32, 41, 25, 0.08)");
-  g.addColorStop(1.0, "rgba(32, 41, 25, 0.0)");
+  g.addColorStop(0.0, "rgba(18, 31, 21, 0.86)");
+  g.addColorStop(0.32, "rgba(18, 31, 21, 0.68)");
+  g.addColorStop(0.62, "rgba(20, 34, 22, 0.30)");
+  g.addColorStop(0.84, "rgba(22, 36, 24, 0.08)");
+  g.addColorStop(1.0, "rgba(22, 36, 24, 0.0)");
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, size);
 

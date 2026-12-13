@@ -62,30 +62,30 @@ body,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 18px;
-  gap: 12px;
+  padding: 10px 14px;
+  gap: 10px;
 }
 
 .iw-pill-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
 .iw-pill {
-  background: var(--ink-bg);
+  background: rgba(16, 25, 31, 0.76);
   border: 1px solid var(--ink-border);
   border-radius: 999px;
-  padding: 7px 14px;
-  font-size: 14px;
+  padding: 5px 11px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--ink-cream);
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  box-shadow: var(--shadow-soft);
-  backdrop-filter: blur(8px);
+  gap: 6px;
+  box-shadow: 0 6px 18px rgba(6, 12, 16, 0.36), inset 0 1px 0 rgba(255, 245, 220, 0.09);
+  backdrop-filter: blur(10px);
 }
 
 .iw-pill-btn {
@@ -132,48 +132,50 @@ body,
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
-  padding: 0 18px 16px;
+  gap: 7px;
+  padding: 0 14px 10px;
 }
 
 .iw-prompt-chip {
-  background: rgba(21, 33, 38, 0.92);
+  background: rgba(17, 28, 33, 0.84);
   border: 1.5px solid var(--ink-gold);
   border-radius: 999px;
-  padding: 8px 18px;
-  font-size: 15px;
+  padding: 6px 15px;
+  font-size: 13.5px;
   font-weight: 700;
   color: var(--ink-cream);
-  box-shadow: var(--shadow-soft);
+  box-shadow: 0 8px 22px rgba(6, 12, 16, 0.42);
+  backdrop-filter: blur(8px);
   cursor: pointer;
 }
 
 .iw-controls-hint {
-  font-size: 12px;
-  color: rgba(242, 236, 218, 0.78);
-  background: rgba(16, 24, 28, 0.62);
-  padding: 5px 12px;
+  font-size: 11px;
+  color: rgba(242, 236, 218, 0.76);
+  background: rgba(14, 22, 26, 0.54);
+  padding: 4px 11px;
   border-radius: 999px;
-  backdrop-filter: blur(4px);
+  backdrop-filter: blur(6px);
 }
 
 /* Party strip */
 .iw-party-strip {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
   justify-content: center;
 }
 
 .iw-party-slot {
-  background: var(--ink-panel);
+  background: rgba(18, 28, 34, 0.78);
   border: 1.5px solid var(--ink-border);
-  border-radius: 14px;
-  padding: 8px 12px;
-  min-width: 148px;
+  border-radius: 12px;
+  padding: 6px 10px;
+  min-width: 134px;
   cursor: pointer;
-  box-shadow: var(--shadow-soft);
+  box-shadow: 0 8px 22px rgba(6, 12, 16, 0.4), inset 0 1px 0 rgba(255, 245, 220, 0.08);
+  backdrop-filter: blur(10px);
   transition: transform 0.12s ease, border-color 0.15s ease;
   text-align: left;
   color: var(--ink-cream);
@@ -565,7 +567,7 @@ body,
   box-shadow: var(--shadow-soft);
 }
 
-/* Battle HUD */
+/* Battle HUD — sleek compact translucent dark-glass framing so 3D creatures & spells dominate */
 .iw-battle-hud {
   position: fixed;
   inset: 0;
@@ -573,7 +575,7 @@ body,
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 16px 20px 20px;
+  padding: 12px 16px 12px;
   z-index: 20;
 }
 
@@ -581,58 +583,133 @@ body,
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 12px;
+  gap: 10px;
 }
 
 .iw-status-card {
-  background: var(--ink-panel);
-  border: 1.5px solid var(--ink-border);
-  border-radius: 16px;
-  padding: 12px 16px;
-  min-width: 245px;
-  box-shadow: var(--shadow-soft);
+  position: relative;
+  background: linear-gradient(155deg, rgba(16, 26, 32, 0.8), rgba(12, 20, 25, 0.74));
+  border: 1px solid rgba(235, 208, 148, 0.28);
+  border-left: 3.5px solid var(--card-accent, var(--ink-gold));
+  border-radius: 13px;
+  padding: 9px 13px;
+  min-width: 214px;
+  max-width: 264px;
+  box-shadow: 0 10px 26px rgba(6, 12, 16, 0.44), inset 0 1px 0 rgba(255, 248, 228, 0.1);
+  backdrop-filter: blur(11px);
+}
+
+.iw-status-wild {
+  border-left: 1px solid rgba(235, 208, 148, 0.28);
+  border-right: 3.5px solid var(--card-accent, var(--ink-teal));
+}
+
+.iw-status-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.iw-status-name {
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.15px;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+}
+
+.iw-battle-hp-track {
+  height: 8px;
+  margin-top: 6px;
+}
+
+.iw-status-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #c9d8dc;
+  margin-top: 5px;
 }
 
 .iw-el-badge {
   display: inline-block;
-  padding: 2px 9px;
+  padding: 2px 7px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.6px;
-  background: rgba(255, 255, 255, 0.12);
+  letter-spacing: 0.55px;
+  background: rgba(10, 18, 22, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   color: var(--ink-cream);
+}
+
+.iw-battle-bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.iw-battle-banner {
+  padding: 4px 13px;
+  font-size: 13px;
+  color: var(--ink-gold);
+  background: rgba(14, 22, 28, 0.74);
+  border-color: rgba(245, 214, 138, 0.42);
 }
 
 .iw-battle-actions {
   align-self: center;
   display: flex;
-  gap: 10px;
+  gap: 7px;
   flex-wrap: wrap;
   justify-content: center;
-  background: var(--ink-panel);
-  border: 1.5px solid var(--ink-border);
-  border-radius: 18px;
-  padding: 12px 14px;
-  box-shadow: var(--shadow-soft);
+  align-items: center;
+  background: linear-gradient(180deg, rgba(16, 26, 32, 0.8), rgba(11, 18, 23, 0.82));
+  border: 1px solid rgba(235, 208, 148, 0.3);
+  border-radius: 15px;
+  padding: 7px 10px;
+  box-shadow: 0 10px 28px rgba(6, 12, 16, 0.48), inset 0 1px 0 rgba(255, 248, 228, 0.09);
+  backdrop-filter: blur(11px);
+}
+
+.iw-battle-actions .iw-btn {
+  padding: 8px 13px;
+  font-size: 13.5px;
+  border-radius: 10px;
 }
 
 .iw-move-btn {
-  min-width: 148px;
-  padding: 10px 14px;
-  border-radius: 12px;
-  border: 1.5px solid var(--ink-border);
-  background: rgba(34, 51, 58, 0.95);
+  min-width: 126px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(235, 208, 148, 0.28);
+  border-left: 3px solid var(--move-accent, var(--ink-gold));
+  background: rgba(26, 40, 48, 0.84);
   color: var(--ink-cream);
   cursor: pointer;
   text-align: left;
-  transition: transform 0.1s ease, border-color 0.14s ease;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  transition: transform 0.1s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.iw-move-title {
+  font-weight: 900;
+  font-size: 14px;
+  line-height: 1.15;
+}
+
+.iw-move-sub {
+  font-size: 10.5px;
+  color: #b6c8cc;
+  margin-top: 2px;
 }
 
 .iw-move-btn:hover:not(:disabled) {
   transform: translateY(-2px);
   border-color: var(--ink-gold);
+  background: rgba(36, 54, 64, 0.92);
 }
 
 .iw-move-btn:disabled {

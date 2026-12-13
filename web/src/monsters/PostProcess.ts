@@ -23,6 +23,15 @@ export interface PostProcessHandle {
     postPassTriangles: number;
   };
   getMsaaSamples: () => number;
+  getRendererInfo: () => {
+    rendererName: string;
+    vendor: string;
+    maxSamples: number;
+    msaaSamples: number;
+    pixelRatio: number;
+    width: number;
+    height: number;
+  };
   render: () => void;
   dispose: () => void;
 }
@@ -292,32 +301,44 @@ export function createPostProcess(
   camera: THREE.Camera,
 ): PostProcessHandle {
   const size = renderer.getSize(new THREE.Vector2());
-  const width = Math.max(1, Math.floor(size.width));
-  const height = Math.max(1, Math.floor(size.height));
+  let curWidth = Math.max(1, Math.floor(size.width));
+  let curHeight = Math.max(1, Math.floor(size.height));
   const pixelRatio = renderer.getPixelRatio();
 
-  // WebGL2 MSAA HalfFloat HDR render target for crisp antialiased bloom input on native GPUs,
+  // WebGL2 MSAA HalfFloat HDR render target for crisp 4x hardware MSAA on native GPUs,
   // disabling MSAA on software rasterizers (SwiftShader/llvmpipe) for ~5-6x faster headless QA
+  const isWebGL2 = renderer.capabilities.isWebGL2;
   const hasHalfFloatRender =
-    renderer.capabilities.isWebGL2 &&
+    isWebGL2 &&
     (renderer.extensions.has("EXT_color_buffer_float") ||
       renderer.extensions.has("EXT_color_buffer_half_float"));
   const gl = renderer.getContext();
   const debugInfo = gl.getExtension("WEBGL_debug_renderer_info");
-  const rendererStr = `${String(gl.getParameter(gl.RENDERER) ?? "")} ${
-    debugInfo ? String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) ?? "") : ""
-  }`;
+  const rawRenderer = String(gl.getParameter(gl.RENDERER) ?? "");
+  const unmaskedRenderer = debugInfo
+    ? String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) ?? "")
+    : "";
+  const rawVendor = String(gl.getParameter(gl.VENDOR) ?? "");
+  const unmaskedVendor = debugInfo
+    ? String(gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL) ?? "")
+    : "";
+  const rendererName = (unmaskedRenderer || rawRenderer).trim() || "Unknown";
+  const vendor = (unmaskedVendor || rawVendor).trim() || "Unknown";
+  const rendererStr = `${rawRenderer} ${unmaskedRenderer}`;
   const isSoftware = /SwiftShader|llvmpipe|Software/i.test(rendererStr);
+  const maxSamples = renderer.capabilities.maxSamples || 0;
   const samples =
-    hasHalfFloatRender && !isSoftware
-      ? Math.min(4, renderer.capabilities.maxSamples || 0)
-      : 0;
+    isWebGL2 && !isSoftware && maxSamples >= 4
+      ? 4
+      : isWebGL2 && !isSoftware && maxSamples > 0
+        ? Math.min(4, maxSamples)
+        : 0;
 
   const renderTarget = new THREE.WebGLRenderTarget(
-    Math.max(1, Math.floor(width * pixelRatio)),
-    Math.max(1, Math.floor(height * pixelRatio)),
+    Math.max(1, Math.floor(curWidth * pixelRatio)),
+    Math.max(1, Math.floor(curHeight * pixelRatio)),
     {
-      type: THREE.HalfFloatType,
+      type: hasHalfFloatRender ? THREE.HalfFloatType : THREE.UnsignedByteType,
       samples,
     },
   );
@@ -325,7 +346,7 @@ export function createPostProcess(
 
   const composer = new EffectComposer(renderer, renderTarget);
   composer.setPixelRatio(pixelRatio);
-  composer.setSize(width, height);
+  composer.setSize(curWidth, curHeight);
 
   const renderPass = new RenderPass(scene, camera);
   let lastSceneDrawCalls = 0;
@@ -347,7 +368,7 @@ export function createPostProcess(
   let impactPulse = 0;
 
   const bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(width, height),
+    new THREE.Vector2(curWidth, curHeight),
     activePreset.bloomStrength,
     activePreset.bloomRadius,
     activePreset.bloomThreshold,
@@ -359,11 +380,13 @@ export function createPostProcess(
 
   const gradePass = new ShaderPass(PainterlyGradeShader);
   gradePass.uniforms.uTexelSize.value.set(
-    1 / Math.max(1, Math.floor(width * pixelRatio)),
-    1 / Math.max(1, Math.floor(height * pixelRatio)),
+    1 / Math.max(1, Math.floor(curWidth * pixelRatio)),
+    1 / Math.max(1, Math.floor(curHeight * pixelRatio)),
   );
-  // Stronger silhouette AA micro-pass when hardware MSAA is unavailable (e.g. SwiftShader/headless)
-  gradePass.uniforms.uEdgeAaStrength.value = samples === 0 ? 0.92 : 0.24;
+  // Whisper-light 0.14 chroma-safe edge polish on native 4x MSAA GPUs (avoids double-blurring MSAA),
+  // full 0.90 3x3 Sobel FXAA-lite when on software fallback (samples === 0).
+  gradePass.uniforms.uEdgeAaStrength.value =
+    samples >= 4 ? 0.14 : samples > 0 ? 0.24 : 0.90;
   composer.addPass(gradePass);
 
   function syncBloomStrength() {
@@ -407,14 +430,14 @@ export function createPostProcess(
   }
 
   function resize(w: number, h: number) {
-    const rw = Math.max(1, Math.floor(w));
-    const rh = Math.max(1, Math.floor(h));
+    curWidth = Math.max(1, Math.floor(w));
+    curHeight = Math.max(1, Math.floor(h));
     const pr = renderer.getPixelRatio();
     composer.setPixelRatio(pr);
-    composer.setSize(rw, rh);
+    composer.setSize(curWidth, curHeight);
     gradePass.uniforms.uTexelSize.value.set(
-      1 / Math.max(1, Math.floor(rw * pr)),
-      1 / Math.max(1, Math.floor(rh * pr)),
+      1 / Math.max(1, Math.floor(curWidth * pr)),
+      1 / Math.max(1, Math.floor(curHeight * pr)),
     );
   }
 
@@ -439,6 +462,18 @@ export function createPostProcess(
 
   function getMsaaSamples() {
     return samples;
+  }
+
+  function getRendererInfo() {
+    return {
+      rendererName,
+      vendor,
+      maxSamples,
+      msaaSamples: samples,
+      pixelRatio: renderer.getPixelRatio(),
+      width: curWidth,
+      height: curHeight,
+    };
   }
 
   function render() {
@@ -471,6 +506,7 @@ export function createPostProcess(
     withRenderTarget,
     getSceneRenderInfo,
     getMsaaSamples,
+    getRendererInfo,
     render,
     dispose,
   };

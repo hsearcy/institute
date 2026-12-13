@@ -904,6 +904,7 @@ body,
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
 }
 
 .iw-bestiary-head-row {
@@ -911,22 +912,28 @@ body,
   justify-content: space-between;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .iw-bestiary-name {
-  font-size: 22px;
+  font-size: clamp(18px, 1.8vw, 22px);
   font-weight: 900;
   line-height: 1.1;
   letter-spacing: 0.2px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .iw-bestiary-sub {
-  font-size: 12px;
+  font-size: clamp(11px, 1.05vw, 12.5px);
   color: var(--ink-gold);
   font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  max-width: 100%;
 }
 
 .iw-bestiary-lore {

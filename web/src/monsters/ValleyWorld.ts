@@ -130,17 +130,17 @@ function distanceToDirtPath(x: number, z: number): number {
   if (z >= -16.5 && z <= 16.0) {
     const t = Math.max(0, Math.min(1, (13.0 - z) / 27.5));
     const trailX = Math.sin(t * Math.PI * 1.4) * 2.4 + t * 2.2;
-    minD = Math.min(minD, Math.max(0, Math.abs(x - trailX) - 1.35));
+    minD = Math.min(minD, Math.max(0, Math.abs(x - trailX) - 1.52));
   }
-  // Pond spur trail
-  if (x <= 2.4 && x >= -9.5 && z >= -2.5 && z <= 7.5) {
+  // Pond spur trail & calm east shore viewing path
+  if (x <= 2.4 && x >= -9.8 && z >= -2.5 && z <= 7.8) {
     const t = Math.max(0, Math.min(1, (0.6 - x) / 8.2));
     const pz = 5.5 - t * 5.8 + Math.sin(t * Math.PI) * 1.4;
-    minD = Math.min(minD, Math.max(0, Math.abs(z - pz) - 1.05));
+    minD = Math.min(minD, Math.max(0, Math.abs(z - pz) - 1.26));
   }
-  minD = Math.min(minD, Math.max(0, Math.hypot(x - CAMPFIRE_POS.x, z - CAMPFIRE_POS.z) - 2.8));
-  minD = Math.min(minD, Math.max(0, Math.hypot(x - SHRINE_POS.x, z - SHRINE_POS.z) - 3.2));
-  minD = Math.min(minD, Math.max(0, Math.hypot(x - ARCH_POS.x, z - (ARCH_POS.z + 1.8)) - 2.2));
+  minD = Math.min(minD, Math.max(0, Math.hypot(x - CAMPFIRE_POS.x, z - CAMPFIRE_POS.z) - 3.25));
+  minD = Math.min(minD, Math.max(0, Math.hypot(x - SHRINE_POS.x, z - SHRINE_POS.z) - 3.65));
+  minD = Math.min(minD, Math.max(0, Math.hypot(x - ARCH_POS.x, z - (ARCH_POS.z + 1.8)) - 2.65));
   return minD;
 }
 
@@ -1401,62 +1401,87 @@ function evalMountainBandY(opts: MountainBandOpts, ang: number, rad: number): nu
       : 0.22 + 0.78 * Math.cos(((v - 0.58) / 0.42) * Math.PI * 0.5);
 
   const seed = opts.seed;
-  const hNoise =
-    0.5 +
-    0.25 * Math.sin(ang * 3.0 + seed) +
-    0.18 * Math.cos(ang * 5.0 - seed * 1.4) +
-    0.13 * Math.sin(ang * 8.0 + seed * 2.1) +
-    0.09 * Math.cos(ang * 13.0 - seed * 0.8) +
-    0.05 * Math.sin(ang * 21.0 + seed * 3.3);
-  let ridgeCrestSharp = Math.pow(THREE.MathUtils.clamp(hNoise, 0.05, 1.15), 1.14);
+  // Non-periodic domain-warped azimuth breaks all uniform repeating sawtooth spacing around the 360° horizon!
+  const wAng =
+    ang +
+    0.34 * Math.sin(ang * 2.0 + seed * 0.9) +
+    0.19 * Math.cos(ang * 3.0 - seed * 1.4) +
+    0.09 * Math.sin(ang * 5.0 + seed * 2.2);
 
-  // Ridged-multifractal jagged alpine peaks & serrated arêtes for Layer 2 & Layer 3 silhouettes
+  // Broad multi-shouldered rolling ridge envelope with sweeping asymmetrical saddles
+  const hNoise =
+    0.50 +
+    0.26 * Math.sin(wAng * 2.0 + seed * 1.1) +
+    0.19 * Math.cos(wAng * 3.0 - seed * 1.5) +
+    0.13 * Math.sin(wAng * 5.0 + seed * 2.3) +
+    0.07 * Math.cos(wAng * 8.0 - seed * 0.7) +
+    0.035 * Math.sin(wAng * 13.0 + seed * 3.1);
+  let ridgeCrestSharp = Math.pow(THREE.MathUtils.clamp(hNoise, 0.06, 1.12), 1.08);
+
+  // Grand multi-shouldered alpine massifs with sculpted terraced crag benches & gentle rounded timberline shoulders
+  // (replaces repeating sharp 1-|sin| sawtooth cones with broad, majestic Ghibli / Dolomite silhouettes!)
   const alpineSharp = opts.alpineSharpness ?? 0.0;
   if (alpineSharp > 0.001) {
-    const r1 = 1.0 - Math.abs(Math.sin(ang * 4.0 + seed * 1.2));
-    const r2 = 1.0 - Math.abs(Math.sin(ang * 9.0 - seed * 1.9 + Math.sin(ang * 3.0) * 0.55));
-    const r3 = 1.0 - Math.abs(Math.sin(ang * 17.0 + seed * 2.7));
-    const r4 = 1.0 - Math.abs(Math.sin(ang * 29.0 - seed * 0.7));
-    const ridged =
-      Math.pow(r1, 2.1) * 0.44 +
-      Math.pow(r2, 2.4) * 0.30 +
-      Math.pow(r3, 2.2) * 0.17 +
-      Math.pow(r4, 1.8) * 0.09;
-    ridgeCrestSharp = THREE.MathUtils.lerp(ridgeCrestSharp, ridged * 1.38, alpineSharp * 0.68);
+    const smoothCrest = (s: number, roundness: number) =>
+      Math.max(0, 1.0 - Math.sqrt(s * s + roundness));
+    const m1 = smoothCrest(Math.sin(wAng * 2.5 + seed * 1.1), 0.085);
+    const m2 = smoothCrest(Math.sin(wAng * 4.5 - seed * 1.8 + Math.cos(ang * 2.0) * 0.65), 0.095);
+    const m3 = smoothCrest(Math.sin(wAng * 8.0 + seed * 2.5), 0.12);
+    // Broad sweeping massif base + secondary rocky shoulder + subtle crag crown
+    let massif =
+      Math.pow(m1, 1.35) * 0.56 +
+      Math.pow(m2, 1.55) * 0.30 +
+      Math.pow(m3, 1.45) * 0.14;
+    // Subtle terraced alpine shoulder shelf around 55-75% elevation (gives authentic multi-shouldered silhouettes!)
+    const shoulderShelf = THREE.MathUtils.smoothstep(massif, 0.42, 0.72);
+    massif = massif + Math.sin(shoulderShelf * Math.PI * 2.0) * 0.045;
+    // Gentle rolling timberline foothills lift so saddles flow gracefully instead of plunging to flat V-notches
+    const timberline = 0.24 + 0.76 * THREE.MathUtils.smoothstep(massif, 0.06, 0.94);
+    ridgeCrestSharp = THREE.MathUtils.lerp(ridgeCrestSharp, timberline * 1.18, alpineSharp * 0.64);
   }
 
-  // Iconic twin alpine peaks + flanking jagged shoulders framing the northern horizon behind the Stone Archway (ang ~ -PI/2)
+  // Grand asymmetrical northern alpine massif behind the Stone Archway (broad twin-shouldered peak + glacial saddle + western buttress)
   let massifBoost = 0;
   if (opts.northernMassif) {
-    const dNorth1 = Math.atan2(Math.sin(ang + Math.PI * 0.44), Math.cos(ang + Math.PI * 0.44));
-    const dNorth2 = Math.atan2(Math.sin(ang + Math.PI * 0.59), Math.cos(ang + Math.PI * 0.59));
-    const dNorth3 = Math.atan2(Math.sin(ang + Math.PI * 0.35), Math.cos(ang + Math.PI * 0.35));
-    const peak1Sharp = Math.exp(-Math.pow(Math.abs(dNorth1), 1.45) * 14.0);
-    const peak2Sharp = Math.exp(-Math.pow(Math.abs(dNorth2), 1.50) * 18.0);
-    const peak3Sharp = Math.exp(-Math.pow(Math.abs(dNorth3), 1.65) * 26.0);
-    massifBoost = peak1Sharp * 9.6 + peak2Sharp * 6.8 + peak3Sharp * 3.6;
+    const dMain = Math.atan2(Math.sin(ang + Math.PI * 0.43), Math.cos(ang + Math.PI * 0.43));
+    const dEastShoulder = Math.atan2(Math.sin(ang + Math.PI * 0.34), Math.cos(ang + Math.PI * 0.34));
+    const dWestPeak = Math.atan2(Math.sin(ang + Math.PI * 0.60), Math.cos(ang + Math.PI * 0.60));
+    const dWestFlank = Math.atan2(Math.sin(ang + Math.PI * 0.70), Math.cos(ang + Math.PI * 0.70));
+    // Smooth asymmetrical Gaussian shoulders (no sharp |d|^1.45 ice-cream-cone cusps!)
+    const skewMain = dMain > 0 ? dMain * 0.86 : dMain * 1.18;
+    const mainMassif = Math.exp(-skewMain * skewMain * 18.0);
+    const eastButtress = Math.exp(-dEastShoulder * dEastShoulder * 24.0);
+    const westHorn = Math.exp(-dWestPeak * dWestPeak * 26.0);
+    const westTimberline = Math.exp(-dWestFlank * dWestFlank * 16.0);
+    const saddleBridge = Math.exp(-Math.pow(dMain + 0.26, 2.0) * 14.0);
+    massifBoost =
+      mainMassif * 9.2 +
+      eastButtress * 5.1 +
+      westHorn * 6.4 +
+      westTimberline * 3.0 +
+      saddleBridge * 2.4;
   }
 
-  // Gentle saddle dip in foreground/midground bands along the northern archway vista so distant alpine peaks & sky shine through
+  // Gentle saddle dip in foreground/midground bands along the northern archway vista so distant alpine massifs & sky shine through
   let vistaFactor = 1.0;
   if (opts.vistaDip && opts.vistaDip > 0) {
     const dNorth = Math.atan2(Math.sin(ang + Math.PI * 0.5), Math.cos(ang + Math.PI * 0.5));
-    vistaFactor = 1.0 - opts.vistaDip * Math.exp(-dNorth * dNorth * 9.5);
+    vistaFactor = 1.0 - opts.vistaDip * Math.exp(-dNorth * dNorth * 8.5);
   }
 
-  // Multi-frequency radial ridges, rocky spurs & gullies so slopes read sculptural and organic
+  // Sculpted rocky spurs, terraced crag benches & gentle gullies across mountain flanks
   const cragAmp = opts.cragAmp ?? 0.95;
   const gully =
-    (Math.sin(ang * 17.0 + v * 6.5 + seed) * 0.48 +
-      Math.cos(ang * 11.0 - v * 4.8 + seed * 1.7) * 0.34 +
-      Math.sin(ang * 29.0 + v * 10.2 - seed * 0.9) * 0.18) *
+    (Math.sin(wAng * 12.0 + v * 5.5 + seed) * 0.48 +
+      Math.cos(wAng * 7.5 - v * 4.2 + seed * 1.7) * 0.34 +
+      Math.sin(wAng * 19.0 + v * 8.4 - seed * 0.9) * 0.18) *
     (1.0 - Math.abs(v - 0.48) * 1.25);
   const alpineSpur =
     alpineSharp > 0.001
-      ? (1.0 - Math.abs(Math.sin(ang * 14.0 + v * 3.2 + seed * 0.9))) *
+      ? (1.0 - Math.sqrt(Math.pow(Math.sin(wAng * 9.5 + v * 2.8 + seed * 0.9), 2.0) + 0.08)) *
         Math.sin(v * Math.PI) *
         alpineSharp *
-        1.45
+        1.28
       : 0.0;
 
   const peakH = (THREE.MathUtils.lerp(opts.minPeakH, opts.maxPeakH, ridgeCrestSharp) + massifBoost) * vistaFactor;
@@ -2183,9 +2208,10 @@ function buildAlpinePineTreeParts(
 }
 
 /**
- * Species 2b: Wider Wind-Swept Mountain Cedar (~980 tris)
- * Curving reddish-cedar trunk + 4 broad asymmetrical flat-tiered cantilevered bough shelves with
- * open sky gaps, sweeping lateral limbs & irregular needle-tuft pillows (breaks up repeated spruce cones!).
+ * Species 2b: Organic Hand-Sculpted Ancient Mountain Cedar (~1,120 tris)
+ * Expressive curving reddish-cedar trunk + 5 staggered, non-coplanar gnarled sweeping limbs +
+ * lush asymmetric drooping multi-lobe bough clouds & tilted irregular needle tufts
+ * (Studio Ghibli ancient cedar silhouette — ZERO stacked flat horizontal pancake discs!).
  */
 function buildWindsweptCedarTreeParts(
   tex: TreeTextureSet,
@@ -2198,7 +2224,7 @@ function buildWindsweptCedarTreeParts(
   const cedarBark = new THREE.Color(0x74442e);
   const cedarDark = new THREE.Color(0x4b2c1e);
 
-  // Expressive wind-curved mountain cedar trunk with visible lower limbs
+  // Expressive wind-curved mountain cedar trunk with visible gnarled character
   appendTaperedTube(
     barkAcc,
     [
@@ -2207,7 +2233,7 @@ function buildWindsweptCedarTreeParts(
       [0.24, 2.05, 0.04],
       [0.16, 3.25, 0.14],
       [0.04, 4.35, 0.08],
-      [-0.08, 5.25, -0.04],
+      [-0.08, 5.28, -0.04],
     ],
     [0.39, 0.31, 0.24, 0.18, 0.12, 0.06],
     7,
@@ -2236,17 +2262,19 @@ function buildWindsweptCedarTreeParts(
       1.4,
     );
   }
-  // 3 visible sweeping lateral cedar bough arms reaching out between foliage strata
+  // 5 staggered, non-coplanar sweeping cedar bough arms reaching out at asymmetric heights & drooping tips!
   const cedarLimbs: [number, number, number][][] = [
-    [[0.22, 1.92, 0.03], [1.18, 2.08, 0.42], [2.02, 2.24, 0.68]],
-    [[0.18, 2.74, 0.10], [-0.96, 2.98, -0.44], [-1.72, 3.16, -0.78]],
-    [[0.08, 3.82, 0.10], [0.88, 4.02, -0.62], [1.46, 4.18, -1.04]],
+    [[0.20, 1.72, 0.02], [1.14, 1.98, 0.46], [2.06, 1.88, 0.78]],
+    [[0.22, 2.28, 0.06], [-0.94, 2.58, -0.44], [-1.76, 2.46, -0.82]],
+    [[0.18, 2.94, 0.11], [0.46, 3.24, -1.04], [0.84, 3.12, -1.78]],
+    [[0.12, 3.58, 0.12], [-0.82, 3.88, 0.74], [-1.48, 3.74, 1.18]],
+    [[0.02, 4.24, 0.06], [0.84, 4.52, -0.48], [1.38, 4.42, -0.78]],
   ];
   for (const pts of cedarLimbs) {
     appendTaperedTube(
       barkAcc,
       pts,
-      [0.13, 0.085, 0.042],
+      [0.125, 0.082, 0.038],
       5,
       (t) => cTmp.copy(cedarBark).lerp(cedarDark, t),
       0.0,
@@ -2255,21 +2283,42 @@ function buildWindsweptCedarTreeParts(
   }
 
   // Rich blue-emerald-to-olive mountain cedar palette (distinct hue from dark alpine spruce!)
-  const cedarCav = new THREE.Color(0x0b1f1c);
-  const cedarDeep = new THREE.Color(0x16382d);
-  const cedarMid = new THREE.Color(0x2d6140);
-  const cedarLit = new THREE.Color(0x6b944c);
+  const cedarCav = new THREE.Color(0x0a1e1b);
+  const cedarDeep = new THREE.Color(0x15362c);
+  const cedarMid = new THREE.Color(0x2c5f3f);
+  const cedarLit = new THREE.Color(0x6b954b);
 
-  // 4 broad asymmetrical wind-sculpted cedar foliage shelves with open negative space between tiers!
-  const shelves = [
-    { yTop: 2.52, yMid: 2.28, yTip: 2.06, yUnder: 1.92, rOuter: 2.42, rNotch: 1.18, boughs: 8, phase: 0.35, offX: 0.38, offZ: 0.14 },
-    { yTop: 3.48, yMid: 3.24, yTip: 3.04, yUnder: 2.92, rOuter: 2.04, rNotch: 0.98, boughs: 8, phase: 1.62, offX: -0.22, offZ: -0.18 },
-    { yTop: 4.46, yMid: 4.24, yTip: 4.05, yUnder: 3.94, rOuter: 1.62, rNotch: 0.80, boughs: 7, phase: 2.85, offX: 0.26, offZ: -0.16 },
-    { yTop: 5.34, yMid: 5.14, yTip: 4.98, yUnder: 4.88, rOuter: 1.18, rNotch: 0.62, boughs: 7, phase: 4.10, offX: -0.12, offZ: 0.06 },
+  // 2 strongly tilted, deeply scalloped organic inner bough trusses (non-coplanar, NOT flat pancake plates!)
+  // giving shadowed woody-understory depth between the 16 lush drooping outer needle-tuft bough clouds.
+  const organicTrusses = [
+    {
+      yBase: 2.58,
+      rOuter: 1.92,
+      rNotch: 0.78,
+      boughs: 7,
+      phase: 0.42,
+      offX: 0.24,
+      offZ: 0.08,
+      tiltX: 0.34,
+      tiltZ: -0.26,
+      droopAmt: 0.42,
+    },
+    {
+      yBase: 3.96,
+      rOuter: 1.44,
+      rNotch: 0.58,
+      boughs: 6,
+      phase: 2.15,
+      offX: -0.14,
+      offZ: -0.12,
+      tiltX: -0.28,
+      tiltZ: 0.32,
+      droopAmt: 0.34,
+    },
   ];
 
-  for (let wIdx = 0; wIdx < shelves.length; wIdx++) {
-    const w = shelves[wIdx];
+  for (let wIdx = 0; wIdx < organicTrusses.length; wIdx++) {
+    const w = organicTrusses[wIdx];
     const ptsPerRing = w.boughs * 2;
     const colsPerRing = ptsPerRing + 1;
     const vStart = foliageAcc.vOff;
@@ -2280,38 +2329,52 @@ function buildWindsweptCedarTreeParts(
       const ang =
         (sWrap / ptsPerRing) * Math.PI * 2 +
         w.phase +
-        Math.sin(sWrap * 2.3 + wIdx * 1.7) * 0.18;
+        Math.sin(sWrap * 2.5 + wIdx * 1.9) * 0.24;
       const ca = Math.cos(ang), sa = Math.sin(ang);
-      // Strong prevailing-wind sweep stretches boughs asymmetrically toward +X/+Z
-      const windSweep = 1.0 + 0.28 * Math.cos(ang - 0.32) + 0.12 * Math.sin(ang * 2.0 - wIdx);
-      const irr = (0.74 + 0.44 * (0.5 + 0.5 * Math.sin(sWrap * 3.7 + wIdx * 2.1))) * windSweep;
+      const windSweep = 1.0 + 0.26 * Math.cos(ang - 0.38) + 0.16 * Math.sin(ang * 2.0 - wIdx * 1.4);
+      const irr = (0.68 + 0.52 * (0.5 + 0.5 * Math.sin(sWrap * 3.9 + wIdx * 2.3))) * windSweep;
       const r2 = (isTip ? w.rOuter : w.rNotch) * irr;
-      const r1 = r2 * (isTip ? 0.62 : 0.52);
-      const r0 = Math.max(0.10, w.rOuter * 0.16);
-      const r3 = r2 * 0.44;
-      const tipLift = isTip ? 0.08 * Math.cos(ang - 0.32) - 0.06 : 0.04;
-      const uVal = (s / ptsPerRing) * (w.boughs * 0.64) + wIdx * 0.43;
+      const r1 = r2 * (isTip ? 0.58 : 0.46);
+      const r0 = Math.max(0.12, w.rOuter * 0.16);
+      const r3 = r2 * 0.42;
 
-      foliageAcc.positions.push(w.offX + ca * r0, w.yTop, w.offZ + sa * r0);
-      foliageAcc.normals.push(ca * 0.25, 0.96, sa * 0.25);
+      // Non-coplanar tilted height modulation + staggered per-bough height offsets & drooping outer needle tips!
+      const planeTilt = (ca * w.tiltX + sa * w.tiltZ) * r2 * 0.42;
+      const staggerY = Math.sin(ang * 2.0 + wIdx * 1.7) * 0.28 + Math.cos(sWrap * 3.3 + wIdx) * 0.16;
+      const tipDroop = isTip ? -w.droopAmt * (0.68 + 0.52 * Math.abs(Math.sin(sWrap * 2.1 + wIdx))) : 0.08;
+      const uVal = (s / ptsPerRing) * (w.boughs * 0.62) + wIdx * 0.43;
+
+      foliageAcc.positions.push(w.offX + ca * r0, w.yBase + 0.32 + staggerY * 0.35, w.offZ + sa * r0);
+      foliageAcc.normals.push(ca * 0.28, 0.94, sa * 0.28);
       foliageAcc.uvs.push(uVal, 0.0);
-      cTmp.copy(cedarCav).lerp(cedarDeep, 0.55);
+      cTmp.copy(cedarCav).lerp(cedarDeep, 0.52);
       foliageAcc.colors.push(cTmp.r, cTmp.g, cTmp.b);
 
-      const bumpY = Math.sin(sWrap * 2.9 + wIdx * 1.3) * 0.08;
-      foliageAcc.positions.push(w.offX + ca * r1, w.yMid + bumpY, w.offZ + sa * r1);
-      foliageAcc.normals.push(ca * 0.40, 0.90, sa * 0.40);
+      foliageAcc.positions.push(
+        w.offX + ca * r1,
+        w.yBase + 0.08 + planeTilt * 0.55 + staggerY * 0.72 + tipDroop * 0.25,
+        w.offZ + sa * r1,
+      );
+      foliageAcc.normals.push(ca * 0.44, 0.88, sa * 0.44);
       foliageAcc.uvs.push(uVal, 0.65);
-      cTmp.copy(cedarDeep).lerp(cedarMid, isTip ? 0.72 + wIdx * 0.06 : 0.36);
+      cTmp.copy(cedarDeep).lerp(cedarMid, isTip ? 0.68 + wIdx * 0.08 : 0.32);
       foliageAcc.colors.push(cTmp.r, cTmp.g, cTmp.b);
 
-      foliageAcc.positions.push(w.offX + ca * r2, w.yTip + tipLift, w.offZ + sa * r2);
-      foliageAcc.normals.push(ca * 0.68, 0.68, sa * 0.68);
+      foliageAcc.positions.push(
+        w.offX + ca * r2,
+        w.yBase - 0.14 + planeTilt + staggerY + tipDroop,
+        w.offZ + sa * r2,
+      );
+      foliageAcc.normals.push(ca * 0.72, 0.60, sa * 0.72);
       foliageAcc.uvs.push(uVal, 1.35);
-      cTmp.copy(cedarMid).lerp(cedarLit, isTip ? 0.84 + wIdx * 0.04 : 0.28);
+      cTmp.copy(cedarMid).lerp(cedarLit, isTip ? 0.80 + wIdx * 0.06 : 0.26);
       foliageAcc.colors.push(cTmp.r, cTmp.g, cTmp.b);
 
-      foliageAcc.positions.push(w.offX + ca * r3, w.yUnder, w.offZ + sa * r3);
+      foliageAcc.positions.push(
+        w.offX + ca * r3,
+        w.yBase - 0.38 + planeTilt * 0.45 + staggerY * 0.55,
+        w.offZ + sa * r3,
+      );
       foliageAcc.normals.push(ca * 0.18, -0.96, sa * 0.18);
       foliageAcc.uvs.push(uVal, 1.95);
       cTmp.copy(cedarCav);
@@ -2330,23 +2393,37 @@ function buildWindsweptCedarTreeParts(
     foliageAcc.vOff += colsPerRing * 4;
   }
 
-  // 8 wide flat-pillow needle pads cantilevering organically off the cedar shelves + broad wind-flattened crown cap!
-  const cedarPads: [number, number, number, number, number, number, number][] = [
-    [1.76, 2.38, 0.66, 0.94, 0.34, 0.78, 2.1],
-    [-1.44, 2.48, -0.58, 0.86, 0.32, 0.74, 3.8],
-    [0.42, 2.36, -1.52, 0.82, 0.32, 0.72, 5.2],
-    [-1.48, 3.34, 0.62, 0.82, 0.32, 0.70, 6.7],
-    [1.36, 3.44, -0.84, 0.76, 0.30, 0.68, 8.3],
-    [1.18, 4.32, 0.44, 0.68, 0.28, 0.62, 9.9],
-    [-0.92, 4.44, -0.76, 0.64, 0.28, 0.58, 11.4],
-    [0.14, 5.56, -0.08, 0.88, 0.42, 0.76, 13.7], // Broad flat wind-sculpted mountain cedar top (NOT a pointy spire!)
+  // 16 lush, staggered, asymmetric multi-lobe drooping cedar needle-tuft bough clouds
+  // arranged spirally around the gnarled limbs & broad windswept ancient crown (zero flat pancake stacking!)
+  const cedarBoughClouds: [number, number, number, number, number, number, number, number][] = [
+    // Lower sweeping +X/+Z primary limb cloud (multi-lobe cluster with drooping outer skirt!)
+    [1.34, 2.26, 0.56, 1.06, 0.54, 0.92, 1.9, 0.30],
+    [2.12, 2.02, 0.84, 0.84, 0.44, 0.72, 3.1, 0.36],
+    [0.82, 2.08, 1.24, 0.78, 0.46, 0.74, 4.4, 0.28],
+    // Staggered -X/-Z mid-lower bough cloud (distinct height from +X limb!)
+    [-1.18, 2.74, -0.58, 0.98, 0.52, 0.86, 5.7, 0.30],
+    [-1.88, 2.52, -0.88, 0.78, 0.42, 0.70, 6.9, 0.36],
+    [-0.78, 2.66, 0.88, 0.86, 0.48, 0.78, 8.2, 0.28],
+    // Back -Z cantilevered limb cloud at intermediate height
+    [0.52, 3.36, -1.26, 0.94, 0.50, 0.86, 9.5, 0.30],
+    [0.98, 3.18, -1.86, 0.72, 0.40, 0.68, 10.8, 0.35],
+    [1.48, 3.56, 0.16, 0.88, 0.48, 0.80, 12.1, 0.28],
+    // Upper-left -X/+Z sweeping limb cloud
+    [-1.08, 3.96, 0.82, 0.88, 0.48, 0.78, 13.4, 0.30],
+    [-1.56, 3.74, 1.24, 0.68, 0.38, 0.64, 14.6, 0.34],
+    [-0.74, 4.18, -0.92, 0.82, 0.46, 0.74, 15.9, 0.28],
+    // Upper-right cantilevered bough + rich asymmetrical wind-sculpted ancient crown canopy!
+    [1.04, 4.58, -0.56, 0.84, 0.48, 0.76, 17.2, 0.30],
+    [1.46, 4.38, -0.88, 0.64, 0.38, 0.60, 18.5, 0.34],
+    [-0.42, 5.04, 0.34, 0.92, 0.54, 0.82, 19.8, 0.26],
+    [0.24, 5.44, -0.14, 1.04, 0.60, 0.92, 21.3, 0.24],
   ];
-  for (const [cx, cy, cz, rx, ry, rz, sd] of cedarPads) {
-    appendLeafBillow(foliageAcc, cx, cy, cz, rx, ry, rz, sd, cy - 0.32, cedarDeep, cedarMid, cedarLit, {
+  for (const [cx, cy, cz, rx, ry, rz, sd, droop] of cedarBoughClouds) {
+    appendLeafBillow(foliageAcc, cx, cy, cz, rx, ry, rz, sd, cy - 0.36, cedarDeep, cedarMid, cedarLit, {
       wSegs: 6,
       hSegs: 4,
-      ruffleAmp: 0.28,
-      droop: 0.14,
+      ruffleAmp: 0.32,
+      droop,
       uvScale: 2.1,
     });
   }
@@ -2370,8 +2447,8 @@ function buildWindsweptCedarTreeParts(
     metalness: 0.0,
     side: THREE.DoubleSide,
   });
-  applyPainterlyTreeShader(barkMat, "tree-cedar-bark-v1", "bark", moodUniforms);
-  applyPainterlyTreeShader(foliageMat, "tree-cedar-foliage-v1", "foliage", moodUniforms);
+  applyPainterlyTreeShader(barkMat, "tree-cedar-bark-v2", "bark", moodUniforms);
+  applyPainterlyTreeShader(foliageMat, "tree-cedar-foliage-v2", "foliage", moodUniforms);
 
   const triCount = (barkAcc.indices.length + foliageAcc.indices.length) / 3;
   return { barkGeo, foliageGeo, barkMat, foliageMat, triCount };
@@ -2524,12 +2601,14 @@ function buildForegroundTreeGroup(parts: TreeSpeciesParts): THREE.Group {
 }
 
 /**
- * Crisp jagged & scalloped painterly treeline ridge cluster for distant hillsides (r = 29..92m).
- * Completely replaces smooth rounded domes/blobs with overlapping serrated conifer spires and
- * irregular notched broadleaf woodland crowns with full UVs for painterly foliage textures,
- * deep forest base grounding (down to y = -1.25m), and warm atmospheric sunlit crests!
+ * Varied painterly distant woodland ridge clusters for hillsides (r = 29..92m).
+ * Supports two distinct organic silhouettes ("mixed" & "broadleaf") so the 360° horizon mixes
+ * gentle rolling broadleaf ridges with varied soft-crowned mountain pines/cedars — ZERO uniform
+ * pointy sawtooth triangles!
  */
-function buildWoodlandCanopyMassGeometry(): THREE.BufferGeometry {
+function buildWoodlandCanopyMassGeometry(
+  variant: "mixed" | "broadleaf" = "mixed",
+): THREE.BufferGeometry {
   const acc = createMeshAcc();
 
   const deepBase = new THREE.Color(0x132624);
@@ -2538,8 +2617,8 @@ function buildWoodlandCanopyMassGeometry(): THREE.BufferGeometry {
   const sunlitCrest = new THREE.Color(0x6d8e4e);
   const cTmp = new THREE.Color();
 
-  // Helper: append a crisp serrated 2-tier conifer spire silhouette with alternating bough notches & UVs
-  const appendSerratedSpire = (
+  // Helper: append an organically softened mountain conifer crown (tufted blunted crown, NEVER a sharp pointy cone!)
+  const appendOrganicConifer = (
     cx: number,
     cz: number,
     baseY: number,
@@ -2549,16 +2628,16 @@ function buildWoodlandCanopyMassGeometry(): THREE.BufferGeometry {
     leanX: number,
     leanZ: number,
   ) => {
-    const notches = 6; // 12 radial vertices (6 outer bough tips + 6 recessed notches)
+    const notches = 6;
     const ptsPerRing = notches * 2;
     const cols = ptsPerRing + 1;
-    // 5 vertical profile bands: deep root skirt -> lower bough tip -> mid notch -> upper bough tip -> crisp apex
+    // Softly tufted multi-tiered conifer profile (blunted rounded crown top instead of needle-sharp triangle!)
     const bands = [
-      { yFrac: -0.35, rOut: 1.08, rIn: 0.88, v: 0.0, colT: 0.02 },
-      { yFrac: 0.18, rOut: 1.04, rIn: 0.54, v: 0.75, colT: 0.24 },
-      { yFrac: 0.44, rOut: 0.62, rIn: 0.38, v: 1.25, colT: 0.48 },
-      { yFrac: 0.64, rOut: 0.72, rIn: 0.34, v: 1.75, colT: 0.74 },
-      { yFrac: 1.00, rOut: 0.06, rIn: 0.04, v: 2.40, colT: 1.00 },
+      { yFrac: -0.35, rOut: 1.10, rIn: 0.90, v: 0.0, colT: 0.02 },
+      { yFrac: 0.22, rOut: 1.06, rIn: 0.62, v: 0.72, colT: 0.26 },
+      { yFrac: 0.50, rOut: 0.74, rIn: 0.48, v: 1.25, colT: 0.50 },
+      { yFrac: 0.76, rOut: 0.56, rIn: 0.36, v: 1.78, colT: 0.78 },
+      { yFrac: 0.96, rOut: 0.24, rIn: 0.16, v: 2.25, colT: 0.96 },
     ];
     const vStart = acc.vOff;
 
@@ -2570,20 +2649,25 @@ function buildWoodlandCanopyMassGeometry(): THREE.BufferGeometry {
       for (let s = 0; s <= ptsPerRing; s++) {
         const sWrap = s % ptsPerRing;
         const isTip = sWrap % 2 === 0;
-        const twist = b * 0.22;
+        const twist = b * 0.28;
         const ang = (sWrap / ptsPerRing) * Math.PI * 2 + seed + twist;
         const ca = Math.cos(ang), sa = Math.sin(ang);
-        const irr = 0.82 + 0.34 * (0.5 + 0.5 * Math.sin(sWrap * 3.1 + seed * 1.9 + b));
+        const irr = 0.78 + 0.42 * (0.5 + 0.5 * Math.sin(sWrap * 3.1 + seed * 1.9 + b));
         const r = radius * (isTip ? bd.rOut : bd.rIn) * irr;
-        const yJit = isTip && b > 0 && b < 4 ? -0.14 * (0.5 + 0.5 * Math.sin(sWrap * 2.7 + seed)) : 0.0;
+        const yJit =
+          b === 4
+            ? 0.12 * Math.sin(sWrap * 2.1 + seed)
+            : isTip && b > 0
+              ? -0.15 * (0.5 + 0.5 * Math.sin(sWrap * 2.7 + seed))
+              : 0.0;
         acc.positions.push(cx + lx + ca * r, y + yJit, cz + lz + sa * r);
 
-        const ny = b === 4 ? 0.92 : b === 0 ? 0.18 : 0.46;
+        const ny = b === 4 ? 0.90 : b === 0 ? 0.18 : 0.48;
         const nLen = Math.hypot(ca * 0.84, ny, sa * 0.84) || 1;
         acc.normals.push((ca * 0.84) / nLen, ny / nLen, (sa * 0.84) / nLen);
         acc.uvs.push((s / ptsPerRing) * 2.2 + seed * 0.3, bd.v);
 
-        const tipLift = isTip ? 0.12 : -0.06;
+        const tipLift = isTip ? 0.12 : -0.05;
         const t = THREE.MathUtils.clamp(bd.colT + tipLift, 0, 1);
         if (t < 0.48) cTmp.copy(deepBase).lerp(coniferMid, t / 0.48);
         else cTmp.copy(coniferMid).lerp(sunlitCrest, (t - 0.48) / 0.52);
@@ -2602,8 +2686,8 @@ function buildWoodlandCanopyMassGeometry(): THREE.BufferGeometry {
     acc.vOff += bands.length * cols;
   };
 
-  // Helper: append a sharply notched scalloped broadleaf woodland crown (NO smooth spheres!)
-  const appendNotchedBroadleaf = (
+  // Helper: append an organically ruffled broadleaf woodland crown (multi-lobed rolling forest mass)
+  const appendBroadleafCrown = (
     cx: number,
     cy: number,
     cz: number,
@@ -2611,6 +2695,7 @@ function buildWoodlandCanopyMassGeometry(): THREE.BufferGeometry {
     ry: number,
     rz: number,
     seed: number,
+    warmShift = 0.0,
   ) => {
     const base = new THREE.SphereGeometry(1, 7, 5);
     const pPos = base.attributes.position;
@@ -2623,29 +2708,28 @@ function buildWoodlandCanopyMassGeometry(): THREE.BufferGeometry {
       const uy = pPos.getY(i);
       const uz = pPos.getZ(i);
       const ang = Math.atan2(uz, ux);
-      // Angular serrated botanical notches break up every smooth dome silhouette!
-      const notch =
+      const ruffle =
         1.0 +
-        0.26 * Math.sin(ang * 3.0 + uy * 2.4 + seed) +
-        0.18 * Math.cos(ang * 5.0 - uy * 3.2 + seed * 1.6) +
-        0.11 * Math.abs(Math.sin(ang * 7.0 + seed * 2.1));
-      const groundedUy = uy < -0.15 ? uy * 1.45 : uy;
-      const px = cx + ux * rx * notch;
-      const py = cy + groundedUy * ry * (uy > 0 ? 0.92 + 0.18 * Math.abs(Math.sin(ang * 4.0 + seed)) : 1.0);
-      const pz = cz + uz * rz * notch;
+        0.24 * Math.sin(ang * 3.0 + uy * 2.2 + seed) +
+        0.16 * Math.cos(ang * 5.0 - uy * 3.0 + seed * 1.6) +
+        0.09 * Math.sin(ang * 7.0 + seed * 2.1);
+      const groundedUy = uy < -0.15 ? uy * 1.50 : uy;
+      const px = cx + ux * rx * ruffle;
+      const py = cy + groundedUy * ry * (uy > 0 ? 0.90 + 0.16 * Math.sin(ang * 3.0 + seed) : 1.0);
+      const pz = cz + uz * rz * ruffle;
       acc.positions.push(px, py, pz);
 
-      const nLen = Math.hypot(ux * 0.78, Math.max(-0.2, uy * 0.85 + 0.34), uz * 0.78) || 1;
+      const nLen = Math.hypot(ux * 0.76, Math.max(-0.2, uy * 0.86 + 0.36), uz * 0.76) || 1;
       acc.normals.push(
-        (ux * 0.78) / nLen,
-        Math.max(-0.2, uy * 0.85 + 0.34) / nLen,
-        (uz * 0.78) / nLen,
+        (ux * 0.76) / nLen,
+        Math.max(-0.2, uy * 0.86 + 0.36) / nLen,
+        (uz * 0.76) / nLen,
       );
-      acc.uvs.push(pUv.getX(i) * 2.6 + seed * 0.23, pUv.getY(i) * 2.2 + seed * 0.17);
+      acc.uvs.push(pUv.getX(i) * 2.5 + seed * 0.23, pUv.getY(i) * 2.1 + seed * 0.17);
 
       const hGrad = THREE.MathUtils.clamp((py + 0.55) / 2.65, 0, 1);
       const upGrad = THREE.MathUtils.clamp((uy + 0.72) * 0.62, 0, 1);
-      const t = THREE.MathUtils.clamp(hGrad * 0.58 + upGrad * 0.42, 0, 1);
+      const t = THREE.MathUtils.clamp(hGrad * 0.56 + upGrad * 0.44 + warmShift, 0, 1);
       if (t < 0.46) cTmp.copy(deepBase).lerp(forestMid, t / 0.46);
       else cTmp.copy(forestMid).lerp(sunlitCrest, (t - 0.46) / 0.54);
       acc.colors.push(cTmp.r, cTmp.g, cTmp.b);
@@ -2659,28 +2743,41 @@ function buildWoodlandCanopyMassGeometry(): THREE.BufferGeometry {
     base.dispose();
   };
 
-  // 5 staggered serrated alpine conifer spires giving crisp notched mountain treeline peaks!
-  const spires: [number, number, number, number, number, number, number, number][] = [
-    [-2.15, 0.24, -0.35, 2.75, 0.96, 1.1, -0.14, 0.06],
-    [-0.92, -0.34, -0.30, 3.25, 1.06, 2.6, 0.10, -0.08],
-    [0.36, 0.32, -0.35, 2.95, 1.00, 4.2, -0.08, 0.10],
-    [1.48, -0.22, -0.30, 3.12, 1.02, 5.8, 0.16, -0.06],
-    [2.46, 0.18, -0.40, 2.42, 0.88, 7.3, 0.12, 0.08],
-  ];
-  for (const [cx, cz, baseY, h, r, sd, lx, lz] of spires) {
-    appendSerratedSpire(cx, cz, baseY, h, r, sd, lx, lz);
-  }
-
-  // 5 jagged scalloped broadleaf crowns tucked organically between spires (zero puffy round blobs!)
-  const crowns: [number, number, number, number, number, number, number][] = [
-    [-1.56, 0.44, 0.46, 1.08, 0.96, 0.94, 1.9],
-    [-0.24, 0.62, 0.42, 1.18, 1.06, 1.02, 3.4],
-    [0.92, 0.52, -0.36, 1.12, 1.00, 0.96, 5.1],
-    [1.96, 0.36, 0.44, 1.04, 0.90, 0.92, 6.8],
-    [-0.48, 0.24, -0.58, 1.24, 0.88, 1.04, 8.5],
-  ];
-  for (const [cx, cy, cz, rx, ry, rz, sd] of crowns) {
-    appendNotchedBroadleaf(cx, cy, cz, rx, ry, rz, sd);
+  if (variant === "broadleaf") {
+    // Sweeping rolling mixed-deciduous woodland ridge (broad undulating crowns at staggered organic heights!)
+    const rollingCrowns: [number, number, number, number, number, number, number, number][] = [
+      [-2.35, 0.32, 0.28, 1.32, 1.02, 1.12, 1.4, -0.04],
+      [-1.08, 0.74, -0.26, 1.46, 1.28, 1.22, 2.9, 0.06],
+      [0.24, 0.92, 0.32, 1.38, 1.42, 1.18, 4.5, 0.10],
+      [1.42, 0.56, -0.34, 1.42, 1.12, 1.24, 6.2, 0.02],
+      [2.48, 0.24, 0.22, 1.18, 0.88, 1.04, 7.8, -0.06],
+      [-0.38, 0.36, -0.78, 1.34, 0.96, 1.14, 9.4, -0.02],
+      [0.78, 0.44, 0.82, 1.22, 0.94, 1.06, 11.1, 0.04],
+    ];
+    for (const [cx, cy, cz, rx, ry, rz, sd, ws] of rollingCrowns) {
+      appendBroadleafCrown(cx, cy, cz, rx, ry, rz, sd, ws);
+    }
+  } else {
+    // Varied mixed timberline: 6 rolling broadleaf crowns accented asymmetrically by only 3 staggered soft-crowned pines/cedars!
+    const conifers: [number, number, number, number, number, number, number, number][] = [
+      [-1.42, -0.28, -0.32, 3.05, 1.06, 1.7, -0.18, 0.08],
+      [0.86, 0.24, -0.34, 2.52, 0.94, 4.4, 0.14, -0.10],
+      [2.16, -0.18, -0.38, 1.98, 0.84, 6.9, 0.16, 0.06],
+    ];
+    for (const [cx, cz, baseY, h, r, sd, lx, lz] of conifers) {
+      appendOrganicConifer(cx, cz, baseY, h, r, sd, lx, lz);
+    }
+    const crowns: [number, number, number, number, number, number, number, number][] = [
+      [-2.38, 0.36, 0.34, 1.22, 0.98, 1.08, 1.9, -0.02],
+      [-0.44, 0.72, 0.44, 1.34, 1.24, 1.16, 3.4, 0.08],
+      [0.28, 0.48, -0.58, 1.28, 1.04, 1.10, 5.1, 0.02],
+      [1.56, 0.52, 0.48, 1.18, 1.00, 1.02, 6.8, 0.05],
+      [-1.12, 0.42, 0.72, 1.14, 0.92, 1.04, 8.5, -0.04],
+      [2.44, 0.26, 0.22, 1.08, 0.84, 0.98, 10.2, 0.0],
+    ];
+    for (const [cx, cy, cz, rx, ry, rz, sd, ws] of crowns) {
+      appendBroadleafCrown(cx, cy, cz, rx, ry, rz, sd, ws);
+    }
   }
 
   return finalizeMeshAcc(acc);
@@ -2949,8 +3046,10 @@ export interface ValleyWorldHandle {
     p3?: THREE.Vector3,
   ) => void;
   setWaterActors: (
-    actors: Array<{ x: number; z: number; speed: number }>,
+    actors: Array<{ x: number; z: number; speed: number; airborne?: boolean }>,
   ) => void;
+  triggerWaterSplashRipple?: (x: number, z: number, strength?: number) => void;
+  getWaterRippleDebugState?: () => { activeRipplePulses: number; maxStrength: number };
   triggerGrassBlast: (
     pos: THREE.Vector3,
     strength?: number,
@@ -3057,7 +3156,16 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   const canopyShadowAlphaAttr = new THREE.InstancedBufferAttribute(canopyShadowAlphas, 1);
   canopyShadowGeo.setAttribute("aShadowAlpha", canopyShadowAlphaAttr);
 
-  const buildShadowDecalMat = (tex: THREE.Texture, cacheKey: string) => {
+  const canopyShadowUniforms = {
+    uShadeBoost: { value: 1.04 },
+    uShadeTint: { value: new THREE.Color("#10241c") },
+  };
+
+  const buildShadowDecalMat = (
+    tex: THREE.Texture,
+    cacheKey: string,
+    moodUniforms?: { uShadeBoost: { value: number }; uShadeTint: { value: THREE.Color } },
+  ) => {
     const mat = new THREE.MeshBasicMaterial({
       map: tex,
       transparent: true,
@@ -3069,6 +3177,10 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     });
     mat.customProgramCacheKey = () => cacheKey;
     mat.onBeforeCompile = (shader) => {
+      if (moodUniforms) {
+        shader.uniforms.uShadeBoost = moodUniforms.uShadeBoost;
+        shader.uniforms.uShadeTint = moodUniforms.uShadeTint;
+      }
       shader.vertexShader = shader.vertexShader
         .replace(
           "#include <common>",
@@ -3085,11 +3197,12 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
         .replace(
           "#include <common>",
           `#include <common>
+           ${moodUniforms ? "uniform float uShadeBoost; uniform vec3 uShadeTint;" : ""}
            varying float vShadowAlpha;`,
         )
         .replace(
           "#include <dithering_fragment>",
-          `gl_FragColor.a *= vShadowAlpha;
+          `${moodUniforms ? "gl_FragColor.rgb = mix(gl_FragColor.rgb, uShadeTint, 0.55); gl_FragColor.a = clamp(gl_FragColor.a * vShadowAlpha * uShadeBoost, 0.0, 0.94);" : "gl_FragColor.a *= vShadowAlpha;"}
            #include <dithering_fragment>`,
         );
     };
@@ -3107,7 +3220,11 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   contactShadowInst.frustumCulled = false;
   envPropsGroup.add(contactShadowInst);
 
-  const canopyShadowMat = buildShadowDecalMat(dappledShadowTex, "canopy-shadow-inst-v1");
+  const canopyShadowMat = buildShadowDecalMat(
+    dappledShadowTex,
+    "canopy-shadow-inst-v2",
+    canopyShadowUniforms,
+  );
   const canopyShadowInst = new THREE.InstancedMesh(
     canopyShadowGeo,
     canopyShadowMat,
@@ -3197,35 +3314,39 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     coreOpacity: number,
     castOpacity: number,
     useFoothillSurface = false,
+    crownOffX = 0,
+    crownOffZ = 0,
   ) {
-    // Deterministic per-tree silhouette variation so distant shadows read as organic foliage pools, NOT uniform ovals!
+    // Deterministic per-tree silhouette variation anchored cleanly to the tree's true crown offset!
     const h1 = Math.sin(tx * 12.9898 + tz * 78.233) * 43758.5453;
     const r1 = h1 - Math.floor(h1);
     const h2 = Math.sin(tx * 39.346 + tz * 11.135) * 24634.6345;
     const r2 = h2 - Math.floor(h2);
     const coreYaw = r1 * Math.PI * 2;
-    const aspectMod = 0.82 + r2 * 0.36;
-    const castYawJitter = (r1 - 0.5) * 0.28;
+    const aspectMod = 0.86 + r2 * 0.28;
+    const castYawJitter = (r1 - 0.5) * 0.20;
 
-    // 1. Organic dappled multi-lobed root/canopy core shade right under the tree
+    // 1. Organic dappled multi-lobed canopy core shade centered right beneath the tree's actual crown
+    const cx = tx + crownOffX;
+    const cz = tz + crownOffZ;
     addCanopyShadow(
-      tx,
-      tz,
-      coreRad * (0.94 + r2 * 0.16),
-      coreRad * (0.86 + (1 - r2) * 0.18),
+      cx,
+      cz,
+      coreRad * (0.96 + r2 * 0.14),
+      coreRad * (0.90 + (1 - r2) * 0.14),
       coreOpacity,
       coreYaw,
       useFoothillSurface,
     );
-    // 2. Irregular directional sun-cast dappled foliage pool offset along sun direction
-    const shift = castLen * (0.56 + r2 * 0.14);
+    // 2. Irregular directional sun-cast dappled foliage pool projected directly along sun direction from crown center
+    const shift = castLen * (0.54 + r2 * 0.12);
     const perpX = -SUN_CAST_DZ;
     const perpZ = SUN_CAST_DX;
-    const latOff = (r1 - 0.5) * castWidth * 0.24;
+    const latOff = (r1 - 0.5) * castWidth * 0.16;
     addCanopyShadow(
-      tx + SUN_CAST_DX * shift + perpX * latOff,
-      tz + SUN_CAST_DZ * shift + perpZ * latOff,
-      castLen * (0.92 + r1 * 0.22),
+      cx + SUN_CAST_DX * shift + perpX * latOff,
+      cz + SUN_CAST_DZ * shift + perpZ * latOff,
+      castLen * (0.94 + r1 * 0.18),
       castWidth * aspectMod,
       castOpacity,
       SUN_CAST_YAW + castYawJitter,
@@ -3334,13 +3455,16 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
            float brushBreakup = 0.94 + 0.12 * (nMid * 0.6 + nFine * 0.4);
            diffuseColor.rgb *= macroTint * brushBreakup;
 
-           // Crisp organic moss-to-soil border sharpening & high-frequency micro-albedo contrast (0.80..1.20!)
+           // Crisp organic moss-to-soil border sharpening & extra tactile close-range soil/gravel crispness near player & battle arena!
            float greenBias = diffuseColor.g - diffuseColor.r;
+           float isWarmEarth = 1.0 - smoothstep(-0.01, 0.045, greenBias);
            float transZone = 1.0 - smoothstep(0.012, 0.088, abs(greenBias - 0.012));
            float mossEdgeTuft = smoothstep(0.36, 0.62, microMoss);
            vec3 crispMossTint = mix(vec3(1.08, 0.95, 0.84), vec3(0.84, 1.10, 0.82), mossEdgeTuft);
-           diffuseColor.rgb *= mix(vec3(1.0), crispMossTint, transZone * (0.58 + 0.26 * ultraClose) * closeMicro);
-           float microMult = mix(1.0, mix(0.80, 1.20, microAlbedo), 0.40 + 0.60 * closeMicro);
+           diffuseColor.rgb *= mix(vec3(1.0), crispMossTint, transZone * (0.60 + 0.28 * ultraClose) * closeMicro);
+           float gritLow = mix(0.80, 0.72, isWarmEarth * ultraClose);
+           float gritHigh = mix(1.20, 1.28, isWarmEarth * ultraClose);
+           float microMult = mix(1.0, mix(gritLow, gritHigh, microAlbedo), 0.42 + 0.58 * closeMicro);
            diffuseColor.rgb *= microMult;
 
            // Slope-based weathered slate & mineral strata blending on steeper banks and rim hills
@@ -3398,10 +3522,10 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
                float fhC = texture2D(uMicroDetailTex, fUv).b;
                float fhX = texture2D(uMicroDetailTex, fUv + vec2(fEps, 0.0)).b;
                float fhZ = texture2D(uMicroDetailTex, fUv + vec2(0.0, fEps)).b;
-               microWorldGrad += vec3((fhC - fhX) * 0.72, 0.0, (fhC - fhZ) * 0.72) * ultraBump;
+               microWorldGrad += vec3((fhC - fhX) * 0.92, 0.0, (fhC - fhZ) * 0.92) * ultraBump;
              }
              vec3 microViewPerturb = (viewMatrix * vec4(microWorldGrad, 0.0)).xyz;
-             normal = normalize(normal + microViewPerturb * (0.54 * closeBump));
+             normal = normalize(normal + microViewPerturb * (0.58 + 0.14 * ultraBump) * closeBump);
            }
          }`,
       );
@@ -3658,23 +3782,23 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
         vec3 V = normalize(cameraPosition - vWorld);
         float ndotv = clamp(dot(N, V), 0.0, 1.0);
 
-        // Crisp physically-inspired Fresnel contrast:
-        // steep down-looking angles reveal crystal-clear refracted shallow pebbles, transitioning smoothly into
-        // vivid mirror reflections of tree crowns, shoreline reeds, sky & creatures at mid-to-grazing angles!
-        float fresnel = clamp(0.07 + 0.90 * pow(1.0 - ndotv, 3.05), 0.07, 0.96);
+        // Crisp physically-inspired Fresnel contrast balanced across BOTH high and low grazing angles:
+        // steep down-looking angles reveal crystal-clear refracted shallow pebbles + subtle sky/crown mirror,
+        // transitioning smoothly into vivid mirror reflections of tree crowns, shoreline reeds, sky & creatures!
+        float fresnel = clamp(0.11 + 0.87 * pow(1.0 - ndotv, 2.55), 0.11, 0.96);
         vec3 R = reflect(-V, N);
         vec3 skyRefl = mix(uSkyHorizon, uSkyZenith, smoothstep(-0.04, 0.62, max(R.y, 0.0)));
         float sunAlign = max(dot(R, normalize(uSunDir)), 0.0);
-        skyRefl += uSunColor * (pow(sunAlign, 16.0) * 0.28 + pow(sunAlign, 128.0) * 1.35);
+        skyRefl += uSunColor * (pow(sunAlign, 16.0) * 0.26 + pow(sunAlign, 128.0) * 1.28);
 
-        // Bright, razor-crisp 1024×680 planar reflection with subtle unsharp clarity & gentle dark-crown lift!
+        // Razor-crisp 1024×680 planar reflection with clean unsharp clarity, balanced high/low angle contrast & ripple shimmer!
         vec3 reflCol = skyRefl;
         if (uHasPlanarReflect > 0.001) {
           vec4 reflClip = uReflectMatrix * vec4(vWorld.x, uWaterY, vWorld.z, 1.0);
           if (reflClip.w > 0.001) {
             vec2 reflUV = reflClip.xy / reflClip.w;
-            // Calm mirror clarity near shoreline coves so reflected reeds & trunks stay sharp; gentle shimmer in open water
-            float rippleAmt = mix(0.0024, 0.0068, smoothstep(0.06, 0.52, dNorm));
+            // Calm mirror clarity near shoreline coves; subtle wave shimmer in open water + visible deflection on active ripples
+            float rippleAmt = mix(0.0018, 0.0056, smoothstep(0.05, 0.56, dNorm)) + actorRippleCrest * 0.0065;
             vec2 perturbedUV = reflUV + N.xz * rippleAmt;
             float inBounds =
               smoothstep(0.0, 0.032, perturbedUV.x) * (1.0 - smoothstep(0.968, 1.0, perturbedUV.x)) *
@@ -3688,9 +3812,9 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
               texture2D(uReflectTex, clamp(uvC + vec2(0.0, texel.y), vec2(0.003), vec2(0.997))).rgb +
               texture2D(uReflectTex, clamp(uvC - vec2(0.0, texel.y), vec2(0.003), vec2(0.997))).rgb
             ) * 0.25;
-            vec3 sharpPlanar = max(pC + (pC - pBlur) * 0.34, vec3(0.0));
-            // Lift dark reflected tree crowns & shoreline details cleanly without washing out bright sky highlights
-            vec3 crispPlanar = clamp(pow(sharpPlanar, vec3(0.92)) * 1.28 + vec3(0.012), vec3(0.0), vec3(2.5));
+            vec3 sharpPlanar = max(pC + (pC - pBlur) * 0.38, vec3(0.0));
+            // Clean dark-crown lift with smooth highlight protection so clouds stay airy and emerald crowns read crisply
+            vec3 crispPlanar = clamp(pow(sharpPlanar, vec3(0.94)) * 1.18 + vec3(0.008), vec3(0.0), vec3(2.2));
             reflCol = mix(skyRefl, crispPlanar, uHasPlanarReflect * inBounds);
           }
         }
@@ -4145,17 +4269,19 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   const cTmp = new THREE.Color();
   let placed = 0;
 
-  // Habitat-based organic meadow density & quieter hero clearing mask (low-cut clover frames landmarks cleanly!)
+  // Habitat-based organic meadow density & calmer hero clearing aprons (low-cut clover frames characters & paws cleanly!)
   const WILD_CLEARING_CENTERS: [number, number, number][] = [
-    [4.8, -1.4, 3.0], // Voltkit sunny battle glade
-    [-3.2, -4.2, 2.9], // Puffowl birch battle glade
-    [-6.2, 2.2, 2.8], // Dewshell pond bank clearing
-    [8.0, -8.6, 2.9], // Pebblit ridge clearing
-    [10.6, -1.8, 2.8], // East meadow clearing
-    [CAMPFIRE_POS.x, CAMPFIRE_POS.z, 4.35], // Campfire Glade breathing room
-    [SHRINE_POS.x, SHRINE_POS.z, 4.65], // Starter Shrine clearing
-    [ARCH_POS.x, ARCH_POS.z + 1.6, 3.65], // Ruined Archway sanctuary clearing
-    [-4.0, 2.8, 2.4], // Pond walkway clearing
+    [4.8, -1.4, 3.65], // Voltkit sunny battle glade
+    [-3.2, -4.2, 3.55], // Puffowl birch battle glade
+    [-6.2, 2.2, 3.45], // Dewshell pond bank clearing
+    [8.0, -8.6, 3.55], // Pebblit ridge clearing
+    [10.6, -1.8, 3.45], // East meadow clearing
+    [CAMPFIRE_POS.x, CAMPFIRE_POS.z, 5.10], // Campfire Glade generous paw-clear apron
+    [SHRINE_POS.x, SHRINE_POS.z, 5.25], // Starter Shrine calm clearing
+    [ARCH_POS.x, ARCH_POS.z + 1.6, 4.25], // Ruined Archway sanctuary clearing
+    [-4.0, 2.8, 2.95], // Pond walkway clearing
+    [-5.4, 0.4, 2.95], // Pebble Pond east shore viewing path
+    [0.8, 2.6, 2.85], // Central trail hero junction
   ];
 
   const meadowHabitatDensity = (x: number, z: number): { density: number; clump: number; clearing: number; barePocket: number } => {
@@ -4203,12 +4329,18 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     const y = terrainHeight(x, z);
     const dPath = distanceToDirtPath(x, z);
 
-    // Compute tree canopy shade proximity for lush mossy grove clusters
+    // Compute tree canopy shade proximity (trunk core + directional sun-cast crown pool!) for lush cool-emerald understory contrast
     let treeShade = 0;
     for (let ti = 0; ti < TREE_SPECS.length; ti++) {
-      const dT = Math.hypot(x - TREE_SPECS[ti][0], z - TREE_SPECS[ti][1]);
-      if (dT < 4.5) {
-        treeShade = Math.max(treeShade, 1.0 - dT / 4.5);
+      const tx = TREE_SPECS[ti][0];
+      const tz = TREE_SPECS[ti][1];
+      const dT = Math.hypot(x - tx, z - tz);
+      if (dT < 4.6) {
+        treeShade = Math.max(treeShade, 1.0 - dT / 4.6);
+      }
+      const dCast = Math.hypot(x - (tx + SUN_CAST_DX * 2.15), z - (tz + SUN_CAST_DZ * 2.15));
+      if (dCast < 3.6) {
+        treeShade = Math.max(treeShade, (1.0 - dCast / 3.6) * 0.78);
       }
     }
 
@@ -4234,11 +4366,11 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
       0.5 +
       0.32 * Math.sin(x * 0.34 + 0.9) * Math.cos(z * 0.31 - 0.7) +
       0.18 * Math.cos((x + z) * 0.48 + 1.5);
-    if (dPath < 1.85 || clearing > 0.28 || barePocket > 0.45) {
-      const edge = Math.min(dPath / 1.85, 1.0 - Math.max(clearing, barePocket * 0.8) * 0.90);
-      baseScale = THREE.MathUtils.lerp(0.42 + rng() * 0.16, 0.66 + rng() * 0.24, THREE.MathUtils.clamp(edge, 0, 1));
-      heightMult = THREE.MathUtils.lerp(0.42 + rng() * 0.14, 0.68 + rng() * 0.20, THREE.MathUtils.clamp(edge, 0, 1));
-      widthVar = 1.12 + rng() * 0.34; // Calm, broad low meadow turf framing clearings & trails
+    if (dPath < 1.95 || clearing > 0.24 || barePocket > 0.45) {
+      const edge = Math.min(dPath / 1.95, 1.0 - Math.max(clearing, barePocket * 0.8) * 0.92);
+      baseScale = THREE.MathUtils.lerp(0.36 + rng() * 0.14, 0.62 + rng() * 0.22, THREE.MathUtils.clamp(edge, 0, 1));
+      heightMult = THREE.MathUtils.lerp(0.34 + rng() * 0.12, 0.62 + rng() * 0.18, THREE.MathUtils.clamp(edge, 0, 1));
+      widthVar = 1.14 + rng() * 0.34; // Calm, low-cut meadow turf framing clearings & trails without crowding paws!
     } else if (pd < 1.38) {
       baseScale = 0.82 + rng() * 0.38;
       heightMult = 0.98 + rng() * 0.40; // Billowing sedge blades near pond banks
@@ -4281,12 +4413,12 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     let cg = 0.98 * broadPatch * (1.0 + hillSun * 0.05) * jitter;
     let cb = 0.68 * broadPatch * (1.0 - hillSun * 0.14) * jitter;
 
-    // Deep shaded mossy-emerald pools under tree canopies
+    // Deep cool-emerald understory shade pools under foreground tree canopies (rich daylight contrast vs golden clearings!)
     if (treeShade > 0.01) {
-      const sh = treeShade * 0.62;
-      cr *= 1.0 - sh * 0.48;
-      cg *= 1.0 - sh * 0.24;
-      cb *= 1.0 + sh * 0.12;
+      const sh = treeShade * 0.78;
+      cr *= 1.0 - sh * 0.56;
+      cg *= 1.0 - sh * 0.26;
+      cb *= 1.0 + sh * 0.18;
     }
     // Deep cool emerald sedge near Pebble Pond banks
     if (pondLush > 0.01) {
@@ -4504,6 +4636,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
       }
     }
     if (terrainPaint.isOnDirtPath(x, z) || pondNormalizedDist(x, z).organic < 1.07) continue;
+    if (meadowHabitatDensity(x, z).clearing > 0.26) continue;
     dummy.position.set(x, terrainHeight(x, z) - 0.02, z);
     dummy.rotation.set((rng() - 0.5) * 0.16, rng() * Math.PI * 2, (rng() - 0.5) * 0.16);
     const sc = 0.75 + rng() * 0.65;
@@ -4857,20 +4990,20 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     return fY;
   };
 
-  // Layer 2 (r = 54..102m): Crisp sculpted alpine ridges separated by cool aerial-perspective valley mist
+  // Layer 2 (r = 54..102m): Broad multi-shouldered alpine ridges separated by cool aerial-perspective valley mist
   const midRidgeOpts: MountainBandOpts = {
     innerR: 54.0,
     peakR: 76.0,
     outerR: 102.0,
     radialSegs: 200,
     baseY: 1.4,
-    minPeakH: 6.6,
-    maxPeakH: 14.8,
+    minPeakH: 6.4,
+    maxPeakH: 14.4,
     seed: 3.1,
     northernMassif: false,
-    vistaDip: 0.30,
-    cragAmp: 1.52,
-    alpineSharpness: 0.48,
+    vistaDip: 0.32,
+    cragAmp: 1.38,
+    alpineSharpness: 0.34,
     uvTileU: 20,
     uvTileV: 3.5,
     lowColor: new THREE.Color("#3e5e68"),
@@ -4892,20 +5025,20 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   midRidgeMesh.receiveShadow = false;
   envPropsGroup.add(midRidgeMesh);
 
-  // Layer 3 (r = 86..146m): Majestic jagged distant alpine peaks with sunlit ridge-rims & crisp cool-mist depth separation
+  // Layer 3 (r = 86..146m): Grand multi-shouldered alpine massifs with sweeping saddles & terraced crag faces!
   const farMountainOpts: MountainBandOpts = {
     innerR: 86.0,
     peakR: 115.0,
     outerR: 146.0,
     radialSegs: 200,
     baseY: -0.4,
-    minPeakH: 11.6,
-    maxPeakH: 23.4,
+    minPeakH: 11.4,
+    maxPeakH: 23.2,
     seed: 4.9,
     northernMassif: true,
     vistaDip: 0.0,
-    cragAmp: 2.25,
-    alpineSharpness: 0.96,
+    cragAmp: 2.05,
+    alpineSharpness: 0.78,
     lowColor: new THREE.Color("#384c6c"),
     midColor: new THREE.Color("#5d7498"),
     peakColor: new THREE.Color("#d0cee0"),
@@ -4921,9 +5054,11 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   const farMountainMesh = new THREE.Mesh(farMountainGeo, farMountainMat);
   envPropsGroup.add(farMountainMesh);
 
-  // Crisp Serrated Conifer-and-Broadleaf Woodland Treeline Ridges (replaces smooth background blobs completely!)
-  const canopyMassCount = 216;
-  const canopyMassGeo = buildWoodlandCanopyMassGeometry();
+  // Varied Non-Repeating Distant Woodland Ridges (splits smoothly between rolling broadleaf & mixed soft-crowned conifer silhouettes!)
+  const canopyMassCount = 136;
+  const canopyBroadleafCount = 136;
+  const canopyMassGeo = buildWoodlandCanopyMassGeometry("mixed");
+  const canopyBroadleafGeo = buildWoodlandCanopyMassGeometry("broadleaf");
   const canopyMassMat = new THREE.MeshStandardMaterial({
     map: foliageTex.map,
     bumpMap: foliageTex.bumpMap,
@@ -4935,10 +5070,27 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   });
   applyHorizonBandShader(canopyMassMat, "woodland-canopy-mass-v3", 0.14, 0.26, 4.2, 14.5, 0.72, 0.12);
   const canopyMassMesh = new THREE.InstancedMesh(canopyMassGeo, canopyMassMat, canopyMassCount);
+  const canopyBroadleafMesh = new THREE.InstancedMesh(canopyBroadleafGeo, canopyMassMat, canopyBroadleafCount);
   const canopyDark = new THREE.Color(0x526e58);
   const canopyMid = new THREE.Color(0x7e9a70);
   const canopyWarm = new THREE.Color(0xa6bc84);
   let canopyPlaced = 0;
+  let canopyBroadleafPlaced = 0;
+
+  const pushCanopyCluster = (preferBroadleaf: boolean, color: THREE.Color) => {
+    const useBroadleaf =
+      (preferBroadleaf && canopyBroadleafPlaced < canopyBroadleafCount) ||
+      canopyPlaced >= canopyMassCount;
+    if (useBroadleaf && canopyBroadleafPlaced < canopyBroadleafCount) {
+      canopyBroadleafMesh.setMatrixAt(canopyBroadleafPlaced, dummy.matrix);
+      canopyBroadleafMesh.setColorAt(canopyBroadleafPlaced, color);
+      canopyBroadleafPlaced++;
+    } else if (canopyPlaced < canopyMassCount) {
+      canopyMassMesh.setMatrixAt(canopyPlaced, dummy.matrix);
+      canopyMassMesh.setColorAt(canopyPlaced, color);
+      canopyPlaced++;
+    }
+  };
 
   // Band 0: Stepped rolling woodland edge canopy skirts behind Shrine (south/SW) & Pebble Pond (west) (r = 29..42m)
   for (let i = 0; i < 64; i++) {
@@ -4946,7 +5098,6 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     const ang = baseAng + (rng() - 0.5) * 0.08;
     const dNorth = Math.abs(Math.atan2(Math.sin(ang + Math.PI * 0.5), Math.cos(ang + Math.PI * 0.5)));
     if (dNorth < 0.34) continue; // Keep northern alpine vista wide open
-    // Concentrate tighter & richer behind Shrine (south/SW: ang ~ 0.8..2.6) & Pebble Pond (west: ang ~ 2.4..3.8)
     const isSouthOrWest = (ang > 0.65 && ang < 3.65) || ang < -2.45;
     if (!isSouthOrWest && i % 2 === 1) continue;
     const rad = (isSouthOrWest ? 29.5 : 34.0) + rng() * 11.5;
@@ -4955,23 +5106,22 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     const surfaceY = evalVisibleSurfaceY(tx, tz);
 
     dummy.position.set(tx, surfaceY - 0.82, tz);
-    dummy.rotation.set((rng() - 0.5) * 0.08, ang + Math.PI * 0.5 + (rng() - 0.5) * 0.6, (rng() - 0.5) * 0.08);
-    const sx = 1.05 + rng() * 0.68;
-    const sy = 0.74 + rng() * 0.42;
-    const sz = 0.92 + rng() * 0.56;
+    // Full non-repeating 360° yaw variation + non-uniform organic height/width scaling!
+    dummy.rotation.set((rng() - 0.5) * 0.08, rng() * Math.PI * 2, (rng() - 0.5) * 0.08);
+    const sx = 1.02 + rng() * 0.72;
+    const sy = 0.68 + rng() * 0.48;
+    const sz = 0.90 + rng() * 0.58;
     dummy.scale.set(sx, sy, sz);
     dummy.updateMatrix();
-    canopyMassMesh.setMatrixAt(canopyPlaced, dummy.matrix);
     cTmp.copy(canopyDark).lerp(rng() < 0.52 ? canopyMid : canopyWarm, 0.38 + rng() * 0.62);
-    canopyMassMesh.setColorAt(canopyPlaced, cTmp);
-    canopyPlaced++;
+    pushCanopyCluster(rng() < 0.56, cTmp);
 
     // Elongated directional hillside shade pool under each stepped woodland-edge canopy cluster
-    addDirectionalTreeShadow(tx, tz, sx * 2.2, sx * 3.0, sz * 1.9, 0.52, 0.44, true);
+    addDirectionalTreeShadow(tx, tz, sx * 2.2, sx * 3.0, sz * 1.9, 0.54, 0.46, true);
   }
 
   // Band A: Outer Layer-1 rolling wooded treeline ridges (r = 44..62m)
-  for (let i = 0; i < 92 && canopyPlaced < canopyMassCount; i++) {
+  for (let i = 0; i < 92 && (canopyPlaced < canopyMassCount || canopyBroadleafPlaced < canopyBroadleafCount); i++) {
     const baseAng = (i / 92) * Math.PI * 2;
     const ang = baseAng + Math.sin(baseAng * 6.0 + 0.8) * 0.07 + (rng() - 0.5) * 0.05;
     const dNorth = Math.abs(Math.atan2(Math.sin(ang + Math.PI * 0.5), Math.cos(ang + Math.PI * 0.5)));
@@ -4982,19 +5132,17 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     const surfaceY = evalMountainBandY(foothillOpts, ang, rad);
 
     dummy.position.set(tx, surfaceY - 0.95, tz);
-    dummy.rotation.set((rng() - 0.5) * 0.08, ang + Math.PI * 0.5 + (rng() - 0.5) * 0.5, (rng() - 0.5) * 0.08);
-    const sx = (1.35 + rng() * 0.95) * (archVista ? 0.78 : 1.0);
-    const sy = (0.92 + rng() * 0.55) * (archVista ? 0.72 : 1.0);
-    const sz = 1.15 + rng() * 0.75;
+    dummy.rotation.set((rng() - 0.5) * 0.08, rng() * Math.PI * 2, (rng() - 0.5) * 0.08);
+    const sx = (1.30 + rng() * 1.05) * (archVista ? 0.78 : 1.0);
+    const sy = (0.82 + rng() * 0.64) * (archVista ? 0.70 : 1.0);
+    const sz = 1.12 + rng() * 0.78;
     dummy.scale.set(sx, sy, sz);
     dummy.updateMatrix();
-    canopyMassMesh.setMatrixAt(canopyPlaced, dummy.matrix);
     cTmp.copy(canopyDark).lerp(rng() < 0.55 ? canopyMid : canopyWarm, 0.35 + rng() * 0.65);
-    canopyMassMesh.setColorAt(canopyPlaced, cTmp);
-    canopyPlaced++;
+    pushCanopyCluster(rng() < 0.54, cTmp);
   }
   // Band B: Layer-2 distant forested slope bands (r = 64..92m)
-  for (let i = 0; i < 60 && canopyPlaced < canopyMassCount; i++) {
+  for (let i = 0; i < 60 && (canopyPlaced < canopyMassCount || canopyBroadleafPlaced < canopyBroadleafCount); i++) {
     const baseAng = (i / 60) * Math.PI * 2 + 0.05;
     const ang = baseAng + (rng() - 0.5) * 0.08;
     const dNorth = Math.abs(Math.atan2(Math.sin(ang + Math.PI * 0.5), Math.cos(ang + Math.PI * 0.5)));
@@ -5005,21 +5153,22 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     const surfaceY = evalMountainBandY(midRidgeOpts, ang, rad);
 
     dummy.position.set(tx, surfaceY - 1.35, tz);
-    dummy.rotation.set((rng() - 0.5) * 0.1, ang + Math.PI * 0.5 + (rng() - 0.5) * 0.6, (rng() - 0.5) * 0.1);
-    const sx = 2.0 + rng() * 1.4;
-    const sy = 1.25 + rng() * 0.75;
-    const sz = 1.65 + rng() * 1.1;
+    dummy.rotation.set((rng() - 0.5) * 0.1, rng() * Math.PI * 2, (rng() - 0.5) * 0.1);
+    const sx = 1.95 + rng() * 1.5;
+    const sy = 1.12 + rng() * 0.82;
+    const sz = 1.60 + rng() * 1.15;
     dummy.scale.set(sx, sy, sz);
     dummy.updateMatrix();
-    canopyMassMesh.setMatrixAt(canopyPlaced, dummy.matrix);
     cTmp.copy(canopyDark).lerp(canopyMid, 0.25 + rng() * 0.55);
-    canopyMassMesh.setColorAt(canopyPlaced, cTmp);
-    canopyPlaced++;
+    pushCanopyCluster(rng() < 0.44, cTmp);
   }
   canopyMassMesh.count = canopyPlaced;
   canopyMassMesh.instanceMatrix.needsUpdate = true;
   if (canopyMassMesh.instanceColor) canopyMassMesh.instanceColor.needsUpdate = true;
-  envPropsGroup.add(canopyMassMesh);
+  canopyBroadleafMesh.count = canopyBroadleafPlaced;
+  canopyBroadleafMesh.instanceMatrix.needsUpdate = true;
+  if (canopyBroadleafMesh.instanceColor) canopyBroadleafMesh.instanceColor.needsUpdate = true;
+  envPropsGroup.add(canopyMassMesh, canopyBroadleafMesh);
 
   // 5b. Handcrafted Painterly Storytelling Details (3D mossy flagstones, trail lanterns, mossy logs, stone cairns!)
   const animatedTrees: { obj: THREE.Object3D; phase: number; baseLeanX: number; baseLeanZ: number }[] = [];
@@ -5372,54 +5521,63 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
            float fMacro = cragFbm(wp * 0.48);
            float fFine = cragFbm(wp * 1.85 + vec3(3.1, -1.7, 2.4));
 
-           // Stretch-free world-space triplanar chiseled stone planes, hairline fractures & velvety moss-tuft detail!
-           vec3 stoneDetail = sampleTriplanar(uStoneTex, wp, wn, 0.44);
-           vec3 stoneFine = sampleTriplanar(uStoneTex, wp + vec3(1.7, 0.9, -2.3), wn, 0.96);
-           vec3 microDetail = sampleTriplanar(uMicroDetailTex, wp, wn, 0.48);
-           float stoneGrain = clamp(dot(stoneDetail * 0.68 + stoneFine * 0.32, vec3(0.333)), 0.0, 1.0);
+           // Stretch-free world-space triplanar chiseled stone planes, hairline fractures & fine tufted-moss detail!
+           vec3 stoneDetail = sampleTriplanar(uStoneTex, wp, wn, 0.46);
+           vec3 stoneFine = sampleTriplanar(uStoneTex, wp + vec3(1.7, 0.9, -2.3), wn, 1.08);
+           vec3 microDetail = sampleTriplanar(uMicroDetailTex, wp, wn, 0.52);
+           vec3 microFine = sampleTriplanar(uMicroDetailTex, wp + vec3(-2.1, 1.3, 0.7), wn, 1.28);
+           float stoneGrain = clamp(dot(stoneDetail * 0.62 + stoneFine * 0.38, vec3(0.333)), 0.0, 1.0);
 
-           // Crisp horizontal sedimentary strata bands + readable recessed horizontal crevices
-           float strataWave = sin(wp.y * 3.85 + fMacro * 2.9 + fFine * 1.15);
+           // Crisp horizontal sedimentary strata bands, sunlit ledge bevels & recessed crevices
+           float strataWave = sin(wp.y * 3.95 + fMacro * 2.9 + fFine * 1.15);
            float strataBand = smoothstep(-0.75, 0.72, strataWave);
-           float horizCrevice = 1.0 - smoothstep(-0.98, -0.70, strataWave);
+           float horizCrevice = 1.0 - smoothstep(-0.98, -0.68, strataWave);
+           float ledgeBevel = smoothstep(0.62, 0.92, strataWave) * smoothstep(-0.1, 0.7, dot(wn, normalize(uSunDir)));
 
-           // Deep vertical fissure grooves & angular crack AO
-           float fissureWave = abs(sin(wp.x * 1.75 - wp.z * 1.55 + fMacro * 2.6));
-           float vertCrack = 1.0 - smoothstep(0.0, 0.16, fissureWave);
+           // Intersecting vertical + diagonal chiseled fracture fissures matching archway.glb stonework!
+           float fissureWave = abs(sin(wp.x * 1.82 - wp.z * 1.60 + fMacro * 2.6));
+           float vertCrack = 1.0 - smoothstep(0.0, 0.14, fissureWave);
+           float diagWave = abs(sin((wp.x + wp.z) * 2.35 + wp.y * 1.95 + fFine * 2.2));
+           float diagCrack = 1.0 - smoothstep(0.0, 0.11, diagWave);
 
            // Richer cool-slate blue-grey & weathered chiseled granite matching archway.glb clarity!
-           vec3 slateDark = vec3(0.036, 0.054, 0.084);
-           vec3 slateBody = vec3(0.064, 0.088, 0.126);
-           vec3 warmGranite = vec3(0.106, 0.105, 0.096);
-           vec3 rockCol = mix(slateDark, slateBody, clamp(strataBand * 0.64 + fFine * 0.36, 0.0, 1.0));
+           vec3 slateDark = vec3(0.034, 0.052, 0.082);
+           vec3 slateBody = vec3(0.066, 0.090, 0.128);
+           vec3 warmGranite = vec3(0.110, 0.108, 0.098);
+           vec3 rockCol = mix(slateDark, slateBody, clamp(strataBand * 0.62 + fFine * 0.38, 0.0, 1.0));
            rockCol = mix(rockCol, warmGranite, smoothstep(0.46, 0.84, fMacro) * (0.42 + 0.34 * strataBand));
-           // Multiply triplanar chiseled stone fracture & mineral grain contrast (0.72..1.30!)
-           rockCol *= mix(vec3(0.70), vec3(1.32), stoneDetail * 0.68 + stoneFine * 0.32);
+           // Multiply triplanar chiseled stone fracture & mineral grain contrast (0.64..1.38!)
+           rockCol *= mix(vec3(0.64), vec3(1.38), stoneDetail * 0.62 + stoneFine * 0.38);
+           rockCol += vec3(0.022, 0.021, 0.018) * ledgeBevel;
 
            // Subtle weathered golden-sage lichen accents clinging to rock faces
            float lichenMask = smoothstep(0.68, 0.86, cragFbm(wp * 2.25 + vec3(-4.2, 1.5, 6.1))) * smoothstep(-0.1, 0.55, wn.y);
            rockCol = mix(rockCol, vec3(0.122, 0.142, 0.050), lichenMask * 0.44);
 
-           // Crisp crevices without crushing rock shadows into solid black
-           rockCol *= 1.0 - horizCrevice * 0.38 - vertCrack * 0.30;
+           // Crisp chiseled crevices without crushing rock shadows into solid black
+           rockCol *= clamp(1.0 - horizCrevice * 0.40 - vertCrack * 0.32 - diagCrack * 0.24, 0.34, 1.0);
 
            // Subtle upward meadow-bounce & cool sky-fill term on downward/overhang rock faces!
            float underBounce = smoothstep(0.18, -0.72, wn.y);
            rockCol += vec3(0.024, 0.034, 0.042) * underBounce;
 
-           // CRISP, TUFTED moss-to-slate transition (tightened smoothstep + high-frequency moss-tuft noise breakup!)
-           float mossTuftNoise = (microDetail.g - 0.5) * 0.34 + (fFine - 0.5) * 0.16 + (fMacro - 0.5) * 0.22;
+           // CRISP, FINELY TUFTED moss-to-slate breakup matching archway.glb moss edges!
+           float mossTuftNoise =
+             (microDetail.g - 0.5) * 0.28 +
+             (microFine.g - 0.5) * 0.22 +
+             (fFine - 0.5) * 0.14 +
+             (fMacro - 0.5) * 0.20;
            float mossField = wn.y + mossTuftNoise;
-           float mossMask = smoothstep(0.54, 0.64, mossField);
+           float mossMask = smoothstep(0.55, 0.63, mossField);
            // Crisp dark damp-humus contact fringe right beneath overhanging velvety moss lips!
-           float mossEdgeRim = smoothstep(0.46, 0.54, mossField) * (1.0 - mossMask);
-           rockCol *= (1.0 - mossEdgeRim * 0.36);
+           float mossEdgeRim = smoothstep(0.47, 0.55, mossField) * (1.0 - mossMask);
+           rockCol *= (1.0 - mossEdgeRim * 0.40);
 
            vec3 mossDark = vec3(0.022, 0.058, 0.014);
-           vec3 mossLit = vec3(0.072, 0.148, 0.028);
-           float mossTuftTex = clamp(microDetail.r * 0.62 + stoneGrain * 0.38, 0.0, 1.0);
+           vec3 mossLit = vec3(0.074, 0.152, 0.030);
+           float mossTuftTex = clamp(microDetail.r * 0.48 + microFine.r * 0.26 + stoneGrain * 0.26, 0.0, 1.0);
            vec3 mossCol = mix(mossDark, mossLit, clamp(mossTuftTex * 0.65 + fMacro * 0.35, 0.0, 1.0));
-           mossCol *= mix(0.84, 1.18, microDetail.g);
+           mossCol *= mix(0.82, 1.22, microDetail.g * 0.58 + microFine.g * 0.42);
            rockCol = mix(rockCol, mossCol, mossMask * 0.96);
 
            // Multiply with lifted vertex AO (basal & overhang shading)
@@ -5432,15 +5590,31 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
          {
            vec3 wpB = vCragWorldPos;
            vec3 wnB = normalize(vCragWorldNorm);
-           float epsB = 0.045;
-           float isMossB = smoothstep(0.54, 0.64, wnB.y + (sampleTriplanar(uMicroDetailTex, wpB, wnB, 0.48).g - 0.5) * 0.34);
-           float hC = mix(sampleTriplanar(uStoneBumpTex, wpB, wnB, 0.52).r, sampleTriplanar(uMicroDetailTex, wpB, wnB, 0.64).b, isMossB);
-           float hX = mix(sampleTriplanar(uStoneBumpTex, wpB + vec3(epsB, 0.0, 0.0), wnB, 0.52).r, sampleTriplanar(uMicroDetailTex, wpB + vec3(epsB, 0.0, 0.0), wnB, 0.64).b, isMossB);
-           float hY = mix(sampleTriplanar(uStoneBumpTex, wpB + vec3(0.0, epsB, 0.0), wnB, 0.52).r, sampleTriplanar(uMicroDetailTex, wpB + vec3(0.0, epsB, 0.0), wnB, 0.64).b, isMossB);
-           float hZ = mix(sampleTriplanar(uStoneBumpTex, wpB + vec3(0.0, 0.0, epsB), wnB, 0.52).r, sampleTriplanar(uMicroDetailTex, wpB + vec3(0.0, 0.0, epsB), wnB, 0.64).b, isMossB);
-           vec3 gradW = vec3(hC - hX, hC - hY, hC - hZ) * mix(1.35, 0.85, isMossB);
+           float epsB = 0.038;
+           float isMossB = smoothstep(0.55, 0.63, wnB.y + (sampleTriplanar(uMicroDetailTex, wpB, wnB, 0.52).g - 0.5) * 0.32);
+           float hC = mix(
+             sampleTriplanar(uStoneBumpTex, wpB, wnB, 0.54).r * 0.65 + sampleTriplanar(uStoneBumpTex, wpB, wnB, 1.15).r * 0.35,
+             sampleTriplanar(uMicroDetailTex, wpB, wnB, 0.72).b,
+             isMossB
+           );
+           float hX = mix(
+             sampleTriplanar(uStoneBumpTex, wpB + vec3(epsB, 0.0, 0.0), wnB, 0.54).r * 0.65 + sampleTriplanar(uStoneBumpTex, wpB + vec3(epsB, 0.0, 0.0), wnB, 1.15).r * 0.35,
+             sampleTriplanar(uMicroDetailTex, wpB + vec3(epsB, 0.0, 0.0), wnB, 0.72).b,
+             isMossB
+           );
+           float hY = mix(
+             sampleTriplanar(uStoneBumpTex, wpB + vec3(0.0, epsB, 0.0), wnB, 0.54).r * 0.65 + sampleTriplanar(uStoneBumpTex, wpB + vec3(0.0, epsB, 0.0), wnB, 1.15).r * 0.35,
+             sampleTriplanar(uMicroDetailTex, wpB + vec3(0.0, epsB, 0.0), wnB, 0.72).b,
+             isMossB
+           );
+           float hZ = mix(
+             sampleTriplanar(uStoneBumpTex, wpB + vec3(0.0, 0.0, epsB), wnB, 0.54).r * 0.65 + sampleTriplanar(uStoneBumpTex, wpB + vec3(0.0, 0.0, epsB), wnB, 1.15).r * 0.35,
+             sampleTriplanar(uMicroDetailTex, wpB + vec3(0.0, 0.0, epsB), wnB, 0.72).b,
+             isMossB
+           );
+           vec3 gradW = vec3(hC - hX, hC - hY, hC - hZ) * mix(1.58, 0.92, isMossB);
            vec3 perturbV = (viewMatrix * vec4(gradW, 0.0)).xyz;
-           normal = normalize(normal + perturbV * 0.48);
+           normal = normalize(normal + perturbV * 0.62);
          }`,
       )
       .replace(
@@ -5851,8 +6025,10 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
               ? [sc * (1.10 + aspectSeed * 0.11), sc * (0.98 + aspectSeed * 0.08), sc * (1.04 - aspectSeed * 0.09)]
               : [sc * 1.04, sc * 1.02, sc * 1.04];
       const t = placeProp(tpl, tx, tz, ry, propScale, -0.18, archetype === "birch" ? 0.85 : 1.05);
+      let leanX = 0;
+      let leanZ = 0;
       if (t) {
-        const leanX =
+        leanX =
           archetype === "oak"
             ? Math.sin(tx * 0.7) * 0.045
             : archetype === "cedar"
@@ -5860,7 +6036,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
               : archetype === "pine"
                 ? Math.sin(tz * 0.55) * 0.052
                 : Math.sin(tz * 0.5) * 0.028;
-        const leanZ =
+        leanZ =
           archetype === "oak"
             ? Math.cos(tz * 0.6) * 0.045
             : archetype === "cedar"
@@ -5872,17 +6048,32 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
         t.rotation.z = leanZ;
         animatedTrees.push({ obj: t, phase: tx * 0.4 + tz * 0.35, baseLeanX: leanX, baseLeanZ: leanZ });
       }
-      // Deepen ambient tree-crown shade underneath every foreground tree (trunk core AO + directional canopy shade pool!)
+      // Align each foreground tree's dappled canopy shade closely to its actual species crown width, scale & lean!
+      const crownHeight = archetype === "pine" ? 4.4 : archetype === "birch" ? 4.6 : 3.9;
+      const crownOffX = -Math.sin(leanZ) * crownHeight * sc + (archetype === "cedar" ? Math.cos(ry) * 0.28 * sc : 0);
+      const crownOffZ = Math.sin(leanX) * crownHeight * sc + (archetype === "cedar" ? Math.sin(ry) * 0.28 * sc : 0);
+      const crownWidthFactor = (propScale[0] + propScale[2]) * 0.5;
       const coreRad =
-        archetype === "oak"
-          ? 2.35 * sc
+        (archetype === "oak"
+          ? 2.48
           : archetype === "cedar"
-            ? 2.40 * sc
+            ? 2.52
             : archetype === "pine"
-              ? 1.95 * sc
-              : 1.95 * sc;
-      const castLen = archetype === "pine" || archetype === "cedar" ? 3.5 * sc : 3.0 * sc;
-      addDirectionalTreeShadow(tx, tz, coreRad, castLen, coreRad * 0.88, 0.82, 0.48, false);
+              ? 1.98
+              : 2.08) * crownWidthFactor;
+      const castLen = (archetype === "pine" ? 3.85 : archetype === "cedar" ? 3.55 : 3.20) * propScale[1];
+      addDirectionalTreeShadow(
+        tx,
+        tz,
+        coreRad,
+        castLen,
+        coreRad * (archetype === "pine" ? 0.76 : 0.92),
+        0.88,
+        0.58,
+        false,
+        crownOffX,
+        crownOffZ,
+      );
     }
 
     // Midground Woodland Groves (r = 21.5..35.5m):
@@ -6285,13 +6476,22 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
             sky = mix(uHorizon, uMid, t1);
             sky = mix(sky, uZenith, t2);
 
-            // Rich luminous atmospheric horizon scattering glow extending cleanly down to y = 0
+            // Rich luminous atmospheric horizon scattering + subtle soft azimuthal sky color variation
+            // (warmer golden-aqua glow toward sun azimuth -> deeper serene cerulean/twilight indigo opposite sun!)
             vec3 sDir = normalize(uSunDir);
             float sDot = max(dot(dir, sDir), 0.0);
+            vec2 dirHoriz = normalize(vec2(dir.x, dir.z) + vec2(0.0001));
+            vec2 sunHoriz = normalize(vec2(sDir.x, sDir.z) + vec2(0.0001));
+            float azAlign = dot(dirHoriz, sunHoriz); // -1 anti-solar .. +1 solar
+            float azCross = dirHoriz.x * sunHoriz.y - dirHoriz.y * sunHoriz.x;
             float horizonBand = pow(1.0 - clamp(hPos, 0.0, 1.0), 3.8);
-            float sunHorizonGlow = pow(max(dot(normalize(vec3(dir.x, 0.0, dir.z)), normalize(vec3(sDir.x, 0.0, sDir.z))), 0.0), 3.0) * horizonBand;
-            sky = mix(sky, uHorizon * 1.18, horizonBand * 0.46);
-            sky += uCloudRim * sunHorizonGlow * 0.24;
+            float sunHorizonGlow = pow(max(azAlign, 0.0), 2.8) * horizonBand;
+            float antiSunDeep = smoothstep(0.15, -0.85, azAlign) * smoothstep(0.04, 0.62, hPos);
+            float sideTint = smoothstep(-0.6, 0.8, azCross) * smoothstep(0.02, 0.45, hPos) * (1.0 - smoothstep(0.50, 0.85, hPos));
+            sky = mix(sky, sky * vec3(0.86, 0.92, 1.08), antiSunDeep * 0.28);
+            sky = mix(sky, mix(uMid, uHorizon, 0.42) * vec3(0.96, 1.03, 1.05), sideTint * 0.16);
+            sky = mix(sky, uHorizon * 1.18, horizonBand * 0.44);
+            sky += uCloudRim * sunHorizonGlow * 0.28;
 
             if (uShowMountains > 0.5) {
               // Glowing sun / sunset halo disk
@@ -6314,48 +6514,62 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
                 }
               }
 
-              // 1. High windswept sunlit cirrus streaks drifting softly across upper dome
-              vec2 cirrusUv = dir.xz / (hPos + 0.28) * vec2(0.85, 2.35) + vec2(uTime * 0.0045, uTime * 0.0018);
-              float cirrusWarp = cloudFbm(cirrusUv * 0.72);
-              float cirrusDens = cloudFbm(cirrusUv + vec2(cirrusWarp * 1.15, -cirrusWarp * 0.45));
-              float cirrusMask = smoothstep(0.56, 0.82, cirrusDens) * smoothstep(0.16, 0.36, hPos) * (1.0 - smoothstep(0.70, 0.95, hPos));
-              vec3 cirrusCol = mix(uCloudColor, uCloudRim, 0.32 + 0.38 * pow(sDot, 2.5));
-              sky = mix(sky, cirrusCol, cirrusMask * 0.34);
+              // 1. High windswept sunlit cirrus streaks drifting asymmetrically across upper dome
+              vec2 cirrusUv = dir.xz / (hPos + 0.28) * vec2(0.82, 2.45) + vec2(uTime * 0.0045, uTime * 0.0018);
+              float cirrusWarp = cloudFbm(cirrusUv * 0.72 + vec2(1.4, -0.9));
+              float cirrusDens = cloudFbm(cirrusUv + vec2(cirrusWarp * 1.18, -cirrusWarp * 0.48));
+              float cirrusGroup = smoothstep(0.32, 0.76, cloudFbm(dir.xz * 0.95 + vec2(2.3, -1.7)));
+              float cirrusMask =
+                smoothstep(0.54, 0.82, cirrusDens) *
+                (0.45 + 0.55 * cirrusGroup) *
+                smoothstep(0.15, 0.36, hPos) *
+                (1.0 - smoothstep(0.70, 0.95, hPos));
+              vec3 cirrusCol = mix(uCloudColor, uCloudRim, 0.34 + 0.40 * pow(sDot, 2.4));
+              sky = mix(sky, cirrusCol, cirrusMask * 0.36);
 
-              // 2. Distant horizon cumulus bank (sculpted billowing towers anchored above the mountain ridges!)
+              // 2. Asymmetrical billowing horizon cumulus towers (sculpted Ghibli cloud banks with open sky bays!)
               float az = atan(dir.z, dir.x);
-              vec2 bankUv = vec2(az * 2.55 + uTime * 0.0085, hPos * 6.8);
-              float bankBillow = cloudFbm(vec2(bankUv.x * 1.35, bankUv.y * 0.82));
-              float bankFine = cloudFbm(bankUv * 2.6 - vec2(uTime * 0.012, 0.0));
-              float bankTop = 0.14 + bankBillow * 0.22 + bankFine * 0.055;
-              float bankBase = 0.035 + bankBillow * 0.028;
-              float bankShape = smoothstep(bankBase - 0.018, bankBase + 0.022, hPos) * (1.0 - smoothstep(bankTop - 0.038, bankTop + 0.014, hPos));
+              float bankPresence = smoothstep(0.28, 0.72, 0.5 + 0.32 * sin(az * 2.0 + 0.65) + 0.24 * cos(az * 3.0 - 1.35));
+              vec2 bankUv = vec2(az * 2.35 + uTime * 0.0085, hPos * 6.4);
+              float bankBillow = cloudFbm(vec2(bankUv.x * 1.28, bankUv.y * 0.78));
+              float bankFine = cloudFbm(bankUv * 2.55 - vec2(uTime * 0.012, 0.0));
+              float bankTop = (0.11 + bankPresence * 0.09) + bankBillow * (0.18 + bankPresence * 0.12) + bankFine * 0.055;
+              float bankBase = 0.032 + bankBillow * 0.026;
+              float bankShape =
+                smoothstep(bankBase - 0.018, bankBase + 0.022, hPos) *
+                (1.0 - smoothstep(bankTop - 0.040, bankTop + 0.016, hPos)) *
+                (0.38 + 0.62 * bankPresence);
               float bankElev = clamp((hPos - bankBase) / max(0.05, bankTop - bankBase), 0.0, 1.0);
-              float bankPuff = smoothstep(0.30, 0.82, bankElev * 0.72 + bankFine * 0.44);
+              float bankPuff = smoothstep(0.26, 0.82, bankElev * 0.74 + bankFine * 0.44);
               vec3 bankCol = mix(uCloudShadow, uCloudColor, bankPuff);
-              float bankRim = smoothstep(0.62, 0.96, bankElev) * (0.45 + 0.55 * pow(sDot, 1.8));
-              bankCol = mix(bankCol, uCloudRim, bankRim * 0.72);
-              bankCol += uSunColor * pow(sDot, 5.0) * (0.28 + 0.35 * bankElev);
-              sky = mix(sky, bankCol, bankShape * 0.74);
+              float bankRim = smoothstep(0.58, 0.96, bankElev) * (0.48 + 0.52 * pow(sDot, 1.7));
+              bankCol = mix(bankCol, uCloudRim, bankRim * 0.76);
+              bankCol += uSunColor * pow(sDot, 4.8) * (0.28 + 0.38 * bankElev);
+              sky = mix(sky, bankCol, bankShape * 0.78);
 
-              // 3. Mid-sky layered Studio Ghibli cumulus cloud puffs with shaded undersides & backlit silver-gold/coral tops!
+              // 3. Mid-sky asymmetrical Studio Ghibli sunlit cumulus formations (grand clustered clouds + open clear-sky bays!)
               vec2 cloudPlane = dir.xz / (hPos + 0.19);
-              vec2 driftMain = cloudPlane * 0.64 + vec2(uTime * 0.0085, uTime * 0.0032);
-              float warp = cloudFbm(driftMain * 0.9 + vec2(3.1, -2.4));
-              float cDens = cloudFbm(driftMain + vec2(warp * 0.65, -warp * 0.42));
-              // Sample slightly toward sun for painterly self-shadowing (lit billow crest vs shaded lavender/indigo base!)
-              vec2 sunStep = normalize(sDir.xz + vec2(0.0001)) * 0.16;
-              float cSunSample = cloudFbm(driftMain + sunStep + vec2(warp * 0.65, -warp * 0.42));
-              float cloudFade = smoothstep(0.05, 0.16, hPos) * (1.0 - smoothstep(0.64, 0.92, hPos));
-              float cloudMask = smoothstep(0.49, 0.70, cDens) * cloudFade;
-              float crestLit = clamp(0.48 + (cDens - cSunSample) * 2.8 + sDot * 0.28, 0.0, 1.0);
-              vec3 cCol = mix(uCloudShadow, uCloudColor, smoothstep(0.24, 0.82, crestLit));
-              // Backlit silver-gold (meadow) / warm coral-amber (dusk) cloud rim along sunlit edges
-              float edgeRim = smoothstep(0.48, 0.62, cDens) * (1.0 - smoothstep(0.66, 0.80, cDens));
-              float rimFactor = clamp(edgeRim * (0.65 + 0.85 * pow(sDot, 2.2)) + smoothstep(0.72, 0.95, crestLit) * 0.42, 0.0, 1.0);
-              cCol = mix(cCol, uCloudRim, rimFactor * 0.64);
-              cCol += uSunColor * pow(sDot, 6.0) * (0.34 + 0.36 * edgeRim);
-              sky = mix(sky, cCol, cloudMask * 0.84);
+              vec2 driftMain = cloudPlane * 0.58 + vec2(uTime * 0.0082, uTime * 0.0030);
+              float cloudGroupMask = smoothstep(0.30, 0.74, cloudFbm(cloudPlane * 0.24 + vec2(-1.8, 2.6) + vec2(uTime * 0.003, 0.0)));
+              float warp = cloudFbm(driftMain * 0.88 + vec2(3.1, -2.4));
+              float cDens = cloudFbm(driftMain + vec2(warp * 0.68, -warp * 0.44));
+              float cDetail = cloudFbm(driftMain * 2.15 - vec2(warp * 0.35, warp * 0.48));
+              float cSculpted = cDens * 0.78 + cDetail * 0.22;
+              // Sample toward sun for painterly vertical self-shadowing (luminous sunlit tops vs cool shaded bellies!)
+              vec2 sunStep = normalize(sDir.xz + vec2(0.0001)) * 0.17;
+              float cSunSample = cloudFbm(driftMain + sunStep + vec2(warp * 0.68, -warp * 0.44));
+              float cloudFade = smoothstep(0.05, 0.16, hPos) * (1.0 - smoothstep(0.66, 0.92, hPos));
+              float threshLow = mix(0.58, 0.44, cloudGroupMask);
+              float threshHigh = threshLow + 0.20;
+              float cloudMask = smoothstep(threshLow, threshHigh, cSculpted) * cloudFade;
+              float crestLit = clamp(0.46 + (cDens - cSunSample) * 3.1 + sDot * 0.30 + (cDetail - 0.5) * 0.28, 0.0, 1.0);
+              vec3 cCol = mix(uCloudShadow, uCloudColor, smoothstep(0.22, 0.80, crestLit));
+              // Backlit silver-gold (meadow) / warm coral-amber (dusk) cloud rim along sunlit billow crests
+              float edgeRim = smoothstep(threshLow, threshLow + 0.14, cSculpted) * (1.0 - smoothstep(threshHigh - 0.03, threshHigh + 0.12, cSculpted));
+              float rimFactor = clamp(edgeRim * (0.68 + 0.85 * pow(sDot, 2.1)) + smoothstep(0.70, 0.94, crestLit) * 0.48, 0.0, 1.0);
+              cCol = mix(cCol, uCloudRim, rimFactor * 0.68);
+              cCol += uSunColor * pow(sDot, 5.5) * (0.34 + 0.38 * edgeRim);
+              sky = mix(sky, cCol, cloudMask * 0.86);
             }
 
             // Soft horizon-to-ground skirt only below y = 0
@@ -6521,6 +6735,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     cloverMesh.visible = false;
     plumeMesh.visible = false;
     canopyMassMesh.visible = false;
+    canopyBroadleafMesh.visible = false;
 
     const rCallsBefore = renderer.info.autoReset ? 0 : renderer.info.render.calls;
     const rTrisBefore = renderer.info.autoReset ? 0 : renderer.info.render.triangles;
@@ -6555,6 +6770,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     cloverMesh.visible = true;
     plumeMesh.visible = true;
     canopyMassMesh.visible = true;
+    canopyBroadleafMesh.visible = true;
     renderer.shadowMap.autoUpdate = prevShadowAuto;
     renderer.xr.enabled = prevXrEnabled;
     renderer.setRenderTarget(prevTarget);
@@ -6646,14 +6862,14 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
       fogDensity: 0.0046,
       sunPos: [-16, 17.5, 11],
       sunColor: "#ffefc8",
-      sunIntensity: 2.95,
+      sunIntensity: 3.12,
       hemiSky: "#72aee2",
-      hemiGround: "#263a2c",
-      hemiIntensity: 0.50,
+      hemiGround: "#1c3327",
+      hemiIntensity: 0.44,
       rimColor: "#c2e0ff",
-      rimIntensity: 0.38,
-      bounceColor: "#4c7a84",
-      bounceIntensity: 0.22,
+      rimIntensity: 0.36,
+      bounceColor: "#3e6c78",
+      bounceIntensity: 0.16,
       indirectCol: "#5b89a8",
       rimBounceCol: "#fff2c6",
       waterDeep: "#0f4e60",
@@ -6759,6 +6975,15 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     envPropsGroup.visible = m.showEnv;
     studioStageGroup.visible = !m.showEnv;
 
+    // Deepen cool-emerald tree-understory shade contrast cleanly in Sunlit Meadow daylight!
+    if (moodKey === "sunlitMeadow") {
+      canopyShadowUniforms.uShadeBoost.value = 1.24;
+      canopyShadowUniforms.uShadeTint.value.set("#0b241d");
+    } else {
+      canopyShadowUniforms.uShadeBoost.value = 1.04;
+      canopyShadowUniforms.uShadeTint.value.set("#11211c");
+    }
+
     updateShadowFocus(lastShadowFocusX, lastShadowFocusZ);
   }
 
@@ -6775,8 +7000,9 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
 
   let hasExplicitWaterActors = false;
   // Motion-coupled per-slot wading & footstep-cadence ripple state:
-  // moving actors (speed > 0.15) advance `stepPhase` and emit discrete footfall concentric ripple pulses;
-  // stopping halts step emission and decays all ripples cleanly to 0.0 (ZERO phantom stationary ripples!)
+  // grounded moving actors (speed > 0.12 && !airborne) advance `stepPhase` and emit discrete footfall pulses;
+  // airborne actors OR stationary actors (speed <= 0.12) NEVER advance `stepPhase` or spawn ripples,
+  // and any existing ripple decays smoothly to 0.0 (ZERO phantom stationary or mid-air ripples!)
   const waterRippleStates = [0, 1, 2, 3].map(() => ({
     x: 99,
     z: 99,
@@ -6786,6 +7012,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     currentStrength: 0,
     targetSpeed: 0,
     currentSpeed: 0,
+    airborne: false,
     stepPhase: 0.65,
     footSide: 1,
     prevFallbackX: 99,
@@ -6802,31 +7029,74 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   let nextFootstepPulseIdx = 0;
 
   function emitFootstepRipplePulse(x: number, z: number, strength: number) {
-    const slot = footstepPulses[nextFootstepPulseIdx];
+    const idx = nextFootstepPulseIdx;
+    const slot = footstepPulses[idx];
     nextFootstepPulseIdx = (nextFootstepPulseIdx + 1) % footstepPulses.length;
     slot.x = x;
     slot.z = z;
     slot.age = 0.0;
-    slot.strength = THREE.MathUtils.clamp(strength, 0.15, 1.35);
+    slot.strength = THREE.MathUtils.clamp(strength, 0.15, 1.45);
+    waterPulseSlots[idx].set(slot.x, slot.z, slot.age, slot.strength);
+  }
+
+  function triggerWaterSplashRipple(x: number, z: number, strength = 1.0) {
+    const pd = pondNormalizedDist(x, z).organic;
+    if (pd >= 1.52) return;
+    const proximity = Math.max(0.38, 1.0 - THREE.MathUtils.smoothstep(pd, 0.90, 1.52));
+    emitFootstepRipplePulse(x, z, THREE.MathUtils.clamp(strength * proximity * 1.15, 0.28, 1.45));
+  }
+
+  function getWaterRippleDebugState(): { activeRipplePulses: number; maxStrength: number } {
+    let activeRipplePulses = 0;
+    let maxStrength = 0;
+    for (let i = 0; i < footstepPulses.length; i++) {
+      const p = footstepPulses[i];
+      if (p.strength > 0.004 && p.age >= 0.0 && p.age < 1.45) {
+        activeRipplePulses++;
+        if (p.strength > maxStrength) maxStrength = p.strength;
+      }
+    }
+    for (let i = 0; i < waterRippleStates.length; i++) {
+      const cur = waterRippleStates[i].currentStrength;
+      if (cur > maxStrength) maxStrength = cur;
+    }
+    return { activeRipplePulses, maxStrength };
   }
 
   function setWaterActors(
-    actors: Array<{ x: number; z: number; speed: number }>,
+    actors: Array<{ x: number; z: number; speed: number; airborne?: boolean }>,
   ) {
     hasExplicitWaterActors = true;
-    const nearby: { x: number; z: number; strength: number; speed: number; pd: number }[] = [];
+    const nearby: {
+      x: number;
+      z: number;
+      strength: number;
+      speed: number;
+      airborne: boolean;
+      pd: number;
+    }[] = [];
     for (let i = 0; i < actors.length; i++) {
       const a = actors[i];
       const pd = pondNormalizedDist(a.x, a.z).organic;
       if (pd < 1.38) {
-        const proximity = 1.0 - THREE.MathUtils.smoothstep(pd, 0.85, 1.38);
+        const isAirborne = Boolean(a.airborne);
         const spd = THREE.MathUtils.clamp(a.speed, 0, 6);
-        const motionFactor = spd > 0.15 ? THREE.MathUtils.smoothstep(spd, 0.15, 0.85) : 0.0;
-        const strength =
-          motionFactor > 0
-            ? proximity * motionFactor * THREE.MathUtils.clamp(0.45 + spd * 0.25, 0.0, 1.30)
-            : 0.0;
-        nearby.push({ x: a.x, z: a.z, strength, speed: Math.min(spd, 2.5), pd });
+        if (isAirborne || spd <= 0.12) {
+          nearby.push({ x: a.x, z: a.z, strength: 0.0, speed: 0.0, airborne: isAirborne, pd });
+        } else {
+          const proximity = 1.0 - THREE.MathUtils.smoothstep(pd, 0.85, 1.38);
+          const motionFactor = THREE.MathUtils.smoothstep(spd, 0.12, 0.85);
+          const strength =
+            proximity * motionFactor * THREE.MathUtils.clamp(0.45 + spd * 0.25, 0.0, 1.30);
+          nearby.push({
+            x: a.x,
+            z: a.z,
+            strength,
+            speed: Math.min(spd, 2.5),
+            airborne: false,
+            pd,
+          });
+        }
       }
     }
     nearby.sort((a, b) => a.pd - b.pd);
@@ -6838,9 +7108,11 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
         st.z = item.z;
         st.targetStrength = item.strength;
         st.targetSpeed = item.speed;
+        st.airborne = item.airborne;
       } else {
         st.targetStrength = 0;
         st.targetSpeed = 0;
+        st.airborne = false;
       }
     }
   }
@@ -6959,16 +7231,18 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     horizonUniforms.uTime.value = elapsed;
 
     // Smoothly ramp active wading ripples & emit discrete footstep-cadence concentric ripple pulses;
-    // when stationary (targetStrength === 0), all ripples & pulses decay cleanly to 0.0!
+    // when airborne OR stationary (speed <= 0.12 / targetStrength === 0), NEVER advance stepPhase or emit pulses,
+    // and let existing ripples decay smoothly to 0.0!
     const safeDt = Math.min(Math.max(dt, 0), 0.1);
     for (let i = 0; i < 4; i++) {
       const st = waterRippleStates[i];
-      if (st.targetStrength > st.currentStrength) {
+      const decayTime = st.airborne ? 0.90 : 1.35;
+      if (!st.airborne && st.targetStrength > st.currentStrength) {
         st.currentStrength = Math.min(st.targetStrength, st.currentStrength + safeDt * 5.5);
       } else {
-        st.currentStrength = Math.max(st.targetStrength, st.currentStrength - safeDt / 1.35);
+        st.currentStrength = Math.max(st.airborne ? 0 : st.targetStrength, st.currentStrength - safeDt / decayTime);
       }
-      if (st.currentStrength < 0.004 && st.targetStrength === 0) {
+      if (st.currentStrength < 0.004 && (st.targetStrength === 0 || st.airborne)) {
         st.currentStrength = 0;
         st.currentSpeed = 0;
         st.stepPhase = 0.65;
@@ -6977,8 +7251,8 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
         st.currentSpeed += (st.targetSpeed - st.currentSpeed) * Math.min(1, safeDt * 6.0);
         waterActorSlots[i].set(st.x, st.z, st.currentStrength, st.currentSpeed);
 
-        // Advance stride phase only while genuinely moving near the pond -> discrete footstep ripple rings!
-        if (st.targetStrength > 0.04 && st.targetSpeed > 0.15) {
+        // Advance stride phase ONLY while grounded & genuinely moving near the pond -> discrete footstep ripple rings!
+        if (!st.airborne && st.targetStrength > 0.04 && st.targetSpeed > 0.12) {
           const moveDx = st.x - st.prevX;
           const moveDz = st.z - st.prevZ;
           const moveLen = Math.hypot(moveDx, moveDz);
@@ -7084,6 +7358,8 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     renderPondReflection,
     setActorPositions,
     setWaterActors,
+    triggerWaterSplashRipple,
+    getWaterRippleDebugState,
     triggerGrassBlast,
     resolveWorldPosition,
     getColliders: () => colliders,

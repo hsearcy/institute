@@ -145,7 +145,7 @@ export class OverlayManager {
     const controls = el(
       "div",
       "iw-controls-hint",
-      "WASD Move · Shift Sprint · Space Jump · [F] / Click Wild: Battle · Hold [Q] / Right-Click: Aim Orb · [E] Interact · [B] Bestiary",
+      "WASD Move · Shift Sprint · Space Jump · [F] Battle · [Q] Orb · [E] Interact · [B] Bestiary",
     );
     bottomWrap.append(this.promptChip, this.partyStrip, controls);
 
@@ -966,7 +966,7 @@ export class OverlayManager {
             <div class="iw-bestiary-name" style="color:${sp.accentHex}">${monsterDisplayName(active)}</div>
             <span class="iw-el-badge" style="border-color:${sp.accentHex}77;color:${sp.accentHex}">${ELEMENT_LABELS[sp.element]}</span>
           </div>
-          <div class="iw-bestiary-sub">${sp.name} · ${sp.title} · Lv ${active.level}</div>
+          <div class="iw-bestiary-sub" title="${sp.name} · ${sp.title} · Lv ${active.level}">${sp.name} · ${sp.title} · Lv ${active.level}</div>
         </div>
         <div class="iw-bestiary-lore">${sp.lore}</div>
         <div class="iw-stat-grid">

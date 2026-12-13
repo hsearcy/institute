@@ -212,11 +212,19 @@ const lineFunction = `float line(float d,float w){return 1.-smoothstep(w,w+max(.
 
 const surfaces = {
   flame: `
- float plume=fbm(vec2(u*13.+n,v*4.-time*2.));
- float heat=1.12-v+.44*(n-.5)+.34*(plume-.5)-.35*rim;
- heat+=phase*(.65*v+.43*(fbm(vec2(u*22.,v*16.-time*8.))-.5));
- col=mix(vec3(.014,.005,.011),ramp(heat),smoothstep(.03,.42,heat));
- alpha=smoothstep(-.12,.16,heat)*(.67+.33*plume);
+ float plume=fbm(vec2(u*13.+n*1.15,v*4.2-time*2.3));
+ float wisp=fbm(vec2(u*21.-time*1.4,v*7.5-time*4.8));
+ float heat=1.10-v*.98+.42*(n-.5)+.34*(plume-.5)+.14*(wisp-.5)-.46*rim;
+ heat+=phase*(.58*v+.38*(fbm(vec2(u*22.,v*16.-time*8.))-.5));
+ vec3 crimsonTip=mix(dark*1.25+vec3(.38,.035,.018),body,smoothstep(.04,.44,heat));
+ vec3 paintedBody=mix(crimsonTip,tip,smoothstep(.42,.86,heat));
+ float coreHot=smoothstep(.64,1.12,heat)*(1.-.55*rim);
+ col=mix(paintedBody,vec3(1.,.96,.78),coreHot*.48);
+ float rimFeather=1.-smoothstep(.24,.90,rim);
+ float tipFade=smoothstep(.0,.26,1.-v+.22*(plume-.45)+.12*(wisp-.5));
+ float rootFade=smoothstep(.0,.10,v+.08*(n-.5));
+ float heatFade=smoothstep(-.04,.40,heat);
+ alpha=heatFade*rimFeather*tipFade*rootFade*(.58+.42*plume);
  `,
   water: `
  float streak=fbm(st*vec2(17.,3.)+vec2(n,v*time*3.));
@@ -607,7 +615,7 @@ export function createElementalVfx(
   const sphere = new THREE.SphereGeometry(1, 32, 24);
   const cuts = [0, 1, 2].map(crystalShape),
     crystal = cuts[0];
-  const flame = surface(28, 30, (u, v) =>
+  const flame = surface(32, 34, (u, v) =>
     polar(-tau * u, 0.26 * Math.pow(sin(PI * v), 0.56) * (1.24 - v), v),
   );
   const vane = surface(
@@ -1573,7 +1581,7 @@ export function createElementalVfx(
           const radius = (0.044 + 0.22 * taper + 0.12 * swell) * (1 + undulate);
           return polar(a, radius, v * jetSpan);
         });
-        const stream = mesh("flame", streamGeo, 7, [0x360a10, 0xf2460a, 0xffd25a]);
+        const stream = mesh("flame", streamGeo, 7, [0x7c1216, 0xf64a0a, 0xffd862]);
         stream.position.copy(muzzleStart);
         stream.quaternion.copy(jetQuat);
 
@@ -1597,7 +1605,7 @@ export function createElementalVfx(
         // Billowing flame tongues unfurling downstream (u >= 0.18 keeps caster's face 100% clear!)
         for (let i = 0; i < 11; i++) {
           const u = 0.18 + 0.072 * (i + 0.65 * rand(i + 21));
-          const lick = mesh("flame", flame, i + 12, [0x450d12, 0xf64f0c, 0xffe06e]);
+          const lick = mesh("flame", flame, i + 12, [0x8c1614, 0xf8560c, 0xffe87a]);
           const angle = i * 2.38 + rand(i + 32);
           const edge = polar(PI / 2 - yaw, cos(angle), 0.34 + sin(angle));
           const width = 0.26 + 0.44 * rand(i + 41);
@@ -1649,7 +1657,7 @@ export function createElementalVfx(
             return new V(cos(a) * r, depthY, sin(a) * r);
           }),
           9,
-          [0x3c0a10, 0xf8560c, 0xffe47c],
+          [0x861414, 0xf8580e, 0xffea84],
         );
         contactFront.position.copy(to);
         const frontRotation = new THREE.Quaternion().setFromUnitVectors(new V(0, 1, 0), streamDir.clone().negate());

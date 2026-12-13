@@ -344,51 +344,68 @@ export function createTerrainPaintSystem(worldSpan = 58): TerrainPaintSystem {
     bctx.fill();
   }
 
-  // Deep mossy canopy shade + mossy root-collar mottling under ALL 14 foreground trees & 10 cliff outcrops
+  // Deep mossy canopy shade + sun-cast understory shade lobes under ALL 14 foreground trees & 10 cliff outcrops
   const treeShadeZones: [number, number, number, number][] = [
-    [-6.8, 10.6, 4.1, 0.58],
-    [7.4, 10.2, 4.3, 0.58],
-    [-13.5, 6.2, 4.1, 0.60],
-    [12.8, 5.4, 4.0, 0.56],
-    [-15.6, -7.8, 4.3, 0.60],
-    [-4.2, -14.8, 3.8, 0.58],
-    [13.4, -4.4, 4.2, 0.58],
-    [6.2, -14.4, 3.7, 0.56],
-    [-11.2, 12.2, 3.8, 0.56],
-    [11.0, 12.6, 3.9, 0.58],
-    [-16.2, -1.0, 4.1, 0.58],
-    [15.6, -0.8, 3.9, 0.56],
-    [0.8, -17.2, 4.2, 0.58],
-    [-9.5, -14.8, 4.0, 0.58],
+    [-6.8, 10.6, 4.2, 0.70],
+    [7.4, 10.2, 4.4, 0.70],
+    [-13.5, 6.2, 4.3, 0.74],
+    [12.8, 5.4, 4.1, 0.68],
+    [-15.6, -7.8, 4.4, 0.74],
+    [-4.2, -14.8, 3.9, 0.70],
+    [13.4, -4.4, 4.3, 0.70],
+    [6.2, -14.4, 3.9, 0.68],
+    [-11.2, 12.2, 3.9, 0.68],
+    [11.0, 12.6, 4.0, 0.70],
+    [-16.2, -1.0, 4.2, 0.70],
+    [15.6, -0.8, 4.1, 0.68],
+    [0.8, -17.2, 4.3, 0.70],
+    [-9.5, -14.8, 4.1, 0.70],
   ];
   const cliffShadeZones: [number, number, number, number][] = [
-    [-17.5, -10.0, 4.8, 0.52],
-    [-7.5, -16.8, 5.0, 0.52],
-    [9.5, -16.4, 5.2, 0.52],
-    [16.8, -8.5, 4.8, 0.50],
-    [17.8, 3.2, 4.4, 0.48],
-    [13.4, 14.5, 4.4, 0.48],
-    [-14.2, 13.8, 4.6, 0.48],
-    [-18.2, 2.4, 4.4, 0.48],
-    [11.8, -11.5, 3.2, 0.46],
-    [-15.8, -3.5, 3.0, 0.46],
+    [-17.5, -10.0, 4.8, 0.56],
+    [-7.5, -16.8, 5.0, 0.56],
+    [9.5, -16.4, 5.2, 0.56],
+    [16.8, -8.5, 4.8, 0.54],
+    [17.8, 3.2, 4.4, 0.52],
+    [13.4, 14.5, 4.4, 0.52],
+    [-14.2, 13.8, 4.6, 0.52],
+    [-18.2, 2.4, 4.4, 0.52],
+    [11.8, -11.5, 3.2, 0.50],
+    [-15.8, -3.5, 3.0, 0.50],
   ];
   const shadeZones: [number, number, number, number][] = [
     ...treeShadeZones,
     ...cliffShadeZones,
   ];
-  for (const [tx, tz, rad, alpha] of shadeZones) {
+  for (let zIdx = 0; zIdx < shadeZones.length; zIdx++) {
+    const [tx, tz, rad, alpha] = shadeZones[zIdx];
+    const isTree = zIdx < treeShadeZones.length;
     const [ux, uy] = worldToUV(tx, tz);
     const r = rad * pxPerMeter;
-    const tg = bctx.createRadialGradient(ux, uy, r * 0.10, ux, uy, r);
-    tg.addColorStop(0, `rgba(16, 30, 19, ${alpha})`);
-    tg.addColorStop(0.52, `rgba(26, 42, 24, ${alpha * 0.62})`);
-    tg.addColorStop(0.82, `rgba(34, 48, 28, ${alpha * 0.24})`);
-    tg.addColorStop(1, "rgba(42, 54, 32, 0)");
+    const tg = bctx.createRadialGradient(ux, uy, r * 0.08, ux, uy, r);
+    tg.addColorStop(0, `rgba(11, 27, 20, ${alpha})`);
+    tg.addColorStop(0.48, `rgba(20, 38, 25, ${alpha * 0.68})`);
+    tg.addColorStop(0.80, `rgba(30, 46, 28, ${alpha * 0.28})`);
+    tg.addColorStop(1, "rgba(40, 54, 32, 0)");
     bctx.fillStyle = tg;
     bctx.beginPath();
     bctx.arc(ux, uy, r, 0, Math.PI * 2);
     bctx.fill();
+
+    // Directional sun-cast cool-emerald understory pool aligned with the sun shadow (+0.817, -0.577)
+    if (isTree) {
+      const castShift = rad * 0.48;
+      const [cx, cy] = worldToUV(tx + 0.817 * castShift, tz - 0.577 * castShift);
+      const cr = rad * 0.88 * pxPerMeter;
+      const cg = bctx.createRadialGradient(cx, cy, cr * 0.12, cx, cy, cr);
+      cg.addColorStop(0, `rgba(12, 29, 23, ${alpha * 0.52})`);
+      cg.addColorStop(0.58, `rgba(22, 41, 28, ${alpha * 0.28})`);
+      cg.addColorStop(1, "rgba(34, 48, 30, 0)");
+      bctx.fillStyle = cg;
+      bctx.beginPath();
+      bctx.arc(cx, cy, cr, 0, Math.PI * 2);
+      bctx.fill();
+    }
 
     // Slightly damp cooler moss roughness under dense canopies (~0.83 -> 212)
     const [px, py] = worldToPbr(tx, tz);
@@ -2316,43 +2333,45 @@ export function createPainterlyStoneTexture(): {
   bctx.fillStyle = "rgb(134,134,134)";
   bctx.fillRect(0, 0, size, size);
 
-  // 1. Hand-chiseled slate cleavage planes & broad mineral mottling
-  const planes = ["#dad9cf", "#b6b8b2", "#cecec4", "#a9ada8", "#e2dfd3"];
-  for (let i = 0; i < 240; i++) {
+  // 1. Hand-chiseled slate cleavage planes & crisp faceted mineral blocks (matches archway.glb masonry clarity!)
+  const planes = ["#e0dfd3", "#aeb2ad", "#d0d0c5", "#99a09c", "#eae6d8", "#b9beb9"];
+  for (let i = 0; i < 290; i++) {
     const x = rng() * size;
     const y = rng() * size;
-    const rx = 16 + rng() * 44;
-    const ry = 8 + rng() * 24;
-    const ang = -0.35 + (rng() - 0.5) * 1.4;
+    const rx = 14 + rng() * 42;
+    const ry = 6 + rng() * 22;
+    const ang = -0.35 + (rng() - 0.5) * 1.45;
     ctx.fillStyle = planes[Math.floor(rng() * planes.length)];
-    ctx.globalAlpha = 0.28 + rng() * 0.24;
+    ctx.globalAlpha = 0.30 + rng() * 0.28;
     drawWrappedEllipse(ctx, size, x, y, rx, ry, ang);
 
-    const bv = 112 + Math.floor(rng() * 68);
+    const bv = 96 + Math.floor(rng() * 94);
     bctx.fillStyle = `rgb(${bv},${bv},${bv})`;
-    bctx.globalAlpha = 0.36;
-    drawWrappedEllipse(ctx, size, x, y, rx * 0.9, ry * 0.9, ang);
+    bctx.globalAlpha = 0.42;
+    drawWrappedEllipse(ctx, size, x, y, rx * 0.88, ry * 0.88, ang);
   }
 
-  // 2. Crisp hairline stone fractures & chisel gouges
-  for (let i = 0; i < 64; i++) {
+  // 2. Crisp multi-scale stone fracture crevices, branching cracks & sunlit chiseled bevel edges
+  for (let i = 0; i < 92; i++) {
     let x = rng() * size;
     let y = rng() * size;
     let ang = rng() * Math.PI * 2;
-    const segs = 4 + Math.floor(rng() * 5);
+    const isMajor = i < 42;
+    const segs = isMajor ? 5 + Math.floor(rng() * 5) : 3 + Math.floor(rng() * 3);
     const pts: [number, number][] = [[x, y]];
     for (let s = 0; s < segs; s++) {
-      ang += (rng() - 0.5) * 0.85;
-      const step = 12 + rng() * 22;
+      ang += (rng() - 0.5) * (isMajor ? 0.88 : 1.15);
+      const step = isMajor ? 11 + rng() * 20 : 6 + rng() * 12;
       x += Math.cos(ang) * step;
       y += Math.sin(ang) * step;
       pts.push([x, y]);
     }
+    const lineW = isMajor ? 1.35 + rng() * 1.35 : 0.75 + rng() * 0.7;
     for (let ox = -size; ox <= size; ox += size) {
       for (let oy = -size; oy <= size; oy += size) {
-        // Dark fracture line
-        ctx.strokeStyle = i % 3 === 0 ? "rgba(74, 82, 72, 0.52)" : "rgba(66, 70, 74, 0.56)";
-        ctx.lineWidth = 1.1 + rng() * 1.2;
+        // Deep dark chiseled fracture line
+        ctx.strokeStyle = i % 4 === 0 ? "rgba(56, 66, 54, 0.66)" : "rgba(44, 49, 54, 0.70)";
+        ctx.lineWidth = lineW;
         ctx.beginPath();
         pts.forEach(([px, py], idx) => {
           if (idx === 0) ctx.moveTo(px + ox, py + oy);
@@ -2360,9 +2379,9 @@ export function createPainterlyStoneTexture(): {
         });
         ctx.stroke();
 
-        // Sunlit chiseled highlight edge beside fracture
-        ctx.strokeStyle = "rgba(244, 242, 232, 0.34)";
-        ctx.lineWidth = 1.0;
+        // Crisp sunlit chiseled bevel rim beside fracture
+        ctx.strokeStyle = isMajor ? "rgba(250, 247, 236, 0.46)" : "rgba(242, 240, 230, 0.30)";
+        ctx.lineWidth = isMajor ? 1.25 : 0.85;
         ctx.beginPath();
         pts.forEach(([px, py], idx) => {
           if (idx === 0) ctx.moveTo(px + ox - 1.5, py + oy - 1.5);
@@ -2370,40 +2389,51 @@ export function createPainterlyStoneTexture(): {
         });
         ctx.stroke();
 
-        // Recessed groove in bumpMap
-        bctx.strokeStyle = "rgba(42, 42, 42, 0.72)";
-        bctx.lineWidth = 1.8;
+        // Deep recessed fracture groove + crisp raised lip in bumpMap
+        bctx.strokeStyle = isMajor ? "rgba(24, 24, 24, 0.84)" : "rgba(46, 46, 46, 0.72)";
+        bctx.lineWidth = isMajor ? 2.2 : 1.35;
         bctx.beginPath();
         pts.forEach(([px, py], idx) => {
           if (idx === 0) bctx.moveTo(px + ox, py + oy);
           else bctx.lineTo(px + ox, py + oy);
         });
         bctx.stroke();
+
+        if (isMajor) {
+          bctx.strokeStyle = "rgba(218, 218, 218, 0.45)";
+          bctx.lineWidth = 1.1;
+          bctx.beginPath();
+          pts.forEach(([px, py], idx) => {
+            if (idx === 0) bctx.moveTo(px + ox - 1.6, py + oy - 1.6);
+            else bctx.lineTo(px + ox - 1.6, py + oy - 1.6);
+          });
+          bctx.stroke();
+        }
       }
     }
   }
 
-  // 3. Warm mineral flecks, weathered lichen speckles & mossy crevice touches
-  for (let i = 0; i < 1600; i++) {
+  // 3. Crisp mineral flecks, quartz chips, weathered lichen speckles & fine mossy crevice touches
+  for (let i = 0; i < 2100; i++) {
     const x = rng() * size;
     const y = rng() * size;
-    const r = 0.8 + rng() * 2.2;
+    const r = 0.7 + rng() * 2.1;
     const roll = i % 9;
     ctx.fillStyle =
       roll === 0
-        ? "#8ca174" // mossy crevice fleck
+        ? "#849c6a" // mossy crevice fleck
         : roll <= 3
-          ? "#ede7d4" // warm quartz/mica fleck
+          ? "#f1ebd8" // bright quartz/mica chip
           : roll <= 6
-            ? "#6e7275" // dark slate grit
-            : "#d6cab2"; // warm sandstone grain
-    ctx.globalAlpha = 0.30 + rng() * 0.36;
-    drawWrappedEllipse(ctx, size, x, y, r * (0.9 + rng() * 0.5), r * 0.8, rng() * Math.PI);
+            ? "#585e64" // crisp dark slate grit
+            : "#d7cab0"; // warm sandstone grain
+    ctx.globalAlpha = 0.34 + rng() * 0.38;
+    drawWrappedEllipse(ctx, size, x, y, r * (0.9 + rng() * 0.5), r * 0.78, rng() * Math.PI);
 
-    const bv = roll <= 3 ? 196 + Math.floor(rng() * 44) : roll <= 6 ? 68 + Math.floor(rng() * 28) : 158;
+    const bv = roll <= 3 ? 204 + Math.floor(rng() * 44) : roll <= 6 ? 56 + Math.floor(rng() * 32) : 162;
     bctx.fillStyle = `rgb(${bv},${bv},${bv})`;
-    bctx.globalAlpha = 0.46;
-    drawWrappedEllipse(ctx, size, x, y, r, r * 0.85, rng() * Math.PI);
+    bctx.globalAlpha = 0.52;
+    drawWrappedEllipse(ctx, size, x, y, r, r * 0.82, rng() * Math.PI);
   }
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -2492,47 +2522,73 @@ export function createGroundMicroDetailTexture(): THREE.CanvasTexture {
     drawWrappedEllipse(ctxB, size, x, y, rx * 0.9, ry * 0.95, ang);
   }
 
-  // 3. High-frequency soil grit, tiny embedded pebbles & dark humus speckles (razor-sharp close-up!)
-  for (let i = 0; i < 2400; i++) {
+  // 3. High-frequency soil grit, sharp angular gravel chips, fine soil cracks & tiny embedded pebbles!
+  for (let i = 0; i < 3200; i++) {
     const x = rng() * size;
     const y = rng() * size;
-    const rx = 0.9 + rng() * 2.8;
-    const ry = 0.7 + rng() * 2.0;
+    const rx = 0.8 + rng() * 2.7;
+    const ry = 0.65 + rng() * 1.9;
     const ang = rng() * Math.PI;
     const isPebble = i % 4 === 0;
     const isPore = i % 4 === 1;
 
     if (isPebble) {
-      // Dark socket rim + bright pebble crown
-      ctxR.fillStyle = "rgb(56,56,56)";
-      ctxR.globalAlpha = 0.48;
-      drawWrappedEllipse(ctxR, size, x + 0.8, y + 1.0, rx * 1.25, ry * 1.25, ang);
-      const pv = 188 + Math.floor(rng() * 58);
+      // Crisp dark contact socket rim + bright faceted pebble crown
+      ctxR.fillStyle = "rgb(42,42,42)";
+      ctxR.globalAlpha = 0.56;
+      drawWrappedEllipse(ctxR, size, x + 0.8, y + 1.0, rx * 1.28, ry * 1.28, ang);
+      const pv = 196 + Math.floor(rng() * 54);
       ctxR.fillStyle = `rgb(${pv},${pv},${pv})`;
-      ctxR.globalAlpha = 0.62;
+      ctxR.globalAlpha = 0.72;
       drawWrappedEllipse(ctxR, size, x, y, rx, ry, ang);
 
-      ctxB.fillStyle = "rgb(48,48,48)";
-      ctxB.globalAlpha = 0.55;
-      drawWrappedEllipse(ctxB, size, x, y, rx * 1.28, ry * 1.28, ang);
-      ctxB.fillStyle = `rgb(${Math.min(252, pv + 12)},${Math.min(252, pv + 12)},${Math.min(252, pv + 12)})`;
-      ctxB.globalAlpha = 0.78;
+      ctxB.fillStyle = "rgb(36,36,36)";
+      ctxB.globalAlpha = 0.64;
+      drawWrappedEllipse(ctxB, size, x, y, rx * 1.30, ry * 1.30, ang);
+      ctxB.fillStyle = `rgb(${Math.min(254, pv + 14)},${Math.min(254, pv + 14)},${Math.min(254, pv + 14)})`;
+      ctxB.globalAlpha = 0.84;
       drawWrappedEllipse(ctxB, size, x, y, rx, ry, ang);
     } else if (isPore) {
-      ctxR.fillStyle = "rgb(44,44,44)";
-      ctxR.globalAlpha = 0.42;
+      ctxR.fillStyle = "rgb(34,34,34)";
+      ctxR.globalAlpha = 0.50;
       drawWrappedEllipse(ctxR, size, x, y, rx, ry, ang);
-      ctxB.fillStyle = "rgb(40,40,40)";
-      ctxB.globalAlpha = 0.54;
+      ctxB.fillStyle = "rgb(30,30,30)";
+      ctxB.globalAlpha = 0.62;
       drawWrappedEllipse(ctxB, size, x, y, rx, ry, ang);
     } else {
-      const gv = 94 + Math.floor(rng() * 88);
+      const gv = 88 + Math.floor(rng() * 98);
       ctxR.fillStyle = `rgb(${gv},${gv},${gv})`;
-      ctxR.globalAlpha = 0.34;
+      ctxR.globalAlpha = 0.38;
       drawWrappedEllipse(ctxR, size, x, y, rx, ry, ang);
       ctxG.fillStyle = `rgb(${gv},${gv},${gv})`;
-      ctxG.globalAlpha = 0.28;
-      drawWrappedEllipse(ctxG, size, x, y, rx * 1.2, ry * 1.2, ang);
+      ctxG.globalAlpha = 0.36;
+      drawWrappedEllipse(ctxG, size, x, y, rx * 1.15, ry * 1.15, ang);
+    }
+  }
+  // 4. Fine pressed-earth hairline micro-cracks & rootlet threads for tactile close-range soil crispness
+  for (let i = 0; i < 64; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const ang = rng() * Math.PI * 2;
+    const len = 8 + rng() * 18;
+    const ex = x + Math.cos(ang) * len;
+    const ey = y + Math.sin(ang) * len;
+    for (let ox = -size; ox <= size; ox += size) {
+      for (let oy = -size; oy <= size; oy += size) {
+        if (x + ox < -24 || x + ox > size + 24 || y + oy < -24 || y + oy > size + 24) continue;
+        ctxR.strokeStyle = "rgba(44,44,44,0.34)";
+        ctxR.lineWidth = 0.85;
+        ctxR.beginPath();
+        ctxR.moveTo(x + ox, y + oy);
+        ctxR.lineTo(ex + ox, ey + oy);
+        ctxR.stroke();
+        ctxB.strokeStyle = "rgba(38,38,38,0.46)";
+        ctxB.lineWidth = 1.05;
+        ctxB.beginPath();
+        ctxB.moveTo(x + ox, y + oy);
+        ctxB.lineTo(ex + ox, ey + oy);
+        ctxB.stroke();
+      }
     }
   }
 
@@ -2582,26 +2638,27 @@ export function createDappledCanopyShadowTexture(): THREE.CanvasTexture {
   const rng = makeRng(73301);
 
   // 1. Irregular multi-lobed core canopy shadow silhouette (9 asymmetric overlapping leafy lobes)
+  //    Deep cool-emerald forest understory shade for vivid contrast against sunlit golden grass clearings!
   const lobes: [number, number, number, number][] = [
-    [0.0, 0.0, 0.44, 0.72],
-    [0.24, -0.14, 0.34, 0.60],
-    [-0.26, 0.10, 0.35, 0.58],
-    [0.14, 0.25, 0.32, 0.56],
-    [-0.18, -0.24, 0.31, 0.56],
-    [0.36, 0.08, 0.24, 0.46],
-    [-0.36, -0.06, 0.25, 0.44],
-    [0.04, -0.34, 0.23, 0.42],
-    [-0.06, 0.36, 0.24, 0.42],
+    [0.0, 0.0, 0.45, 0.84],
+    [0.24, -0.14, 0.35, 0.70],
+    [-0.26, 0.10, 0.36, 0.68],
+    [0.14, 0.25, 0.33, 0.66],
+    [-0.18, -0.24, 0.32, 0.66],
+    [0.37, 0.08, 0.25, 0.54],
+    [-0.37, -0.06, 0.26, 0.52],
+    [0.04, -0.35, 0.24, 0.50],
+    [-0.06, 0.37, 0.25, 0.50],
   ];
   for (const [ox, oy, radF, alpha] of lobes) {
     const cx = half + ox * half;
     const cy = half + oy * half;
     const r = radF * half;
     const g = ctx.createRadialGradient(cx, cy, r * 0.14, cx, cy, r);
-    g.addColorStop(0.0, `rgba(16, 29, 20, ${alpha})`);
-    g.addColorStop(0.56, `rgba(18, 32, 22, ${alpha * 0.58})`);
-    g.addColorStop(0.84, `rgba(20, 35, 24, ${alpha * 0.16})`);
-    g.addColorStop(1.0, "rgba(20, 35, 24, 0.0)");
+    g.addColorStop(0.0, `rgba(10, 26, 22, ${alpha})`);
+    g.addColorStop(0.54, `rgba(14, 32, 24, ${alpha * 0.66})`);
+    g.addColorStop(0.84, `rgba(18, 36, 26, ${alpha * 0.20})`);
+    g.addColorStop(1.0, "rgba(18, 36, 26, 0.0)");
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -2609,34 +2666,34 @@ export function createDappledCanopyShadowTexture(): THREE.CanvasTexture {
   }
 
   // 2. Scalloped outer leaf-tuft fringe so silhouette breaks up organically
-  for (let i = 0; i < 28; i++) {
-    const a = (i / 28) * Math.PI * 2 + (rng() - 0.5) * 0.18;
-    const d = (0.34 + rng() * 0.34) * half;
+  for (let i = 0; i < 34; i++) {
+    const a = (i / 34) * Math.PI * 2 + (rng() - 0.5) * 0.22;
+    const d = (0.34 + rng() * 0.36) * half;
     const cx = half + Math.cos(a) * d;
     const cy = half + Math.sin(a) * d;
-    const r = (0.10 + rng() * 0.11) * half;
+    const r = (0.09 + rng() * 0.11) * half;
     const g = ctx.createRadialGradient(cx, cy, r * 0.1, cx, cy, r);
-    g.addColorStop(0.0, "rgba(18, 32, 22, 0.36)");
-    g.addColorStop(0.7, "rgba(18, 32, 22, 0.12)");
-    g.addColorStop(1.0, "rgba(18, 32, 22, 0.0)");
+    g.addColorStop(0.0, "rgba(12, 30, 23, 0.44)");
+    g.addColorStop(0.7, "rgba(14, 32, 24, 0.16)");
+    g.addColorStop(1.0, "rgba(14, 32, 24, 0.0)");
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // 3. Soft dappled sunlight pinholes filtering through outer canopy branches
+  // 3. Crisp dappled sunlight pinholes filtering through outer canopy branches
   ctx.save();
   ctx.globalCompositeOperation = "destination-out";
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 20; i++) {
     const a = rng() * Math.PI * 2;
-    const d = (0.20 + rng() * 0.44) * half;
+    const d = (0.22 + rng() * 0.44) * half;
     const cx = half + Math.cos(a) * d;
     const cy = half + Math.sin(a) * d;
-    const r = (0.045 + rng() * 0.055) * half;
+    const r = (0.042 + rng() * 0.056) * half;
     const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-    g.addColorStop(0.0, "rgba(0, 0, 0, 0.48)");
-    g.addColorStop(0.65, "rgba(0, 0, 0, 0.16)");
+    g.addColorStop(0.0, "rgba(0, 0, 0, 0.54)");
+    g.addColorStop(0.62, "rgba(0, 0, 0, 0.18)");
     g.addColorStop(1.0, "rgba(0, 0, 0, 0.0)");
     ctx.fillStyle = g;
     ctx.beginPath();

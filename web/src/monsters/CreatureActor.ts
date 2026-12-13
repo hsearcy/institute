@@ -460,6 +460,14 @@ export async function createCreatureActor(
       if (isEyeMesh) {
         eyeMeshes.push({ mesh, baseScaleY: mesh.scale.y });
       }
+      if (!mesh.geometry.boundingBox) {
+        mesh.geometry.computeBoundingBox();
+      }
+      const geoBox = mesh.geometry.boundingBox;
+      const bindMinYUniform = { value: geoBox ? geoBox.min.y : 0 };
+      const bindHeightUniform = {
+        value: geoBox ? Math.max(0.01, geoBox.max.y - geoBox.min.y) : 1.0,
+      };
       const eyeInvMatL =
         eyeSpec && headBoneRef
           ? buildEyeInvMatrix(mesh, eyeSpec, headBoneRef.bone, -1)
@@ -485,19 +493,24 @@ export async function createCreatureActor(
         }
         // Calibrate PBR response: glossy eyes/claws/crystals/shells catch vivid sky catchlights
         // while painted fur stays velvety with rich daylight contrast and warm silhouette readability.
+        let isGlossyMat = isGlossPart;
         if (c.isMeshStandardMaterial) {
-          const glossy = isGlossPart || c.roughness < 0.45 || c.metalness > 0.22;
+          isGlossyMat = isGlossPart || c.roughness < 0.45 || c.metalness > 0.22;
           if (isEyeMesh) {
             c.envMapIntensity = 1.55;
             if (!c.roughnessMap) c.roughness = Math.min(c.roughness, 0.22);
-          } else if (glossy) {
+          } else if (isGlossyMat) {
             c.envMapIntensity = 1.28;
           } else {
             c.envMapIntensity = 0.54;
             if (!c.roughnessMap) c.roughness = Math.max(c.roughness, 0.72);
           }
         }
-        // Zero-protrusion shader-based eyelid blink + flush cornea catchlights + warm silhouette rim & hit flash!
+        const furDetailScaleUniform = {
+          value: isEyeMesh || isGlossyMat ? 0.0 : rig === "tamer" ? 0.35 : 1.0,
+        };
+        // Zero-protrusion shader-based feathered eyelid blink + flush cornea catchlights +
+        // velvety directional fur micro-detail & backlit rim + hit flash!
         c.customProgramCacheKey = () => "actor-hit-rim-v3";
         c.onBeforeCompile = (shader) => {
           shader.uniforms.hitStrength = flashStrength;
@@ -510,17 +523,22 @@ export async function createCreatureActor(
           shader.uniforms.uCheekColor = cheekColorUniform;
           shader.uniforms.uLashColor = lashColorUniform;
           shader.uniforms.uGlintAlive = glintAliveUniform;
+          shader.uniforms.uBindMinY = bindMinYUniform;
+          shader.uniforms.uBindHeight = bindHeightUniform;
+          shader.uniforms.uFurDetailScale = furDetailScaleUniform;
 
           shader.vertexShader = shader.vertexShader
             .replace(
               "#include <common>",
               `#include <common>
-               varying vec3 vBindPos;`,
+               varying vec3 vBindPos;
+               varying vec3 vBindNormal;`,
             )
             .replace(
               "#include <begin_vertex>",
               `#include <begin_vertex>
-               vBindPos = position;`,
+               vBindPos = position;
+               vBindNormal = normalize(normal);`,
             );
 
           shader.fragmentShader =
@@ -534,23 +552,59 @@ export async function createCreatureActor(
              uniform vec3 uCheekColor;
              uniform vec3 uLashColor;
              uniform float uGlintAlive;
+             uniform float uBindMinY;
+             uniform float uBindHeight;
+             uniform float uFurDetailScale;
              varying vec3 vBindPos;
+             varying vec3 vBindNormal;
 
-             // Zero-protrusion stylized eyelid closure + flush cornea catchlights directly on face mesh!
-             // Returns vec4(lidCover, lashLine, glintWeight, vGrad)
-             vec4 evalShaderEye(mat4 invMat, float blink) {
+             struct ShaderEyeEval {
+               float lidCover;
+               float lashLine;
+               float glintWeight;
+               float vGrad;
+               float radial;
+               float lidStroke;
+               float creaseAo;
+             };
+
+             // Zero-protrusion stylized eyelid closure with feathered outer perimeter (r in [0.74, 1.06])
+             // + directional brushstroke fur variation + flush cornea catchlights directly on face mesh!
+             ShaderEyeEval evalShaderEye(mat4 invMat, float blink) {
+               ShaderEyeEval res;
+               res.lidCover = 0.0;
+               res.lashLine = 0.0;
+               res.glintWeight = 0.0;
+               res.vGrad = 0.5;
+               res.radial = 2.0;
+               res.lidStroke = 0.0;
+               res.creaseAo = 0.0;
+
                vec3 p = (invMat * vec4(vBindPos, 1.0)).xyz;
                float r2 = p.x * p.x + p.y * p.y;
-               if (r2 > 1.50 || p.z < -0.72 || p.z > 0.85) {
-                 return vec4(0.0);
+               if (r2 > 1.56 || p.z < -0.72 || p.z > 0.85) {
+                 return res;
                }
                float r = sqrt(r2);
+               res.radial = r;
                float frontMask = smoothstep(-0.68, -0.32, p.z) * (1.0 - smoothstep(0.55, 0.85, p.z));
-               float socketMask = (1.0 - smoothstep(0.96, 1.20, r)) * frontMask;
 
-               float lidCover = 0.0;
-               float lashLine = 0.0;
-               float vGrad = clamp(p.y * 0.5 + 0.5, 0.0, 1.0);
+               // Organic fur-tuft feathered perimeter across r in [0.74, 1.06] so lid melts into real cheek & brow fur
+               float ang = atan(p.y, p.x);
+               float furEdgeJitter =
+                 0.038 * sin(ang * 11.0 + vBindPos.x * 78.0) +
+                 0.022 * cos(ang * 19.0 - vBindPos.y * 92.0);
+               float featheredMask = (1.0 - smoothstep(0.74, 1.06, r + furEdgeJitter)) * frontMask;
+               float lashSocketMask = (1.0 - smoothstep(0.88, 1.12, r)) * frontMask;
+
+               res.vGrad = clamp(p.y * 0.5 + 0.5, 0.0, 1.0);
+
+               // Warm directional painted brushstroke fur flow following curved brow & lid contour
+               float archY = p.y - 0.16 * p.x * p.x;
+               float brushA = sin(archY * 34.0 + p.x * 8.5 + sin(p.x * 16.0) * 0.72);
+               float brushB = sin(archY * 64.0 - p.x * 13.0 + vBindPos.z * 86.0);
+               float brushFine = sin(p.x * 46.0 + p.y * 28.0);
+               res.lidStroke = brushA * 0.52 + brushB * 0.33 + brushFine * 0.15;
 
                if (blink > 0.005) {
                  float creaseV = -0.38 + 0.20 * p.x * p.x;
@@ -562,23 +616,24 @@ export async function createCreatureActor(
                  float lowerCover = 1.0 - smoothstep(lowerEdge - 0.045, lowerEdge + 0.045, p.y);
                  float rawCover = clamp(upperCover + lowerCover, 0.0, 1.0);
                  float activeBlink = smoothstep(0.005, 0.04, blink);
-                 lidCover = socketMask * rawCover * activeBlink;
+                 res.lidCover = featheredMask * rawCover * activeBlink;
 
                  float dLash = abs(p.y - (upperEdge + 0.02));
-                 float lashSpan = 1.0 - smoothstep(0.62, 0.96, abs(p.x));
-                 lashLine = (1.0 - smoothstep(0.032, 0.11, dLash)) * lashSpan * socketMask * smoothstep(0.08, 0.34, blink);
+                 float lashSpan = 1.0 - smoothstep(0.60, 0.94, abs(p.x));
+                 res.lashLine = (1.0 - smoothstep(0.030, 0.105, dLash)) * lashSpan * lashSocketMask * smoothstep(0.08, 0.34, blink);
+                 float creaseBand = (1.0 - smoothstep(0.04, 0.28, dLash)) * smoothstep(0.02, 0.14, p.y - upperEdge);
+                 res.creaseAo = creaseBand * lashSpan * featheredMask * smoothstep(0.15, 0.65, blink);
                }
 
-               float glintMask = 0.0;
-               if (lidCover < 0.92 && p.z > -0.35) {
+               if (res.lidCover < 0.92 && p.z > -0.35) {
                  vec2 dMain = (p.xy - vec2(-0.20, 0.23)) / vec2(0.17, 0.19);
                  float mainDot = 1.0 - smoothstep(0.58, 1.0, length(dMain));
                  vec2 dSub = (p.xy - vec2(0.21, -0.20)) / vec2(0.085, 0.085);
                  float subDot = (1.0 - smoothstep(0.55, 1.0, length(dSub))) * 0.58;
-                 glintMask = clamp(mainDot + subDot, 0.0, 1.0) * frontMask * (1.0 - lidCover) * (1.0 - lashLine);
+                 res.glintWeight = clamp(mainDot + subDot, 0.0, 1.0) * frontMask * (1.0 - res.lidCover) * (1.0 - res.lashLine);
                }
 
-               return vec4(lidCover, lashLine, glintMask, vGrad);
+               return res;
              }\n` +
             shader.fragmentShader
               .replace(
@@ -592,21 +647,49 @@ export async function createCreatureActor(
                  float eyeLidSuppress = 0.0;
                  float eyeGlintWeight = 0.0;
                  if (uHasEyeBlink > 0.5) {
-                   vec4 eyeL = evalShaderEye(uEyeInvMatL, uBlink);
-                   vec4 eyeR = evalShaderEye(uEyeInvMatR, uBlink);
-                   float lidCover = max(eyeL.x, eyeR.x);
-                   float lashLine = max(eyeL.y, eyeR.y);
-                   eyeGlintWeight = max(eyeL.z, eyeR.z);
-                   float vGrad = eyeL.x >= eyeR.x ? eyeL.w : eyeR.w;
+                   ShaderEyeEval eyeL = evalShaderEye(uEyeInvMatL, uBlink);
+                   ShaderEyeEval eyeR = evalShaderEye(uEyeInvMatR, uBlink);
+                   bool useLeft = eyeL.lidCover >= eyeR.lidCover;
+                   float lidCover = max(eyeL.lidCover, eyeR.lidCover);
+                   float lashLine = max(eyeL.lashLine, eyeR.lashLine);
+                   eyeGlintWeight = max(eyeL.glintWeight, eyeR.glintWeight);
+                   float vGrad = useLeft ? eyeL.vGrad : eyeR.vGrad;
+                   float eyeRadial = useLeft ? eyeL.radial : eyeR.radial;
+                   float lidStroke = useLeft ? eyeL.lidStroke : eyeR.lidStroke;
+                   float creaseAo = max(eyeL.creaseAo, eyeR.creaseAo);
                    if (lidCover > 0.001 || lashLine > 0.001) {
-                     float furGrain = 0.97 + 0.03 * sin(vBindPos.x * 165.0 + vBindPos.y * 120.0 + vBindPos.z * 140.0);
-                     vec3 lidBase = mix(uCheekColor, uLidColor, smoothstep(0.18, 0.58, vGrad));
-                     float browShade = mix(0.90, 1.05, smoothstep(0.28, 0.92, vGrad));
-                     vec3 lidFur = lidBase * browShade * furGrain;
-                     diffuseColor.rgb = mix(diffuseColor.rgb, lidFur, lidCover);
+                     // Hand-painted directional brushstroke fur variation across closed lid + soft cheek harmony
+                     vec3 lidBase = mix(uCheekColor, uLidColor, smoothstep(0.14, 0.64, vGrad));
+                     float browShade = mix(0.89, 1.07, smoothstep(0.24, 0.90, vGrad));
+                     vec3 paintedLid = lidBase * browShade;
+                     paintedLid *= 1.0 + lidStroke * 0.085;
+                     paintedLid += vec3(0.055, 0.032, 0.010) * max(0.0, lidStroke) * (0.45 + 0.55 * vGrad);
+                     paintedLid *= mix(1.0, 0.80, creaseAo * 0.55);
+                     // Softly blend outer lid rim tones into underlying painted brow & cream-cheek fur
+                     float rimHarmony = smoothstep(0.56, 0.96, eyeRadial) * 0.36;
+                     vec3 harmonizedLid = mix(paintedLid, diffuseColor.rgb * 0.96 + paintedLid * 0.08, rimHarmony);
+                     diffuseColor.rgb = mix(diffuseColor.rgb, harmonizedLid, lidCover);
                      diffuseColor.rgb = mix(diffuseColor.rgb, uLashColor, lashLine * 0.94);
                      eyeLidSuppress = clamp(max(lidCover, lashLine), 0.0, 1.0);
                    }
+                 }
+                 // Subtle painted fur-tuft micro-albedo variation + cool micro-AO along paw/toe creases & lower folds
+                 float furNormY = clamp((vBindPos.y - uBindMinY) / max(0.01, uBindHeight), 0.0, 1.0);
+                 float furTuftA = sin(vBindPos.x * 64.0 + sin(vBindPos.y * 44.0 + vBindPos.z * 38.0) * 1.45);
+                 float furTuftB = sin(vBindPos.y * 108.0 - vBindPos.x * 52.0 + vBindPos.z * 74.0);
+                 float furTuft = furTuftA * 0.58 + furTuftB * 0.42;
+                 if (uFurDetailScale > 0.01) {
+                   float furLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+                   float furMask = uFurDetailScale * (1.0 - eyeLidSuppress * 0.85) * smoothstep(0.04, 0.22, furLuma);
+                   vec3 furHighlight = mix(vec3(0.95, 0.93, 0.92), vec3(1.06, 1.03, 0.98), furTuft * 0.5 + 0.5);
+                   diffuseColor.rgb *= mix(vec3(1.0), furHighlight, furMask * 0.62);
+
+                   float downFold = smoothstep(0.18, -0.58, vBindNormal.y);
+                   float pawZone = 1.0 - smoothstep(0.06, 0.24, furNormY);
+                   float toeCrease = pawZone * (0.45 + 0.55 * smoothstep(-0.25, 0.65, -furTuftB));
+                   float foldCrease = downFold * (0.50 + 0.50 * smoothstep(-0.20, 0.65, -furTuftA));
+                   float microAo = clamp(max(foldCrease * 0.58, toeCrease * 0.68), 0.0, 0.72) * furMask;
+                   diffuseColor.rgb *= mix(vec3(1.0), vec3(0.84, 0.87, 0.94), microAo * 0.42);
                  }`,
               )
               .replace(
@@ -628,6 +711,15 @@ export async function createCreatureActor(
                  float rim = smoothstep(.08, .78, hitEdge);
                  float warmRim = smoothstep(.46, .92, hitEdge) * (0.45 + 0.55 * max(normal.y, 0.0));
                  totalEmissiveRadiance += vec3(0.062, 0.052, 0.036) * warmRim * (0.4 + 0.6 * sqrt(detail));
+                 if (uFurDetailScale > 0.01) {
+                   // Soft warm golden backlit velvety rim on cheek fluff, chest ruff & tail flame tips
+                   float velvetMask = uFurDetailScale * smoothstep(0.45, 0.78, roughnessFactor) * (1.0 - eyeLidSuppress);
+                   float tuftSheen = 0.76 + 0.24 * sin(vBindPos.x * 78.0 + vBindPos.y * 56.0 + vBindPos.z * 68.0);
+                   float fluffWeight = smoothstep(0.18, 0.68, detail) * smoothstep(0.14, 0.34, furNormY);
+                   float velvetEdge = smoothstep(0.34, 0.86, hitEdge) * (0.40 + 0.60 * max(normal.y, 0.0));
+                   vec3 velvetGold = mix(vec3(0.072, 0.056, 0.030), diffuseColor.rgb * vec3(0.16, 0.125, 0.072) + vec3(0.028, 0.020, 0.010), 0.60);
+                   totalEmissiveRadiance += velvetGold * velvetEdge * velvetMask * tuftSheen * (0.35 + 0.65 * fluffWeight);
+                 }
                  vec3 hot = mix(vec3(1., .94, .84), hitTint, .18 + .46 * rim);
                  float relief = .012 + .39 * sqrt(detail) + .19 * rim * smoothstep(.0, .08, detail);
                  totalEmissiveRadiance += hot * (1.55 * hitStrength * relief);`,
@@ -687,31 +779,38 @@ export async function createCreatureActor(
   umbraShadow.scale.set(shadowBaseW * 0.74, 1, shadowBaseD * 0.74);
   anchor.add(penumbraShadow, umbraShadow);
 
-  // Quadruped dual-pair paw contact shadow footprints (front & hind paw umbras for crisp trail/slope grounding)
+  // Quadruped individual 4-paw contact shadow footprints (FL, FR, BL, BR) for crisp daylight & slope grounding
   let pawShadowMat: THREE.MeshBasicMaterial | null = null;
-  let frontPawShadow: THREE.Mesh | null = null;
-  let hindPawShadow: THREE.Mesh | null = null;
+  let pawShadowFL: THREE.Mesh | null = null;
+  let pawShadowFR: THREE.Mesh | null = null;
+  let pawShadowBL: THREE.Mesh | null = null;
+  let pawShadowBR: THREE.Mesh | null = null;
   if (isQuad) {
     pawShadowMat = new THREE.MeshBasicMaterial({
       map: getContactShadowUmbraTexture(),
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.60,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -4,
       polygonOffsetUnits: -4,
     });
-    frontPawShadow = new THREE.Mesh(contactShadowGeo, pawShadowMat);
-    frontPawShadow.position.set(0, 0.021, targetHeight * 0.3);
-    frontPawShadow.scale.set(shadowBaseW * 0.56, 1, shadowBaseD * 0.25);
-    frontPawShadow.renderOrder = 2;
+    const makePawDisc = (px: number, pz: number, sx: number, sz: number) => {
+      const m = new THREE.Mesh(contactShadowGeo, pawShadowMat!);
+      m.position.set(px, 0.022, pz);
+      m.scale.set(sx, 1, sz);
+      m.renderOrder = 2;
+      return m;
+    };
+    const halfW = targetHeight * 0.16;
+    const frontZ = targetHeight * 0.30;
+    const hindZ = -targetHeight * 0.31;
+    pawShadowFL = makePawDisc(halfW, frontZ, shadowBaseW * 0.27, shadowBaseD * 0.21);
+    pawShadowFR = makePawDisc(-halfW, frontZ, shadowBaseW * 0.27, shadowBaseD * 0.21);
+    pawShadowBL = makePawDisc(halfW, hindZ, shadowBaseW * 0.28, shadowBaseD * 0.22);
+    pawShadowBR = makePawDisc(-halfW, hindZ, shadowBaseW * 0.28, shadowBaseD * 0.22);
 
-    hindPawShadow = new THREE.Mesh(contactShadowGeo, pawShadowMat);
-    hindPawShadow.position.set(0, 0.021, -targetHeight * 0.31);
-    hindPawShadow.scale.set(shadowBaseW * 0.58, 1, shadowBaseD * 0.26);
-    hindPawShadow.renderOrder = 2;
-
-    anchor.add(frontPawShadow, hindPawShadow);
+    anchor.add(pawShadowFL, pawShadowFR, pawShadowBL, pawShadowBR);
   }
 
   let currentMood: "inkwellDusk" | "sunlitMeadow" | "slateStudio" = "inkwellDusk";
@@ -719,7 +818,7 @@ export async function createCreatureActor(
   function setMood(mood: "inkwellDusk" | "sunlitMeadow" | "slateStudio") {
     currentMood = mood;
     moodShadowOpacity =
-      mood === "sunlitMeadow" ? 0.68 : mood === "slateStudio" ? 0.62 : 0.56;
+      mood === "sunlitMeadow" ? 0.74 : mood === "slateStudio" ? 0.64 : 0.58;
   }
 
   // Selection/target ring under feet (shown during target aim or starter inspect)
@@ -791,8 +890,10 @@ export async function createCreatureActor(
   let pawOffFR = 0;
   let pawOffBL = 0;
   let pawOffBR = 0;
-  let frontPairGroundY = 0;
-  let hindPairGroundY = 0;
+  let pawYFL = 0;
+  let pawYFR = 0;
+  let pawYBL = 0;
+  let pawYBR = 0;
   let frontPairRoll = 0;
   let hindPairRoll = 0;
   let pairGroundPitch = 0;
@@ -1549,15 +1650,18 @@ export async function createCreatureActor(
         0.34,
       );
 
-      pawOffFL = damp(pawOffFL, clamp(dFL * 0.62, -0.24, 0.24), 12, dt);
-      pawOffFR = damp(pawOffFR, clamp(dFR * 0.62, -0.24, 0.24), 12, dt);
-      pawOffBL = damp(pawOffBL, clamp(-dBL * 0.56, -0.22, 0.22), 12, dt);
-      pawOffBR = damp(pawOffBR, clamp(-dBR * 0.56, -0.22, 0.22), 12, dt);
+      pawOffFL = damp(pawOffFL, clamp(dFL * 0.68, -0.26, 0.26), 14, dt);
+      pawOffFR = damp(pawOffFR, clamp(dFR * 0.68, -0.26, 0.26), 14, dt);
+      pawOffBL = damp(pawOffBL, clamp(-dBL * 0.62, -0.24, 0.24), 14, dt);
+      pawOffBR = damp(pawOffBR, clamp(-dBR * 0.62, -0.24, 0.24), 14, dt);
+
+      pawYFL = damp(pawYFL, dFL, 15, dt);
+      pawYFR = damp(pawYFR, dFR, 15, dt);
+      pawYBL = damp(pawYBL, dBL, 15, dt);
+      pawYBR = damp(pawYBR, dBR, 15, dt);
 
       const fAvg = (dFL + dFR) * 0.5;
       const hAvg = (dBL + dBR) * 0.5;
-      frontPairGroundY = damp(frontPairGroundY, fAvg, 14, dt);
-      hindPairGroundY = damp(hindPairGroundY, hAvg, 14, dt);
       frontPairRoll = damp(
         frontPairRoll,
         clamp(Math.atan2(dFR - dFL, Math.max(0.1, halfWidth * 2)), -0.42, 0.42),
@@ -1581,8 +1685,10 @@ export async function createCreatureActor(
       pawOffFR = damp(pawOffFR, 0, 14, dt);
       pawOffBL = damp(pawOffBL, 0, 14, dt);
       pawOffBR = damp(pawOffBR, 0, 14, dt);
-      frontPairGroundY = damp(frontPairGroundY, 0, 14, dt);
-      hindPairGroundY = damp(hindPairGroundY, 0, 14, dt);
+      pawYFL = damp(pawYFL, 0, 14, dt);
+      pawYFR = damp(pawYFR, 0, 14, dt);
+      pawYBL = damp(pawYBL, 0, 14, dt);
+      pawYBR = damp(pawYBR, 0, 14, dt);
       frontPairRoll = damp(frontPairRoll, 0, 14, dt);
       hindPairRoll = damp(hindPairRoll, 0, 14, dt);
       pairGroundPitch = damp(pairGroundPitch, 0, 14, dt);
@@ -1692,39 +1798,62 @@ export async function createCreatureActor(
     umbraMat.opacity = moodShadowOpacity * 1.0 * shadowFade;
     umbraShadow.visible = umbraMat.opacity > 0.015;
 
-    if (frontPawShadow && hindPawShadow && pawShadowMat) {
-      const strideShift = 0.075 * cos(gaitPhase) * legCycle;
-      const pawSpan = targetHeight * 0.3;
+    if (pawShadowFL && pawShadowFR && pawShadowBL && pawShadowBR && pawShadowMat) {
+      const strideFL = 0.08 * cos(gaitPhase) * legCycle;
+      const strideFR = 0.08 * cos(gaitPhase + lerp(PI, 0.45, gallop)) * legCycle;
+      const strideBL = 0.08 * cos(gaitPhase + PI) * legCycle;
+      const strideBR = 0.08 * cos(gaitPhase + lerp(0, PI - 0.45, gallop)) * legCycle;
+      const frontSpan = targetHeight * 0.30;
+      const hindSpan = targetHeight * 0.31;
+      const halfW = targetHeight * 0.16;
       const useLocalSlope = currentMood !== "slateStudio" && !airborne;
       const fPitch = useLocalSlope ? pairGroundPitch * 0.92 : groundPitch * 0.9;
       const fRoll = useLocalSlope ? frontPairRoll : groundRoll * 0.9;
       const hRoll = useLocalSlope ? hindPairRoll : groundRoll * 0.9;
-      frontPawShadow.position.set(
-        poseX * 0.82,
-        (useLocalSlope ? frontPairGroundY : 0) + 0.021 - jumpHeight,
-        poseZ * 0.82 + pawSpan + strideShift,
+
+      const pawW = shadowBaseW * 0.27 * umbraShrink * landSpread;
+      const pawDF = shadowBaseD * 0.21 * umbraShrink * landSpread;
+      const pawDB = shadowBaseD * 0.22 * umbraShrink * landSpread;
+
+      pawShadowFL.position.set(
+        poseX * 0.82 + halfW,
+        (useLocalSlope ? pawYFL : 0) + 0.022 - jumpHeight,
+        poseZ * 0.82 + frontSpan + strideFL,
       );
-      frontPawShadow.rotation.set(fPitch, 0, fRoll);
-      frontPawShadow.scale.set(
-        shadowBaseW * 0.56 * umbraShrink * landSpread,
-        1,
-        shadowBaseD * 0.24 * umbraShrink * landSpread,
+      pawShadowFL.rotation.set(fPitch, 0, fRoll);
+      pawShadowFL.scale.set(pawW, 1, pawDF);
+
+      pawShadowFR.position.set(
+        poseX * 0.82 - halfW,
+        (useLocalSlope ? pawYFR : 0) + 0.022 - jumpHeight,
+        poseZ * 0.82 + frontSpan + strideFR,
       );
-      hindPawShadow.position.set(
-        poseX * 0.82,
-        (useLocalSlope ? hindPairGroundY : 0) + 0.021 - jumpHeight,
-        poseZ * 0.82 - pawSpan - strideShift,
+      pawShadowFR.rotation.set(fPitch, 0, fRoll);
+      pawShadowFR.scale.set(pawW, 1, pawDF);
+
+      pawShadowBL.position.set(
+        poseX * 0.82 + halfW,
+        (useLocalSlope ? pawYBL : 0) + 0.022 - jumpHeight,
+        poseZ * 0.82 - hindSpan + strideBL,
       );
-      hindPawShadow.rotation.set(fPitch, 0, hRoll);
-      hindPawShadow.scale.set(
-        shadowBaseW * 0.58 * umbraShrink * landSpread,
-        1,
-        shadowBaseD * 0.25 * umbraShrink * landSpread,
+      pawShadowBL.rotation.set(fPitch, 0, hRoll);
+      pawShadowBL.scale.set(pawW * 1.04, 1, pawDB);
+
+      pawShadowBR.position.set(
+        poseX * 0.82 - halfW,
+        (useLocalSlope ? pawYBR : 0) + 0.022 - jumpHeight,
+        poseZ * 0.82 - hindSpan + strideBR,
       );
-      pawShadowMat.opacity = moodShadowOpacity * 0.78 * shadowFade;
+      pawShadowBR.rotation.set(fPitch, 0, hRoll);
+      pawShadowBR.scale.set(pawW * 1.04, 1, pawDB);
+
+      const pawBoost = currentMood === "sunlitMeadow" ? 0.90 : 0.84;
+      pawShadowMat.opacity = clamp(moodShadowOpacity * pawBoost * shadowFade, 0, 0.85);
       const showPaws = pawShadowMat.opacity > 0.02;
-      frontPawShadow.visible = showPaws;
-      hindPawShadow.visible = showPaws;
+      pawShadowFL.visible = showPaws;
+      pawShadowFR.visible = showPaws;
+      pawShadowBL.visible = showPaws;
+      pawShadowBR.visible = showPaws;
     }
 
     // Selection/aim ring pulse

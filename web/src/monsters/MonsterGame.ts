@@ -48,7 +48,10 @@ type GameMode = "profile" | "starter" | "explore" | "battle" | "bestiary";
 
 type ExtendedValleyWorld = ValleyWorldHandle & {
   updateShadowFocus?: (x: number, z: number) => void;
-  setWaterActors?: (actors: Array<{ x: number; z: number; speed: number }>) => void;
+  setWaterActors?: (
+    actors: Array<{ x: number; z: number; speed: number; airborne?: boolean }>,
+  ) => void;
+  triggerWaterSplashRipple?: (x: number, z: number, strength?: number) => void;
   renderPondReflection?: (
     renderer: THREE.WebGLRenderer,
     camera: THREE.PerspectiveCamera,
@@ -273,6 +276,8 @@ export class MonsterGame {
   private hudSyncTimer = 0;
   private lastPerfNowMs = 0;
   private avgFrameTimeMs = 16.67;
+  private frameTimeSamples: number[] = [];
+  private frameTimeCursor = 0;
   private lastPondFallbackCalls = 0;
   private lastPondFallbackTriangles = 0;
   private lastPondRan = false;
@@ -1578,6 +1583,7 @@ export class MonsterGame {
           if (!pDisc.inFront || Math.abs(pDisc.x) > 1.25 || Math.abs(pDisc.y) > 1.25) continue;
           // Foreground lens-intrusion guard: keep chests/campfire/rocks from photo-bombing lower-center foreground!
           const combatMinDepth = Math.min(pBody.depth, wBody.depth);
+          const combatMaxDepth = Math.max(pBody.depth, wBody.depth);
           if (
             pDisc.depth < combatMinDepth - 0.15 &&
             Math.abs(pDisc.x) < 1.05 &&
@@ -1589,6 +1595,22 @@ export class MonsterGame {
               1.0,
             );
             penalty += (12.0 + pDisc.rx * 28.0) * prop.weight * proximity;
+          }
+          // Clean battle visual corridor: light secondary penalty for props (e.g. chests) sitting right
+          // in the center-midground corridor between Partner and Wild when an unobstructed angle exists
+          if (
+            Math.abs(pDisc.x) < 0.30 &&
+            Math.abs(pDisc.y) < 0.58 &&
+            pDisc.depth >= combatMinDepth - 0.15 &&
+            pDisc.depth < combatMaxDepth + 5.0
+          ) {
+            const centerAlign = 1.0 - Math.abs(pDisc.x) / 0.30;
+            const depthCloseness = THREE.MathUtils.clamp(
+              1.0 - Math.max(0, pDisc.depth - combatMinDepth) / Math.max(1.0, combatMaxDepth - combatMinDepth + 5.0),
+              0.25,
+              1.0,
+            );
+            penalty += prop.weight * (0.85 + 1.35 * centerAlign) * depthCloseness;
           }
           for (const tgt of targets) {
             const ov = ndcOverlap(pDisc, tgt.disc, tgt.headBonus > 1.5 ? 0.065 : 0.04);
@@ -2496,6 +2518,12 @@ export class MonsterGame {
     if (this.lastPerfNowMs > 0) {
       const frameMs = Math.min(250, Math.max(0.5, nowPerf - this.lastPerfNowMs));
       this.avgFrameTimeMs = this.avgFrameTimeMs * 0.85 + frameMs * 0.15;
+      if (this.frameTimeSamples.length < 120) {
+        this.frameTimeSamples.push(frameMs);
+      } else {
+        this.frameTimeSamples[this.frameTimeCursor] = frameMs;
+        this.frameTimeCursor = (this.frameTimeCursor + 1) % 120;
+      }
     }
     this.lastPerfNowMs = nowPerf;
 
@@ -2610,6 +2638,17 @@ export class MonsterGame {
     return "grass";
   }
 
+  private computeWaterInputSpeed(speed: number, airborne: boolean): number {
+    return airborne ? 0 : speed;
+  }
+
+  private getPondNormalizedDist(x: number, z: number): number {
+    return Math.hypot(
+      (x - POND_CENTER.x) / POND_CENTER.rx,
+      (z - POND_CENTER.z) / POND_CENTER.rz,
+    );
+  }
+
   private surfacePuffColor(surface: "water" | "dirt" | "grass"): number {
     if (surface === "water") return 0x8beeff;
     if (surface === "dirt") return 0xd2b793;
@@ -2680,22 +2719,31 @@ export class MonsterGame {
     }
     this.prevSurface = surface;
 
+    const wasAirborne = this.tamerAirborne;
     if (this.tamerAirborne) {
       const jumpStep = stepJumpVertical(this.tamerJumpY, this.tamerJumpVel, dt, 17.5);
       this.tamerJumpY = jumpStep.jumpY;
       this.tamerJumpVel = jumpStep.jumpVel;
       if (jumpStep.landed) {
         this.tamerAirborne = false;
-        this.vfx.spawnDustPuff(this.tamerPos, puffColor);
-        if (surface === "water") {
-          this.vfx.spawnDustPuff(
-            this.tamerPos.clone().add(new THREE.Vector3(0.24, 0, -0.18)),
-            0x8beeff,
-          );
-          this.sound.playWaterSplash();
-        } else {
-          this.sound.playLand();
-        }
+      }
+    }
+    if (wasAirborne && !this.tamerAirborne) {
+      this.vfx.spawnDustPuff(this.tamerPos, puffColor);
+      const pondDist = this.getPondNormalizedDist(this.tamerPos.x, this.tamerPos.z);
+      if (surface === "water" || pondDist < 1.35) {
+        this.vfx.spawnDustPuff(
+          this.tamerPos.clone().add(new THREE.Vector3(0.24, 0, -0.18)),
+          0x8beeff,
+        );
+        (this.world as ExtendedValleyWorld).triggerWaterSplashRipple?.(
+          this.tamerPos.x,
+          this.tamerPos.z,
+          0.85,
+        );
+        this.sound.playWaterSplash();
+      } else {
+        this.sound.playLand();
       }
     }
 
@@ -2959,26 +3007,34 @@ export class MonsterGame {
       nearestTwoPos[1],
     );
 
-    // Feed active actor positions & speeds to Pebble Pond's optional interactive water-ripple shader hook
+    // Feed active actor positions & speeds to Pebble Pond's interactive water-ripple shader hook
+    // Suppress Tamer water input speed while airborne so jumps never trigger false footstep ripples!
     nearestPondWilds.sort((a, b) => a.pondDist - b.pondDist);
-    const waterActors: Array<{ x: number; z: number; speed: number }> = [
-      { x: this.tamerPos.x, z: this.tamerPos.z, speed: this.lastActualSpeed },
+    const waterActors: Array<{ x: number; z: number; speed: number; airborne?: boolean }> = [
+      {
+        x: this.tamerPos.x,
+        z: this.tamerPos.z,
+        speed: this.computeWaterInputSpeed(this.lastActualSpeed, this.tamerAirborne),
+        airborne: this.tamerAirborne,
+      },
     ];
     if (this.partner) {
-      waterActors.push({ x: this.partnerPos.x, z: this.partnerPos.z, speed: actualPartnerSpeed });
+      waterActors.push({
+        x: this.partnerPos.x,
+        z: this.partnerPos.z,
+        speed: actualPartnerSpeed,
+        airborne: false,
+      });
     }
     for (let i = 0; i < Math.min(2, nearestPondWilds.length); i++) {
       waterActors.push({
         x: nearestPondWilds[i].x,
         z: nearestPondWilds[i].z,
         speed: nearestPondWilds[i].speed,
+        airborne: false,
       });
     }
-    (
-      this.world as {
-        setWaterActors?: (actors: Array<{ x: number; z: number; speed: number }>) => void;
-      }
-    ).setWaterActors?.(waterActors);
+    (this.world as ExtendedValleyWorld).setWaterActors?.(waterActors);
 
     // 4. Sneak Aim Parabolic Capture Orb Preview
     if (this.sneakAiming) {
@@ -3118,14 +3174,10 @@ export class MonsterGame {
         this.battle.wild.pos,
         this.tamerPos,
       );
-      (
-        this.world as {
-          setWaterActors?: (actors: Array<{ x: number; z: number; speed: number }>) => void;
-        }
-      ).setWaterActors?.([
-        { x: this.tamerPos.x, z: this.tamerPos.z, speed: 0 },
-        { x: this.partnerPos.x, z: this.partnerPos.z, speed: 0 },
-        { x: this.battle.wild.pos.x, z: this.battle.wild.pos.z, speed: 0 },
+      (this.world as ExtendedValleyWorld).setWaterActors?.([
+        { x: this.tamerPos.x, z: this.tamerPos.z, speed: 0, airborne: false },
+        { x: this.partnerPos.x, z: this.partnerPos.z, speed: 0, airborne: false },
+        { x: this.battle.wild.pos.x, z: this.battle.wild.pos.z, speed: 0, airborne: false },
       ]);
       if (this.battleCamBiasHold > 0) {
         this.battleCamBiasHold = Math.max(0, this.battleCamBiasHold - rawDt);
@@ -3576,6 +3628,64 @@ export class MonsterGame {
     );
     const jumpConsistencyPass = peakHeightSpreadPct < 0.5 && airTimeSpreadPct < 0.5;
 
+    // (g) Airborne water-ripple suppression & landing splash check (full 60 FPS jump next to Pebble Pond)
+    const pondJumpPos = new THREE.Vector3(
+      POND_CENTER.x + POND_CENTER.rx * 0.98,
+      0,
+      POND_CENTER.z - 1.1,
+    );
+    this.resolveWorldPositionSafe(pondJumpPos, radius, 1, 0);
+    const pondJumpVel = new THREE.Vector3();
+    let pJy = 0;
+    let pJv = 6.2;
+    let pAir = true;
+    let airborneFrames = 0;
+    let airborneWaterInputSpeed = 0;
+    let maxAirHorizontalSpeed = 0;
+    let falseRipples = 0;
+    let landingSplashTriggered = false;
+    let landPondDist = 99;
+    const pondDt = 1 / 60;
+    for (let i = 0; i < 120; i++) {
+      const loco = this.stepExploreLocomotion(
+        pondJumpPos,
+        pondJumpVel,
+        0,
+        1,
+        3.2,
+        pondDt,
+        radius,
+      );
+      const wasAir = pAir;
+      if (pAir) {
+        const jRes = stepJumpVertical(pJy, pJv, pondDt, 17.5);
+        pJy = jRes.jumpY;
+        pJv = jRes.jumpVel;
+        if (jRes.landed) {
+          pAir = false;
+        }
+      }
+      const waterInSpeed = this.computeWaterInputSpeed(loco.actualSpeed, pAir);
+      if (pAir) {
+        airborneFrames += 1;
+        maxAirHorizontalSpeed = Math.max(maxAirHorizontalSpeed, loco.actualSpeed);
+        airborneWaterInputSpeed = Math.max(airborneWaterInputSpeed, waterInSpeed);
+        if (waterInSpeed > 0.001) {
+          falseRipples += 1;
+        }
+      } else if (wasAir && !pAir) {
+        landPondDist = this.getPondNormalizedDist(pondJumpPos.x, pondJumpPos.z);
+        landingSplashTriggered = landPondDist < 1.35;
+        break;
+      }
+    }
+    const airborneWaterRipplePass =
+      airborneFrames > 30 &&
+      maxAirHorizontalSpeed > 1.0 &&
+      airborneWaterInputSpeed === 0 &&
+      falseRipples === 0 &&
+      landingSplashTriggered;
+
     return {
       allPassed:
         exactCenterPass &&
@@ -3583,7 +3693,8 @@ export class MonsterGame {
         wedgeStablePass &&
         slopeAndPondPass &&
         multiFpsPass &&
-        jumpConsistencyPass,
+        jumpConsistencyPass &&
+        airborneWaterRipplePass,
       exactCenter: { pass: exactCenterPass, resolvedDist: Number(centerDist.toFixed(3)) },
       archwayPassage: { pass: archwayPass, endZ: Number(archRun.pos.z.toFixed(3)) },
       wedgeStability: {
@@ -3609,6 +3720,15 @@ export class MonsterGame {
         airTimes,
         peakHeightSpreadPct,
         airTimeSpreadPct,
+      },
+      airborneWaterRippleCheck: {
+        pass: airborneWaterRipplePass,
+        airborneFrames,
+        maxAirHorizontalSpeed: Number(maxAirHorizontalSpeed.toFixed(3)),
+        airborneWaterInputSpeed: Number(airborneWaterInputSpeed.toFixed(4)),
+        falseRipples,
+        landingSplashTriggered,
+        landPondDist: Number(landPondDist.toFixed(3)),
       },
     };
   }
@@ -3644,7 +3764,21 @@ export class MonsterGame {
     const totalTriangles =
       mainPassTriangles + pondReflectTriangles + pondRefractTriangles + postPassTriangles;
 
+    const sampleCount = this.frameTimeSamples.length;
+    let rollingAvgMs = this.avgFrameTimeMs;
+    let p95FrameTimeMs = this.avgFrameTimeMs;
+    if (sampleCount > 0) {
+      const sorted = [...this.frameTimeSamples].sort((a, b) => a - b);
+      let sum = 0;
+      for (let i = 0; i < sorted.length; i++) sum += sorted[i];
+      rollingAvgMs = sum / sorted.length;
+      const p95Idx = Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * 0.95));
+      p95FrameTimeMs = sorted[p95Idx];
+    }
+    const gpuInfo = this.post.getRendererInfo();
+
     return {
+      mode: this.mode,
       drawCalls: mainPassCalls,
       triangles: mainPassTriangles,
       mainPassCalls,
@@ -3663,7 +3797,17 @@ export class MonsterGame {
       groveTriangles: worldStats.groveTriangles,
       treeSpecies: worldStats.treeSpecies,
       frameTimeMs: Number(this.avgFrameTimeMs.toFixed(2)),
-      msaaSamples: this.post.getMsaaSamples(),
+      avgFrameTimeMs: Number(rollingAvgMs.toFixed(2)),
+      p95FrameTimeMs: Number(p95FrameTimeMs.toFixed(2)),
+      frameSampleCount: sampleCount,
+      rendererName: gpuInfo.rendererName,
+      vendor: gpuInfo.vendor,
+      maxSamples: gpuInfo.maxSamples,
+      msaaSamples: gpuInfo.msaaSamples,
+      pixelRatio: gpuInfo.pixelRatio,
+      width: gpuInfo.width,
+      height: gpuInfo.height,
+      resolution: `${gpuInfo.width}x${gpuInfo.height}`,
     };
   }
 

@@ -15,6 +15,7 @@ export interface ActorLocomotion {
   turnRate?: number;
   airborne?: boolean;
   jumpVel?: number;
+  jumpHeight?: number;
   slopePitch?: number;
   slopeRoll?: number;
 }
@@ -108,6 +109,29 @@ interface CachedTemplate {
 }
 
 const templateCache = new Map<string, Promise<CachedTemplate>>();
+let contactShadowTextureCache: THREE.CanvasTexture | null = null;
+
+function getContactShadowTexture(): THREE.CanvasTexture {
+  if (contactShadowTextureCache) return contactShadowTextureCache;
+  const size = 128;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d")!;
+  const r = size * 0.5;
+  // Soft painterly dark-olive-charcoal ambient contact shadow matching Inkwell Valley turf
+  const g = ctx.createRadialGradient(r, r, r * 0.06, r, r, r * 0.96);
+  g.addColorStop(0.0, "rgba(18, 22, 16, 0.76)");
+  g.addColorStop(0.36, "rgba(20, 25, 18, 0.52)");
+  g.addColorStop(0.68, "rgba(22, 27, 19, 0.18)");
+  g.addColorStop(1.0, "rgba(22, 27, 19, 0.0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  contactShadowTextureCache = tex;
+  return tex;
+}
 
 function loadTemplate(url: string): Promise<CachedTemplate> {
   let cached = templateCache.get(url);
@@ -181,6 +205,8 @@ export async function createCreatureActor(
   const flashStrength = { value: 0 };
   const flashTint = { value: new THREE.Color() };
   const clonedMaterials: THREE.MeshStandardMaterial[] = [];
+  const emissiveMaterials: { mat: THREE.MeshStandardMaterial; baseIntensity: number }[] = [];
+  const eyeMeshes: { mesh: THREE.Object3D; baseScaleY: number }[] = [];
 
   model.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
@@ -188,6 +214,9 @@ export async function createCreatureActor(
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
+      if (/eye|lid/i.test(mesh.name)) {
+        eyeMeshes.push({ mesh, baseScaleY: mesh.scale.y });
+      }
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       const nextMats = mats.map((m) => {
         if (!m) return m;
@@ -197,6 +226,13 @@ export async function createCreatureActor(
         if (hadMap) {
           c.emissive = new THREE.Color(0xffffff);
           c.emissiveIntensity = 1.45;
+          emissiveMaterials.push({ mat: c, baseIntensity: 1.45 });
+        }
+        // Balance PMREM reflections: matte fur/skin stays soft & painterly while glossy eyes,
+        // Dewshell's wet shell, crystals, and Tamer's lantern/belt catch crisp sky reflections.
+        if (c.isMeshStandardMaterial) {
+          c.envMapIntensity =
+            c.roughness < 0.48 || c.metalness > 0.25 ? 1.15 : 0.68;
         }
         // Tint before the color map so the flash preserves painted markings.
         c.customProgramCacheKey = () => "actor-hit-rim";
@@ -244,6 +280,29 @@ export async function createCreatureActor(
   eyeLight.position.set(0, targetHeight * 0.58, 0.48);
   motionRoot.add(eyeLight);
 
+  const rig = opts.rigKind;
+  const isQuad = rig === "quadruped" || rig === "stag";
+
+  // Soft painted ground contact shadow — lives in anchor (outside motionRoot) so it stays planted on terrain!
+  const contactShadowGeo = new THREE.PlaneGeometry(1, 1);
+  contactShadowGeo.rotateX(-Math.PI / 2);
+  const contactShadowMat = new THREE.MeshBasicMaterial({
+    map: getContactShadowTexture(),
+    transparent: true,
+    opacity: 0.88,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const contactShadow = new THREE.Mesh(contactShadowGeo, contactShadowMat);
+  contactShadow.position.y = 0.02;
+  contactShadow.renderOrder = 1;
+  const shadowBaseW = targetHeight * (isQuad ? 0.88 : rig === "ent" ? 0.76 : 0.68);
+  const shadowBaseD = targetHeight * (isQuad ? 1.18 : rig === "ent" ? 0.76 : 0.68);
+  contactShadow.scale.set(shadowBaseW, 1, shadowBaseD);
+  anchor.add(contactShadow);
+
   // Selection/target ring under feet (shown during target aim or starter inspect)
   const ringGeo = new THREE.RingGeometry(0.55, 0.72, 32);
   ringGeo.rotateX(-Math.PI / 2);
@@ -256,6 +315,7 @@ export async function createCreatureActor(
   });
   const highlightRing = new THREE.Mesh(ringGeo, ringMat);
   highlightRing.position.y = 0.04;
+  highlightRing.renderOrder = 2;
   anchor.add(highlightRing);
 
   // Subtle colored scarf/cloak tint for Tamer profile identity without muddying skin tones
@@ -288,19 +348,39 @@ export async function createCreatureActor(
 
   let movement: ActorLocomotion = {};
   let speedNorm = 0;
+  let strideBlend = 0;
+  let decelSettle = 0;
   let turnSmooth = 0;
   let bankRoll = 0;
   let gaitPhase = Math.random() * Math.PI * 2;
-  let lastStepIndex = Math.floor(gaitPhase / PI);
+  let lastStepIndex = Math.floor((gaitPhase + 0.12) / PI);
   let stepPending = false;
+  let wasIdle = true;
   let gallop = 0;
   let air = 0;
   let rise = 0;
   let wasAirborne = false;
   let landingAge = 1;
   let moving = 0;
+  let legReturnBlend = 0;
   let groundPitch = 0;
   let groundRoll = 0;
+
+  // Organic living micro-motion state (randomized per actor so creatures never sync up!)
+  const lifeSeed = Math.random() * Math.PI * 2;
+  let blinkTimer = 1.4 + Math.random() * 2.8;
+  let blinkAge = 1.0;
+  let blinkDoublePending = false;
+  let earTwitchTimer = 2.0 + Math.random() * 3.5;
+  let earTwitchAge = 1.0;
+  let earTwitchSide = 1;
+  let curiosityTimer = 1.5 + Math.random() * 2.6;
+  let curiosityYawTarget = 0;
+  let curiosityPitchTarget = 0;
+  let curiosityRollTarget = 0;
+  let curiosityYaw = 0;
+  let curiosityPitch = 0;
+  let curiosityRoll = 0;
 
   let action: {
     type: ActorActionType;
@@ -383,9 +463,7 @@ export async function createCreatureActor(
     return out;
   }
 
-  const rig = opts.rigKind;
   const articulated = rig === "tamer" && hasBone("forearmL") && hasBone("forearmR") && hasBone("shinL") && hasBone("shinR");
-  const isQuad = rig === "quadruped" || rig === "stag";
 
   function update(dt: number, elapsed: number) {
     const cur = action;
@@ -399,54 +477,148 @@ export async function createCreatureActor(
       turnRate = 0,
       airborne = false,
       jumpVel = 0,
+      jumpHeight = 0,
       slopePitch = 0,
       slopeRoll = 0,
     } = movement;
 
-    speedNorm = damp(speedNorm, maxSpeed > 0 ? clamp(speed / maxSpeed, 0, 1) : 0, 10, dt);
-    turnSmooth = damp(turnSmooth, clamp(turnRate, -5, 5), 12, dt);
+    const targetSpeedNorm = maxSpeed > 0 ? clamp(speed / maxSpeed, 0, 1) : 0;
+    const prevSpeedNorm = speedNorm;
+    // Responsive start-up, weighty deceleration ease into idle
+    speedNorm = damp(speedNorm, targetSpeedNorm, targetSpeedNorm > speedNorm ? 10.5 : 8.5, dt);
+    if (prevSpeedNorm > 0.42 && targetSpeedNorm < 0.14 && !airborne) {
+      decelSettle = Math.max(decelSettle, clamp((prevSpeedNorm - targetSpeedNorm) * 0.85, 0, 0.75));
+    }
+    decelSettle = damp(decelSettle, 0, 6.5, dt);
+
+    turnSmooth = damp(turnSmooth, clamp(turnRate, -5, 5), 11, dt);
     bankRoll = damp(
       bankRoll,
-      clamp(-turnSmooth * 0.14 * speedNorm, -0.28, 0.28),
-      11,
+      clamp(-turnSmooth * 0.14 * speedNorm, -0.26, 0.26),
+      10,
       dt,
     );
     groundPitch = damp(groundPitch, slopePitch, 11, dt);
     groundRoll = damp(groundRoll, slopeRoll, 11, dt);
-    const gaitSpeed = rig === "biped" || rig === "ent" ? 5.8 + speedNorm * 8.6 : 4.8 + speedNorm * 9.2;
-    gaitPhase += dt * gaitSpeed;
-    gallop = damp(gallop, smoothstep(speedNorm, 0.55, 1), 9, dt);
+
+    strideBlend = damp(strideBlend, smoothstep(speedNorm, 0.04, 0.96), 9.5, dt);
+    gallop = damp(gallop, smoothstep(speedNorm, 0.5, 0.98), 7.5, dt);
     air = damp(air, airborne ? 1 : 0, 18, dt);
     rise = damp(rise, smoothstep(jumpVel, -2, 2), 16, dt);
     landingAge = wasAirborne && !airborne ? 0 : landingAge + dt;
     wasAirborne = airborne;
     const landBounce = spring(landingAge, 0, 26, 11);
-    moving = damp(moving, smoothstep(speedNorm, 0, 0.2), 18, dt);
+    moving = damp(moving, smoothstep(speedNorm, 0.03, 0.24), 11, dt);
     const running = moving * (1 - air);
-    const stepIndex = Math.floor(gaitPhase / PI);
-    if (stepIndex !== lastStepIndex) {
-      lastStepIndex = stepIndex;
-      if (running > 0.28 && !airborne) stepPending = true;
+
+    // Smooth 0.18s leg stride-to-idle return & planted stance unwinding on stops
+    const stopTarget = smoothstep(speedNorm, 0.03, 0.22) * (1 - air);
+    const legLambda = stopTarget < legReturnBlend ? 16.5 : 13.0; // ~95% settled in 0.18s (3 / 16.5)
+    legReturnBlend = damp(legReturnBlend, stopTarget, legLambda, dt);
+
+    // Advance gait phase cleanly while moving; smoothly unwind to nearest planted step (k*PI) when stopping
+    const gaitSpeed =
+      speedNorm > 0.04
+        ? rig === "biped" || rig === "ent"
+          ? 5.6 + strideBlend * 8.4
+          : 4.6 + strideBlend * 9.0
+        : 0;
+    if (gaitSpeed > 0) {
+      gaitPhase += dt * gaitSpeed;
+    } else if (!airborne) {
+      const nearestPlant = Math.round(gaitPhase / PI) * PI;
+      gaitPhase = damp(gaitPhase, nearestPlant, 16.5, dt);
     }
+
+    // Subtle grounded pivot shuffle when turning in place
+    const turnPivot = clamp(Math.abs(turnSmooth) * 0.26, 0, 0.42) * (1 - running) * (1 - air);
+    if (turnPivot > 0.04 && gaitSpeed === 0) {
+      gaitPhase += dt * turnPivot * 6.5;
+    }
+    const legCycle = Math.max(legReturnBlend, turnPivot * 0.52);
+
+    // Tie foot-plant trigger directly to peak downward stride (beat*beat minimum at gaitPhase = k*PI)
+    const stepPhase = Math.floor((gaitPhase + 0.12) / PI);
+    const isIdleNow = speedNorm < 0.12 || airborne;
+    if (isIdleNow) {
+      stepPending = false;
+      lastStepIndex = stepPhase;
+    } else if (wasIdle) {
+      lastStepIndex = stepPhase;
+    } else if (stepPhase !== lastStepIndex) {
+      lastStepIndex = stepPhase;
+      if (running > 0.28) stepPending = true;
+    }
+    wasIdle = isIdleNow;
     const loco = running + air;
     const idle = (cur ? smoothstep(t, 0.78, 1) : 1) * (1 - loco);
 
-    const phase = elapsed * 2.4 + (rig === "tamer" ? 0 : 1.1);
+    // Organic living micro-motion: lively blink cadence, ear-twitches & curious head glances
+    blinkTimer -= dt;
+    if (blinkAge < 0.16) blinkAge += dt;
+    if (blinkTimer <= 0) {
+      blinkAge = 0;
+      if (blinkDoublePending) {
+        blinkDoublePending = false;
+        blinkTimer = 2.6 + Math.random() * 3.4;
+      } else if (Math.random() < 0.22) {
+        blinkDoublePending = true;
+        blinkTimer = 0.21;
+      } else {
+        blinkTimer = 2.2 + Math.random() * 3.6;
+      }
+    }
+    const blinkClosed =
+      blinkAge < 0.14
+        ? smoothstep(blinkAge, 0.0, 0.042) * (1 - smoothstep(blinkAge, 0.068, 0.14))
+        : 0;
+
+    earTwitchTimer -= dt;
+    if (earTwitchAge < 0.36) earTwitchAge += dt;
+    if (earTwitchTimer <= 0) {
+      earTwitchAge = 0;
+      earTwitchSide = Math.random() < 0.5 ? 1 : -1;
+      earTwitchTimer = 2.8 + Math.random() * 4.4;
+    }
+    const earFlick =
+      earTwitchAge < 0.32
+        ? sin(earTwitchAge * 28) * exp(-earTwitchAge * 9.5) * 0.22 * (1 - air)
+        : 0;
+
+    curiosityTimer -= dt;
+    if (curiosityTimer <= 0) {
+      curiosityTimer = 2.4 + Math.random() * 3.2;
+      if (Math.random() < 0.3) {
+        curiosityYawTarget = 0;
+        curiosityPitchTarget = 0;
+        curiosityRollTarget = 0;
+      } else {
+        curiosityYawTarget = (Math.random() * 2 - 1) * 0.22;
+        curiosityPitchTarget = (Math.random() * 2 - 1) * 0.075;
+        curiosityRollTarget = (Math.random() * 2 - 1) * 0.085;
+      }
+    }
+    curiosityYaw = damp(curiosityYaw, curiosityYawTarget * idle, 4.2, dt);
+    curiosityPitch = damp(curiosityPitch, curiosityPitchTarget * idle, 4.2, dt);
+    curiosityRoll = damp(curiosityRoll, curiosityRollTarget * idle, 4.2, dt);
+
+    const phase = elapsed * 2.4 + lifeSeed * 0.35 + (rig === "tamer" ? 0 : 1.1);
     const breath = sin(phase) * idle;
     const follow = sin(phase - 0.55) * idle;
+    const breathShoulder = sin(phase - 0.32) * idle;
 
     let x = 0,
       y = 0,
       z = 0;
-    let pitch = 0.024 * breath,
-      yaw = 0,
-      roll = 0;
-    let sx = 1,
-      sy = 1,
-      sz = 1;
-    let headPitch = 0.045 * follow,
-      headYaw = sin(elapsed * 1.15) * 0.08 * idle,
-      headRoll = 0;
+    let pitch = 0.026 * breath,
+      yaw = 0.012 * sin(elapsed * 0.9 + lifeSeed) * idle,
+      roll = 0.014 * sin(elapsed * 0.72 + lifeSeed) * idle;
+    let sx = 1 + 0.008 * breath,
+      sy = 1 + 0.014 * breath,
+      sz = 1 + 0.008 * breath;
+    let headPitch = 0.048 * follow + curiosityPitch + 0.024 * blinkClosed * idle,
+      headYaw = sin(elapsed * 1.15 + lifeSeed * 0.5) * 0.065 * idle + curiosityYaw,
+      headRoll = curiosityRoll + 0.018 * sin(elapsed * 0.85 + lifeSeed) * idle;
     let actionArmL = 0,
       actionArmR = 0,
       throwBend = 0,
@@ -635,35 +807,50 @@ export async function createCreatureActor(
       actionWing = 0.65 * sin(t * PI * 6);
     }
 
-    // Locomotion bounce & body lean
+    // Locomotion bounce, body lean & terrain-aware foot grounding compensation
     const beat = sin(gaitPhase);
     const bounce = cos(2 * gaitPhase);
-    pitch += groundPitch * (1 - air);
+    const settleLean = decelSettle * (1 - running * 0.72) * (1 - air);
+    const slopeMag = Math.hypot(groundPitch, groundRoll);
+    const footHalfSpan = targetHeight * (isQuad ? 0.36 : 0.2);
+    // Subtly seat motionRoot into steep hills so downhill/uphill paws & boots stay firmly planted
+    const slopeSeatY =
+      -clamp(Math.sin(slopeMag) * footHalfSpan * 0.52, 0, 0.13) * (1 - air);
+    y += slopeSeatY;
+    pitch += groundPitch * (1 - air) + settleLean * 0.14;
     roll += groundRoll * (1 - air) + bankRoll;
-    sy -= 0.14 * landBounce;
-    sx += 0.07 * landBounce;
-    sz += 0.07 * landBounce;
+    sy -= 0.14 * landBounce + 0.04 * settleLean;
+    sx += 0.07 * landBounce + 0.02 * settleLean;
+    sz += 0.07 * landBounce + 0.02 * settleLean;
 
     if (rig === "tamer") {
-      y += running * (articulated ? 0.075 * beat * beat - 0.032 : 0.045 + 0.055 * Math.abs(beat));
-      pitch += running * (articulated ? 0.20 + 0.16 * gallop : 0.15 + 0.13 * gallop) + air * lerp(0.12, -0.14, rise);
-      yaw += (articulated ? 0.14 : 0.08) * beat * running;
-      roll += (articulated ? 0.06 : 0.03) * beat * running;
+      // Grounded stance foot contact — stance boot kisses terrain instead of hovering mid-air
+      y +=
+        legCycle * (articulated ? 0.042 * beat * beat - 0.014 : 0.036 * Math.abs(beat) - 0.012) -
+        0.022 * settleLean;
+      pitch +=
+        running *
+          (articulated
+            ? 0.12 + 0.18 * strideBlend + 0.08 * gallop
+            : 0.11 + 0.14 * strideBlend) +
+        air * lerp(0.12, -0.14, rise);
+      yaw += (articulated ? 0.12 : 0.07) * beat * legCycle * (0.45 + 0.55 * strideBlend);
+      roll += (articulated ? 0.05 : 0.025) * beat * legCycle * (0.45 + 0.55 * strideBlend);
       if (articulated) headPitch -= 0.7 * pitch;
     } else if (isQuad) {
-      const rock = running * lerp(0.035 * beat, 0.16 * cos(gaitPhase), gallop);
-      y += running * lerp(0.03 * bounce, 0.06 + 0.08 * bounce, gallop);
+      const rock = running * lerp(0.03 * beat, 0.14 * cos(gaitPhase), gallop);
+      y += legCycle * lerp(0.022 * bounce - 0.008, 0.03 + 0.056 * bounce, gallop);
       pitch += rock + air * lerp(0.16, -0.25, rise);
-      yaw += 0.07 * beat * running * (1 - gallop);
+      yaw += 0.065 * beat * legCycle * (1 - gallop);
     } else if (rig === "owl") {
-      y += running * (0.06 + 0.08 * Math.abs(beat)) + air * 0.08;
-      pitch += running * 0.14;
-      roll += 0.1 * beat * running;
+      y += legCycle * (0.042 + 0.062 * Math.abs(beat)) + air * 0.08;
+      pitch += running * (0.09 + 0.07 * strideBlend);
+      roll += 0.09 * beat * legCycle;
     } else {
       // Ent (Twigkin) cheerful root-stomp waddle
-      y += running * (0.04 + 0.05 * Math.abs(beat));
-      roll += 0.12 * beat * running;
-      pitch += running * 0.08;
+      y += legCycle * (0.02 + 0.04 * Math.abs(beat) - 0.01);
+      roll += 0.11 * beat * legCycle;
+      pitch += running * (0.06 + 0.05 * strideBlend);
     }
 
     motionRoot.position.set(x, y, z);
@@ -704,25 +891,30 @@ export async function createCreatureActor(
       turn("cloak", cloakLift, -0.35 * bankRoll + 0.08 * beat * running, 0);
     }
 
-    // Ears (Emberfox, Voltkit)
+    // Ears (Emberfox, Voltkit) — breathing sway + independent lively ear-twitch!
     if (hasBone("earL") && hasBone("earR")) {
-      const earBase = running * (-0.32 * gallop) + air * lerp(0.15, -0.35, rise);
-      turn("earL", earBase + 0.06 * follow, 0, 0.05 * follow);
-      turn("earR", earBase + 0.06 * follow, 0, -0.05 * follow);
+      const earBase =
+        running * (-0.32 * gallop) +
+        air * lerp(0.15, -0.35, rise) +
+        0.05 * blinkClosed * idle;
+      const twitchL = earTwitchSide > 0 ? earFlick : earFlick * 0.25;
+      const twitchR = earTwitchSide < 0 ? earFlick : earFlick * 0.25;
+      turn("earL", earBase + 0.065 * follow + twitchL, 0, 0.055 * breathShoulder + twitchL * 0.7);
+      turn("earR", earBase + 0.065 * follow + twitchR, 0, -0.055 * breathShoulder - twitchR * 0.7);
     }
 
     // Twigkin branches sway joyfully!
     if (hasBone("branchL") && hasBone("branchR")) {
-      const sway = 0.07 * sin(phase * 1.3) + 0.14 * running * sin(gaitPhase);
-      turn("branchL", sway * 0.6, 0, sway + (type === "cheer" ? 0.18 : 0));
-      turn("branchR", -sway * 0.6, 0, -sway - (type === "cheer" ? 0.18 : 0));
+      const sway = 0.075 * sin(phase * 1.3) + 0.14 * legCycle * sin(gaitPhase);
+      turn("branchL", sway * 0.6, 0, sway + 0.03 * breathShoulder + (type === "cheer" ? 0.18 : 0));
+      turn("branchR", -sway * 0.6, 0, -sway - 0.03 * breathShoulder - (type === "cheer" ? 0.18 : 0));
     }
 
-    // Owl wings flap!
+    // Owl wings flap & gently breathe!
     if (hasBone("wingL") && hasBone("wingR")) {
       const flap =
-        idle * 0.12 * sin(phase * 1.6) +
-        running * 0.58 * sin(gaitPhase * 1.6) +
+        idle * (0.12 * sin(phase * 1.6) + 0.04 * breathShoulder) +
+        legCycle * 0.58 * sin(gaitPhase * 1.6) +
         air * 0.72 * sin(elapsed * 16) +
         actionWing;
       turn("wingL", 0.12 * running, 0, flap);
@@ -731,38 +923,58 @@ export async function createCreatureActor(
 
     if (articulated) {
       // The heel lifts after toe-off and extends before the next footfall.
-      const stride = running * (0.26 + 0.58 * speedNorm);
-      const pump = running * (0.34 + 0.58 * speedNorm);
+      // Smooth 0.18s legCycle damping + slope-aware knee compensation keep boots grounded during turns & stops!
+      const stride = legCycle * (0.24 + 0.6 * strideBlend);
+      const pump = legCycle * (0.3 + 0.62 * strideBlend);
       const reach = type === "throw" ? smoothstep(t, 0.42, 0.86) : 1;
+      const slopeKnee = clamp(Math.abs(groundPitch) * 0.34 + Math.abs(groundRoll) * 0.22, 0, 0.24) * (1 - air);
       for (const side of ["L", "R"]) {
         const sign = side === "L" ? 1 : -1;
         const swing = sign * beat;
         const recovery = Math.max(0, sign * sin(gaitPhase - 0.86));
-        const knee = running * (0.09 + (0.36 + 0.76 * speedNorm) * recovery)
-          + air * (side === "L" ? 0.94 : 0.54) + 0.32 * Math.max(0, landBounce);
-        turn("leg" + side, swing * stride - 0.42 * knee - pitch * running - air * (0.32 - sign * 0.27));
+        const slopeSideKnee = clamp(sign * groundRoll * 0.28, 0, 0.18) * (1 - air);
+        const knee =
+          legCycle * (0.08 + (0.34 + 0.76 * strideBlend) * recovery) +
+          air * (side === "L" ? 0.94 : 0.54) +
+          0.32 * Math.max(0, landBounce) +
+          0.16 * settleLean +
+          slopeKnee +
+          slopeSideKnee;
+        turn(
+          "leg" + side,
+          swing * stride -
+            0.42 * knee -
+            pitch * legCycle -
+            groundPitch * 0.28 * (1 - air) -
+            air * (0.32 - sign * 0.27),
+        );
         turn("shin" + side, clamp(knee, 0, 1.22));
 
         const actionPitch = side === "L" ? actionArmL : actionArmR;
-        const bend = running * (0.26 + 0.65 * speedNorm + 0.19 * swing) + air * 0.53;
+        const bend = legCycle * (0.24 + 0.66 * strideBlend + 0.19 * swing) + air * 0.53;
         const elbow = side === "R" ? bend * reach + throwBend : bend;
-        turn("arm" + side, (-swing * pump + 0.36 * bend) * reach + actionPitch + 0.05 * follow,
-          0, sign * (0.05 - 0.08 * running + 0.29 * air));
+        turn(
+          "arm" + side,
+          (-swing * pump + 0.36 * bend) * reach + actionPitch + 0.05 * follow,
+          0,
+          sign * (0.05 + 0.032 * breathShoulder - 0.08 * legCycle + 0.29 * air),
+        );
         turn("forearm" + side, -clamp(elbow, 0, 1.39));
       }
     } else if (hasBone("armL") && hasBone("armR")) {
-      const armSwing = running * (0.68 + 0.25 * gallop) * beat;
-      turn("armL", -armSwing + actionArmL + 0.08 * follow, 0, 0.12 + 0.08 * running);
-      turn("armR", armSwing + actionArmR + 0.08 * follow, 0, -0.12 - 0.08 * running);
+      const armSwing = legCycle * (0.62 + 0.28 * gallop) * beat;
+      turn("armL", -armSwing + actionArmL + 0.08 * follow, 0, 0.12 + 0.038 * breathShoulder + 0.08 * legCycle);
+      turn("armR", armSwing + actionArmR + 0.08 * follow, 0, -0.12 - 0.038 * breathShoulder - 0.08 * legCycle);
     }
 
-    // Quadruped legs (legFL/FR/BL/BR) + combat bracing & hind-leg lunge drive!
+    // Quadruped legs (legFL/FR/BL/BR) + slope-plumb grounding + combat bracing & hind-leg lunge drive!
     if (hasBone("legFL") && hasBone("legFR") && hasBone("legBL") && hasBone("legBR")) {
-      const swing = 0.62 * (0.3 + 0.7 * speedNorm);
-      const fL = cos(gaitPhase) * swing * running + air * -0.45 + actionFrontLeg;
-      const fR = cos(gaitPhase + lerp(PI, 0.45, gallop)) * swing * running + air * -0.35 + actionFrontLeg;
-      const bL = cos(gaitPhase + PI) * swing * running + air * 0.42 + actionBackLeg;
-      const bR = cos(gaitPhase + lerp(0, PI - 0.45, gallop)) * swing * running + air * 0.38 + actionBackLeg;
+      const swing = 0.62 * (0.28 + 0.72 * strideBlend);
+      const slopeLegPlumb = -groundPitch * 0.38 * (1 - air);
+      const fL = cos(gaitPhase) * swing * legCycle + air * -0.45 + actionFrontLeg + slopeLegPlumb;
+      const fR = cos(gaitPhase + lerp(PI, 0.45, gallop)) * swing * legCycle + air * -0.35 + actionFrontLeg + slopeLegPlumb;
+      const bL = cos(gaitPhase + PI) * swing * legCycle + air * 0.42 + actionBackLeg + slopeLegPlumb * 0.85;
+      const bR = cos(gaitPhase + lerp(0, PI - 0.45, gallop)) * swing * legCycle + air * 0.38 + actionBackLeg + slopeLegPlumb * 0.85;
       turn("legFL", fL, 0, 0);
       turn("legFR", fR, 0, 0);
       turn("legBL", bL, 0, 0);
@@ -771,9 +983,10 @@ export async function createCreatureActor(
 
     // Biped legs (legL/legR for Tamer, Twigkin, Puffowl)
     if (!articulated && hasBone("legL") && hasBone("legR")) {
-      const swing = (rig === "tamer" ? 0.75 : 0.48) * (0.25 + 0.75 * speedNorm);
-      turn("legL", beat * swing * running + air * 0.28, 0, 0);
-      turn("legR", -beat * swing * running + air * -0.22, 0, 0);
+      const swing = (rig === "tamer" ? 0.75 : 0.48) * (0.25 + 0.75 * strideBlend);
+      const slopeLeg = -groundPitch * 0.32 * (1 - air);
+      turn("legL", beat * swing * legCycle + air * 0.28 + slopeLeg, 0, 0);
+      turn("legR", -beat * swing * legCycle + air * -0.22 + slopeLeg, 0, 0);
     }
 
     // Fire action trigger callback at peak frame
@@ -791,7 +1004,19 @@ export async function createCreatureActor(
     flashTimer = Math.max(0, flashTimer - dt);
     const flash = smoothstep(flashTimer, 0, flashRecovery) ** 2;
     flashStrength.value = flash;
-    eyeLight.intensity = 1.0 + 0.16 * sin(phase) + 4.5 * flash;
+    // Lively eye-light sparkle pulse & brief natural blink dip
+    const eyeSparkle =
+      0.14 * sin(phase) +
+      0.08 * sin(elapsed * 5.6 + lifeSeed * 2.1) * (1 - blinkClosed);
+    const blinkDim = 1 - 0.42 * blinkClosed;
+    eyeLight.intensity = (1.02 + eyeSparkle) * blinkDim + 4.5 * flash;
+    for (const em of emissiveMaterials) {
+      em.mat.emissiveIntensity =
+        em.baseIntensity * (1 - 0.26 * blinkClosed + 0.06 * sin(elapsed * 4.8 + lifeSeed));
+    }
+    for (const emesh of eyeMeshes) {
+      emesh.mesh.scale.y = emesh.baseScaleY * (1 - 0.9 * blinkClosed);
+    }
 
     // Capture Orb absorption spin/shrink
     const capRate = captureTarget > capturedState ? 6.5 : 4.5;
@@ -801,9 +1026,27 @@ export async function createCreatureActor(
     motionRoot.rotation.y = capturedState * PI * 3;
     motionRoot.scale.multiplyScalar(Math.max(0.001, 1 - capturedState));
 
+    // Grounded soft contact shadow — stays firmly on terrain while jumping/hopping, softens & shrinks with height!
+    const liftHeight = Math.max(0, y + jumpHeight);
+    const captureVis = 1 - capturedState;
+    const shadowFade = clamp(1 - liftHeight * 0.32 - air * 0.12, 0.22, 1.0) * captureVis;
+    const shadowShrink =
+      clamp(1 - liftHeight * 0.15 - air * 0.08, 0.52, 1.0) * (1 - capturedState * 0.65);
+    const landSpread = 1 + 0.08 * Math.max(0, landBounce) + 0.04 * settleLean;
+    contactShadow.position.set(x * 0.72, 0.02 - jumpHeight, z * 0.72);
+    contactShadow.rotation.set(groundPitch * 0.65, 0, groundRoll * 0.65);
+    contactShadow.scale.set(
+      shadowBaseW * shadowShrink * landSpread,
+      1,
+      shadowBaseD * shadowShrink * landSpread,
+    );
+    contactShadowMat.opacity = 0.88 * shadowFade;
+    contactShadow.visible = contactShadowMat.opacity > 0.02;
+
     // Selection/aim ring pulse
     highlightAlpha = damp(highlightAlpha, highlightTarget, 10, dt);
     highlightRing.visible = highlightAlpha > 0.02;
+    highlightRing.position.y = 0.04 - jumpHeight;
     ringMat.opacity = highlightAlpha * (0.55 + 0.25 * sin(elapsed * 5.2));
     const ringScale = 1 + 0.07 * sin(elapsed * 4.0);
     highlightRing.scale.set(ringScale, ringScale, 1);
@@ -817,6 +1060,8 @@ export async function createCreatureActor(
 
   function dispose() {
     for (const m of clonedMaterials) m.dispose();
+    contactShadowGeo.dispose();
+    contactShadowMat.dispose();
     ringGeo.dispose();
     ringMat.dispose();
   }

@@ -5,6 +5,8 @@ type AudioGroup = "sfx" | "ui" | "ambience";
 const AUDIO_MANIFEST: Record<string, string> = {
   // Ambience
   "meadow-loop": "/assets/audio/ambience/meadow-loop.mp3",
+  "campfire-crackle-loop": "/assets/audio/ambience/campfire-crackle-loop.mp3",
+  "pond-water-loop": "/assets/audio/ambience/pond-water-loop.mp3",
 
   // Bespoke Elemental Casts
   "fire-cast": "/assets/audio/sfx/fire-cast.mp3",
@@ -36,6 +38,10 @@ const AUDIO_MANIFEST: Record<string, string> = {
   // Movement, Capture Orb, Combat & UI
   "footstep-1": "/assets/audio/sfx/footstep-1.mp3",
   "footstep-2": "/assets/audio/sfx/footstep-2.mp3",
+  "footstep-dirt-1": "/assets/audio/sfx/footstep-dirt-1.mp3",
+  "footstep-dirt-2": "/assets/audio/sfx/footstep-dirt-2.mp3",
+  "water-splash": "/assets/audio/sfx/water-splash.mp3",
+  "grass-rustle": "/assets/audio/sfx/grass-rustle.mp3",
   jump: "/assets/audio/sfx/jump.mp3",
   land: "/assets/audio/sfx/land.mp3",
   "orb-throw": "/assets/audio/sfx/orb-throw.mp3",
@@ -100,10 +106,22 @@ export class SoundEngine {
     ui: null,
     ambience: null,
   };
+  private ambienceDuckGain: GainNode | null = null;
+  private duckTarget = 1.0;
+  private duckHoldUntilMs = 0;
+  private duckReleaseTimer: ReturnType<typeof setTimeout> | null = null;
   private buffers = new Map<string, AudioBuffer>();
   private loading = new Map<string, Promise<AudioBuffer | null>>();
   private ambienceSource: AudioBufferSourceNode | null = null;
   private ambienceRequested = false;
+  private campfireSource: AudioBufferSourceNode | null = null;
+  private campfireGain: GainNode | null = null;
+  private campfireTargetGain = 0;
+  private pondSource: AudioBufferSourceNode | null = null;
+  private pondGain: GainNode | null = null;
+  private pondTargetGain = 0;
+  private spatialAmbienceRequested = false;
+  private disposed = false;
   private preloadStarted = false;
   private muted = false;
   private stepParity = 0;
@@ -144,15 +162,17 @@ export class SoundEngine {
       this.master.gain.value = this.muted ? 0 : 0.85;
 
       const sfx = this.ctx.createGain();
-      sfx.gain.value = 0.92;
+      sfx.gain.value = 0.88;
       const ui = this.ctx.createGain();
-      ui.gain.value = 0.65;
+      ui.gain.value = 0.72;
       const ambience = this.ctx.createGain();
-      ambience.gain.value = 0.26;
+      ambience.gain.value = 0.44;
+      this.ambienceDuckGain = this.ctx.createGain();
+      this.ambienceDuckGain.gain.value = this.duckTarget;
 
       sfx.connect(this.compressor);
       ui.connect(this.compressor);
-      ambience.connect(this.compressor);
+      ambience.connect(this.ambienceDuckGain).connect(this.compressor);
       this.compressor.connect(this.master).connect(this.ctx.destination);
 
       this.groups = { sfx, ui, ambience };
@@ -192,6 +212,52 @@ export class SoundEngine {
     return Object.keys(AUDIO_MANIFEST).length;
   }
 
+  /**
+   * Event-driven dynamic audio ducking: smoothly dips all ambient loops (meadow, campfire, pond)
+   * during important attacks, capture beats, and reward fanfares, then swells them gracefully back.
+   */
+  duckAmbience(holdSec = 0.55, duckLevel = 0.32, releaseSec = 0.65) {
+    if (this.disposed) return;
+    const clampedLevel = Math.max(0.05, Math.min(1.0, duckLevel));
+    const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const stillHolding = nowMs < this.duckHoldUntilMs;
+    this.duckTarget = stillHolding ? Math.min(this.duckTarget, clampedLevel) : clampedLevel;
+    this.duckHoldUntilMs = Math.max(this.duckHoldUntilMs, nowMs + Math.max(0.05, holdSec) * 1000);
+
+    if (this.ctx && this.ambienceDuckGain) {
+      const now = this.ctx.currentTime;
+      this.ambienceDuckGain.gain.cancelScheduledValues(now);
+      this.ambienceDuckGain.gain.setTargetAtTime(this.duckTarget, now, 0.045);
+    }
+
+    if (this.duckReleaseTimer !== null) {
+      clearTimeout(this.duckReleaseTimer);
+      this.duckReleaseTimer = null;
+    }
+
+    const waitMs = Math.max(40, this.duckHoldUntilMs - nowMs);
+    const tau = Math.max(0.08, releaseSec / 3);
+    this.duckReleaseTimer = setTimeout(() => {
+      this.duckReleaseTimer = null;
+      if (this.disposed) return;
+      this.duckTarget = 1.0;
+      this.duckHoldUntilMs = 0;
+      if (this.ctx && this.ambienceDuckGain) {
+        const t = this.ctx.currentTime;
+        this.ambienceDuckGain.gain.cancelScheduledValues(t);
+        this.ambienceDuckGain.gain.setTargetAtTime(1.0, t, tau);
+      }
+    }, waitMs);
+  }
+
+  getMixStateForQa(): { loaded: number; total: number; duckTarget: number } {
+    return {
+      loaded: this.buffers.size,
+      total: Object.keys(AUDIO_MANIFEST).length,
+      duckTarget: this.duckTarget,
+    };
+  }
+
   private loadBuffer(key: string): Promise<AudioBuffer | null> {
     const existing = this.buffers.get(key);
     if (existing) return Promise.resolve(existing);
@@ -226,7 +292,7 @@ export class SoundEngine {
 
   private async startAmbience() {
     const buf = await this.loadBuffer("meadow-loop");
-    if (!buf || !this.ctx || !this.groups.ambience || this.ambienceSource) return;
+    if (this.disposed || !buf || !this.ctx || !this.groups.ambience || this.ambienceSource) return;
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
     src.loop = true;
@@ -239,6 +305,78 @@ export class SoundEngine {
     src.connect(fade).connect(this.groups.ambience);
     src.start(now);
     this.ambienceSource = src;
+  }
+
+  private async startSpatialAmbienceLoops() {
+    if (this.disposed || !this.ctx || !this.groups.ambience) return;
+
+    const [campfireBuf, pondBuf] = await Promise.all([
+      this.loadBuffer("campfire-crackle-loop"),
+      this.loadBuffer("pond-water-loop"),
+    ]);
+
+    if (this.disposed || !this.ctx || !this.groups.ambience) return;
+    const now = this.ctx.currentTime;
+
+    if (campfireBuf && !this.campfireSource) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = campfireBuf;
+      src.loop = true;
+
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.setTargetAtTime(this.campfireTargetGain, now, 0.15);
+
+      src.connect(gain).connect(this.groups.ambience);
+      src.start(now);
+      this.campfireSource = src;
+      this.campfireGain = gain;
+    }
+
+    if (pondBuf && !this.pondSource) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = pondBuf;
+      src.loop = true;
+
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.setTargetAtTime(this.pondTargetGain, now, 0.15);
+
+      src.connect(gain).connect(this.groups.ambience);
+      src.start(now);
+      this.pondSource = src;
+      this.pondGain = gain;
+    }
+  }
+
+  updateSpatialAmbience(
+    x: number,
+    z: number,
+    campfire: { x: number; z: number },
+    pond: { x: number; z: number },
+  ) {
+    if (this.disposed || !this.ctx || !this.groups.ambience) return;
+
+    const campfireDist = Math.hypot(x - campfire.x, z - campfire.z);
+    const cfT = Math.max(0, Math.min(1, (10.0 - campfireDist) / (10.0 - 2.8)));
+    this.campfireTargetGain = cfT * cfT * (3 - 2 * cfT) * 0.95;
+
+    const pondDist = Math.hypot(x - pond.x, z - pond.z);
+    const pondT = Math.max(0, Math.min(1, (11.0 - pondDist) / (11.0 - 4.5)));
+    this.pondTargetGain = pondT * pondT * (3 - 2 * pondT) * 0.85;
+
+    if (!this.spatialAmbienceRequested) {
+      this.spatialAmbienceRequested = true;
+      void this.startSpatialAmbienceLoops();
+    }
+
+    const now = this.ctx.currentTime;
+    if (this.campfireGain) {
+      this.campfireGain.gain.setTargetAtTime(this.campfireTargetGain, now, 0.12);
+    }
+    if (this.pondGain) {
+      this.pondGain.gain.setTargetAtTime(this.pondTargetGain, now, 0.12);
+    }
   }
 
   setMuted(m: boolean) {
@@ -304,15 +442,52 @@ export class SoundEngine {
 
   // ---- Movement & UI ----
 
-  playFootstep(sprinting: boolean) {
+  playFootstep(sprinting: boolean, surface: "grass" | "dirt" | "water" = "grass") {
     this.stepParity = 1 - this.stepParity;
-    const key = this.stepParity === 0 ? "footstep-1" : "footstep-2";
+    if (surface === "water") {
+      this.playSample("water-splash", {
+        group: "sfx",
+        vol: sprinting ? 0.62 : 0.44,
+        rate: sprinting ? 1.12 : 0.96,
+        rateJitter: 0.09,
+        cooldownMs: 170,
+      });
+      return;
+    }
+    const key =
+      surface === "dirt"
+        ? this.stepParity === 0
+          ? "footstep-dirt-1"
+          : "footstep-dirt-2"
+        : this.stepParity === 0
+          ? "footstep-1"
+          : "footstep-2";
     this.playSample(key, {
       group: "sfx",
-      vol: sprinting ? 0.42 : 0.28,
+      vol: sprinting ? 0.54 : 0.38,
       rate: sprinting ? 1.08 : 0.98,
       rateJitter: 0.08,
       cooldownMs: 135,
+    });
+  }
+
+  playWaterSplash() {
+    this.playSample("water-splash", {
+      group: "sfx",
+      vol: 0.68,
+      rate: 1.0,
+      rateJitter: 0.07,
+      cooldownMs: 180,
+    });
+  }
+
+  playGrassRustle() {
+    this.playSample("grass-rustle", {
+      group: "sfx",
+      vol: 0.5,
+      rate: 1.0,
+      rateJitter: 0.09,
+      cooldownMs: 220,
     });
   }
 
@@ -334,6 +509,7 @@ export class SoundEngine {
   }
 
   playBattleStart() {
+    this.duckAmbience(1.1, 0.28, 0.65);
     this.playSample("battle-start", { group: "sfx", vol: 0.78 });
   }
 
@@ -349,6 +525,7 @@ export class SoundEngine {
   // ---- Bespoke ElevenLabs Elemental Spells (All 14 Moves!) ----
 
   playSpellCharge(vfx: MonsterMove["vfx"]) {
+    this.duckAmbience(0.4, 0.55, 0.45);
     const key = SPELL_CAST_KEY[vfx] ?? "fire-cast";
     this.playSample(key, { group: "sfx", vol: 0.76, rateJitter: 0.04 });
   }
@@ -360,6 +537,8 @@ export class SoundEngine {
     const key = SPELL_IMPACT_KEY[vfx] ?? "fireball-impact";
     const superHit = Boolean(opts?.isCrit || opts?.effectiveness === "super");
     const heavy = Boolean(opts?.heavy || superHit);
+
+    this.duckAmbience(0.75, heavy ? 0.26 : 0.42, 0.65);
 
     // Primary authentic elemental impact!
     this.playSample(key, {
@@ -386,6 +565,7 @@ export class SoundEngine {
   }
 
   playOrbAbsorb() {
+    this.duckAmbience(1.1, 0.28, 0.7);
     this.playSample("orb-absorb", { group: "sfx", vol: 0.78 });
   }
 
@@ -398,6 +578,7 @@ export class SoundEngine {
   }
 
   playCatchFanfare() {
+    this.duckAmbience(1.1, 0.28, 0.75);
     this.playSample("orb-catch", { group: "sfx", vol: 0.88 });
   }
 
@@ -410,21 +591,32 @@ export class SoundEngine {
   }
 
   playVictory() {
+    this.duckAmbience(1.1, 0.28, 0.75);
     this.playSample("victory", { group: "sfx", vol: 0.85 });
   }
 
   dispose() {
+    this.disposed = true;
+    if (this.duckReleaseTimer !== null) {
+      clearTimeout(this.duckReleaseTimer);
+      this.duckReleaseTimer = null;
+    }
     if (typeof document !== "undefined") {
       document.removeEventListener("visibilitychange", this.onVisibilityChange);
     }
-    if (this.ambienceSource) {
+    for (const src of [this.ambienceSource, this.campfireSource, this.pondSource]) {
+      if (!src) continue;
       try {
-        this.ambienceSource.stop();
+        src.stop();
       } catch {
         // already stopped
       }
-      this.ambienceSource = null;
     }
+    this.ambienceSource = null;
+    this.campfireSource = null;
+    this.campfireGain = null;
+    this.pondSource = null;
+    this.pondGain = null;
     if (this.ctx) void this.ctx.close();
   }
 }

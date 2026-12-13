@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { MONSTER_SPECIES, type MonsterMove, type MonsterSpeciesId } from "@institute/shared";
-import { createValleyWorld, terrainHeight } from "./ValleyWorld";
+import { createStylizedEnvMap } from "./PainterlyTextures";
+import { createPostProcess } from "./PostProcess";
+import { createValleyWorld, terrainHeight, type WorldMood } from "./ValleyWorld";
 import {
   castStyleForVfx,
   createCreatureActor,
@@ -59,10 +61,17 @@ export async function startVfxLab(canvas: HTMLCanvasElement): Promise<VfxLabHand
   camera.lookAt(lookAt);
 
   const world = createValleyWorld(scene);
+  const post = createPostProcess(renderer, scene, camera);
+  function applyMood(mood: WorldMood) {
+    world.setMood(mood);
+    world.setEnvironmentMap(createStylizedEnvMap(renderer, mood));
+    post.setMood(mood);
+  }
   await world.loadProps();
-  world.setMood("inkwellDusk");
+  applyMood("inkwellDusk");
 
   let shakeAmt = 0;
+  let impactPulse = 0;
   const vfx: ElementalVfxSystem = createElementalVfx(scene, {
     triggerGrassBlast: (p, s, opts) => world.triggerGrassBlast(p, s, opts),
     stampScorch: (x, z, r) => world.stampScorch(x, z, r),
@@ -116,14 +125,16 @@ export async function startVfxLab(canvas: HTMLCanvasElement): Promise<VfxLabHand
       activeTarget?.update(d, elapsed);
       tamerActor?.update(d, elapsed);
       shakeAmt = Math.max(0, shakeAmt - d * 1.4);
+      impactPulse = Math.max(0, impactPulse - d * 2.8);
     }
+    post.setImpactPulse(impactPulse);
     camera.position.set(
       camPos.x + (shakeAmt > 0 ? Math.sin(elapsed * 55) * shakeAmt * 0.25 : 0),
       camPos.y + (shakeAmt > 0 ? Math.cos(elapsed * 48) * shakeAmt * 0.2 : 0),
       camPos.z,
     );
     camera.lookAt(lookAt);
-    renderer.render(scene, camera);
+    post.render();
   }
 
   async function prepareSpell(vfxName: MonsterMove["vfx"]) {
@@ -134,6 +145,8 @@ export async function startVfxLab(canvas: HTMLCanvasElement): Promise<VfxLabHand
     if (tamerActor) tamerActor.anchor.visible = false;
     camPos.set(0.4, 2.75, 5.9);
     lookAt.set(0, 1.05, -1.5);
+    applyMood("inkwellDusk");
+    impactPulse = 0;
 
     const pair = VFX_CASTERS[vfxName];
     activeCaster = await getActor(pair.caster);
@@ -149,12 +162,12 @@ export async function startVfxLab(canvas: HTMLCanvasElement): Promise<VfxLabHand
     activeTarget.anchor.visible = true;
     activeTarget.setLocomotion({ speed: 0 });
 
-    // Actor eye lights change the shader cache keys.
-    vfx.warmup(renderer, camera);
+    // Actor eye lights change the shader cache keys; compile against composer's HDR target.
+    post.withRenderTarget(() => vfx.warmup(renderer, camera));
     simTime = 0;
     stepFixed(0.05);
-    // Prime the shadow pass with the new light count before the first cast.
-    renderer.render(scene, camera);
+    // Prime the shadow pass & post-processing chain with the new light count before the first cast.
+    post.render();
   }
 
   function triggerAndStepTo(vfxName: MonsterMove["vfx"], targetSec: number) {
@@ -171,6 +184,7 @@ export async function startVfxLab(canvas: HTMLCanvasElement): Promise<VfxLabHand
       onTrigger: () => {
         const dir = to.clone().sub(from);
         vfx.spawnMoveVfx(vfxName, from, to, () => {
+          impactPulse = 0.72;
           target.playAction("hit", {
             heavy: true,
             hitStyle: hitStyleForVfx(vfxName),
@@ -213,7 +227,8 @@ export async function startVfxLab(canvas: HTMLCanvasElement): Promise<VfxLabHand
     tamerActor.anchor.rotation.y = Math.PI * 0.42;
     tamerActor.anchor.visible = true;
     world.setActorPositions(tamerActor.anchor.position);
-    world.setMood("sunlitMeadow");
+    applyMood("sunlitMeadow");
+    impactPulse = 0;
     camPos.set(0.2, py + 1.55, 2.45);
     lookAt.set(0, py + 0.92, pz);
     tamerActor.setLocomotion({ speed: 7.4, maxSpeed: 7.6, airborne: false });

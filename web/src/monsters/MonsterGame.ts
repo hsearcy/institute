@@ -16,8 +16,11 @@ import {
 import {
   ARCH_POS,
   CAMPFIRE_POS,
+  POND_CENTER,
   SHRINE_POS,
+  createStylizedEnvMap,
 } from "./PainterlyTextures";
+import { createPostProcess, type PostProcessHandle } from "./PostProcess";
 import {
   createValleyWorld,
   terrainHeight,
@@ -43,6 +46,14 @@ import { OverlayManager } from "./ui/OverlayManager";
 
 type GameMode = "profile" | "starter" | "explore" | "battle" | "bestiary";
 
+type ExtendedValleyWorld = ValleyWorldHandle & {
+  updateShadowFocus?: (x: number, z: number) => void;
+  renderPondReflection?: (
+    renderer: THREE.WebGLRenderer,
+    camera: THREE.PerspectiveCamera,
+  ) => void;
+};
+
 interface WildSpawnSpec {
   id: string;
   speciesId: MonsterSpeciesId;
@@ -62,6 +73,8 @@ interface WildInstance {
   waitTimer: number;
   active: boolean;
   respawnTimer: number;
+  reactCooldown: number;
+  wasNearTamer: boolean;
 }
 
 interface BattleState {
@@ -109,6 +122,7 @@ export class MonsterGame {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private world: ValleyWorldHandle;
+  private post: PostProcessHandle;
   private vfx: ElementalVfxSystem;
   private sound = new SoundEngine();
   private client = new MathGateClient();
@@ -125,6 +139,10 @@ export class MonsterGame {
   private tamerJumpY = 0;
   private tamerJumpVel = 0;
   private tamerAirborne = false;
+  private qaStepCount = 0;
+  private lastActualSpeed = 0;
+  private prevTamerSpeed = 0;
+  private turnDustCooldown = 0;
 
   private partner: CreatureActor | null = null;
   private partnerSpeciesId: MonsterSpeciesId | null = null;
@@ -148,7 +166,18 @@ export class MonsterGame {
   private camYaw = 0;
   private camPitch = 0.34;
   private camDist = 9.2;
+  private camClearDist = 9.2;
+  private camSnapClear = false;
   private camLookTarget = new THREE.Vector3(0, 1.2, 5.5);
+  private camRaycaster = new THREE.Raycaster();
+  private camOccluderMeshes: THREE.Mesh[] = [];
+  private camOccluderChildCount = -1;
+  private camScratchDesired = new THREE.Vector3();
+  private camScratchDir = new THREE.Vector3();
+  private camScratchRight = new THREE.Vector3();
+  private camScratchEnd = new THREE.Vector3();
+  private camScratchBox = new THREE.Box3();
+  private lastFrameDt = 0.016;
   private shakeTimer = 0;
   private shakeMag = 0;
   private camKickVec = new THREE.Vector3();
@@ -161,6 +190,7 @@ export class MonsterGame {
   private battleCamBiasHold = 0;
   private exposureBoost = 0;
   private exposureTarget = 1.06;
+  private impactPulse = 0;
 
   // Input state
   private keys = new Set<string>();
@@ -203,6 +233,8 @@ export class MonsterGame {
     );
 
     this.world = createValleyWorld(this.scene);
+    this.post = createPostProcess(this.renderer, this.scene, this.camera);
+    this.applyMood(this.savedExploreMood);
     this.vfx = createElementalVfx(this.scene, {
       triggerGrassBlast: (p, s, opts) => this.world.triggerGrassBlast(p, s, opts),
       stampScorch: (x, z, r) => this.world.stampScorch(x, z, r),
@@ -250,7 +282,7 @@ export class MonsterGame {
       this.vfx.preloadOrb(),
       this.loadTamer(),
     ]);
-    this.vfx.warmup(this.renderer, this.camera);
+    this.post.withRenderTarget(() => this.vfx.warmup(this.renderer, this.camera));
 
     // Spawn roaming wild ecosystem in background
     void this.spawnWildEcosystem();
@@ -304,6 +336,8 @@ export class MonsterGame {
           waitTimer: 1 + Math.random() * 2.5,
           active: shouldShow,
           respawnTimer: 0,
+          reactCooldown: 0,
+          wasNearTamer: false,
         });
       } catch (err) {
         console.warn(`[MonsterGame] Failed to spawn ${spec.speciesId}:`, err);
@@ -311,11 +345,25 @@ export class MonsterGame {
     }
   }
 
+  private getBaseExposure(): number {
+    const mood = this.world.getMood();
+    if (mood === "sunlitMeadow") return 0.98;
+    if (mood === "slateStudio") return 1.04;
+    return 1.06;
+  }
+
+  private applyMood(mood: WorldMood) {
+    this.world.setMood(mood);
+    this.world.setEnvironmentMap(createStylizedEnvMap(this.renderer, mood));
+    this.post.setMood(mood);
+    this.exposureTarget = this.getBaseExposure();
+  }
+
   private async openProfilePicker() {
     this.mode = "profile";
     this.clearStarterShowcase();
     this.clearBestiaryActor();
-    this.world.setMood(this.savedExploreMood);
+    this.applyMood(this.savedExploreMood);
     const profiles = await this.client.listProfiles();
     this.ui.showProfilePicker(profiles);
   }
@@ -356,7 +404,7 @@ export class MonsterGame {
 
   private async enterStarterShrine() {
     this.mode = "starter";
-    this.world.setMood("sunlitMeadow");
+    this.applyMood("sunlitMeadow");
     this.clearStarterShowcase();
     this.setOverworldActorsVisible(false);
 
@@ -470,9 +518,15 @@ export class MonsterGame {
     this.battle = null;
     this.sneakAiming = false;
     this.sneakTarget = null;
+    this.tamerVel.set(0, 0, 0);
+    this.tamerJumpY = 0;
+    this.tamerJumpVel = 0;
+    this.tamerAirborne = false;
+    this.lastActualSpeed = 0;
+    this.prevTamerSpeed = 0;
     this.vfx.hideAimArc();
     this.ui.setAimIndicator(false);
-    this.world.setMood(this.savedExploreMood);
+    this.applyMood(this.savedExploreMood);
 
     await this.ensureLeadPartnerActor();
 
@@ -487,6 +541,8 @@ export class MonsterGame {
 
     this.setOverworldActorsVisible(true);
     this.camDist = 9.0;
+    this.camClearDist = 9.0;
+    this.camSnapClear = true;
     this.camPitch = 0.34;
     this.ui.setModeVisibility("explore");
     this.syncExploreHud();
@@ -514,7 +570,7 @@ export class MonsterGame {
     this.savedExploreMood =
       this.savedExploreMood === "inkwellDusk" ? "sunlitMeadow" : "inkwellDusk";
     if (this.mode === "explore" || this.mode === "battle") {
-      this.world.setMood(this.savedExploreMood);
+      this.applyMood(this.savedExploreMood);
     }
     this.syncExploreHud();
   }
@@ -811,6 +867,7 @@ export class MonsterGame {
         this.shakeTimer = 0.16;
         this.shakeMag = Math.max(this.shakeMag, 0.16);
         this.exposureBoost = 0.18;
+        this.impactPulse = 0.72;
         this.vfx.spawnDustPuff(target.pos);
         this.world.triggerGrassBlast(target.pos, 1.65, {
           dirX: impulseDir.x,
@@ -874,6 +931,12 @@ export class MonsterGame {
 
     this.mode = "battle";
     this.ambushTarget = null;
+    this.tamerVel.set(0, 0, 0);
+    this.tamerJumpY = 0;
+    this.tamerJumpVel = 0;
+    this.tamerAirborne = false;
+    this.lastActualSpeed = 0;
+    this.prevTamerSpeed = 0;
     this.sound.unlock();
     this.sound.playBattleStart();
     this.sneakAiming = false;
@@ -937,16 +1000,18 @@ export class MonsterGame {
     this.camYaw = axisYaw + Math.PI * 0.34;
     this.camPitch = 0.24;
     this.camDist = 8.4;
+    this.camClearDist = 8.4;
+    this.camSnapClear = true;
 
     // Compile against the visible combatants and their eye lights.
-    this.vfx.warmup(this.renderer, this.camera);
+    this.post.withRenderTarget(() => this.vfx.warmup(this.renderer, this.camera));
     this.ui.resetBattleHpGhosts();
     this.battleFovOffset = ambush ? -2.2 : 0;
     this.battleDistOffset = 0;
     this.battleCamBiasWeight = 0;
     this.battleCamBiasHold = 0;
     this.exposureBoost = 0;
-    this.exposureTarget = 1.06;
+    this.exposureTarget = this.getBaseExposure();
     const wildStats = monsterStatsForLevel(wild.spec.speciesId, wild.spec.level);
     const startWildHp = ambush
       ? Math.max(1, wildStats.maxHp - ambush.ambushDamage)
@@ -1088,8 +1153,9 @@ export class MonsterGame {
     this.shakeMag = Math.max(this.shakeMag, superHit ? 0.24 : opts.heavy ? 0.16 : 0.09);
 
     // 3. Crisp momentary impact flash & return to normal meadow lighting
-    this.exposureTarget = 1.06;
+    this.exposureTarget = this.getBaseExposure();
     this.exposureBoost = superHit ? 0.24 : opts.heavy ? 0.18 : 0.1;
+    this.impactPulse = superHit ? 1.0 : opts.heavy ? 0.72 : 0.35;
     // 4. Physical ground skid dust + directional meadow grass shockwave under target's feet!
     this.vfx.spawnDustPuff(opts.targetPos);
     if (opts.heavy || superHit) {
@@ -1488,7 +1554,7 @@ export class MonsterGame {
     if (!this.state) return;
     this.mode = "bestiary";
     this.setOverworldActorsVisible(false);
-    this.world.setMood("slateStudio");
+    this.applyMood("slateStudio");
     this.camYaw = 0.42;
     this.camPitch = 0.2;
     this.camDist = 4.3;
@@ -1602,6 +1668,7 @@ export class MonsterGame {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.post.resize(window.innerWidth, window.innerHeight);
   };
 
   private isTypingTarget(target: EventTarget | null): boolean {
@@ -1620,6 +1687,8 @@ export class MonsterGame {
       if (code === "Space" && !this.tamerAirborne) {
         this.tamerAirborne = true;
         this.tamerJumpVel = 6.2;
+        const surf = this.detectSurface(this.tamerPos.x, this.tamerPos.z);
+        this.vfx.spawnDustPuff(this.tamerPos, this.surfacePuffColor(surf));
         this.sound.playJump();
       } else if (code === "KeyF") {
         const target = this.findAmbushTarget(13.5);
@@ -1742,6 +1811,7 @@ export class MonsterGame {
     this.rafId = requestAnimationFrame(this.loop);
 
     const rawDt = Math.min(0.05, this.clock.getDelta());
+    this.lastFrameDt = rawDt;
     const inHitstop = this.hitstopTimer > 0;
     if (inHitstop) {
       this.hitstopTimer = Math.max(0, this.hitstopTimer - rawDt);
@@ -1764,13 +1834,17 @@ export class MonsterGame {
       this.camera.updateProjectionMatrix();
     }
     this.exposureBoost = THREE.MathUtils.damp(this.exposureBoost, 0, 11, rawDt);
-    const targetExp = (this.mode === "battle" ? this.exposureTarget : 1.06) + this.exposureBoost;
+    const targetExp =
+      (this.mode === "battle" ? this.exposureTarget : this.getBaseExposure()) +
+      this.exposureBoost;
     this.renderer.toneMappingExposure = THREE.MathUtils.damp(
       this.renderer.toneMappingExposure,
       targetExp,
       8.5,
       rawDt,
     );
+    this.impactPulse = THREE.MathUtils.damp(this.impactPulse, 0, 9.5, rawDt);
+    this.post.setImpactPulse(this.impactPulse);
 
     this.world.update(dt, this.elapsed);
     this.vfx.update(dt);
@@ -1790,11 +1864,55 @@ export class MonsterGame {
       this.positionOrbitCamera(target, 11.8, 0.34);
     }
 
-    this.renderer.render(this.scene, this.camera);
+    if (this.mode === "explore" || this.mode === "battle") {
+      this.camera.updateMatrixWorld();
+      (this.world as ExtendedValleyWorld).renderPondReflection?.(
+        this.renderer,
+        this.camera,
+      );
+    }
+
+    this.post.render();
   };
 
+  private detectSurface(x: number, z: number): "water" | "dirt" | "grass" {
+    const pondNorm = Math.hypot(
+      (x - POND_CENTER.x) / (POND_CENTER.rx * 1.04),
+      (z - POND_CENTER.z) / (POND_CENTER.rz * 1.04),
+    );
+    if (pondNorm < 1.05) return "water";
+
+    // Main north-south trail & pond side trail
+    if (z >= -14.5 && z <= 14.0) {
+      const t = THREE.MathUtils.clamp((13.0 - z) / 27.5, 0, 1);
+      const trailX = Math.sin(t * Math.PI * 1.4) * 2.4 + t * 2.2;
+      if (Math.abs(x - trailX) < 1.45) return "dirt";
+    }
+    if (x >= -8.0 && x <= 1.2) {
+      const t = THREE.MathUtils.clamp((0.6 - x) / 8.2, 0, 1);
+      const trailZ = 5.5 - t * 5.8 + Math.sin(t * Math.PI) * 1.4;
+      if (Math.abs(z - trailZ) < 1.35) return "dirt";
+    }
+    if (
+      Math.hypot(x - CAMPFIRE_POS.x, z - CAMPFIRE_POS.z) < 3.4 ||
+      Math.hypot(x - SHRINE_POS.x, z - SHRINE_POS.z) < 3.6 ||
+      Math.hypot(x - ARCH_POS.x, z - (ARCH_POS.z + 1.8)) < 3.0
+    ) {
+      return "dirt";
+    }
+    return "grass";
+  }
+
+  private surfacePuffColor(surface: "water" | "dirt" | "grass"): number {
+    if (surface === "water") return 0x8beeff;
+    if (surface === "dirt") return 0xd2b793;
+    return 0xb5c989;
+  }
+
   private updateExplore(dt: number) {
-    // 1. Tamer WASD + Sprint + Jump locomotion
+    const safeDt = Math.max(dt, 0.001);
+
+    // 1. Tamer WASD + Sprint + Jump locomotion with post-collision velocity derivation
     let inX = 0;
     let inZ = 0;
     if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) inZ -= 1;
@@ -1820,7 +1938,7 @@ export class MonsterGame {
       const diff = wrapAngle(targetYaw - this.tamerYaw);
       const step = diff * Math.min(1, dt * 11);
       this.tamerYaw = wrapAngle(this.tamerYaw + step);
-      turnRate = step / Math.max(dt, 0.001);
+      turnRate = step / safeDt;
 
       this.tamerVel.x = THREE.MathUtils.lerp(this.tamerVel.x, wx * maxSpd, Math.min(1, dt * 10));
       this.tamerVel.z = THREE.MathUtils.lerp(this.tamerVel.z, wz * maxSpd, Math.min(1, dt * 10));
@@ -1829,9 +1947,53 @@ export class MonsterGame {
       this.tamerVel.z = THREE.MathUtils.lerp(this.tamerVel.z, 0, Math.min(1, dt * 12));
     }
 
-    this.tamerPos.x += this.tamerVel.x * dt;
-    this.tamerPos.z += this.tamerVel.z * dt;
-    this.world.resolveWorldPosition(this.tamerPos, 0.55);
+    // Continuous 3-substep swept collision integration with tangent-plane velocity projection
+    const prevX = this.tamerPos.x;
+    const prevZ = this.tamerPos.z;
+    const substeps = 3;
+    const subDt = dt / substeps;
+    let contacted = false;
+
+    for (let s = 0; s < substeps; s++) {
+      const targetX = this.tamerPos.x + this.tamerVel.x * subDt;
+      const targetZ = this.tamerPos.z + this.tamerVel.z * subDt;
+      this.tamerPos.x = targetX;
+      this.tamerPos.z = targetZ;
+      this.world.resolveWorldPosition(this.tamerPos, 0.55);
+
+      const pushX = this.tamerPos.x - targetX;
+      const pushZ = this.tamerPos.z - targetZ;
+      const pushLen = Math.hypot(pushX, pushZ);
+      if (pushLen > 0.00025) {
+        contacted = true;
+        // Project velocity onto obstacle tangent so sliding around multi-collider corners is silky-smooth
+        const nx = pushX / pushLen;
+        const nz = pushZ / pushLen;
+        const vn = this.tamerVel.x * nx + this.tamerVel.z * nz;
+        if (vn < 0) {
+          this.tamerVel.x -= vn * nx;
+          this.tamerVel.z -= vn * nz;
+        }
+      }
+    }
+
+    const actualVx = (this.tamerPos.x - prevX) / safeDt;
+    const actualVz = (this.tamerPos.z - prevZ) / safeDt;
+    const actualSpeed = Math.hypot(actualVx, actualVz);
+    this.lastActualSpeed = actualSpeed;
+
+    // If pinned in a tight corner wedge, sync velocity to true realized slide vector (zero phantom speed)
+    if (contacted) {
+      const velSpd = Math.hypot(this.tamerVel.x, this.tamerVel.z);
+      if (velSpd > actualSpeed + 0.35) {
+        this.tamerVel.x = actualVx;
+        this.tamerVel.z = actualVz;
+      }
+    }
+
+    const surface = this.detectSurface(this.tamerPos.x, this.tamerPos.z);
+    const puffColor = this.surfacePuffColor(surface);
+    this.turnDustCooldown = Math.max(0, this.turnDustCooldown - dt);
 
     if (this.tamerAirborne) {
       this.tamerJumpVel -= 17.5 * dt;
@@ -1840,13 +2002,37 @@ export class MonsterGame {
         this.tamerJumpY = 0;
         this.tamerJumpVel = 0;
         this.tamerAirborne = false;
-        this.vfx.spawnDustPuff(this.tamerPos);
-        this.sound.playLand();
+        this.vfx.spawnDustPuff(this.tamerPos, puffColor);
+        if (surface === "water") {
+          this.vfx.spawnDustPuff(
+            this.tamerPos.clone().add(new THREE.Vector3(0.24, 0, -0.18)),
+            0x8beeff,
+          );
+          this.sound.playWaterSplash();
+        } else {
+          this.sound.playLand();
+        }
       }
     }
 
-    const tSpeed = Math.hypot(this.tamerVel.x, this.tamerVel.z);
+    // Physical surface interaction: sharp pivot cuts & hard sprint-stops kick up terrain dust or water spray
+    if (!this.tamerAirborne && this.turnDustCooldown <= 0) {
+      if (Math.abs(turnRate) > 3.2 && actualSpeed > 4.2) {
+        this.vfx.spawnDustPuff(this.tamerPos, puffColor);
+        this.turnDustCooldown = 0.22;
+      } else if (!moving && this.prevTamerSpeed > 5.0 && actualSpeed < 4.4) {
+        this.vfx.spawnDustPuff(this.tamerPos, puffColor);
+        this.turnDustCooldown = 0.34;
+      }
+    }
+
     if (this.tamer) {
+      const tSlope = terrainSlope(this.tamerPos.x, this.tamerPos.z);
+      const tFwdX = Math.sin(this.tamerYaw);
+      const tFwdZ = Math.cos(this.tamerYaw);
+      const tRightX = Math.cos(this.tamerYaw);
+      const tRightZ = -Math.sin(this.tamerYaw);
+
       this.tamer.anchor.position.set(
         this.tamerPos.x,
         this.tamerPos.y + this.tamerJumpY,
@@ -1854,23 +2040,42 @@ export class MonsterGame {
       );
       this.tamer.anchor.rotation.y = this.tamerYaw;
       this.tamer.setLocomotion({
-        speed: tSpeed,
+        speed: actualSpeed,
         maxSpeed: 7.6,
         turnRate,
         airborne: this.tamerAirborne,
         jumpVel: this.tamerJumpVel,
+        jumpHeight: this.tamerJumpY,
+        slopePitch: -(tSlope.hx * tFwdX + tSlope.hz * tFwdZ) * 0.36,
+        slopeRoll: (tSlope.hx * tRightX + tSlope.hz * tRightZ) * 0.32,
       });
       this.tamer.update(dt, this.elapsed);
-      if (this.tamer.consumeStep()) {
-        this.sound.playFootstep(sprinting && tSpeed > 5.2);
-        if (sprinting && tSpeed > 5.2) this.vfx.spawnDustPuff(this.tamerPos);
+      if (this.tamer.consumeStep() && actualSpeed > 0.85 && !this.tamerAirborne) {
+        this.qaStepCount += 1;
+        this.sound.playFootstep(sprinting && actualSpeed > 5.2, surface);
+        if (surface === "water") {
+          this.vfx.spawnDustPuff(this.tamerPos, 0x8beeff);
+        } else if (sprinting && actualSpeed > 5.2) {
+          this.vfx.spawnDustPuff(this.tamerPos, puffColor);
+          if (surface === "grass" && this.qaStepCount % 3 === 0) {
+            this.sound.playGrassRustle();
+          }
+        }
       }
+      this.sound.updateSpatialAmbience(
+        this.tamerPos.x,
+        this.tamerPos.z,
+        CAMPFIRE_POS,
+        POND_CENTER,
+      );
     }
+    this.prevTamerSpeed = actualSpeed;
 
-    // 2. Companion Lead Monster Follow AI (trots beside Tamer, or locks onto ambush target while casting!)
+    // 2. Companion Lead Monster Follow AI (actual-speed grounded so it never runs in place!)
     if (this.partner) {
       if (this.ambushLockTimer > 0) this.ambushLockTimer = Math.max(0, this.ambushLockTimer - dt);
-      let pSpeed = 0;
+      const prevPX = this.partnerPos.x;
+      const prevPZ = this.partnerPos.z;
       let pTurn = 0;
       if (this.ambushTarget && this.ambushTarget.active) {
         const dx = this.ambushTarget.pos.x - this.partnerPos.x;
@@ -1890,8 +2095,8 @@ export class MonsterGame {
         const dist = Math.hypot(dx, dz);
 
         if (dist > 0.45) {
-          pSpeed = Math.min(7.8, dist * 3.1);
-          const step = Math.min(dist, pSpeed * dt);
+          const desiredPSpeed = Math.min(7.8, dist * 3.1);
+          const step = Math.min(dist, desiredPSpeed * dt);
           this.partnerPos.x += (dx / dist) * step;
           this.partnerPos.z += (dz / dist) * step;
           this.world.resolveWorldPosition(this.partnerPos, 0.48);
@@ -1899,27 +2104,38 @@ export class MonsterGame {
           const diff = wrapAngle(wantYaw - this.partnerYaw);
           const yStep = diff * Math.min(1, dt * 10);
           this.partnerYaw = wrapAngle(this.partnerYaw + yStep);
-          pTurn = yStep / Math.max(dt, 0.001);
+          pTurn = yStep / safeDt;
         } else {
           this.partnerPos.y = terrainHeight(this.partnerPos.x, this.partnerPos.z);
         }
       }
 
+      const actualPSpeed =
+        Math.hypot(this.partnerPos.x - prevPX, this.partnerPos.z - prevPZ) / safeDt;
       const slope = terrainSlope(this.partnerPos.x, this.partnerPos.z);
       const fwdX = Math.sin(this.partnerYaw);
       const fwdZ = Math.cos(this.partnerYaw);
+      const rightX = Math.cos(this.partnerYaw);
+      const rightZ = -Math.sin(this.partnerYaw);
       this.partner.anchor.position.copy(this.partnerPos);
       this.partner.anchor.rotation.y = this.partnerYaw;
       this.partner.setLocomotion({
-        speed: pSpeed,
+        speed: actualPSpeed,
         maxSpeed: 7.4,
         turnRate: pTurn,
         slopePitch: -(slope.hx * fwdX + slope.hz * fwdZ) * 0.4,
+        slopeRoll: (slope.hx * rightX + slope.hz * rightZ) * 0.34,
       });
       this.partner.update(dt, this.elapsed);
+      if (this.partner.consumeStep() && actualPSpeed > 1.0) {
+        const pSurf = this.detectSurface(this.partnerPos.x, this.partnerPos.z);
+        if (pSurf === "water") {
+          this.vfx.spawnDustPuff(this.partnerPos, 0x8beeff);
+        }
+      }
     }
 
-    // 3. Wild Creature Roaming AI + Respawn + Nearest Context Selection
+    // 3. Wild Creature Roaming AI + Proximity Reactivity + Respawn + Nearest Context Selection
     let nearestWild: WildInstance | null = null;
     let nearestWildDist = Infinity;
     let aimCandidate: WildInstance | null = null;
@@ -1952,37 +2168,96 @@ export class MonsterGame {
         aimCandidate = w;
       }
 
-      // Gentle wandering around habitat
+      // Gentle wandering around habitat with actual-speed collision grounding
       w.waitTimer -= dt;
+      w.reactCooldown = Math.max(0, w.reactCooldown - dt);
+      const prevWX = w.pos.x;
+      const prevWZ = w.pos.z;
       const toTargetX = w.target.x - w.pos.x;
       const toTargetZ = w.target.z - w.pos.z;
       const dTarget = Math.hypot(toTargetX, toTargetZ);
-      let wSpeed = 0;
+      let wTurn = 0;
+      let triedWalking = false;
 
-      if (distToTamer < 4.8) {
-        // Turn curiously toward the player!
+      if (distToTamer < 3.8) {
+        // Curious close-range acknowledgment: alert head/body turn + subtle playful hop or alert shift
         const lookYaw = Math.atan2(
           this.tamerPos.x - w.pos.x,
           this.tamerPos.z - w.pos.z,
         );
-        w.yaw = wrapAngle(w.yaw + wrapAngle(lookYaw - w.yaw) * Math.min(1, dt * 4));
-      } else if (dTarget > 0.35 && w.waitTimer <= 0) {
-        wSpeed = 1.45;
-        w.pos.x += (toTargetX / dTarget) * wSpeed * dt;
-        w.pos.z += (toTargetZ / dTarget) * wSpeed * dt;
-        this.world.resolveWorldPosition(w.pos, 0.5);
-        const wantYaw = Math.atan2(toTargetX, toTargetZ);
-        w.yaw = wrapAngle(w.yaw + wrapAngle(wantYaw - w.yaw) * Math.min(1, dt * 6));
-      } else if (w.waitTimer <= 0) {
-        w.waitTimer = 1.8 + Math.random() * 2.8;
+        const yDiff = wrapAngle(lookYaw - w.yaw);
+        const yStep = yDiff * Math.min(1, dt * 6.0);
+        w.yaw = wrapAngle(w.yaw + yStep);
+        wTurn = yStep / safeDt;
+
+        if (!w.wasNearTamer && w.reactCooldown <= 0) {
+          w.actor.playAction("cheer", { dur: 0.7 });
+          w.reactCooldown = 6.5;
+        } else if (distToTamer < 2.2 && actualSpeed > 4.6) {
+          // Gentle alert sidestep away when the Tamer sprints right up beside them
+          const awayX = w.pos.x - this.tamerPos.x;
+          const awayZ = w.pos.z - this.tamerPos.z;
+          const awayLen = Math.hypot(awayX, awayZ) || 1;
+          w.pos.x += (awayX / awayLen) * 1.7 * dt;
+          w.pos.z += (awayZ / awayLen) * 1.7 * dt;
+          this.world.resolveWorldPosition(w.pos, 0.5);
+        }
+        w.wasNearTamer = true;
+      } else {
+        if (distToTamer > 4.5) w.wasNearTamer = false;
+        if (distToTamer < 4.8) {
+          // Turn curiously toward the player at medium distance
+          const lookYaw = Math.atan2(
+            this.tamerPos.x - w.pos.x,
+            this.tamerPos.z - w.pos.z,
+          );
+          const yDiff = wrapAngle(lookYaw - w.yaw);
+          const yStep = yDiff * Math.min(1, dt * 4);
+          w.yaw = wrapAngle(w.yaw + yStep);
+          wTurn = yStep / safeDt;
+        } else if (dTarget > 0.35 && w.waitTimer <= 0) {
+          triedWalking = true;
+          const desiredWSpeed = 1.45;
+          w.pos.x += (toTargetX / dTarget) * desiredWSpeed * dt;
+          w.pos.z += (toTargetZ / dTarget) * desiredWSpeed * dt;
+          this.world.resolveWorldPosition(w.pos, 0.5);
+          const wantYaw = Math.atan2(toTargetX, toTargetZ);
+          const yDiff = wrapAngle(wantYaw - w.yaw);
+          const yStep = yDiff * Math.min(1, dt * 6);
+          w.yaw = wrapAngle(w.yaw + yStep);
+          wTurn = yStep / safeDt;
+        } else if (w.waitTimer <= 0) {
+          w.waitTimer = 1.8 + Math.random() * 2.8;
+          const a = Math.random() * Math.PI * 2;
+          const r = Math.random() * w.spec.roamRadius;
+          w.target.set(w.spec.homeX + Math.cos(a) * r, 0, w.spec.homeZ + Math.sin(a) * r);
+        }
+      }
+
+      const actualWSpeed = Math.hypot(w.pos.x - prevWX, w.pos.z - prevWZ) / safeDt;
+      if (triedWalking && actualWSpeed < 0.25) {
+        // Blocked against a rock or pond edge — pick a fresh roaming waypoint instead of pushing in place
+        w.waitTimer = 0.9 + Math.random() * 1.4;
         const a = Math.random() * Math.PI * 2;
         const r = Math.random() * w.spec.roamRadius;
         w.target.set(w.spec.homeX + Math.cos(a) * r, 0, w.spec.homeZ + Math.sin(a) * r);
       }
 
+      const wSlope = terrainSlope(w.pos.x, w.pos.z);
+      const wFwdX = Math.sin(w.yaw);
+      const wFwdZ = Math.cos(w.yaw);
+      const wRightX = Math.cos(w.yaw);
+      const wRightZ = -Math.sin(w.yaw);
+
       w.actor.anchor.position.copy(w.pos);
       w.actor.anchor.rotation.y = w.yaw;
-      w.actor.setLocomotion({ speed: wSpeed, maxSpeed: 3.4 });
+      w.actor.setLocomotion({
+        speed: actualWSpeed,
+        maxSpeed: 3.4,
+        turnRate: wTurn,
+        slopePitch: -(wSlope.hx * wFwdX + wSlope.hz * wFwdZ) * 0.38,
+        slopeRoll: (wSlope.hx * wRightX + wSlope.hz * wRightZ) * 0.32,
+      });
       w.actor.update(dt, this.elapsed);
       w.actor.setHighlight(this.sneakAiming && aimCandidate === w);
 
@@ -2074,7 +2349,11 @@ export class MonsterGame {
       this.syncExploreHud();
     }
 
-    // 6. Smooth Inkwell 3/4 Follow Camera
+    // 6. Smooth Inkwell 3/4 Follow Camera + Tamer-centered crisp shadows
+    (this.world as ExtendedValleyWorld).updateShadowFocus?.(
+      this.tamerPos.x,
+      this.tamerPos.z,
+    );
     const look = new THREE.Vector3(
       this.tamerPos.x,
       this.tamerPos.y + 1.35,
@@ -2088,6 +2367,7 @@ export class MonsterGame {
     for (const entry of this.starterShowcase) {
       entry.actor.update(dt, this.elapsed);
     }
+    (this.world as ExtendedValleyWorld).updateShadowFocus?.(0, SHRINE_POS.z - 2.4);
     const target = new THREE.Vector3(0, terrainHeight(0, SHRINE_POS.z - 2.4) + 0.48, SHRINE_POS.z - 2.4);
     this.camLookTarget.lerp(target, Math.min(1, dt * 6));
     this.positionOrbitCamera(this.camLookTarget, this.camDist, this.camPitch);
@@ -2098,6 +2378,10 @@ export class MonsterGame {
     this.partner?.update(dt, this.elapsed);
     this.battle?.wild.actor.update(dt, this.elapsed);
     if (this.battle) {
+      (this.world as ExtendedValleyWorld).updateShadowFocus?.(
+        this.battle.center.x,
+        this.battle.center.z,
+      );
       this.world.setActorPositions(
         this.partnerPos,
         this.battle.wild.pos,
@@ -2108,7 +2392,7 @@ export class MonsterGame {
       } else {
         this.battleCamBiasWeight = THREE.MathUtils.damp(this.battleCamBiasWeight, 0, 5.5, rawDt);
         this.battleDistOffset = THREE.MathUtils.damp(this.battleDistOffset, 0, 4.8, rawDt);
-        this.exposureTarget = 1.06;
+        this.exposureTarget = this.getBaseExposure();
       }
       const look = new THREE.Vector3(
         this.battle.center.x,
@@ -2133,13 +2417,124 @@ export class MonsterGame {
     this.positionOrbitCamera(look, this.camDist, this.camPitch);
   }
 
+  private refreshCamOccluders() {
+    const children = this.world.envPropsGroup.children;
+    if (children.length === this.camOccluderChildCount) return;
+    this.camOccluderChildCount = children.length;
+    this.camOccluderMeshes.length = 0;
+    this.world.envPropsGroup.updateMatrixWorld(true);
+
+    for (const child of children) {
+      if (!child.visible) continue;
+      if ((child as THREE.InstancedMesh).isInstancedMesh) continue;
+      if ((child as THREE.Sprite).isSprite) continue;
+      if ((child as THREE.Light).isLight) continue;
+      if ((child as THREE.Mesh).isMesh && !child.castShadow) continue;
+
+      this.camScratchBox.setFromObject(child);
+      if (this.camScratchBox.isEmpty()) continue;
+      const h = this.camScratchBox.max.y - this.camScratchBox.min.y;
+      // Ignore terrain, pond water, ground contact shadows, stepping stones, and tiny props;
+      // keep solid tall scenery (archway, shrine, cliff-rock, trees, crystals, lanterns)
+      if (h < 1.35) continue;
+
+      child.traverse((obj) => {
+        if ((obj as THREE.Sprite).isSprite) return;
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        if ((mesh as THREE.InstancedMesh).isInstancedMesh) return;
+        if (!mesh.castShadow) return;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        const isSolid = mats.some(
+          (m) => m && m.depthWrite !== false && m.blending !== THREE.AdditiveBlending,
+        );
+        if (isSolid) {
+          this.camOccluderMeshes.push(mesh);
+        }
+      });
+    }
+  }
+
   private positionOrbitCamera(target: THREE.Vector3, dist: number, pitch: number) {
-    const horiz = Math.cos(pitch) * dist;
-    const x = target.x + Math.sin(this.camYaw) * horiz;
-    const z = target.z + Math.cos(this.camYaw) * horiz;
+    const sinY = Math.sin(this.camYaw);
+    const cosY = Math.cos(this.camYaw);
+    const cosP = Math.cos(pitch);
+    const sinP = Math.sin(pitch);
+
+    const horiz = cosP * dist;
+    const desiredX = target.x + sinY * horiz;
+    const desiredZ = target.z + cosY * horiz;
+    const desiredMinGround =
+      this.mode === "bestiary" ? 0.35 : terrainHeight(desiredX, desiredZ) + 0.75;
+    const desiredY = Math.max(desiredMinGround, target.y + sinP * dist);
+
+    let clearTargetDist = dist;
+    if (
+      (this.mode === "explore" || this.mode === "battle") &&
+      this.world.envPropsGroup.visible
+    ) {
+      this.refreshCamOccluders();
+      if (this.camOccluderMeshes.length > 0) {
+        this.camScratchDesired.set(desiredX, desiredY, desiredZ);
+        this.camScratchDir.subVectors(this.camScratchDesired, target);
+        const desiredLen = this.camScratchDir.length();
+        if (desiredLen > 0.5) {
+          // Camera-right horizontal basis for frustum-corner whisker rays
+          this.camScratchRight.set(cosY, 0, -sinY);
+          const offsets: [number, number][] = [
+            [0, 0],
+            [-0.58, 0],
+            [0.58, 0],
+            [-0.64, -0.38],
+            [0.64, -0.38],
+          ];
+          let minHitDist = Infinity;
+          for (const [ox, oy] of offsets) {
+            this.camScratchEnd
+              .copy(this.camScratchDesired)
+              .addScaledVector(this.camScratchRight, ox);
+            this.camScratchEnd.y += oy;
+            this.camScratchDir.subVectors(this.camScratchEnd, target);
+            const rayLen = this.camScratchDir.length();
+            if (rayLen <= 0.65) continue;
+            this.camScratchDir.divideScalar(rayLen);
+            this.camRaycaster.set(target, this.camScratchDir);
+            this.camRaycaster.near = 0.65;
+            this.camRaycaster.far = rayLen + 0.35;
+            const hits = this.camRaycaster.intersectObjects(this.camOccluderMeshes, false);
+            if (hits.length > 0 && hits[0].distance < minHitDist) {
+              minHitDist = hits[0].distance;
+            }
+          }
+          if (minHitDist < desiredLen + 0.35) {
+            clearTargetDist = THREE.MathUtils.clamp(minHitDist - 0.62, 3.2, dist);
+          }
+        }
+      }
+
+      if (this.camSnapClear) {
+        this.camClearDist = clearTargetDist;
+        this.camSnapClear = false;
+      } else {
+        const lambda = clearTargetDist < this.camClearDist ? 16 : 6.5;
+        this.camClearDist = THREE.MathUtils.damp(
+          this.camClearDist,
+          clearTargetDist,
+          lambda,
+          this.lastFrameDt,
+        );
+      }
+    } else {
+      this.camClearDist = dist;
+    }
+
+    const useDist = Math.min(dist, this.camClearDist);
+    const useHoriz = cosP * useDist;
+    const x = target.x + sinY * useHoriz;
+    const z = target.z + cosY * useHoriz;
     const minGround =
       this.mode === "bestiary" ? 0.35 : terrainHeight(x, z) + 0.75;
-    const y = Math.max(minGround, target.y + Math.sin(pitch) * dist);
+    const y = Math.max(minGround, target.y + sinP * useDist);
 
     let sx = 0;
     let sy = 0;
@@ -2164,6 +2559,7 @@ export class MonsterGame {
 
   /** QA & inspection helper */
   getDebugSnapshot() {
+    const mix = this.sound.getMixStateForQa();
     return {
       mode: this.mode,
       profileId: this.state?.profileId ?? null,
@@ -2173,9 +2569,27 @@ export class MonsterGame {
       tamerPos: this.tamerPos.toArray(),
       battleActive: Boolean(this.battle),
       ambushActive: Boolean(this.ambushTarget),
-      audioLoaded: this.sound.getLoadedCount(),
-      audioTotal: this.sound.getManifestCount(),
+      audioLoaded: mix.loaded,
+      audioTotal: mix.total,
+      audioDuckTarget: mix.duckTarget,
+      camClearDist: this.camClearDist,
       online: this.client.online,
+    };
+  }
+
+  /** Automated QA audio mix state helper */
+  getAudioMixStateForQa() {
+    return this.sound.getMixStateForQa();
+  }
+
+  /** Automated QA movement telemetry (proves post-collision velocity & footstep grounding) */
+  getMovementTelemetryForQa() {
+    return {
+      pos: this.tamerPos.toArray(),
+      velSpeed: Math.hypot(this.tamerVel.x, this.tamerVel.z),
+      actualSpeed: this.lastActualSpeed,
+      stepCount: this.qaStepCount,
+      airborne: this.tamerAirborne,
     };
   }
 
@@ -2221,6 +2635,7 @@ export class MonsterGame {
     this.clearBestiaryActor();
     for (const w of this.wilds) w.actor.dispose();
     this.sound.dispose();
+    this.post.dispose();
     this.renderer.dispose();
   }
 }

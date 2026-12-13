@@ -231,6 +231,12 @@ export class MonsterGame {
   private camDist = 9.2;
   private camClearDist = 9.2;
   private camSnapClear = false;
+  private battleCamTransition: {
+    targetYaw: number;
+    targetPitch: number;
+    targetDist: number;
+    elapsed: number;
+  } | null = null;
   private camLookTarget = new THREE.Vector3(0, 1.2, 5.5);
   private lastFrameDt = 0.016;
   private shakeTimer = 0;
@@ -930,6 +936,7 @@ export class MonsterGame {
     (this.world as ExtendedValleyWorld).setBattlePropVisibility?.([]);
     this.syncStudioBounceLight();
     this.battle = null;
+    this.battleCamTransition = null;
     this.sneakAiming = false;
     this.sneakTarget = null;
     this.tamerVel.set(0, 0, 0);
@@ -1405,28 +1412,28 @@ export class MonsterGame {
     wild.yaw = resolvedAxisYaw + Math.PI;
     this.applyBattleStance(wild.actor, wild.pos, wild.yaw);
 
-    // Heroic 3/4 framing: true 3D screen-space (NDC) silhouette overlap scorer across 12 candidate yaws
-    // (+ fallback pitch/distance) preventing ANY prop (chests, campfire, shrine, trees, lanterns, crystals)
-    // or Tamer from photobombing Partner's or Wild's head or body silhouette!
-    const baseCamDist = 7.8;
-    const baseCamPitch = 0.21;
+    // Heroic 3/4 framing: slightly zoomed-out panoramic side angle picking whichever side (left or right)
+    // is closest to the player's current camera yaw, then smoothly panning over instead of hard-cutting!
+    const prevCamYaw = this.camYaw;
+    const baseCamDist = 9.0;
+    const baseCamPitch = 0.22;
     const candidateYaws = [
-      resolvedAxisYaw - Math.PI * 0.62,
-      resolvedAxisYaw + Math.PI * 0.62,
-      resolvedAxisYaw - Math.PI * 0.54,
-      resolvedAxisYaw + Math.PI * 0.54,
-      resolvedAxisYaw - Math.PI * 0.70,
-      resolvedAxisYaw + Math.PI * 0.70,
-      resolvedAxisYaw - Math.PI * 0.46,
-      resolvedAxisYaw + Math.PI * 0.46,
-      resolvedAxisYaw - Math.PI * 0.78,
-      resolvedAxisYaw + Math.PI * 0.78,
-      resolvedAxisYaw - Math.PI * 0.38,
-      resolvedAxisYaw + Math.PI * 0.38,
+      resolvedAxisYaw - Math.PI * 0.60,
+      resolvedAxisYaw + Math.PI * 0.60,
+      resolvedAxisYaw - Math.PI * 0.52,
+      resolvedAxisYaw + Math.PI * 0.52,
+      resolvedAxisYaw - Math.PI * 0.68,
+      resolvedAxisYaw + Math.PI * 0.68,
+      resolvedAxisYaw - Math.PI * 0.44,
+      resolvedAxisYaw + Math.PI * 0.44,
+      resolvedAxisYaw - Math.PI * 0.76,
+      resolvedAxisYaw + Math.PI * 0.76,
+      resolvedAxisYaw - Math.PI * 0.36,
+      resolvedAxisYaw + Math.PI * 0.36,
     ];
     const framingVariants = [
       { dist: baseCamDist, pitch: baseCamPitch, bias: 0.0 },
-      { dist: 8.4, pitch: 0.24, bias: 0.22 },
+      { dist: 9.6, pitch: 0.25, bias: 0.22 },
     ];
 
     const worldColliders = this.world.getColliders();
@@ -1434,16 +1441,24 @@ export class MonsterGame {
       pos: THREE.Vector3;
       r: number;
       weight: number;
+      hideable?: boolean;
     }
     const sceneProps: ScreenPropVolume[] = [];
-    const addPropIfNear = (x: number, y: number, z: number, r: number, weight: number) => {
+    const addPropIfNear = (
+      x: number,
+      y: number,
+      z: number,
+      r: number,
+      weight: number,
+      hideable = false,
+    ) => {
       if (Math.hypot(x - center.x, z - center.z) <= 22) {
-        sceneProps.push({ pos: new THREE.Vector3(x, y, z), r, weight });
+        sceneProps.push({ pos: new THREE.Vector3(x, y, z), r, weight, hideable });
       }
     };
     for (const ch of this.world.chests) {
       const cy = terrainHeight(ch.x, ch.z);
-      addPropIfNear(ch.x, cy + 0.52, ch.z, 0.88, 3.8);
+      addPropIfNear(ch.x, cy + 0.52, ch.z, 0.88, 3.8, true);
     }
     addPropIfNear(
       CAMPFIRE_POS.x,
@@ -1533,11 +1548,18 @@ export class MonsterGame {
     const wildBodyCenter = new THREE.Vector3(wild.pos.x, wild.pos.y + wH * 0.48, wild.pos.z);
     const wildHeadCenter = new THREE.Vector3(wild.pos.x, wild.pos.y + wH * 0.84, wild.pos.z);
 
-    let bestCamYaw = candidateYaws[0];
-    let bestCamDist = baseCamDist;
-    let bestCamPitch = baseCamPitch;
-    let bestTamerPos = new THREE.Vector3();
-    let bestScore = Infinity;
+    const prevSideSign =
+      Math.sin(prevCamYaw) * rRightX + Math.cos(prevCamYaw) * rRightZ >= 0 ? 1 : -1;
+    interface BattleCamChoice {
+      yaw: number;
+      dist: number;
+      pitch: number;
+      tamerPos: THREE.Vector3;
+      score: number;
+      hardBlock: number;
+    }
+    let bestSameSide: BattleCamChoice | null = null;
+    let bestOppSide: BattleCamChoice | null = null;
 
     for (const variant of framingVariants) {
       const horiz = variant.dist * Math.cos(variant.pitch);
@@ -1555,6 +1577,7 @@ export class MonsterGame {
         camFwdTmp.subVectors(lookPt, testCam.position).normalize();
 
         let penalty = variant.bias;
+        let hardBlock = 0;
 
         const pBody = projectDisc(partnerBodyCenter, pH * 0.42);
         const pHead = projectDisc(partnerHeadCenter, pH * 0.30);
@@ -1590,11 +1613,17 @@ export class MonsterGame {
         ];
         for (const prop of sceneProps) {
           if (testCam.position.distanceTo(prop.pos) < prop.r + 0.85) {
-            penalty += 60.0 * prop.weight;
+            if (prop.hideable) {
+              penalty += 4.0;
+            } else {
+              const p = 60.0 * prop.weight;
+              penalty += p;
+              hardBlock += p;
+            }
           }
           const pDisc = projectDisc(prop.pos, prop.r);
           if (!pDisc.inFront || Math.abs(pDisc.x) > 1.38 || Math.abs(pDisc.y) > 1.32) continue;
-          // Foreground lens-intrusion guard: keep chests/campfire/rocks from photo-bombing ANYWHERE across viewport width!
+          // Foreground lens-intrusion guard: keep unhideable props (campfire/rocks/trees) from photo-bombing viewport!
           const combatMinDepth = Math.min(pBody.depth, wBody.depth);
           const combatMaxDepth = Math.max(pBody.depth, wBody.depth);
           if (
@@ -1607,7 +1636,17 @@ export class MonsterGame {
               0.35,
               1.0,
             );
-            penalty += (45.0 + pDisc.rx * 36.0) * prop.weight * proximity;
+            if (prop.hideable) {
+              // Foreground chests are automatically hidden by setBattlePropVisibility()
+              penalty += 3.5 * proximity;
+            } else {
+              const fgPen = (45.0 + pDisc.rx * 36.0) * prop.weight * proximity;
+              penalty += fgPen;
+              // Only count as a hard camera block if it's genuinely inside the central frame
+              if (Math.abs(pDisc.x) < 0.78 && Math.abs(pDisc.y) < 0.88) {
+                hardBlock += fgPen * 0.6;
+              }
+            }
           }
           // Clean battle visual corridor: light secondary penalty for props (e.g. chests) sitting right
           // in the center-midground corridor between Partner and Wild when an unobstructed angle exists
@@ -1630,7 +1669,11 @@ export class MonsterGame {
             if (ov <= 0) continue;
             if (pDisc.depth < tgt.disc.depth + 0.35) {
               // Prop sits BETWEEN camera and combatant (blocking view!)
-              penalty += ov * prop.weight * tgt.headBonus * 14.0;
+              if (!prop.hideable) {
+                const blk = ov * prop.weight * tgt.headBonus * 14.0;
+                penalty += blk;
+                hardBlock += blk;
+              }
             } else if (pDisc.depth < tgt.disc.depth + 14.0) {
               // Prop sits BEHIND combatant in screen space (silhouette clutter / chest behind head!)
               const closeness = THREE.MathUtils.clamp(
@@ -1669,20 +1712,54 @@ export class MonsterGame {
         );
         if (pondNorm < 1.0) penalty += (1.0 - pondNorm) * 4.5;
 
-        // 5. Tiny tie-breaker favoring classic partner-left / wild-right framing when equally clean
-        if (pBody.x > wBody.x) {
-          penalty += 0.14;
-        }
+        // 5. Prefer angles closer to the player's current camera angle on the chosen side
+        const angDelta = Math.abs(
+          Math.atan2(Math.sin(cy - prevCamYaw), Math.cos(cy - prevCamYaw)),
+        );
+        penalty += angDelta * 5.5;
 
-        if (penalty < bestScore) {
-          bestScore = penalty;
-          bestCamYaw = cy;
-          bestCamDist = variant.dist;
-          bestCamPitch = variant.pitch;
-          bestTamerPos.copy(candTamerPos);
+        const candSideSign = camOnRight ? 1 : -1;
+        if (candSideSign === prevSideSign) {
+          if (!bestSameSide || penalty < bestSameSide.score) {
+            bestSameSide = {
+              yaw: cy,
+              dist: variant.dist,
+              pitch: variant.pitch,
+              tamerPos: candTamerPos.clone(),
+              score: penalty,
+              hardBlock,
+            };
+          }
+        } else {
+          if (!bestOppSide || penalty < bestOppSide.score) {
+            bestOppSide = {
+              yaw: cy,
+              dist: variant.dist,
+              pitch: variant.pitch,
+              tamerPos: candTamerPos.clone(),
+              score: penalty,
+              hardBlock,
+            };
+          }
         }
       }
     }
+
+    // Always stay on whichever side (left or right) is closer to the player's current camera angle,
+    // only flipping across if the closer side is genuinely hard-blocked by an unhideable obstacle!
+    let chosen = bestSameSide ?? bestOppSide;
+    if (
+      bestSameSide &&
+      bestOppSide &&
+      bestSameSide.hardBlock > 40 &&
+      bestOppSide.hardBlock + 28 < bestSameSide.hardBlock
+    ) {
+      chosen = bestOppSide;
+    }
+    const bestCamYaw = chosen?.yaw ?? candidateYaws[0];
+    const bestCamDist = chosen?.dist ?? baseCamDist;
+    const bestCamPitch = chosen?.pitch ?? baseCamPitch;
+    const bestTamerPos = chosen?.tamerPos ?? new THREE.Vector3();
 
     this.tamerPos.copy(bestTamerPos);
     this.tamerYaw = Math.atan2(
@@ -1691,29 +1768,41 @@ export class MonsterGame {
     );
     this.applyBattleStance(this.tamer, this.tamerPos, this.tamerYaw);
 
-    this.camYaw = bestCamYaw;
-    this.camPitch = bestCamPitch;
-    this.camDist = bestCamDist;
-    this.camClearDist = bestCamDist;
-    this.camSnapClear = true;
-    this.camLookTarget.set(center.x, center.y + 0.86, center.z);
-    this.positionOrbitCamera(this.camLookTarget, this.camDist, this.camPitch);
-    this.camera.updateMatrixWorld(true);
+    // Evaluate obstructing props against the destination battle camera without hard-cutting the live camera!
+    const destHoriz = bestCamDist * Math.cos(bestCamPitch);
+    const destCamX = center.x + Math.sin(bestCamYaw) * destHoriz;
+    const destCamZ = center.z + Math.cos(bestCamYaw) * destHoriz;
+    const destCamY = Math.max(
+      terrainHeight(destCamX, destCamZ) + 0.62,
+      lookPt.y + Math.sin(bestCamPitch) * bestCamDist,
+    );
+    testCam.position.set(destCamX, destCamY, destCamZ);
+    testCam.lookAt(lookPt);
+    testCam.updateMatrixWorld(true);
 
-    // Hide any nearby chest/prop still sitting strictly between the camera and combat plane
-    const finalCamFwd = camFwdTmp.subVectors(this.camLookTarget, this.camera.position).normalize();
-    const finalPartnerDepth = toPtTmp.subVectors(partnerBodyCenter, this.camera.position).dot(finalCamFwd);
-    const finalWildDepth = projTmp.subVectors(wildBodyCenter, this.camera.position).dot(finalCamFwd);
+    // Smoothly pan/dolly from the current overworld camera into the destination battle angle!
+    this.camSnapClear = false;
+    this.battleCamTransition = {
+      targetYaw: bestCamYaw,
+      targetPitch: bestCamPitch,
+      targetDist: bestCamDist,
+      elapsed: 0,
+    };
+
+    // Hide any nearby chest/prop sitting strictly between the destination battle camera and combat plane
+    const finalCamFwd = camFwdTmp.subVectors(lookPt, testCam.position).normalize();
+    const finalPartnerDepth = toPtTmp.subVectors(partnerBodyCenter, testCam.position).dot(finalCamFwd);
+    const finalWildDepth = projTmp.subVectors(wildBodyCenter, testCam.position).dot(finalCamFwd);
     const finalCombatMinDepth = Math.min(finalPartnerDepth, finalWildDepth);
     const obstructingMap = new Map<string, { x: number; z: number; r: number }>();
     for (const prop of sceneProps) {
-      const depth = toPtTmp.subVectors(prop.pos, this.camera.position).dot(finalCamFwd);
+      const depth = toPtTmp.subVectors(prop.pos, testCam.position).dot(finalCamFwd);
       if (depth >= finalCombatMinDepth + 0.35) continue;
       const closeToLens =
-        depth > -0.45 && this.camera.position.distanceTo(prop.pos) < prop.r + 0.85;
+        depth > -0.45 && testCam.position.distanceTo(prop.pos) < prop.r + 0.85;
       let blocksViewport = closeToLens;
       if (!blocksViewport && depth > 0.05) {
-        projTmp.copy(prop.pos).project(this.camera);
+        projTmp.copy(prop.pos).project(testCam);
         if (Math.abs(projTmp.x) < 1.15 && Math.abs(projTmp.y) < 1.25) {
           blocksViewport = true;
         }
@@ -2486,7 +2575,10 @@ export class MonsterGame {
     if (!this.dragging) return;
     const dx = e.clientX - this.dragStartX;
     const dy = e.clientY - this.dragStartY;
-    if (Math.hypot(dx, dy) > 4) this.dragMoved = true;
+    if (Math.hypot(dx, dy) > 4) {
+      this.dragMoved = true;
+      this.battleCamTransition = null;
+    }
     this.dragStartX = e.clientX;
     this.dragStartY = e.clientY;
     this.camYaw -= dx * 0.007;
@@ -2504,8 +2596,9 @@ export class MonsterGame {
   };
 
   private onWheel = (e: WheelEvent) => {
+    this.battleCamTransition = null;
     const minD = this.mode === "bestiary" ? 2.6 : this.mode === "battle" ? 5.0 : 5.2;
-    const maxD = this.mode === "bestiary" ? 6.5 : this.mode === "battle" ? 13.0 : 14.5;
+    const maxD = this.mode === "bestiary" ? 6.5 : this.mode === "battle" ? 14.0 : 14.5;
     this.camDist = THREE.MathUtils.clamp(this.camDist + e.deltaY * 0.004, minD, maxD);
   };
 
@@ -3239,6 +3332,31 @@ export class MonsterGame {
         this.battleDistOffset = THREE.MathUtils.damp(this.battleDistOffset, 0, 4.8, rawDt);
         this.exposureTarget = this.getBaseExposure();
       }
+      // Smoothly pan & dolly from the explore angle to the nearest battle side angle (zero jarring cut!)
+      if (this.battleCamTransition) {
+        const tr = this.battleCamTransition;
+        tr.elapsed += rawDt;
+        const yawDiff = Math.atan2(
+          Math.sin(tr.targetYaw - this.camYaw),
+          Math.cos(tr.targetYaw - this.camYaw),
+        );
+        const panLambda = 4.6;
+        const factor = 1 - Math.exp(-panLambda * rawDt);
+        this.camYaw += yawDiff * factor;
+        this.camPitch = THREE.MathUtils.damp(this.camPitch, tr.targetPitch, panLambda, rawDt);
+        this.camDist = THREE.MathUtils.damp(this.camDist, tr.targetDist, panLambda, rawDt);
+        if (
+          tr.elapsed > 1.8 ||
+          (Math.abs(yawDiff) < 0.004 &&
+            Math.abs(this.camPitch - tr.targetPitch) < 0.004 &&
+            Math.abs(this.camDist - tr.targetDist) < 0.02)
+        ) {
+          this.camYaw = tr.targetYaw;
+          this.camPitch = tr.targetPitch;
+          this.camDist = tr.targetDist;
+          this.battleCamTransition = null;
+        }
+      }
       const look = new THREE.Vector3(
         this.battle.center.x,
         this.battle.center.y + 0.86,
@@ -3248,9 +3366,10 @@ export class MonsterGame {
       if (clampedBiasWeight > 0.01) {
         look.lerp(this.battleCamBiasPos, clampedBiasWeight);
       }
-      this.camLookTarget.lerp(look, Math.min(1, rawDt * 8.5));
+      const lookLambda = this.battleCamTransition ? 5.2 : 8.5;
+      this.camLookTarget.lerp(look, 1 - Math.exp(-lookLambda * rawDt));
       const clampedDistOffset = Math.max(-0.35, this.battleDistOffset);
-      const dynDist = THREE.MathUtils.clamp(this.camDist + clampedDistOffset, 4.85, 11.5);
+      const dynDist = THREE.MathUtils.clamp(this.camDist + clampedDistOffset, 5.0, 14.5);
       this.positionOrbitCamera(this.camLookTarget, dynDist, this.camPitch);
       this.camera.updateMatrixWorld(true);
       this.syncBattleHudSideAlignment();

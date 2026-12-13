@@ -1288,10 +1288,10 @@ export function createTerrainPaintSystem(worldSpan = 58): TerrainPaintSystem {
     decalSeq += 1;
 
     const g = lctx.createRadialGradient(cx, cy, r * 0.1, cx, cy, r);
-    g.addColorStop(0, "rgba(15, 10, 9, 0.90)");
-    g.addColorStop(0.52, "rgba(28, 17, 12, 0.76)");
-    g.addColorStop(0.78, "rgba(76, 30, 13, 0.40)");
-    g.addColorStop(1, "rgba(64, 24, 12, 0)");
+    g.addColorStop(0, "rgba(42, 30, 22, 0.52)");
+    g.addColorStop(0.50, "rgba(54, 36, 24, 0.40)");
+    g.addColorStop(0.78, "rgba(92, 46, 22, 0.24)");
+    g.addColorStop(1, "rgba(78, 38, 18, 0)");
     lctx.fillStyle = g;
     lctx.beginPath();
     lctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -1302,7 +1302,7 @@ export function createTerrainPaintSystem(worldSpan = 58): TerrainPaintSystem {
       const a = (i / 24) * Math.PI * 2 + (srng() - 0.5) * 0.28;
       const dist = r * (0.42 + srng() * 0.5);
       lctx.fillStyle =
-        i % 4 === 0 ? "rgba(88, 34, 14, 0.44)" : "rgba(18, 12, 11, 0.56)";
+        i % 4 === 0 ? "rgba(104, 50, 24, 0.30)" : "rgba(42, 30, 22, 0.32)";
       drawOrientedEllipse(
         lctx,
         cx + Math.cos(a) * dist,
@@ -1315,12 +1315,12 @@ export function createTerrainPaintSystem(worldSpan = 58): TerrainPaintSystem {
     lctx.setTransform(1, 0, 0, 1, 0, 0);
     texture.needsUpdate = true;
 
-    // Charred soot turns ultra-matte (~0.98 -> 250)
+    // Charred soot turns softly matte (~0.95 -> 244) without crushing meadow relief
     const [px, py] = worldToPbr(wx, wz);
     const pr = radiusWorld * pbrPxPerMeter;
     const rg = lrctx.createRadialGradient(px, py, pr * 0.15, px, py, pr);
-    rg.addColorStop(0, "rgba(250, 250, 250, 0.85)");
-    rg.addColorStop(1, "rgba(250, 250, 250, 0)");
+    rg.addColorStop(0, "rgba(244, 244, 244, 0.62)");
+    rg.addColorStop(1, "rgba(244, 244, 244, 0)");
     lrctx.fillStyle = rg;
     lrctx.beginPath();
     lrctx.arc(px, py, pr, 0, Math.PI * 2);

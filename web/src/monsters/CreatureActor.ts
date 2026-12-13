@@ -592,19 +592,18 @@ export async function createCreatureActor(
                // Organic fur-tuft feathered perimeter across r in [0.74, 1.06] so lid melts into real cheek & brow fur
                float ang = atan(p.y, p.x);
                float furEdgeJitter =
-                 0.038 * sin(ang * 11.0 + vBindPos.x * 78.0) +
-                 0.022 * cos(ang * 19.0 - vBindPos.y * 92.0);
+                 0.024 * sin(ang * 9.0 + vBindPos.x * 36.0) +
+                 0.014 * cos(ang * 13.0 - vBindPos.y * 42.0);
                float featheredMask = (1.0 - smoothstep(0.74, 1.06, r + furEdgeJitter)) * frontMask;
                float lashSocketMask = (1.0 - smoothstep(0.88, 1.12, r)) * frontMask;
 
                res.vGrad = clamp(p.y * 0.5 + 0.5, 0.0, 1.0);
 
-               // Warm directional painted brushstroke fur flow following curved brow & lid contour
+               // Soft velvety low-frequency painterly brushstroke warmth across closed lid (zero parallel striping!)
                float archY = p.y - 0.16 * p.x * p.x;
-               float brushA = sin(archY * 34.0 + p.x * 8.5 + sin(p.x * 16.0) * 0.72);
-               float brushB = sin(archY * 64.0 - p.x * 13.0 + vBindPos.z * 86.0);
-               float brushFine = sin(p.x * 46.0 + p.y * 28.0);
-               res.lidStroke = brushA * 0.52 + brushB * 0.33 + brushFine * 0.15;
+               float softGlowA = sin(archY * 4.2 + p.x * 2.6);
+               float softGlowB = cos(p.x * 5.5 - archY * 3.1 + sin(p.x * 2.4) * 0.6);
+               res.lidStroke = (softGlowA * 0.62 + softGlowB * 0.38) * 0.30;
 
                if (blink > 0.005) {
                  float creaseV = -0.38 + 0.20 * p.x * p.x;
@@ -658,12 +657,12 @@ export async function createCreatureActor(
                    float lidStroke = useLeft ? eyeL.lidStroke : eyeR.lidStroke;
                    float creaseAo = max(eyeL.creaseAo, eyeR.creaseAo);
                    if (lidCover > 0.001 || lashLine > 0.001) {
-                     // Hand-painted directional brushstroke fur variation across closed lid + soft cheek harmony
+                     // Velvety painterly warmth across closed lid + soft cheek harmony (no fine parallel lines!)
                      vec3 lidBase = mix(uCheekColor, uLidColor, smoothstep(0.14, 0.64, vGrad));
                      float browShade = mix(0.89, 1.07, smoothstep(0.24, 0.90, vGrad));
                      vec3 paintedLid = lidBase * browShade;
-                     paintedLid *= 1.0 + lidStroke * 0.085;
-                     paintedLid += vec3(0.055, 0.032, 0.010) * max(0.0, lidStroke) * (0.45 + 0.55 * vGrad);
+                     paintedLid *= 1.0 + lidStroke * 0.045;
+                     paintedLid += vec3(0.032, 0.019, 0.008) * max(0.0, lidStroke) * (0.45 + 0.55 * vGrad);
                      paintedLid *= mix(1.0, 0.80, creaseAo * 0.55);
                      // Softly blend outer lid rim tones into underlying painted brow & cream-cheek fur
                      float rimHarmony = smoothstep(0.56, 0.96, eyeRadial) * 0.36;
@@ -680,7 +679,7 @@ export async function createCreatureActor(
                  float furTuft = furTuftA * 0.58 + furTuftB * 0.42;
                  if (uFurDetailScale > 0.01) {
                    float furLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-                   float furMask = uFurDetailScale * (1.0 - eyeLidSuppress * 0.85) * smoothstep(0.04, 0.22, furLuma);
+                   float furMask = uFurDetailScale * (1.0 - eyeLidSuppress * 0.98) * smoothstep(0.04, 0.22, furLuma);
                    vec3 furHighlight = mix(vec3(0.95, 0.93, 0.92), vec3(1.06, 1.03, 0.98), furTuft * 0.5 + 0.5);
                    diffuseColor.rgb *= mix(vec3(1.0), furHighlight, furMask * 0.62);
 

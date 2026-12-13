@@ -52,6 +52,9 @@ type ExtendedValleyWorld = ValleyWorldHandle & {
     actors: Array<{ x: number; z: number; speed: number; airborne?: boolean }>,
   ) => void;
   triggerWaterSplashRipple?: (x: number, z: number, strength?: number) => void;
+  setBattlePropVisibility?: (
+    hidden: Array<{ x: number; z: number; r: number }>,
+  ) => void;
   renderPondReflection?: (
     renderer: THREE.WebGLRenderer,
     camera: THREE.PerspectiveCamera,
@@ -918,6 +921,7 @@ export class MonsterGame {
 
   private async enterExploreMode() {
     this.mode = "explore";
+    (this.world as ExtendedValleyWorld).setBattlePropVisibility?.([]);
     this.syncStudioBounceLight();
     this.battle = null;
     this.sneakAiming = false;
@@ -1398,7 +1402,7 @@ export class MonsterGame {
     // Heroic 3/4 framing: true 3D screen-space (NDC) silhouette overlap scorer across 12 candidate yaws
     // (+ fallback pitch/distance) preventing ANY prop (chests, campfire, shrine, trees, lanterns, crystals)
     // or Tamer from photobombing Partner's or Wild's head or body silhouette!
-    const baseCamDist = 5.55;
+    const baseCamDist = 5.85;
     const baseCamPitch = 0.15;
     const candidateYaws = [
       resolvedAxisYaw - Math.PI * 0.62,
@@ -1416,7 +1420,7 @@ export class MonsterGame {
     ];
     const framingVariants = [
       { dist: baseCamDist, pitch: baseCamPitch, bias: 0.0 },
-      { dist: 5.15, pitch: 0.21, bias: 0.22 },
+      { dist: 5.65, pitch: 0.21, bias: 0.22 },
     ];
 
     const worldColliders = this.world.getColliders();
@@ -1579,29 +1583,32 @@ export class MonsterGame {
           { disc: wHead, headBonus: 2.4 },
         ];
         for (const prop of sceneProps) {
+          if (testCam.position.distanceTo(prop.pos) < prop.r + 0.85) {
+            penalty += 60.0 * prop.weight;
+          }
           const pDisc = projectDisc(prop.pos, prop.r);
-          if (!pDisc.inFront || Math.abs(pDisc.x) > 1.25 || Math.abs(pDisc.y) > 1.25) continue;
-          // Foreground lens-intrusion guard: keep chests/campfire/rocks from photo-bombing lower-center foreground!
+          if (!pDisc.inFront || Math.abs(pDisc.x) > 1.38 || Math.abs(pDisc.y) > 1.32) continue;
+          // Foreground lens-intrusion guard: keep chests/campfire/rocks from photo-bombing ANYWHERE across viewport width!
           const combatMinDepth = Math.min(pBody.depth, wBody.depth);
           const combatMaxDepth = Math.max(pBody.depth, wBody.depth);
           if (
-            pDisc.depth < combatMinDepth - 0.15 &&
-            Math.abs(pDisc.x) < 1.05 &&
-            Math.abs(pDisc.y) < 1.05
+            pDisc.depth < combatMinDepth + 0.45 &&
+            Math.abs(pDisc.x) < 1.32 &&
+            Math.abs(pDisc.y) < 1.25
           ) {
             const proximity = THREE.MathUtils.clamp(
-              (combatMinDepth - pDisc.depth) / Math.max(1.0, combatMinDepth),
-              0.25,
+              (combatMinDepth + 0.45 - pDisc.depth) / Math.max(1.0, combatMinDepth),
+              0.35,
               1.0,
             );
-            penalty += (12.0 + pDisc.rx * 28.0) * prop.weight * proximity;
+            penalty += (45.0 + pDisc.rx * 36.0) * prop.weight * proximity;
           }
           // Clean battle visual corridor: light secondary penalty for props (e.g. chests) sitting right
           // in the center-midground corridor between Partner and Wild when an unobstructed angle exists
           if (
             Math.abs(pDisc.x) < 0.30 &&
             Math.abs(pDisc.y) < 0.58 &&
-            pDisc.depth >= combatMinDepth - 0.15 &&
+            pDisc.depth >= combatMinDepth + 0.45 &&
             pDisc.depth < combatMaxDepth + 5.0
           ) {
             const centerAlign = 1.0 - Math.abs(pDisc.x) / 0.30;
@@ -1642,10 +1649,10 @@ export class MonsterGame {
           penalty += 1.4;
         }
 
-        // 3. Ensure Partner and Wild have crisp horizontal separation & stay comfortably inside frame
+        // 3. Ensure Partner and Wild have crisp horizontal separation & stay comfortably inside frame (including tails/ears)
         penalty += ndcOverlap(pBody, wBody, 0.06) * 8.0;
-        if (Math.abs(pBody.x) > 0.78) penalty += (Math.abs(pBody.x) - 0.78) * 6.0;
-        if (Math.abs(wBody.x) > 0.78) penalty += (Math.abs(wBody.x) - 0.78) * 6.0;
+        if (Math.abs(pBody.x) > 0.72) penalty += (Math.abs(pBody.x) - 0.72) * 8.0;
+        if (Math.abs(wBody.x) > 0.72) penalty += (Math.abs(wBody.x) - 0.72) * 8.0;
 
         // 4. Keep camera well inside valley bowl and out of deep pond water
         const camR = Math.hypot(camX, camZ);
@@ -1686,6 +1693,39 @@ export class MonsterGame {
     this.camLookTarget.set(center.x, center.y + 0.86, center.z);
     this.positionOrbitCamera(this.camLookTarget, this.camDist, this.camPitch);
     this.camera.updateMatrixWorld(true);
+
+    // Hide any nearby chest/prop still sitting strictly between the camera and combat plane
+    const finalCamFwd = camFwdTmp.subVectors(this.camLookTarget, this.camera.position).normalize();
+    const finalPartnerDepth = toPtTmp.subVectors(partnerBodyCenter, this.camera.position).dot(finalCamFwd);
+    const finalWildDepth = projTmp.subVectors(wildBodyCenter, this.camera.position).dot(finalCamFwd);
+    const finalCombatMinDepth = Math.min(finalPartnerDepth, finalWildDepth);
+    const obstructingMap = new Map<string, { x: number; z: number; r: number }>();
+    for (const prop of sceneProps) {
+      const depth = toPtTmp.subVectors(prop.pos, this.camera.position).dot(finalCamFwd);
+      if (depth >= finalCombatMinDepth + 0.35) continue;
+      const closeToLens =
+        depth > -0.45 && this.camera.position.distanceTo(prop.pos) < prop.r + 0.85;
+      let blocksViewport = closeToLens;
+      if (!blocksViewport && depth > 0.05) {
+        projTmp.copy(prop.pos).project(this.camera);
+        if (Math.abs(projTmp.x) < 1.15 && Math.abs(projTmp.y) < 1.25) {
+          blocksViewport = true;
+        }
+      }
+      if (blocksViewport) {
+        const key = `${prop.pos.x.toFixed(2)},${prop.pos.z.toFixed(2)}`;
+        const prev = obstructingMap.get(key);
+        if (!prev || prop.r > prev.r) {
+          obstructingMap.set(key, { x: prop.pos.x, z: prop.pos.z, r: prop.r });
+        }
+      }
+    }
+    const obstructingProps = Array.from(obstructingMap.values());
+    (
+      this.world as {
+        setBattlePropVisibility?: (hidden: Array<{ x: number; z: number; r: number }>) => void;
+      }
+    ).setBattlePropVisibility?.(obstructingProps);
 
     // Compile against the visible combatants and their eye lights.
     this.post.withRenderTarget(() => this.vfx.warmup(this.renderer, this.camera));
@@ -1832,11 +1872,11 @@ export class MonsterGame {
     const superHit = opts.isCrit || opts.effectiveness === "super";
     // 1. Real impact hitstop freeze-frame!
     this.hitstopTimer = superHit ? 0.115 : opts.heavy ? 0.088 : 0.052;
-    // 2. Dynamic FOV punch + directional camera impulse along attack vector (punchy without clipping!)
-    this.battleFovOffset = superHit ? -6.2 : opts.heavy ? -4.8 : -3.0;
-    this.battleDistOffset = superHit ? -1.05 : opts.heavy ? -0.78 : -0.42;
+    // 2. Dynamic FOV punch + directional camera impulse along attack vector (keeps full attacker & tail 100% in frame!)
+    this.battleFovOffset = superHit ? -2.8 : opts.heavy ? -2.2 : -1.4;
+    this.battleDistOffset = superHit ? -0.35 : opts.heavy ? -0.28 : -0.18;
     this.battleCamBiasPos.copy(opts.targetCenter);
-    this.battleCamBiasWeight = 0.44;
+    this.battleCamBiasWeight = superHit ? 0.18 : opts.heavy ? 0.15 : 0.12;
     this.battleCamBiasHold = superHit ? 0.56 : opts.heavy ? 0.46 : 0.34;
 
     const impulseDir = opts.targetPos.clone().sub(opts.attackerPos);
@@ -1903,12 +1943,12 @@ export class MonsterGame {
     this.battle.statusText = `${monsterDisplayName(player)} used ${move.name}! ${bonusNote}`;
     this.renderBattleHud();
 
-    // Anticipation camera focus on caster + subtle dramatic dim on Power moves!
+    // Anticipation camera focus on caster + subtle dramatic dim on Power moves (keeps full combatant framing!)
     if (this.partner) {
       this.battleCamBiasPos.copy(this.partner.getWorldCenter());
-      this.battleCamBiasWeight = heavy ? 0.36 : 0.24;
+      this.battleCamBiasWeight = heavy ? 0.2 : 0.14;
       this.battleCamBiasHold = 0.42;
-      this.battleDistOffset = heavy ? -0.68 : -0.32;
+      this.battleDistOffset = heavy ? -0.32 : -0.18;
       if (heavy) this.exposureTarget = 0.88;
     }
 
@@ -1987,11 +2027,11 @@ export class MonsterGame {
     this.battle.statusText = `Wild ${wildSp.name} used ${wildMove.name}!`;
     this.renderBattleHud();
 
-    // Anticipation focus toward wild caster
+    // Anticipation focus toward wild caster (keeps full partner & wild silhouettes inside frame!)
     this.battleCamBiasPos.copy(wild.actor.getWorldCenter());
-    this.battleCamBiasWeight = heavy ? 0.34 : 0.22;
+    this.battleCamBiasWeight = heavy ? 0.2 : 0.14;
     this.battleCamBiasHold = 0.42;
-    this.battleDistOffset = heavy ? -0.58 : -0.28;
+    this.battleDistOffset = heavy ? -0.32 : -0.18;
     if (heavy) this.exposureTarget = 0.9;
 
     this.sound.playSpellCharge(wildMove.vfx);
@@ -2517,12 +2557,15 @@ export class MonsterGame {
     const nowPerf = performance.now();
     if (this.lastPerfNowMs > 0) {
       const frameMs = Math.min(250, Math.max(0.5, nowPerf - this.lastPerfNowMs));
-      this.avgFrameTimeMs = this.avgFrameTimeMs * 0.85 + frameMs * 0.15;
-      if (this.frameTimeSamples.length < 120) {
+      this.avgFrameTimeMs =
+        this.frameTimeSamples.length === 0
+          ? frameMs
+          : this.avgFrameTimeMs * 0.85 + frameMs * 0.15;
+      if (this.frameTimeSamples.length < 360) {
         this.frameTimeSamples.push(frameMs);
       } else {
         this.frameTimeSamples[this.frameTimeCursor] = frameMs;
-        this.frameTimeCursor = (this.frameTimeCursor + 1) % 120;
+        this.frameTimeCursor = (this.frameTimeCursor + 1) % 360;
       }
     }
     this.lastPerfNowMs = nowPerf;
@@ -2611,11 +2654,9 @@ export class MonsterGame {
   };
 
   private detectSurface(x: number, z: number): "water" | "dirt" | "grass" {
-    const pondNorm = Math.hypot(
-      (x - POND_CENTER.x) / (POND_CENTER.rx * 1.04),
-      (z - POND_CENTER.z) / (POND_CENTER.rz * 1.04),
-    );
-    if (pondNorm < 1.05) return "water";
+    if (this.shouldTriggerWaterLandingSplash(this.getPondNormalizedDist(x, z))) {
+      return "water";
+    }
 
     // Main north-south trail & pond side trail
     if (z >= -14.5 && z <= 14.0) {
@@ -2647,6 +2688,10 @@ export class MonsterGame {
       (x - POND_CENTER.x) / POND_CENTER.rx,
       (z - POND_CENTER.z) / POND_CENTER.rz,
     );
+  }
+
+  private shouldTriggerWaterLandingSplash(pondDist: number): boolean {
+    return pondDist <= 1.04;
   }
 
   private surfacePuffColor(surface: "water" | "dirt" | "grass"): number {
@@ -2729,9 +2774,9 @@ export class MonsterGame {
       }
     }
     if (wasAirborne && !this.tamerAirborne) {
-      this.vfx.spawnDustPuff(this.tamerPos, puffColor);
       const pondDist = this.getPondNormalizedDist(this.tamerPos.x, this.tamerPos.z);
-      if (surface === "water" || pondDist < 1.35) {
+      if (this.shouldTriggerWaterLandingSplash(pondDist)) {
+        this.vfx.spawnDustPuff(this.tamerPos, 0x8beeff);
         this.vfx.spawnDustPuff(
           this.tamerPos.clone().add(new THREE.Vector3(0.24, 0, -0.18)),
           0x8beeff,
@@ -2743,6 +2788,7 @@ export class MonsterGame {
         );
         this.sound.playWaterSplash();
       } else {
+        this.vfx.spawnDustPuff(this.tamerPos, puffColor);
         this.sound.playLand();
       }
     }
@@ -3191,11 +3237,13 @@ export class MonsterGame {
         this.battle.center.y + 0.86,
         this.battle.center.z,
       );
-      if (this.battleCamBiasWeight > 0.01) {
-        look.lerp(this.battleCamBiasPos, this.battleCamBiasWeight);
+      const clampedBiasWeight = THREE.MathUtils.clamp(this.battleCamBiasWeight, 0, 0.22);
+      if (clampedBiasWeight > 0.01) {
+        look.lerp(this.battleCamBiasPos, clampedBiasWeight);
       }
       this.camLookTarget.lerp(look, Math.min(1, rawDt * 8.5));
-      const dynDist = THREE.MathUtils.clamp(this.camDist + this.battleDistOffset, 3.85, 11.5);
+      const clampedDistOffset = Math.max(-0.35, this.battleDistOffset);
+      const dynDist = THREE.MathUtils.clamp(this.camDist + clampedDistOffset, 4.85, 11.5);
       this.positionOrbitCamera(this.camLookTarget, dynDist, this.camPitch);
       this.camera.updateMatrixWorld(true);
       this.syncBattleHudSideAlignment();
@@ -3628,11 +3676,11 @@ export class MonsterGame {
     );
     const jumpConsistencyPass = peakHeightSpreadPct < 0.5 && airTimeSpreadPct < 0.5;
 
-    // (g) Airborne water-ripple suppression & landing splash check (full 60 FPS jump next to Pebble Pond)
+    // (g) Airborne water-ripple suppression + strict dry-ground vs water-edge landing splash check
     const pondJumpPos = new THREE.Vector3(
-      POND_CENTER.x + POND_CENTER.rx * 0.98,
+      POND_CENTER.x + POND_CENTER.rx * 0.94,
       0,
-      POND_CENTER.z - 1.1,
+      POND_CENTER.z - 0.8,
     );
     this.resolveWorldPositionSafe(pondJumpPos, radius, 1, 0);
     const pondJumpVel = new THREE.Vector3();
@@ -3652,7 +3700,7 @@ export class MonsterGame {
         pondJumpVel,
         0,
         1,
-        3.2,
+        2.6,
         pondDt,
         radius,
       );
@@ -3675,16 +3723,32 @@ export class MonsterGame {
         }
       } else if (wasAir && !pAir) {
         landPondDist = this.getPondNormalizedDist(pondJumpPos.x, pondJumpPos.z);
-        landingSplashTriggered = landPondDist < 1.35;
+        landingSplashTriggered = this.shouldTriggerWaterLandingSplash(landPondDist);
         break;
       }
     }
+    const dryLandX = POND_CENTER.x + POND_CENTER.rx * 1.25;
+    const dryLandZ = POND_CENTER.z;
+    const dryLandPondDist = this.getPondNormalizedDist(dryLandX, dryLandZ);
+    const dryGroundSplash =
+      this.shouldTriggerWaterLandingSplash(dryLandPondDist) ||
+      this.detectSurface(dryLandX, dryLandZ) === "water";
+
+    const waterEdgeX = POND_CENTER.x + POND_CENTER.rx * 0.96;
+    const waterEdgeZ = POND_CENTER.z;
+    const waterEdgePondDist = this.getPondNormalizedDist(waterEdgeX, waterEdgeZ);
+    const waterLandingSplash =
+      this.shouldTriggerWaterLandingSplash(waterEdgePondDist) &&
+      this.detectSurface(waterEdgeX, waterEdgeZ) === "water";
+
     const airborneWaterRipplePass =
       airborneFrames > 30 &&
       maxAirHorizontalSpeed > 1.0 &&
       airborneWaterInputSpeed === 0 &&
       falseRipples === 0 &&
-      landingSplashTriggered;
+      landingSplashTriggered &&
+      dryGroundSplash === false &&
+      waterLandingSplash === true;
 
     return {
       allPassed:
@@ -3729,8 +3793,20 @@ export class MonsterGame {
         falseRipples,
         landingSplashTriggered,
         landPondDist: Number(landPondDist.toFixed(3)),
+        dryLandPondDist: Number(dryLandPondDist.toFixed(3)),
+        dryGroundSplash,
+        waterEdgePondDist: Number(waterEdgePondDist.toFixed(3)),
+        waterLandingSplash,
       },
     };
+  }
+
+  /** Clears rolling frame-time history so QA measures >= 300 clean consecutive frames without setup/screenshot spikes */
+  resetPerformanceStatsForQa() {
+    this.frameTimeSamples.length = 0;
+    this.frameTimeCursor = 0;
+    this.avgFrameTimeMs = 16.67;
+    this.lastPerfNowMs = 0;
   }
 
   /** Automated QA complete multi-pass render & performance telemetry (main pass + pond reflection/refraction + post passes) */
@@ -3765,16 +3841,19 @@ export class MonsterGame {
       mainPassTriangles + pondReflectTriangles + pondRefractTriangles + postPassTriangles;
 
     const sampleCount = this.frameTimeSamples.length;
+    let minFrameTimeMs = this.avgFrameTimeMs;
     let rollingAvgMs = this.avgFrameTimeMs;
     let p95FrameTimeMs = this.avgFrameTimeMs;
     if (sampleCount > 0) {
       const sorted = [...this.frameTimeSamples].sort((a, b) => a - b);
       let sum = 0;
       for (let i = 0; i < sorted.length; i++) sum += sorted[i];
+      minFrameTimeMs = sorted[0];
       rollingAvgMs = sum / sorted.length;
       const p95Idx = Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * 0.95));
       p95FrameTimeMs = sorted[p95Idx];
     }
+    const fps = rollingAvgMs > 0 ? 1000 / rollingAvgMs : 0;
     const gpuInfo = this.post.getRendererInfo();
 
     return {
@@ -3797,8 +3876,10 @@ export class MonsterGame {
       groveTriangles: worldStats.groveTriangles,
       treeSpecies: worldStats.treeSpecies,
       frameTimeMs: Number(this.avgFrameTimeMs.toFixed(2)),
+      minFrameTimeMs: Number(minFrameTimeMs.toFixed(2)),
       avgFrameTimeMs: Number(rollingAvgMs.toFixed(2)),
       p95FrameTimeMs: Number(p95FrameTimeMs.toFixed(2)),
+      fps: Number(fps.toFixed(2)),
       frameSampleCount: sampleCount,
       rendererName: gpuInfo.rendererName,
       vendor: gpuInfo.vendor,

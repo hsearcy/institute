@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
   ARCH_POS,
   CAMPFIRE_POS,
@@ -20,6 +21,68 @@ import {
 } from "./PainterlyTextures";
 
 const loader = new GLTFLoader();
+
+const _mergeDummy = new THREE.Object3D();
+
+/**
+ * Normalize & merge static BufferGeometries that share a material into a single draw call.
+ * Safely handles mixed indexed/non-indexed inputs, fills missing optional attributes, and
+ * disposes all source geometries so GPU/CPU memory stays leak-free.
+ */
+function mergeStaticGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  if (geos.length === 0) return new THREE.BufferGeometry();
+  const hasNonIndexed = geos.some((g) => !g.index);
+  const hasUv = geos.some((g) => Boolean(g.attributes.uv));
+  const hasColor = geos.some((g) => Boolean(g.attributes.color));
+  const normalized = geos.map((src) => {
+    const g = hasNonIndexed && src.index ? src.toNonIndexed() : src;
+    if (!g.attributes.normal) g.computeVertexNormals();
+    if (hasUv && !g.attributes.uv) {
+      g.setAttribute(
+        "uv",
+        new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2),
+      );
+    }
+    if (hasColor && !g.attributes.color) {
+      const cols = new Float32Array(g.attributes.position.count * 3);
+      cols.fill(1.0);
+      g.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
+    }
+    for (const key of Object.keys(g.attributes)) {
+      if (key !== "position" && key !== "normal" && key !== "uv" && key !== "color") {
+        g.deleteAttribute(key);
+      }
+    }
+    if (g !== src) src.dispose();
+    return g;
+  });
+  const merged = mergeGeometries(normalized, false);
+  for (const g of normalized) g.dispose();
+  if (!merged) {
+    throw new Error("[ValleyWorld] mergeStaticGeometries failed to merge geometries");
+  }
+  return merged;
+}
+
+function bakeGeoTransform(
+  geo: THREE.BufferGeometry,
+  px: number,
+  py: number,
+  pz: number,
+  rx = 0,
+  ry = 0,
+  rz = 0,
+  sx = 1,
+  sy = 1,
+  sz = 1,
+): THREE.BufferGeometry {
+  _mergeDummy.position.set(px, py, pz);
+  _mergeDummy.rotation.set(rx, ry, rz);
+  _mergeDummy.scale.set(sx, sy, sz);
+  _mergeDummy.updateMatrix();
+  geo.applyMatrix4(_mergeDummy.matrix);
+  return geo;
+}
 
 function makeRng(seed: number): () => number {
   let s = seed >>> 0;
@@ -1299,55 +1362,75 @@ function buildLilyPadGeometry(radius = 0.42): THREE.BufferGeometry {
   return geo;
 }
 
+let _lotusSharedCache: {
+  outerGeo: THREE.BufferGeometry;
+  innerGeo: THREE.BufferGeometry;
+  coreGeo: THREE.BufferGeometry;
+  outerMat: THREE.MeshStandardMaterial;
+  innerMat: THREE.MeshStandardMaterial;
+  coreMat: THREE.MeshStandardMaterial;
+} | null = null;
+
 /**
  * Tiny sculpted painterly pink/cream lotus blossom resting atop a lily pad.
+ * Merges outer petals (6→1) and inner petals (5→1) into shared geometries & materials
+ * so each blossom renders in 3 lean draw calls instead of 12 (27 calls saved across pond!).
  */
 function buildLotusBlossom(): THREE.Group {
-  const g = new THREE.Group();
-  const outerMat = new THREE.MeshStandardMaterial({
-    color: 0xf7bfd4,
-    emissive: 0x3b1824,
-    emissiveIntensity: 0.25,
-    roughness: 0.72,
-    side: THREE.DoubleSide,
-  });
-  const innerMat = new THREE.MeshStandardMaterial({
-    color: 0xfff1f5,
-    emissive: 0x44222c,
-    emissiveIntensity: 0.22,
-    roughness: 0.65,
-    side: THREE.DoubleSide,
-  });
-  const petalGeo = new THREE.ConeGeometry(0.048, 0.135, 5);
-  petalGeo.scale(1.0, 1.0, 0.35);
-  petalGeo.translate(0, 0.06, 0);
-
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2;
-    const m = new THREE.Mesh(petalGeo, outerMat);
-    m.rotation.y = a;
-    m.rotation.z = 0.78;
-    g.add(m);
-  }
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2 + 0.3;
-    const m = new THREE.Mesh(petalGeo, innerMat);
-    m.scale.setScalar(0.76);
-    m.rotation.y = a;
-    m.rotation.z = 0.42;
-    g.add(m);
-  }
-  const core = new THREE.Mesh(
-    new THREE.SphereGeometry(0.036, 8, 6),
-    new THREE.MeshStandardMaterial({
+  if (!_lotusSharedCache) {
+    const outerMat = new THREE.MeshStandardMaterial({
+      color: 0xf7bfd4,
+      emissive: 0x3b1824,
+      emissiveIntensity: 0.25,
+      roughness: 0.72,
+      side: THREE.DoubleSide,
+    });
+    const innerMat = new THREE.MeshStandardMaterial({
+      color: 0xfff1f5,
+      emissive: 0x44222c,
+      emissiveIntensity: 0.22,
+      roughness: 0.65,
+      side: THREE.DoubleSide,
+    });
+    const coreMat = new THREE.MeshStandardMaterial({
       color: 0xffd75e,
       emissive: 0xffb830,
       emissiveIntensity: 0.45,
       roughness: 0.6,
-    }),
-  );
-  core.position.y = 0.035;
-  g.add(core);
+    });
+
+    const basePetal = new THREE.ConeGeometry(0.048, 0.135, 5);
+    basePetal.scale(1.0, 1.0, 0.35);
+    basePetal.translate(0, 0.06, 0);
+
+    const outerGeos: THREE.BufferGeometry[] = [];
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      outerGeos.push(bakeGeoTransform(basePetal.clone(), 0, 0, 0, 0, a, 0.78));
+    }
+    const innerGeos: THREE.BufferGeometry[] = [];
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + 0.3;
+      innerGeos.push(bakeGeoTransform(basePetal.clone(), 0, 0, 0, 0, a, 0.42, 0.76, 0.76, 0.76));
+    }
+    basePetal.dispose();
+
+    const coreGeo = new THREE.SphereGeometry(0.036, 8, 6);
+    coreGeo.translate(0, 0.035, 0);
+
+    _lotusSharedCache = {
+      outerGeo: mergeStaticGeometries(outerGeos),
+      innerGeo: mergeStaticGeometries(innerGeos),
+      coreGeo,
+      outerMat,
+      innerMat,
+      coreMat,
+    };
+  }
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(_lotusSharedCache.outerGeo, _lotusSharedCache.outerMat));
+  g.add(new THREE.Mesh(_lotusSharedCache.innerGeo, _lotusSharedCache.innerMat));
+  g.add(new THREE.Mesh(_lotusSharedCache.coreGeo, _lotusSharedCache.coreMat));
   return g;
 }
 
@@ -2744,15 +2827,15 @@ function buildWoodlandCanopyMassGeometry(
   };
 
   if (variant === "broadleaf") {
-    // Sweeping rolling mixed-deciduous woodland ridge (broad undulating crowns at staggered organic heights!)
+    // Sweeping low-slung asymmetrical woodland ridge (flatter overlapping forest shoulders, ZERO uniform round mounds!)
     const rollingCrowns: [number, number, number, number, number, number, number, number][] = [
-      [-2.35, 0.32, 0.28, 1.32, 1.02, 1.12, 1.4, -0.04],
-      [-1.08, 0.74, -0.26, 1.46, 1.28, 1.22, 2.9, 0.06],
-      [0.24, 0.92, 0.32, 1.38, 1.42, 1.18, 4.5, 0.10],
-      [1.42, 0.56, -0.34, 1.42, 1.12, 1.24, 6.2, 0.02],
-      [2.48, 0.24, 0.22, 1.18, 0.88, 1.04, 7.8, -0.06],
-      [-0.38, 0.36, -0.78, 1.34, 0.96, 1.14, 9.4, -0.02],
-      [0.78, 0.44, 0.82, 1.22, 0.94, 1.06, 11.1, 0.04],
+      [-2.65, 0.20, 0.32, 1.56, 0.78, 1.18, 1.4, -0.04],
+      [-1.18, 0.56, -0.28, 1.62, 1.04, 1.24, 2.9, 0.07],
+      [0.36, 0.68, 0.36, 1.48, 1.12, 1.16, 4.5, 0.11],
+      [1.68, 0.38, -0.32, 1.58, 0.86, 1.26, 6.2, 0.02],
+      [2.82, 0.16, 0.24, 1.38, 0.68, 1.08, 7.8, -0.06],
+      [-0.42, 0.24, -0.82, 1.50, 0.76, 1.16, 9.4, -0.02],
+      [0.92, 0.30, 0.86, 1.42, 0.74, 1.10, 11.1, 0.05],
     ];
     for (const [cx, cy, cz, rx, ry, rz, sd, ws] of rollingCrowns) {
       appendBroadleafCrown(cx, cy, cz, rx, ry, rz, sd, ws);
@@ -2784,113 +2867,74 @@ function buildWoodlandCanopyMassGeometry(
 }
 
 /**
- * Handcrafted wooden trail lantern with gnarled painterly bark/timber post,
- * warm amber leaded glass gradient housing, wrought-iron mullions & brass cap.
+ * Append one handcrafted wooden trail lantern's static geometry into shared world-batched arrays
+ * (1 wood draw call + 1 iron draw call + 1 stone collar draw call + 1 amber glass draw call across ALL lanterns!)
+ * while returning its additive glow halo sprite & warm PointLight.
  */
-function buildWoodenTrailLantern(
+function collectWoodenTrailLanternParts(
+  wx: number,
+  wy: number,
+  wz: number,
+  rotY: number,
   glowTex: THREE.Texture,
-  barkTex: { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture },
-  stoneTex: { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture },
-  amberGlassTex: THREE.CanvasTexture,
+  woodGeos: THREE.BufferGeometry[],
+  ironGeos: THREE.BufferGeometry[],
+  collarGeos: THREE.BufferGeometry[],
+  glassGeos: THREE.BufferGeometry[],
 ): {
-  group: THREE.Group;
+  halo: THREE.Sprite;
   light: THREE.PointLight;
 } {
-  const group = new THREE.Group();
-  const woodMat = new THREE.MeshStandardMaterial({
-    color: 0x704e36,
-    map: barkTex.map,
-    bumpMap: barkTex.bumpMap,
-    bumpScale: 0.22,
-    roughness: 0.90,
-    metalness: 0.02,
-  });
-  const ironMat = new THREE.MeshStandardMaterial({
-    color: 0x363b42,
-    roughness: 0.52,
-    metalness: 0.58,
-  });
-  // Warm amber painted glass with leaded muntins & softened emissive (1.46) so glass panes show rich detail!
-  const glassMat = new THREE.MeshStandardMaterial({
-    color: 0xffd07a,
-    map: amberGlassTex,
-    emissive: 0xff9a34,
-    emissiveMap: amberGlassTex,
-    emissiveIntensity: 1.46,
-    roughness: 0.28,
-    metalness: 0.0,
-  });
+  const worldMat = new THREE.Matrix4().compose(
+    new THREE.Vector3(wx, wy, wz),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rotY, 0)),
+    new THREE.Vector3(1, 1, 1),
+  );
+  const pushLocal = (
+    target: THREE.BufferGeometry[],
+    geo: THREE.BufferGeometry,
+    px: number,
+    py: number,
+    pz: number,
+    rx = 0,
+    ry = 0,
+    rz = 0,
+  ) => {
+    bakeGeoTransform(geo, px, py, pz, rx, ry, rz);
+    geo.applyMatrix4(worldMat);
+    target.push(geo);
+  };
 
-  // Slightly gnarled vertical timber post
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.115, 2.25, 8), woodMat);
-  post.position.y = 1.1;
-  post.rotation.z = 0.03;
-  post.castShadow = true;
-  post.receiveShadow = true;
-  group.add(post);
+  // Slightly gnarled vertical timber post + overhanging arm + diagonal brace
+  pushLocal(woodGeos, new THREE.CylinderGeometry(0.085, 0.115, 2.25, 8), 0, 1.1, 0, 0, 0, 0.03);
+  pushLocal(woodGeos, new THREE.BoxGeometry(0.68, 0.085, 0.085), 0.28, 2.1, 0, 0, 0, 0.08);
+  pushLocal(woodGeos, new THREE.BoxGeometry(0.42, 0.06, 0.06), 0.18, 1.88, 0, 0, 0, 0.72);
 
   // Hand-chiseled mossy stone base collar
-  const collar = new THREE.Mesh(
-    buildRiverBoulderGeometry(11.3, 0.24, 0.14, 0.22, true, false),
-    new THREE.MeshStandardMaterial({
-      map: stoneTex.map,
-      bumpMap: stoneTex.bumpMap,
-      bumpScale: 0.16,
-      vertexColors: true,
-      roughness: 0.84,
-      metalness: 0.03,
-    }),
-  );
-  collar.position.y = 0.09;
-  collar.castShadow = true;
-  collar.receiveShadow = true;
-  group.add(collar);
+  pushLocal(collarGeos, buildRiverBoulderGeometry(11.3, 0.24, 0.14, 0.22, true, false), 0, 0.09, 0);
 
-  // Overhanging timber arm + diagonal brace + carved iron bracket band
-  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.085, 0.085), woodMat);
-  arm.position.set(0.28, 2.1, 0);
-  arm.rotation.z = 0.08;
-  arm.castShadow = true;
-  group.add(arm);
-
-  const brace = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.06, 0.06), woodMat);
-  brace.position.set(0.18, 1.88, 0);
-  brace.rotation.z = 0.72;
-  brace.castShadow = true;
-  group.add(brace);
-
-  const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.096, 0.10, 0.08, 8), ironMat);
-  strap.position.set(0.03, 2.04, 0);
-  group.add(strap);
-
-  // Iron hook & hanging lantern housing with wrought-iron corner struts
-  const hook = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.18, 5), ironMat);
-  hook.position.set(0.54, 2.02, 0);
-  group.add(hook);
-
-  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.14, 6), ironMat);
-  cap.position.set(0.54, 1.9, 0);
-  cap.castShadow = true;
-  group.add(cap);
-
-  const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.095, 0.26, 6), glassMat);
-  glass.position.set(0.54, 1.72, 0);
-  group.add(glass);
-
-  // 6 slender wrought-iron corner ribs framing the warm amber glass panes
-  const ribGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.27, 4);
+  // Wrought-iron bracket strap, hook, cap, 6 corner ribs, and base cap
+  pushLocal(ironGeos, new THREE.CylinderGeometry(0.096, 0.10, 0.08, 8), 0.03, 2.04, 0);
+  pushLocal(ironGeos, new THREE.CylinderGeometry(0.016, 0.016, 0.18, 5), 0.54, 2.02, 0);
+  pushLocal(ironGeos, new THREE.ConeGeometry(0.19, 0.14, 6), 0.54, 1.9, 0);
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
-    const rib = new THREE.Mesh(ribGeo, ironMat);
-    rib.position.set(0.54 + Math.cos(a) * 0.112, 1.72, Math.sin(a) * 0.112);
-    group.add(rib);
+    pushLocal(
+      ironGeos,
+      new THREE.CylinderGeometry(0.008, 0.008, 0.27, 4),
+      0.54 + Math.cos(a) * 0.112,
+      1.72,
+      Math.sin(a) * 0.112,
+    );
   }
+  pushLocal(ironGeos, new THREE.CylinderGeometry(0.12, 0.09, 0.06, 6), 0.54, 1.57, 0);
 
-  const baseCap = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.09, 0.06, 6), ironMat);
-  baseCap.position.set(0.54, 1.57, 0);
-  group.add(baseCap);
+  // Warm amber leaded glass housing
+  pushLocal(glassGeos, new THREE.CylinderGeometry(0.115, 0.095, 0.26, 6), 0.54, 1.72, 0);
 
-  // Clean tight warm glow halo (~62% smaller & ~59% lower opacity so lantern glows cleanly without washing out grass)
+  // Transform lantern flame/glass center (0.54, 1.72, 0) into world space for halo & light
+  const lampPos = new THREE.Vector3(0.54, 1.72, 0).applyMatrix4(worldMat);
+
   const halo = new THREE.Sprite(
     new THREE.SpriteMaterial({
       map: glowTex,
@@ -2901,26 +2945,33 @@ function buildWoodenTrailLantern(
       depthWrite: false,
     }),
   );
-  halo.position.set(0.54, 1.72, 0);
+  halo.position.copy(lampPos);
   halo.scale.set(0.42, 0.42, 1);
-  group.add(halo);
 
   const light = new THREE.PointLight(0xffb454, 1.85, 7.8, 1.6);
-  light.position.set(0.54, 1.72, 0);
-  group.add(light);
+  light.position.copy(lampPos);
 
-  return { group, light };
+  return { halo, light };
 }
 
 /**
- * Handcrafted fallen mossy log with gnarled painterly bark texture & tiny shelf mushrooms.
+ * Append one handcrafted fallen mossy log & its shelf mushrooms into shared world-batched arrays.
  */
-function buildFallenMossyLog(
+function collectFallenMossyLogParts(
   seed: number,
-  barkTex: { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture },
-): THREE.Group {
-  const g = new THREE.Group();
+  wx: number,
+  wy: number,
+  wz: number,
+  rotY: number,
+  logGeos: THREE.BufferGeometry[],
+  shelfGeos: THREE.BufferGeometry[],
+): void {
   const rng = makeRng(seed);
+  const worldMat = new THREE.Matrix4().compose(
+    new THREE.Vector3(wx, wy, wz),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rotY, 0)),
+    new THREE.Vector3(1, 1, 1),
+  );
 
   const logGeo = new THREE.CylinderGeometry(0.24, 0.34, 2.35, 9, 6);
   logGeo.rotateZ(Math.PI / 2);
@@ -2930,7 +2981,6 @@ function buildFallenMossyLog(
     const x = pos.getX(i);
     let y = pos.getY(i);
     let z = pos.getZ(i);
-    // Gentle organic bend + bark ridge waviness
     const bark = 1.0 + 0.09 * Math.sin(Math.atan2(y, z) * 5.0 + x * 2.1);
     y = y * bark + Math.sin(x * 1.1) * 0.05;
     z = z * bark + Math.cos(x * 0.9) * 0.06;
@@ -2943,62 +2993,39 @@ function buildFallenMossyLog(
   }
   logGeo.setAttribute("color", new THREE.BufferAttribute(cols, 3));
   logGeo.computeVertexNormals();
-
-  const logMesh = new THREE.Mesh(
-    logGeo,
-    new THREE.MeshStandardMaterial({
-      map: barkTex.map,
-      bumpMap: barkTex.bumpMap,
-      bumpScale: 0.20,
-      vertexColors: true,
-      roughness: 0.92,
-      metalness: 0.0,
-    }),
-  );
-  logMesh.position.y = 0.22;
-  logMesh.castShadow = true;
-  logMesh.receiveShadow = true;
-  g.add(logMesh);
+  bakeGeoTransform(logGeo, 0, 0.22, 0);
+  logGeo.applyMatrix4(worldMat);
+  logGeos.push(logGeo);
 
   // Layered cream-amber shelf/bracket mushrooms sprouting along the log
-  const shelfMat = new THREE.MeshStandardMaterial({
-    color: 0xe9cf9e,
-    emissive: 0x3b2a14,
-    emissiveIntensity: 0.18,
-    roughness: 0.78,
-  });
-  const shelfGeo = new THREE.CylinderGeometry(0.14, 0.09, 0.045, 7);
-  shelfGeo.scale(1.0, 1.0, 0.68);
+  const baseShelf = new THREE.CylinderGeometry(0.14, 0.09, 0.045, 7);
+  baseShelf.scale(1.0, 1.0, 0.68);
   for (let i = 0; i < 6; i++) {
-    const sh = new THREE.Mesh(shelfGeo, shelfMat);
     const lx = -0.82 + i * 0.32 + (rng() - 0.5) * 0.12;
     const side = i % 2 === 0 ? 1 : -1;
-    sh.position.set(lx, 0.24 + rng() * 0.16, side * (0.24 + rng() * 0.06));
-    sh.rotation.set((rng() - 0.5) * 0.22, rng() * Math.PI, (rng() - 0.5) * 0.25);
-    sh.scale.setScalar(0.65 + rng() * 0.65);
-    sh.castShadow = true;
-    g.add(sh);
+    const py = 0.24 + rng() * 0.16;
+    const pz = side * (0.24 + rng() * 0.06);
+    const rx = (rng() - 0.5) * 0.22;
+    const ry = rng() * Math.PI;
+    const rz = (rng() - 0.5) * 0.25;
+    const sc = 0.65 + rng() * 0.65;
+    const shGeo = bakeGeoTransform(baseShelf.clone(), lx, py, pz, rx, ry, rz, sc, sc, sc);
+    shGeo.applyMatrix4(worldMat);
+    shelfGeos.push(shGeo);
   }
-
-  return g;
+  baseShelf.dispose();
 }
 
 /**
- * Stacked painterly trail stone cairn (BOTW-style stacked river stones + chiseled slate texture).
+ * Append one stacked painterly trail stone cairn's 4 stones into a shared world-batched array.
  */
-function buildStoneCairn(
+function collectStoneCairnParts(
   seed: number,
-  stoneTex: { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture },
-): THREE.Group {
-  const g = new THREE.Group();
-  const stoneMat = new THREE.MeshStandardMaterial({
-    map: stoneTex.map,
-    bumpMap: stoneTex.bumpMap,
-    bumpScale: 0.16,
-    vertexColors: true,
-    roughness: 0.84,
-    metalness: 0.03,
-  });
+  wx: number,
+  wy: number,
+  wz: number,
+  cairnGeos: THREE.BufferGeometry[],
+): void {
   const layers = [
     { rx: 0.42, ry: 0.19, rz: 0.38, y: 0.14 },
     { rx: 0.31, ry: 0.16, rz: 0.29, y: 0.36 },
@@ -3006,17 +3033,18 @@ function buildStoneCairn(
     { rx: 0.13, ry: 0.10, rz: 0.12, y: 0.68 },
   ];
   layers.forEach((l, idx) => {
-    const stone = new THREE.Mesh(
-      buildRiverBoulderGeometry(seed + idx * 3.7, l.rx, l.ry, l.rz, idx >= 1, false),
-      stoneMat,
+    const geo = buildRiverBoulderGeometry(seed + idx * 3.7, l.rx, l.ry, l.rz, idx >= 1, false);
+    bakeGeoTransform(
+      geo,
+      wx + (idx % 2 === 0 ? 1 : -1) * 0.015 * idx,
+      wy + l.y,
+      wz,
+      0,
+      seed + idx * 1.1,
+      0,
     );
-    stone.position.set((idx % 2 === 0 ? 1 : -1) * 0.015 * idx, l.y, 0);
-    stone.rotation.y = seed + idx * 1.1;
-    stone.castShadow = true;
-    stone.receiveShadow = true;
-    g.add(stone);
+    cairnGeos.push(geo);
   });
-  return g;
 }
 
 export interface GrassBlastOptions {
@@ -3048,8 +3076,13 @@ export interface ValleyWorldHandle {
   setWaterActors: (
     actors: Array<{ x: number; z: number; speed: number; airborne?: boolean }>,
   ) => void;
-  triggerWaterSplashRipple?: (x: number, z: number, strength?: number) => void;
-  getWaterRippleDebugState?: () => { activeRipplePulses: number; maxStrength: number };
+  triggerWaterSplashRipple?: (x: number, z: number, strength?: number) => boolean;
+  getWaterRippleDebugState?: () => {
+    activeRipplePulses: number;
+    maxStrength: number;
+    actorSlots?: Array<{ x: number; z: number; strength: number; airborne: boolean }>;
+  };
+  setBattlePropVisibility?: (hiddenBoxes: Array<{ x: number; z: number; r: number }>) => void;
   triggerGrassBlast: (
     pos: THREE.Vector3,
     strength?: number,
@@ -3534,8 +3567,8 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   terrainMesh.receiveShadow = true;
   envPropsGroup.add(terrainMesh);
 
-  // 2. Natural Depth-Rich Shoreline Pebble Pond (1024×680 Crisp Planar Reflection + 384×256 Refraction + Footstep-Cadence Ripples!)
-  const pondReflectRT = new THREE.WebGLRenderTarget(1024, 680, {
+  // 2. Natural Depth-Rich Shoreline Pebble Pond (768×512 Crisp Planar Reflection + 256×192 Refraction + Staggered Frame Parity!)
+  const pondReflectRT = new THREE.WebGLRenderTarget(768, 512, {
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
     format: THREE.RGBAFormat,
@@ -3545,8 +3578,8 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   });
   pondReflectRT.texture.generateMipmaps = false;
 
-  // High-craft 384×256 screen-space underwater scene refraction target (captured only when distToPond < 22m!)
-  const pondRefractRT = new THREE.WebGLRenderTarget(384, 256, {
+  // Lean 256×192 screen-space underwater scene refraction target (captured only when distToPond < 14m, alternating frames!)
+  const pondRefractRT = new THREE.WebGLRenderTarget(256, 192, {
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
     format: THREE.RGBAFormat,
@@ -3804,7 +3837,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
               smoothstep(0.0, 0.032, perturbedUV.x) * (1.0 - smoothstep(0.968, 1.0, perturbedUV.x)) *
               smoothstep(0.0, 0.032, perturbedUV.y) * (1.0 - smoothstep(0.968, 1.0, perturbedUV.y));
             vec2 uvC = clamp(perturbedUV, vec2(0.003), vec2(0.997));
-            vec2 texel = vec2(1.0 / 1024.0, 1.0 / 680.0);
+            vec2 texel = vec2(1.0 / 768.0, 1.0 / 512.0);
             vec3 pC = texture2D(uReflectTex, uvC).rgb;
             vec3 pBlur = (
               texture2D(uReflectTex, clamp(uvC + vec2(texel.x, 0.0), vec2(0.003), vec2(0.997))).rgb +
@@ -3942,8 +3975,10 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     envMapIntensity: 0.60,
   });
 
-  // Ring of varied smooth mossy river boulders hugging the bank (leaving the pond trail entrance open!)
+  // Ring of varied smooth mossy river boulders hugging the bank (merged by wet/dry material -> 2 draw calls!)
   const shoreBoulderCoords: { x: number; z: number; r: number }[] = [];
+  const shoreWetStoneGeos: THREE.BufferGeometry[] = [];
+  const shoreDryStoneGeos: THREE.BufferGeometry[] = [];
   const boulderAngles = [
     -2.95, -2.62, -2.30, -1.98, -1.72, -1.42, -1.08, -0.78, -0.46, -0.18,
     0.88, 1.18, 1.46, 1.76, 2.08, 2.38, 2.68, 2.94,
@@ -3967,18 +4002,18 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     );
     const bankY = terrainHeight(bx, bz);
     const isShoreWet = radialJitter <= 1.02 || bankY < POND_WATER_Y + 0.18;
-    const boulder = new THREE.Mesh(geo, isShoreWet ? wetShoreStoneMat : riverStoneMat);
-    boulder.position.set(bx, bankY + size * 0.14, bz);
-    boulder.rotation.set((rng() - 0.5) * 0.18, rng() * Math.PI * 2, (rng() - 0.5) * 0.18);
-    boulder.castShadow = true;
-    boulder.receiveShadow = true;
-    envPropsGroup.add(boulder);
-
+    const rotX = (rng() - 0.5) * 0.18;
+    const rotY = rng() * Math.PI * 2;
+    const rotZ = (rng() - 0.5) * 0.18;
+    bakeGeoTransform(geo, bx, bankY + size * 0.14, bz, rotX, rotY, rotZ);
     if (isShoreWet) {
+      shoreWetStoneGeos.push(geo);
       shoreBoulderCoords.push({ x: bx, z: bz, r: size * 1.35 + 0.32 });
+    } else {
+      shoreDryStoneGeos.push(geo);
     }
     // Grounded contact shadow under EVERY single pond boulder!
-    addContactShadow(bx, bz, size * 1.34, size * 1.20, 0.66, boulder.rotation.y);
+    addContactShadow(bx, bz, size * 1.34, size * 1.20, 0.66, rotY);
   });
 
   // Populate shoreline boulder foam mask on pondGeo vertices so gentle animated foam laps around shore stones!
@@ -3997,24 +4032,40 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   }
   pondBoulderAttr.needsUpdate = true;
 
-  // 4 flat half-submerged chiseled mossy flagstones at the pond trail water's edge
+  // 4 flat half-submerged chiseled mossy flagstones at the pond trail water's edge (batched into wetShoreStoneMat!)
   const shoreSteppingAngles = [0.22, 0.36, 0.50, 0.64];
   shoreSteppingAngles.forEach((ang, i) => {
     const rFactor = 0.90 + (i % 2) * 0.12;
     const sx = POND_CENTER.x + Math.cos(ang) * POND_CENTER.rx * rFactor;
     const sz = POND_CENTER.z + Math.sin(ang) * POND_CENTER.rz * rFactor;
-    const stone = new THREE.Mesh(
-      buildChiseledFlagstoneGeometry(90 + i * 5.1, 0.44, 0.11, 0.35, true),
-      wetShoreStoneMat,
+    const geo = buildChiseledFlagstoneGeometry(90 + i * 5.1, 0.44, 0.11, 0.35, true);
+    bakeGeoTransform(
+      geo,
+      sx,
+      Math.max(terrainHeight(sx, sz) + 0.01, POND_WATER_Y - 0.04),
+      sz,
+      0,
+      ang + 0.4 + i * 0.6,
+      0,
     );
-    stone.position.set(sx, Math.max(terrainHeight(sx, sz) + 0.01, POND_WATER_Y - 0.04), sz);
-    stone.rotation.y = ang + 0.4 + i * 0.6;
-    stone.receiveShadow = true;
-    stone.castShadow = true;
-    envPropsGroup.add(stone);
+    shoreWetStoneGeos.push(geo);
   });
 
-  // 24 submerged underwater river cobbles clearly visible through the crystal-clear refractive shallows
+  if (shoreWetStoneGeos.length > 0) {
+    const shoreWetMesh = new THREE.Mesh(mergeStaticGeometries(shoreWetStoneGeos), wetShoreStoneMat);
+    shoreWetMesh.castShadow = true;
+    shoreWetMesh.receiveShadow = true;
+    envPropsGroup.add(shoreWetMesh);
+  }
+  if (shoreDryStoneGeos.length > 0) {
+    const shoreDryMesh = new THREE.Mesh(mergeStaticGeometries(shoreDryStoneGeos), riverStoneMat);
+    shoreDryMesh.castShadow = true;
+    shoreDryMesh.receiveShadow = true;
+    envPropsGroup.add(shoreDryMesh);
+  }
+
+  // 24 submerged underwater river cobbles merged into 1 single batched mesh inside submergedCobblesGroup!
+  const submergedCobbleGeos: THREE.BufferGeometry[] = [];
   for (let i = 0; i < 24; i++) {
     const ang = (i / 24) * Math.PI * 2 + rng() * 0.25;
     const isShallowShelf = i < 16;
@@ -4025,14 +4076,14 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     const cx = POND_CENTER.x + Math.cos(ang) * POND_CENTER.rx * rf * cs;
     const cz = POND_CENTER.z + Math.sin(ang) * POND_CENTER.rz * rf * cs;
     const r = isShallowShelf ? 0.15 + rng() * 0.22 : 0.22 + rng() * 0.24;
-    const cobble = new THREE.Mesh(
-      buildRiverBoulderGeometry(200 + i * 3.1, r * 1.18, r * 0.46, r, false, true),
-      wetCobbleMat,
-    );
-    cobble.position.set(cx, terrainHeight(cx, cz) + r * 0.22, cz);
-    cobble.rotation.y = rng() * Math.PI * 2;
-    cobble.receiveShadow = true;
-    submergedCobblesGroup.add(cobble);
+    const cobbleGeo = buildRiverBoulderGeometry(200 + i * 3.1, r * 1.18, r * 0.46, r, false, true);
+    bakeGeoTransform(cobbleGeo, cx, terrainHeight(cx, cz) + r * 0.22, cz, 0, rng() * Math.PI * 2, 0);
+    submergedCobbleGeos.push(cobbleGeo);
+  }
+  if (submergedCobbleGeos.length > 0) {
+    const cobblesMergedMesh = new THREE.Mesh(mergeStaticGeometries(submergedCobbleGeos), wetCobbleMat);
+    cobblesMergedMesh.receiveShadow = true;
+    submergedCobblesGroup.add(cobblesMergedMesh);
   }
 
   // Floating painterly lily pads + 3 tiny pink/cream lotus blossoms
@@ -4767,44 +4818,96 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   if (shrubMesh.instanceColor) shrubMesh.instanceColor.needsUpdate = true;
   envPropsGroup.add(shrubMesh);
 
-  // 4. Ambient warm meadow fireflies drifting softly
+  // 4. Ambient warm meadow fireflies drifting softly (44 GPU-billboarded instances -> 1 draw call!)
   const fireflyCount = 44;
-  const fireflies: {
-    sprite: THREE.Sprite;
-    bx: number;
-    by: number;
-    bz: number;
-    phase: number;
-    speed: number;
-  }[] = [];
+  const fireflyGeo = new THREE.PlaneGeometry(1, 1);
+  const fireflyBasePos = new Float32Array(fireflyCount * 3);
+  const fireflyParams = new Float32Array(fireflyCount * 3); // phase, speed, size
+  const fireflyColors = new Float32Array(fireflyCount * 3);
+  const ffColor = new THREE.Color();
   for (let i = 0; i < fireflyCount; i++) {
     const ang = rng() * Math.PI * 2;
     const rad = 2.0 + rng() * 19.0;
     const bx = Math.cos(ang) * rad;
     const bz = Math.sin(ang) * rad;
     const by = terrainHeight(bx, bz) + 0.7 + rng() * 2.1;
-    const mat = new THREE.SpriteMaterial({
-      map: glowTex,
-      color: i % 4 === 0 ? 0xa4f4ff : 0xffe484,
-      transparent: true,
-      opacity: 0.32,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const sp = new THREE.Sprite(mat);
     const s = 0.10 + rng() * 0.085;
-    sp.scale.set(s, s, 1);
-    sp.position.set(bx, by, bz);
-    envPropsGroup.add(sp);
-    fireflies.push({
-      sprite: sp,
-      bx,
-      by,
-      bz,
-      phase: rng() * Math.PI * 2,
-      speed: 0.6 + rng() * 0.8,
-    });
+    const phase = rng() * Math.PI * 2;
+    const speed = 0.6 + rng() * 0.8;
+    fireflyBasePos[i * 3] = bx;
+    fireflyBasePos[i * 3 + 1] = by;
+    fireflyBasePos[i * 3 + 2] = bz;
+    fireflyParams[i * 3] = phase;
+    fireflyParams[i * 3 + 1] = speed;
+    fireflyParams[i * 3 + 2] = s;
+    ffColor.setHex(i % 4 === 0 ? 0xa4f4ff : 0xffe484);
+    fireflyColors[i * 3] = ffColor.r;
+    fireflyColors[i * 3 + 1] = ffColor.g;
+    fireflyColors[i * 3 + 2] = ffColor.b;
   }
+  fireflyGeo.setAttribute("aBasePos", new THREE.InstancedBufferAttribute(fireflyBasePos, 3));
+  fireflyGeo.setAttribute("aParams", new THREE.InstancedBufferAttribute(fireflyParams, 3));
+  fireflyGeo.setAttribute("aColor", new THREE.InstancedBufferAttribute(fireflyColors, 3));
+
+  const fireflyUniforms = {
+    uTime: { value: 0 },
+    uDimming: { value: 1.0 },
+    uMap: { value: glowTex },
+  };
+  const fireflyMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: fireflyUniforms,
+    vertexShader: `
+      attribute vec3 aBasePos;
+      attribute vec3 aParams;
+      attribute vec3 aColor;
+      uniform float uTime;
+      uniform float uDimming;
+      varying vec2 vUv;
+      varying vec3 vColor;
+      varying float vOpacity;
+      void main() {
+        vUv = uv;
+        vColor = aColor;
+        float phase = aParams.x;
+        float spd = aParams.y;
+        float sz = aParams.z;
+        vec3 wp = aBasePos + vec3(
+          sin(uTime * spd + phase) * 0.85,
+          sin(uTime * (spd * 1.3) + phase) * 0.36,
+          cos(uTime * (spd * 0.9) + phase) * 0.85
+        );
+        vOpacity = (0.21 + 0.19 * sin(uTime * 2.4 + phase)) * uDimming;
+        vec4 mvCenter = viewMatrix * modelMatrix * vec4(wp, 1.0);
+        mvCenter.xy += position.xy * sz;
+        gl_Position = projectionMatrix * mvCenter;
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uMap;
+      varying vec2 vUv;
+      varying vec3 vColor;
+      varying float vOpacity;
+      void main() {
+        vec4 tex = texture2D(uMap, vUv);
+        gl_FragColor = vec4(vColor * tex.rgb, tex.a * vOpacity);
+      }
+    `,
+  });
+  const fireflyMesh = new THREE.InstancedMesh(fireflyGeo, fireflyMat, fireflyCount);
+  fireflyMesh.frustumCulled = false;
+  // Identity instance matrices (world positions are driven directly by aBasePos + uTime on GPU)
+  dummy.position.set(0, 0, 0);
+  dummy.rotation.set(0, 0, 0);
+  dummy.scale.set(1, 1, 1);
+  dummy.updateMatrix();
+  for (let i = 0; i < fireflyCount; i++) {
+    fireflyMesh.setMatrixAt(i, dummy.matrix);
+  }
+  fireflyMesh.instanceMatrix.needsUpdate = true;
+  envPropsGroup.add(fireflyMesh);
 
   // 5. Three Seamlessly Stitched, Hand-Painted Atmospheric Horizon Bands + Continuous Woodland Canopy Ridges!
   const horizonUniforms = {
@@ -5074,6 +5177,9 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   const canopyDark = new THREE.Color(0x526e58);
   const canopyMid = new THREE.Color(0x7e9a70);
   const canopyWarm = new THREE.Color(0xa6bc84);
+  const canopyOliveSlate = new THREE.Color(0x698856);
+  const canopyMossSage = new THREE.Color(0x587d5c);
+  const canopyMeadowOlive = new THREE.Color(0x8ea668);
   let canopyPlaced = 0;
   let canopyBroadleafPlaced = 0;
 
@@ -5104,17 +5210,22 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     const tx = Math.cos(ang) * rad;
     const tz = Math.sin(ang) * rad;
     const surfaceY = evalVisibleSurfaceY(tx, tz);
+    const westPondSector = THREE.MathUtils.smoothstep(-Math.cos(ang), 0.15, 0.85);
 
-    dummy.position.set(tx, surfaceY - 0.82, tz);
+    dummy.position.set(tx, surfaceY - 0.82 - westPondSector * 0.18, tz);
     // Full non-repeating 360° yaw variation + non-uniform organic height/width scaling!
     dummy.rotation.set((rng() - 0.5) * 0.08, rng() * Math.PI * 2, (rng() - 0.5) * 0.08);
-    const sx = 1.02 + rng() * 0.72;
-    const sy = 0.68 + rng() * 0.48;
-    const sz = 0.90 + rng() * 0.58;
+    const sx = (1.02 + rng() * 0.72) * (1.0 + westPondSector * (0.14 + rng() * 0.28));
+    const sy = (0.68 + rng() * 0.48) * (1.0 - westPondSector * (0.16 + (i % 3 === 0 ? -0.14 : 0.12)));
+    const sz = (0.90 + rng() * 0.58) * (1.0 + westPondSector * (0.08 + rng() * 0.20));
     dummy.scale.set(sx, sy, sz);
     dummy.updateMatrix();
     cTmp.copy(canopyDark).lerp(rng() < 0.52 ? canopyMid : canopyWarm, 0.38 + rng() * 0.62);
-    pushCanopyCluster(rng() < 0.56, cTmp);
+    if (westPondSector > 0.05) {
+      const westCol = i % 3 === 0 ? canopyOliveSlate : i % 3 === 1 ? canopyMossSage : canopyMeadowOlive;
+      cTmp.lerp(westCol, westPondSector * (0.34 + rng() * 0.38));
+    }
+    pushCanopyCluster(rng() < (westPondSector > 0.35 ? 0.36 : 0.56), cTmp);
 
     // Elongated directional hillside shade pool under each stepped woodland-edge canopy cluster
     addDirectionalTreeShadow(tx, tz, sx * 2.2, sx * 3.0, sz * 1.9, 0.54, 0.46, true);
@@ -5130,16 +5241,21 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     const tx = Math.cos(ang) * rad;
     const tz = Math.sin(ang) * rad;
     const surfaceY = evalMountainBandY(foothillOpts, ang, rad);
+    const westPondSector = THREE.MathUtils.smoothstep(-Math.cos(ang), 0.15, 0.85);
 
-    dummy.position.set(tx, surfaceY - 0.95, tz);
+    dummy.position.set(tx, surfaceY - 0.95 - westPondSector * 0.24, tz);
     dummy.rotation.set((rng() - 0.5) * 0.08, rng() * Math.PI * 2, (rng() - 0.5) * 0.08);
-    const sx = (1.30 + rng() * 1.05) * (archVista ? 0.78 : 1.0);
-    const sy = (0.82 + rng() * 0.64) * (archVista ? 0.70 : 1.0);
-    const sz = 1.12 + rng() * 0.78;
+    const sx = (1.30 + rng() * 1.05) * (archVista ? 0.78 : 1.0) * (1.0 + westPondSector * (0.18 + rng() * 0.34));
+    const sy = (0.82 + rng() * 0.64) * (archVista ? 0.70 : 1.0) * (1.0 - westPondSector * (0.24 + (i % 4 === 0 ? -0.18 : 0.12)));
+    const sz = (1.12 + rng() * 0.78) * (1.0 + westPondSector * (0.10 + rng() * 0.24));
     dummy.scale.set(sx, sy, sz);
     dummy.updateMatrix();
     cTmp.copy(canopyDark).lerp(rng() < 0.55 ? canopyMid : canopyWarm, 0.35 + rng() * 0.65);
-    pushCanopyCluster(rng() < 0.54, cTmp);
+    if (westPondSector > 0.05) {
+      const westCol = i % 3 === 0 ? canopyOliveSlate : i % 3 === 1 ? canopyMossSage : canopyMeadowOlive;
+      cTmp.lerp(westCol, westPondSector * (0.38 + rng() * 0.36));
+    }
+    pushCanopyCluster(rng() < (westPondSector > 0.35 ? 0.34 : 0.54), cTmp);
   }
   // Band B: Layer-2 distant forested slope bands (r = 64..92m)
   for (let i = 0; i < 60 && (canopyPlaced < canopyMassCount || canopyBroadleafPlaced < canopyBroadleafCount); i++) {
@@ -5151,16 +5267,21 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     const tx = Math.cos(ang) * rad;
     const tz = Math.sin(ang) * rad;
     const surfaceY = evalMountainBandY(midRidgeOpts, ang, rad);
+    const westPondSector = THREE.MathUtils.smoothstep(-Math.cos(ang), 0.15, 0.85);
 
-    dummy.position.set(tx, surfaceY - 1.35, tz);
+    dummy.position.set(tx, surfaceY - 1.35 - westPondSector * 0.32, tz);
     dummy.rotation.set((rng() - 0.5) * 0.1, rng() * Math.PI * 2, (rng() - 0.5) * 0.1);
-    const sx = 1.95 + rng() * 1.5;
-    const sy = 1.12 + rng() * 0.82;
-    const sz = 1.60 + rng() * 1.15;
+    const sx = (1.95 + rng() * 1.5) * (1.0 + westPondSector * (0.22 + rng() * 0.36));
+    const sy = (1.12 + rng() * 0.82) * (1.0 - westPondSector * (0.28 + (i % 3 === 0 ? -0.14 : 0.10)));
+    const sz = (1.60 + rng() * 1.15) * (1.0 + westPondSector * (0.12 + rng() * 0.22));
     dummy.scale.set(sx, sy, sz);
     dummy.updateMatrix();
     cTmp.copy(canopyDark).lerp(canopyMid, 0.25 + rng() * 0.55);
-    pushCanopyCluster(rng() < 0.44, cTmp);
+    if (westPondSector > 0.05) {
+      const westCol = i % 2 === 0 ? canopyOliveSlate : canopyMossSage;
+      cTmp.lerp(westCol, westPondSector * (0.36 + rng() * 0.32));
+    }
+    pushCanopyCluster(rng() < (westPondSector > 0.35 ? 0.28 : 0.44), cTmp);
   }
   canopyMassMesh.count = canopyPlaced;
   canopyMassMesh.instanceMatrix.needsUpdate = true;
@@ -5175,7 +5296,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   const pulsingLights: { light: THREE.PointLight; base: number; phase: number; amp: number; flicker?: boolean }[] = [];
   const colliders: { x: number; z: number; r: number }[] = [];
 
-  // Irregular Chiseled Polygonal Mossy Slate Flagstones with hand-chiseled slate diffuse + bumpMap!
+  // Irregular Chiseled Polygonal Mossy Slate Flagstones (all ~31+ flagstones batched into 1 draw call!)
   const stepStoneMat = new THREE.MeshStandardMaterial({
     map: stoneTex.map,
     bumpMap: stoneTex.bumpMap,
@@ -5184,6 +5305,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     roughness: 0.83,
     metalness: 0.02,
   });
+  const flagstoneGeos: THREE.BufferGeometry[] = [];
   const placeChiseledFlagstone = (
     wx: number,
     wz: number,
@@ -5193,16 +5315,12 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     mossy: boolean,
   ) => {
     const ry = 0.072 + (seed % 3) * 0.012;
-    const st = new THREE.Mesh(
-      buildChiseledFlagstoneGeometry(seed, rx, ry, rz, mossy),
-      stepStoneMat,
-    );
+    const geo = buildChiseledFlagstoneGeometry(seed, rx, ry, rz, mossy);
+    const rotX = (rng() - 0.5) * 0.05;
     const rotY = rng() * Math.PI * 2;
-    st.position.set(wx, terrainHeight(wx, wz) - 0.018, wz);
-    st.rotation.set((rng() - 0.5) * 0.05, rotY, (rng() - 0.5) * 0.05);
-    st.receiveShadow = true;
-    st.castShadow = true;
-    envPropsGroup.add(st);
+    const rotZ = (rng() - 0.5) * 0.05;
+    bakeGeoTransform(geo, wx, terrainHeight(wx, wz) - 0.018, wz, rotX, rotY, rotZ);
+    flagstoneGeos.push(geo);
     // Crisp dark ground AO socket rim under every chiseled flagstone!
     addContactShadow(wx, wz, rx * 1.18, rz * 1.18, 0.54, rotY);
   };
@@ -5238,49 +5356,137 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   gladeFlagstones.forEach(([fx, fz, rx, rz], idx) => {
     placeChiseledFlagstone(fx, fz, rx, rz, 460 + idx * 5.3, idx % 2 === 0);
   });
+  const stepStoneMesh = new THREE.Mesh(mergeStaticGeometries(flagstoneGeos), stepStoneMat);
+  stepStoneMesh.receiveShadow = true;
+  stepStoneMesh.castShadow = true;
+  envPropsGroup.add(stepStoneMesh);
 
-  // 2 Warm Glowing Wooden Trail Lanterns (Campfire Glade junction + Archway entrance)
+  // 2 Warm Glowing Wooden Trail Lanterns (batched by material across ALL lanterns -> 4 static meshes instead of 30!)
   const lanternSpecs: [number, number, number][] = [
     [-2.7, 5.2, -0.45],
     [-0.4, -10.5, 0.35],
   ];
+  const lanternWoodGeos: THREE.BufferGeometry[] = [];
+  const lanternIronGeos: THREE.BufferGeometry[] = [];
+  const lanternCollarGeos: THREE.BufferGeometry[] = [];
+  const lanternGlassGeos: THREE.BufferGeometry[] = [];
+  const lanternHalos: THREE.Sprite[] = [];
   lanternSpecs.forEach(([lx, lz, rotY], idx) => {
-    const { group, light } = buildWoodenTrailLantern(glowTex, barkTex, stoneTex, amberGlassTex);
-    group.position.set(lx, terrainHeight(lx, lz) - 0.04, lz);
-    group.rotation.y = rotY;
-    envPropsGroup.add(group);
+    const { halo, light } = collectWoodenTrailLanternParts(
+      lx,
+      terrainHeight(lx, lz) - 0.04,
+      lz,
+      rotY,
+      glowTex,
+      lanternWoodGeos,
+      lanternIronGeos,
+      lanternCollarGeos,
+      lanternGlassGeos,
+    );
+    envPropsGroup.add(halo, light);
+    lanternHalos.push(halo);
     addContactShadow(lx, lz, 0.62, 0.62, 0.72);
     colliders.push({ x: lx, z: lz, r: 0.32 });
     pulsingLights.push({ light, base: 1.85, phase: 2.1 + idx * 1.8, amp: 0.24, flicker: true });
   });
+  const lanternWoodMat = new THREE.MeshStandardMaterial({
+    color: 0x704e36,
+    map: barkTex.map,
+    bumpMap: barkTex.bumpMap,
+    bumpScale: 0.22,
+    roughness: 0.90,
+    metalness: 0.02,
+  });
+  const lanternIronMat = new THREE.MeshStandardMaterial({
+    color: 0x363b42,
+    roughness: 0.52,
+    metalness: 0.58,
+  });
+  const lanternCollarMat = new THREE.MeshStandardMaterial({
+    map: stoneTex.map,
+    bumpMap: stoneTex.bumpMap,
+    bumpScale: 0.16,
+    vertexColors: true,
+    roughness: 0.84,
+    metalness: 0.03,
+  });
+  const lanternGlassMat = new THREE.MeshStandardMaterial({
+    color: 0xffd07a,
+    map: amberGlassTex,
+    emissive: 0xff9a34,
+    emissiveMap: amberGlassTex,
+    emissiveIntensity: 1.46,
+    roughness: 0.28,
+    metalness: 0.0,
+  });
+  const lanternWoodMesh = new THREE.Mesh(mergeStaticGeometries(lanternWoodGeos), lanternWoodMat);
+  lanternWoodMesh.castShadow = true;
+  lanternWoodMesh.receiveShadow = true;
+  const lanternIronMesh = new THREE.Mesh(mergeStaticGeometries(lanternIronGeos), lanternIronMat);
+  lanternIronMesh.castShadow = true;
+  const lanternCollarMesh = new THREE.Mesh(mergeStaticGeometries(lanternCollarGeos), lanternCollarMat);
+  lanternCollarMesh.castShadow = true;
+  lanternCollarMesh.receiveShadow = true;
+  const lanternGlassMesh = new THREE.Mesh(mergeStaticGeometries(lanternGlassGeos), lanternGlassMat);
+  envPropsGroup.add(lanternWoodMesh, lanternIronMesh, lanternCollarMesh, lanternGlassMesh);
 
-  // 2 Fallen Mossy Logs with tiny shelf mushrooms
+  // 2 Fallen Mossy Logs with tiny shelf mushrooms (merged -> 2 draw calls instead of 14!)
   const logSpecs: [number, number, number][] = [
     [9.0, 5.8, 0.55],
     [-11.4, 8.2, -0.78],
   ];
+  const fallenLogGeos: THREE.BufferGeometry[] = [];
+  const fallenLogShelfGeos: THREE.BufferGeometry[] = [];
   logSpecs.forEach(([lx, lz, rotY], idx) => {
-    const log = buildFallenMossyLog(710 + idx * 19, barkTex);
-    log.position.set(lx, terrainHeight(lx, lz) - 0.04, lz);
-    log.rotation.y = rotY;
-    envPropsGroup.add(log);
+    collectFallenMossyLogParts(
+      710 + idx * 19,
+      lx,
+      terrainHeight(lx, lz) - 0.04,
+      lz,
+      rotY,
+      fallenLogGeos,
+      fallenLogShelfGeos,
+    );
     addContactShadow(lx, lz, 1.44, 0.68, 0.76, rotY);
     colliders.push({ x: lx, z: lz, r: 0.92 });
   });
+  const fallenLogMat = new THREE.MeshStandardMaterial({
+    map: barkTex.map,
+    bumpMap: barkTex.bumpMap,
+    bumpScale: 0.20,
+    vertexColors: true,
+    roughness: 0.92,
+    metalness: 0.0,
+  });
+  const fallenLogShelfMat = new THREE.MeshStandardMaterial({
+    color: 0xe9cf9e,
+    emissive: 0x3b2a14,
+    emissiveIntensity: 0.18,
+    roughness: 0.78,
+  });
+  const fallenLogsMesh = new THREE.Mesh(mergeStaticGeometries(fallenLogGeos), fallenLogMat);
+  fallenLogsMesh.castShadow = true;
+  fallenLogsMesh.receiveShadow = true;
+  const fallenLogShelvesMesh = new THREE.Mesh(mergeStaticGeometries(fallenLogShelfGeos), fallenLogShelfMat);
+  fallenLogShelvesMesh.castShadow = true;
+  envPropsGroup.add(fallenLogsMesh, fallenLogShelvesMesh);
 
-  // 3 Clustered Meadow Stone Cairns
+  // 3 Clustered Meadow Stone Cairns (all 12 stacked rocks merged -> 1 draw call!)
   const cairnSpecs: [number, number][] = [
     [5.4, -5.8],
     [-5.2, -9.8],
     [-4.8, 9.6],
   ];
+  const cairnGeos: THREE.BufferGeometry[] = [];
   cairnSpecs.forEach(([cx, cz], idx) => {
-    const cairn = buildStoneCairn(840 + idx * 23, stoneTex);
-    cairn.position.set(cx, terrainHeight(cx, cz) - 0.03, cz);
-    envPropsGroup.add(cairn);
+    collectStoneCairnParts(840 + idx * 23, cx, terrainHeight(cx, cz) - 0.03, cz, cairnGeos);
     addContactShadow(cx, cz, 0.70, 0.66, 0.72);
     colliders.push({ x: cx, z: cz, r: 0.45 });
   });
+  const cairnsMesh = new THREE.Mesh(mergeStaticGeometries(cairnGeos), lanternCollarMat);
+  cairnsMesh.castShadow = true;
+  cairnsMesh.receiveShadow = true;
+  envPropsGroup.add(cairnsMesh);
 
   // Flush initial synchronous contact shadows (refreshed again after loadProps() completes!)
   flushContactShadows();
@@ -5452,8 +5658,11 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     return clone;
   }
 
-  // Track distant grove instanced meshes so renderPondReflection can skip distant rim trees (cuts reflection tris ~85%)
+  // Track distant grove instanced meshes + batched static meshes for lean pond reflection/refraction culling
   const midgroundGroveMeshes: THREE.InstancedMesh[] = [];
+  let edgeOutcropsMesh: THREE.Mesh | null = null;
+  let vineInstMesh: THREE.InstancedMesh | null = null;
+  const battleHiddenChestIds = new Set<string>();
 
   // World-space triplanar chiseled granite & sharp tufted-moss slate shader matching archway.glb detail!
   const cliffCragMat = new THREE.MeshStandardMaterial({
@@ -5771,27 +5980,24 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     ];
 
     const secondaryProfiles: CragProfile[] = ["ledge", "pinnacle", "buttress"];
+    const mainCragGeos: THREE.BufferGeometry[] = [];
+    const cliffApronGeos: THREE.BufferGeometry[] = [];
+    const edgeOutcropGeos: THREE.BufferGeometry[] = [];
 
     cliffSpecs.forEach(([cx, cz, ry, sx, sy, sz, mirrorX, tiltX, tiltZ, cr, vIdx, useGlbAccent, primaryProfile], idx) => {
       const baseGroundY = terrainHeight(cx, cz);
 
       if (!useGlbAccent) {
-        // Pure sculpted 3-profile stratified granite & mossy slate monolith (zero boxy cylinder silhouette!)
+        // Pure sculpted 3-profile stratified granite & mossy slate monolith (batched into mainCragsMesh!)
         const mainH =
           primaryProfile === "pinnacle"
             ? 2.65 + (idx % 3) * 0.42
             : primaryProfile === "ledge"
               ? 2.25 + (idx % 2) * 0.38
               : 1.90 + (idx % 3) * 0.28;
-        const mainCrag = new THREE.Mesh(
-          buildStratifiedCragGeometry(110 + idx * 13.7, cr * 0.98, mainH, cr * 0.84, primaryProfile),
-          cliffCragMat,
-        );
-        mainCrag.position.set(cx, baseGroundY - 0.52, cz);
-        mainCrag.rotation.set(tiltX, ry, tiltZ);
-        mainCrag.castShadow = true;
-        mainCrag.receiveShadow = true;
-        envPropsGroup.add(mainCrag);
+        const mainCragGeo = buildStratifiedCragGeometry(110 + idx * 13.7, cr * 0.98, mainH, cr * 0.84, primaryProfile);
+        bakeGeoTransform(mainCragGeo, cx, baseGroundY - 0.52, cz, tiltX, ry, tiltZ);
+        mainCragGeos.push(mainCragGeo);
         colliders.push({ x: cx, z: cz, r: cr });
       } else {
         // Only 3 varied cliff-rock.glb accents tucked asymmetrically into sculpted multi-profile crag ensembles!
@@ -5814,7 +6020,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
       }
       addContactShadow(cx, cz, cr * 1.48, cr * 1.34, 0.82, ry);
 
-      // Wrap 2-3 varied-profile stratified crag slabs/pinnacles/buttresses around every cliff zone!
+      // Wrap 2-3 varied-profile stratified crag slabs/pinnacles/buttresses around every cliff zone (batched!)
       const cragCount = idx < 8 ? 3 : 2;
       for (let s = 0; s < cragCount; s++) {
         const sAng = ry + s * 2.08 + idx * 0.91;
@@ -5832,17 +6038,14 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
           (cr / 2.4);
         const crz = cr * (0.52 + ((idx + s) % 3) * 0.12);
 
-        const slab = new THREE.Mesh(
-          buildStratifiedCragGeometry(240 + idx * 19 + s * 8.3, crx, cry, crz, subProfile),
-          cliffCragMat,
-        );
+        const slabGeo = buildStratifiedCragGeometry(240 + idx * 19 + s * 8.3, crx, cry, crz, subProfile);
         const sGroundY = terrainHeight(sxPos, szPos);
-        slab.position.set(sxPos, sGroundY - 0.46, szPos);
-        slab.rotation.set((rng() - 0.5) * 0.18, sAng + rng() * 0.8, (rng() - 0.5) * 0.18);
-        slab.castShadow = true;
-        slab.receiveShadow = true;
-        envPropsGroup.add(slab);
-        addContactShadow(sxPos, szPos, crx * 1.32, crz * 1.24, 0.72, slab.rotation.y);
+        const slabRotX = (rng() - 0.5) * 0.18;
+        const slabRotY = sAng + rng() * 0.8;
+        const slabRotZ = (rng() - 0.5) * 0.18;
+        bakeGeoTransform(slabGeo, sxPos, sGroundY - 0.46, szPos, slabRotX, slabRotY, slabRotZ);
+        mainCragGeos.push(slabGeo);
+        addContactShadow(sxPos, szPos, crx * 1.32, crz * 1.24, 0.72, slabRotY);
 
         // Drape hanging vine garlands off the valley-facing upper ledges of taller crags!
         const toCenterAng = Math.atan2(-szPos, -sxPos);
@@ -5857,7 +6060,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
         }
       }
 
-      // Terraced talus boulder apron + dark-emerald cliff-base understory shrubs
+      // Terraced talus boulder apron + dark-emerald cliff-base understory shrubs (all 28 outcrops batched -> 1 draw call!)
       const apronCount = idx < 8 ? 3 : 2;
       for (let b = 0; b < apronCount; b++) {
         const bAng = ry + b * 2.2 + 0.9 + idx * 0.5;
@@ -5867,17 +6070,13 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
         const brx = (0.46 + ((idx + b * 3) % 4) * 0.18) * (cr / 2.3);
         const bry = (0.34 + ((idx * 2 + b) % 3) * 0.22) * (cr / 2.3);
         const brz = (0.42 + ((idx + b) % 3) * 0.16) * (cr / 2.3);
-        const outcrop = new THREE.Mesh(
-          buildRiverBoulderGeometry(520 + idx * 17 + b * 7.3, brx, bry, brz, true, false),
-          riverStoneMat,
-        );
-        outcrop.position.set(bx, terrainHeight(bx, bz) + bry * 0.16 - 0.12, bz);
-        outcrop.rotation.set((rng() - 0.5) * 0.24, bAng + rng() * 0.9, (rng() - 0.5) * 0.24);
-        outcrop.castShadow = true;
-        outcrop.receiveShadow = true;
-        envPropsGroup.add(outcrop);
-        if (activeEnvMap) tuneEnvMapOnObject(outcrop, true);
-        addContactShadow(bx, bz, brx * 1.35, brz * 1.25, 0.64, outcrop.rotation.y);
+        const outcropGeo = buildRiverBoulderGeometry(520 + idx * 17 + b * 7.3, brx, bry, brz, true, false);
+        const oRotX = (rng() - 0.5) * 0.24;
+        const oRotY = bAng + rng() * 0.9;
+        const oRotZ = (rng() - 0.5) * 0.24;
+        bakeGeoTransform(outcropGeo, bx, terrainHeight(bx, bz) + bry * 0.16 - 0.12, bz, oRotX, oRotY, oRotZ);
+        cliffApronGeos.push(outcropGeo);
+        addContactShadow(bx, bz, brx * 1.35, brz * 1.25, 0.64, oRotY);
 
         // Tuck a lush dark-emerald shrub against the valley-facing cliff base
         if (b === 0) {
@@ -5900,8 +6099,23 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
       }
     });
 
+    if (mainCragGeos.length > 0) {
+      const mainCragsMesh = new THREE.Mesh(mergeStaticGeometries(mainCragGeos), cliffCragMat);
+      mainCragsMesh.castShadow = true;
+      mainCragsMesh.receiveShadow = true;
+      envPropsGroup.add(mainCragsMesh);
+      if (activeEnvMap) tuneEnvMapOnObject(mainCragsMesh, true);
+    }
+    if (cliffApronGeos.length > 0) {
+      const cliffApronMesh = new THREE.Mesh(mergeStaticGeometries(cliffApronGeos), riverStoneMat);
+      cliffApronMesh.castShadow = true;
+      cliffApronMesh.receiveShadow = true;
+      envPropsGroup.add(cliffApronMesh);
+      if (activeEnvMap) tuneEnvMapOnObject(cliffApronMesh, true);
+    }
+
     // Overlapping Woodland-Edge Skirts (r = 18.5..34m, especially behind Shrine in south/SW & Pebble Pond in west!):
-    // Clustered mossy rock outcrops + dense rolling dark-emerald berry/fern hedgerows seamlessly linking meadow to forested slopes!
+    // All 14 woodland-edge rock outcrops merged into 1 single batched mesh (castShadow = false)!
     const edgeOutcropSpecs: [number, number, number, CragProfile][] = [
       // South / Southwest behind Starter Shrine (eliminates bare slope gap in Campfire Glade view!)
       [-6.5, 20.8, 1.55, "buttress"],
@@ -5923,15 +6137,17 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     ];
     edgeOutcropSpecs.forEach(([ox, oz, orad, prof], idx) => {
       const oy = evalVisibleSurfaceY(ox, oz);
-      const rock = new THREE.Mesh(
-        buildStratifiedCragGeometry(710 + idx * 11.3, orad * 1.15, orad * 0.88, orad * 0.92, prof),
-        cliffCragMat,
+      const rockGeo = buildStratifiedCragGeometry(710 + idx * 11.3, orad * 1.15, orad * 0.88, orad * 0.92, prof);
+      bakeGeoTransform(
+        rockGeo,
+        ox,
+        oy - 0.48,
+        oz,
+        (rng() - 0.5) * 0.14,
+        rng() * Math.PI * 2,
+        (rng() - 0.5) * 0.14,
       );
-      rock.position.set(ox, oy - 0.48, oz);
-      rock.rotation.set((rng() - 0.5) * 0.14, rng() * Math.PI * 2, (rng() - 0.5) * 0.14);
-      rock.castShadow = false;
-      rock.receiveShadow = true;
-      envPropsGroup.add(rock);
+      edgeOutcropGeos.push(rockGeo);
       addDirectionalTreeShadow(ox, oz, orad * 1.35, orad * 1.85, orad * 1.15, 0.62, 0.46, true);
 
       // Dense mossy hedgerow shrub cluster hugging each woodland-edge rock outcrop
@@ -5941,6 +6157,13 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
         pushShrub(ox + Math.cos(a) * d, oz + Math.sin(a) * d, 1.10 + rng() * 0.72, true, k === 0);
       }
     });
+    if (edgeOutcropGeos.length > 0) {
+      edgeOutcropsMesh = new THREE.Mesh(mergeStaticGeometries(edgeOutcropGeos), cliffCragMat);
+      edgeOutcropsMesh.castShadow = false;
+      edgeOutcropsMesh.receiveShadow = true;
+      envPropsGroup.add(edgeOutcropsMesh);
+      if (activeEnvMap) tuneEnvMapOnObject(edgeOutcropsMesh, true);
+    }
 
     // Dense rolling dark-emerald berry/fern hedgerow belts along r = 18.5..33m (heaviest behind Shrine & Pond!)
     const hedgeRng = makeRng(55219);
@@ -5982,6 +6205,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
       vineMesh.instanceMatrix.needsUpdate = true;
       if (vineMesh.instanceColor) vineMesh.instanceColor.needsUpdate = true;
       envPropsGroup.add(vineMesh);
+      vineInstMesh = vineMesh;
     }
 
     // FOUR GENUINELY DISTINCT HAND-PAINTED TREE SPECIES (all matching hero tree.glb brushwork!):
@@ -6389,6 +6613,23 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     }
   }
 
+  function setBattlePropVisibility(hiddenBoxes: Array<{ x: number; z: number; r: number }>) {
+    battleHiddenChestIds.clear();
+    for (const ch of chests) {
+      const hidden = hiddenBoxes.some(
+        (b) => Math.hypot(ch.x - b.x, ch.z - b.z) <= b.r + 0.65,
+      );
+      if (hidden) battleHiddenChestIds.add(ch.id);
+      if (ch.mesh) ch.mesh.visible = !hidden;
+      const showSparkles = !hidden && !ch.opened;
+      if (ch.beacon) ch.beacon.visible = showSparkles;
+      const motes = chestMotes.get(ch.id);
+      if (motes) {
+        for (const mt of motes) mt.sprite.visible = showSparkles;
+      }
+    }
+  }
+
   // 6. Painted Sky Dome with Luminous Atmospheric Horizon Glow, Layered Studio Ghibli Cumulus Cloud Banks & Dusk Stars
   const skyUniforms = {
     uTime: { value: 0 },
@@ -6441,6 +6682,12 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
           return fract(p.x * p.y);
         }
 
+        float hash31(vec3 p) {
+          p = fract(p * vec3(123.34, 456.21, 789.18));
+          p += dot(p, p.yzx + 45.32);
+          return fract((p.x + p.y) * p.z);
+        }
+
         float vNoise(vec2 p) {
           vec2 i = floor(p);
           vec2 f = fract(p);
@@ -6452,6 +6699,25 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
           return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
         }
 
+        float vNoise3(vec3 p) {
+          vec3 i = floor(p);
+          vec3 f = fract(p);
+          vec3 u = f * f * (3.0 - 2.0 * f);
+          float n000 = hash31(i + vec3(0.0, 0.0, 0.0));
+          float n100 = hash31(i + vec3(1.0, 0.0, 0.0));
+          float n010 = hash31(i + vec3(0.0, 1.0, 0.0));
+          float n110 = hash31(i + vec3(1.0, 1.0, 0.0));
+          float n001 = hash31(i + vec3(0.0, 0.0, 1.0));
+          float n101 = hash31(i + vec3(1.0, 0.0, 1.0));
+          float n011 = hash31(i + vec3(0.0, 1.0, 1.0));
+          float n111 = hash31(i + vec3(1.0, 1.0, 1.0));
+          return mix(
+            mix(mix(n000, n100, u.x), mix(n010, n110, u.x), u.y),
+            mix(mix(n001, n101, u.x), mix(n011, n111, u.x), u.y),
+            u.z
+          );
+        }
+
         float cloudFbm(vec2 p) {
           mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
           float v = 0.0;
@@ -6459,6 +6725,17 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
           for (int i = 0; i < 4; i++) {
             v += amp * vNoise(p);
             p = rot * p * 2.04 + vec2(1.7, 9.2);
+            amp *= 0.48;
+          }
+          return v;
+        }
+
+        float cloudFbm3(vec3 p) {
+          float v = 0.0;
+          float amp = 0.52;
+          for (int i = 0; i < 4; i++) {
+            v += amp * vNoise3(p);
+            p = p * 2.04 + vec3(1.7, 9.2, 4.3);
             amp *= 0.48;
           }
           return v;
@@ -6527,12 +6804,29 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
               vec3 cirrusCol = mix(uCloudColor, uCloudRim, 0.34 + 0.40 * pow(sDot, 2.4));
               sky = mix(sky, cirrusCol, cirrusMask * 0.36);
 
-              // 2. Asymmetrical billowing horizon cumulus towers (sculpted Ghibli cloud banks with open sky bays!)
-              float az = atan(dir.z, dir.x);
-              float bankPresence = smoothstep(0.28, 0.72, 0.5 + 0.32 * sin(az * 2.0 + 0.65) + 0.24 * cos(az * 3.0 - 1.35));
-              vec2 bankUv = vec2(az * 2.35 + uTime * 0.0085, hPos * 6.4);
-              float bankBillow = cloudFbm(vec2(bankUv.x * 1.28, bankUv.y * 0.78));
-              float bankFine = cloudFbm(bankUv * 2.55 - vec2(uTime * 0.012, 0.0));
+              // 2. Asymmetrical billowing horizon cumulus towers (100% seamless 3D unit-direction FBM — ZERO atan seam!)
+              float hLen = max(length(dir.xz), 0.0001);
+              vec2 hDir = dir.xz / hLen;
+              // Exact continuous 2nd & 3rd azimuthal harmonics from unit direction (hDir.x = cos, hDir.y = sin)
+              float cos2a = hDir.x * hDir.x - hDir.y * hDir.y;
+              float sin2a = 2.0 * hDir.x * hDir.y;
+              float cos3a = 4.0 * hDir.x * hDir.x * hDir.x - 3.0 * hDir.x;
+              float sin3a = 3.0 * hDir.y - 4.0 * hDir.y * hDir.y * hDir.y;
+              float bankPresence = smoothstep(
+                0.28,
+                0.72,
+                0.5 + 0.32 * (sin2a * 0.796 + cos2a * 0.605) + 0.24 * (cos3a * 0.219 + sin3a * 0.976)
+              );
+              float driftAng1 = uTime * 0.0036;
+              float cD1 = cos(driftAng1);
+              float sD1 = sin(driftAng1);
+              vec2 hDrift1 = vec2(hDir.x * cD1 - hDir.y * sD1, hDir.x * sD1 + hDir.y * cD1);
+              float driftAng2 = -uTime * 0.0052;
+              float cD2 = cos(driftAng2);
+              float sD2 = sin(driftAng2);
+              vec2 hDrift2 = vec2(hDir.x * cD2 - hDir.y * sD2, hDir.x * sD2 + hDir.y * cD2);
+              float bankBillow = cloudFbm3(vec3(hDrift1 * 2.95, hPos * 5.0));
+              float bankFine = cloudFbm3(vec3(hDrift2 * 6.0, hPos * 12.6));
               float bankTop = (0.11 + bankPresence * 0.09) + bankBillow * (0.18 + bankPresence * 0.12) + bankFine * 0.055;
               float bankBase = 0.032 + bankBillow * 0.026;
               float bankShape =
@@ -6654,6 +6948,14 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     sunLight.target.updateMatrixWorld();
   }
 
+  let pondRenderFrameParity = 0;
+  let pondBuffersDirty = true;
+  let pondRefractDirty = true;
+  const _lastPondCamPos = new THREE.Vector3(999, 999, 999);
+  const _lastPondLookDir = new THREE.Vector3(0, 0, -1);
+  const _curPondCamPos = new THREE.Vector3();
+  const _curPondLookDir = new THREE.Vector3();
+
   function renderPondReflection(
     renderer: THREE.WebGLRenderer,
     camera: THREE.PerspectiveCamera,
@@ -6669,6 +6971,8 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     if (currentMood === "slateStudio" || !envPropsGroup.visible) {
       waterUniforms.uHasPlanarReflect.value = 0.0;
       waterUniforms.uHasRefract.value = 0.0;
+      pondBuffersDirty = true;
+      pondRefractDirty = true;
       resetSkippedStats();
       return;
     }
@@ -6679,47 +6983,64 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     if (distToPond > 32.0) {
       waterUniforms.uHasPlanarReflect.value = 0.0;
       waterUniforms.uHasRefract.value = 0.0;
+      pondBuffersDirty = true;
+      pondRefractDirty = true;
       resetSkippedStats();
       return;
     }
 
     camera.updateMatrixWorld();
-    camera.getWorldPosition(_reflCamPos);
-    camera.getWorldDirection(_reflLookDir);
+    camera.getWorldPosition(_curPondCamPos);
+    camera.getWorldDirection(_curPondLookDir);
 
     // Skip planar reflection pass cleanly whenever Pebble Pond is behind the camera to save GPU work!
-    const toPondX = POND_CENTER.x - _reflCamPos.x;
-    const toPondZ = POND_CENTER.z - _reflCamPos.z;
+    const toPondX = POND_CENTER.x - _curPondCamPos.x;
+    const toPondZ = POND_CENTER.z - _curPondCamPos.z;
     const toPondLen = Math.hypot(toPondX, toPondZ) || 1;
-    const facingDot = (_reflLookDir.x * toPondX + _reflLookDir.z * toPondZ) / toPondLen;
+    const facingDot = (_curPondLookDir.x * toPondX + _curPondLookDir.z * toPondZ) / toPondLen;
     if (facingDot < -0.25 && distToPond > 8.0) {
       waterUniforms.uHasPlanarReflect.value = 0.0;
       waterUniforms.uHasRefract.value = 0.0;
+      pondBuffersDirty = true;
+      pondRefractDirty = true;
       resetSkippedStats();
       return;
     }
 
-    // Mirror virtual camera across horizontal water plane y = POND_WATER_Y
-    _reflCamPos.y = 2.0 * POND_WATER_Y - _reflCamPos.y;
-    _reflLookDir.y = -_reflLookDir.y;
-    _reflTarget.copy(_reflCamPos).add(_reflLookDir);
+    // Detect camera teleport / large cut so both buffers populate cleanly on the very first frame
+    const camJumped =
+      _curPondCamPos.distanceToSquared(_lastPondCamPos) > 1.44 ||
+      _curPondLookDir.dot(_lastPondLookDir) < 0.94;
+    if (camJumped) {
+      pondBuffersDirty = true;
+      pondRefractDirty = true;
+    }
+    _lastPondCamPos.copy(_curPondCamPos);
+    _lastPondLookDir.copy(_curPondLookDir);
 
-    reflectCam.fov = camera.fov;
-    reflectCam.aspect = camera.aspect;
-    reflectCam.near = camera.near;
-    reflectCam.far = camera.far;
-    reflectCam.up.set(0, 1, 0);
-    reflectCam.position.copy(_reflCamPos);
-    reflectCam.lookAt(_reflTarget);
-    reflectCam.updateProjectionMatrix();
-    reflectCam.updateMatrixWorld(true);
-
-    // Compute world-to-reflection-UV projection matrix for pondMat fragment shader
-    waterUniforms.uReflectMatrix.value
-      .copy(reflectBiasMatrix)
-      .multiply(reflectCam.projectionMatrix)
-      .multiply(reflectCam.matrixWorldInverse);
+    const wantRefract = distToPond < 14.0;
+    if (!wantRefract) {
+      waterUniforms.uHasRefract.value = 0.0;
+      pondRefractDirty = true;
+    } else {
+      waterUniforms.uHasRefract.value = THREE.MathUtils.clamp((14.0 - distToPond) / 3.0, 0, 1);
+    }
     waterUniforms.uHasPlanarReflect.value = THREE.MathUtils.clamp((32.0 - distToPond) / 6.0, 0, 1);
+
+    // Alternating frame parity cuts per-frame pond GPU passes in HALF while keeping the initial/mood-change/cut frame 100% populated!
+    const isEven = (pondRenderFrameParity & 1) === 0;
+    pondRenderFrameParity++;
+    const doReflect = pondBuffersDirty || isEven;
+    const doRefract = wantRefract && (pondBuffersDirty || pondRefractDirty || !isEven);
+
+    if (!doReflect && !doRefract) {
+      lastPondPassStats.reflectionCalls = 0;
+      lastPondPassStats.reflectionTris = 0;
+      lastPondPassStats.refractionCalls = 0;
+      lastPondPassStats.refractionTris = 0;
+      lastPondPassStats.skipped = false;
+      return;
+    }
 
     const prevTarget = renderer.getRenderTarget();
     const prevXrEnabled = renderer.xr.enabled;
@@ -6728,28 +7049,81 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     renderer.xr.enabled = false;
     renderer.shadowMap.autoUpdate = false;
     pondMesh.visible = false;
-    // Keep foreground trees, midground 4-species groves, shoreline reeds, lily pads, boulders, cliffs & Dewshell
-    // VISIBLE in the crisp 1024×680 reflection pass; skip grass tufts & distant treeline skirt clusters!
-    submergedCobblesGroup.visible = false;
+
+    // Hide small ground-level & non-contributing meshes during pond reflection/refraction passes!
+    // Keeps foreground trees, midground groves, cliffs, shoreline boulders, reeds, lily pads, creatures, archway & sky crisp!
     grassMesh.visible = false;
     cloverMesh.visible = false;
     plumeMesh.visible = false;
+    flowerMesh.visible = false;
+    fernMesh.visible = false;
+    contactShadowInst.visible = false;
+    canopyShadowInst.visible = false;
     canopyMassMesh.visible = false;
     canopyBroadleafMesh.visible = false;
+    fireflyMesh.visible = false;
+    stepStoneMesh.visible = false;
+    cairnsMesh.visible = false;
+    fallenLogsMesh.visible = false;
+    fallenLogShelvesMesh.visible = false;
+    if (edgeOutcropsMesh) edgeOutcropsMesh.visible = false;
+    if (vineInstMesh) vineInstMesh.visible = false;
+    for (const h of lanternHalos) h.visible = false;
+    for (const ch of chests) {
+      if (ch.beacon) ch.beacon.visible = false;
+      const motes = chestMotes.get(ch.id);
+      if (motes) for (const mt of motes) mt.sprite.visible = false;
+    }
 
-    const rCallsBefore = renderer.info.autoReset ? 0 : renderer.info.render.calls;
-    const rTrisBefore = renderer.info.autoReset ? 0 : renderer.info.render.triangles;
-    renderer.setRenderTarget(pondReflectRT);
-    renderer.clear();
-    renderer.render(scene, reflectCam);
-    lastPondPassStats.reflectionCalls = Math.max(0, renderer.info.render.calls - rCallsBefore);
-    lastPondPassStats.reflectionTris = Math.max(0, renderer.info.render.triangles - rTrisBefore);
+    lastPondPassStats.reflectionCalls = 0;
+    lastPondPassStats.reflectionTris = 0;
+    lastPondPassStats.refractionCalls = 0;
+    lastPondPassStats.refractionTris = 0;
 
-    // High-craft 384×256 underwater scene refraction capture (ONLY when distToPond < 22m!)
-    // Keeps submergedCobblesGroup, terrain, shoreline reeds, boulders & wading creatures visible!
-    if (distToPond < 22.0) {
+    if (doReflect) {
+      // Mirror virtual camera across horizontal water plane y = POND_WATER_Y
+      _reflCamPos.copy(_curPondCamPos);
+      _reflLookDir.copy(_curPondLookDir);
+      _reflCamPos.y = 2.0 * POND_WATER_Y - _reflCamPos.y;
+      _reflLookDir.y = -_reflLookDir.y;
+      _reflTarget.copy(_reflCamPos).add(_reflLookDir);
+
+      reflectCam.fov = camera.fov;
+      reflectCam.aspect = camera.aspect;
+      reflectCam.near = camera.near;
+      reflectCam.far = camera.far;
+      reflectCam.up.set(0, 1, 0);
+      reflectCam.position.copy(_reflCamPos);
+      reflectCam.lookAt(_reflTarget);
+      reflectCam.updateProjectionMatrix();
+      reflectCam.updateMatrixWorld(true);
+
+      // Update world-to-reflection-UV projection matrix strictly when pondReflectRT is updated!
+      waterUniforms.uReflectMatrix.value
+        .copy(reflectBiasMatrix)
+        .multiply(reflectCam.projectionMatrix)
+        .multiply(reflectCam.matrixWorldInverse);
+
+      submergedCobblesGroup.visible = false;
+      const rCallsBefore = renderer.info.autoReset ? 0 : renderer.info.render.calls;
+      const rTrisBefore = renderer.info.autoReset ? 0 : renderer.info.render.triangles;
+      renderer.setRenderTarget(pondReflectRT);
+      renderer.clear();
+      renderer.render(scene, reflectCam);
+      lastPondPassStats.reflectionCalls = Math.max(0, renderer.info.render.calls - rCallsBefore);
+      lastPondPassStats.reflectionTris = Math.max(0, renderer.info.render.triangles - rTrisBefore);
+    }
+
+    // Lean 256×192 underwater scene refraction capture (ONLY when distToPond < 14m!)
+    // Keeps submergedCobblesGroup, terrain, shoreline boulders, reeds, lily pads & wading creatures visible;
+    // skips distant horizon rings & midground groves that never refract through the pond basin!
+    if (doRefract) {
       submergedCobblesGroup.visible = true;
-      waterUniforms.uHasRefract.value = THREE.MathUtils.clamp((22.0 - distToPond) / 4.0, 0, 1);
+      foothillMesh.visible = false;
+      midRidgeMesh.visible = false;
+      farMountainMesh.visible = false;
+      for (const gm of midgroundGroveMeshes) gm.visible = false;
+
       const fCallsBefore = renderer.info.autoReset ? 0 : renderer.info.render.calls;
       const fTrisBefore = renderer.info.autoReset ? 0 : renderer.info.render.triangles;
       renderer.setRenderTarget(pondRefractRT);
@@ -6757,11 +7131,15 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
       renderer.render(scene, camera);
       lastPondPassStats.refractionCalls = Math.max(0, renderer.info.render.calls - fCallsBefore);
       lastPondPassStats.refractionTris = Math.max(0, renderer.info.render.triangles - fTrisBefore);
-    } else {
-      waterUniforms.uHasRefract.value = 0.0;
-      lastPondPassStats.refractionCalls = 0;
-      lastPondPassStats.refractionTris = 0;
+
+      foothillMesh.visible = true;
+      midRidgeMesh.visible = true;
+      farMountainMesh.visible = true;
+      for (const gm of midgroundGroveMeshes) gm.visible = true;
+      pondRefractDirty = false;
     }
+
+    pondBuffersDirty = false;
     lastPondPassStats.skipped = false;
 
     pondMesh.visible = true;
@@ -6769,8 +7147,26 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     grassMesh.visible = true;
     cloverMesh.visible = true;
     plumeMesh.visible = true;
+    flowerMesh.visible = true;
+    fernMesh.visible = true;
+    contactShadowInst.visible = true;
+    canopyShadowInst.visible = true;
     canopyMassMesh.visible = true;
     canopyBroadleafMesh.visible = true;
+    fireflyMesh.visible = true;
+    stepStoneMesh.visible = true;
+    cairnsMesh.visible = true;
+    fallenLogsMesh.visible = true;
+    fallenLogShelvesMesh.visible = true;
+    if (edgeOutcropsMesh) edgeOutcropsMesh.visible = true;
+    if (vineInstMesh) vineInstMesh.visible = true;
+    for (const h of lanternHalos) h.visible = true;
+    for (const ch of chests) {
+      const showSparkles = !ch.opened && !battleHiddenChestIds.has(ch.id);
+      if (ch.beacon) ch.beacon.visible = showSparkles;
+      const motes = chestMotes.get(ch.id);
+      if (motes) for (const mt of motes) mt.sprite.visible = showSparkles;
+    }
     renderer.shadowMap.autoUpdate = prevShadowAuto;
     renderer.xr.enabled = prevXrEnabled;
     renderer.setRenderTarget(prevTarget);
@@ -6984,6 +7380,8 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
       canopyShadowUniforms.uShadeTint.value.set("#11211c");
     }
 
+    pondBuffersDirty = true;
+    pondRefractDirty = true;
     updateShadowFocus(lastShadowFocusX, lastShadowFocusZ);
   }
 
@@ -7000,12 +7398,15 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
 
   let hasExplicitWaterActors = false;
   // Motion-coupled per-slot wading & footstep-cadence ripple state:
-  // grounded moving actors (speed > 0.12 && !airborne) advance `stepPhase` and emit discrete footfall pulses;
-  // airborne actors OR stationary actors (speed <= 0.12) NEVER advance `stepPhase` or spawn ripples,
-  // and any existing ripple decays smoothly to 0.0 (ZERO phantom stationary or mid-air ripples!)
+  // - Grounded moving actors in/near water (!airborne && pondDist <= 1.08) update (lastContactX, lastContactZ) and emit ripples.
+  // - Airborne actors OR actors on dry land (pondDist > 1.08) FREEZE shader position (uWaterActor.xy) at (lastContactX, lastContactZ)
+  //   while their wake smoothly decays to 0.0 (ZERO wake following airborne/dry-land players!).
   const waterRippleStates = [0, 1, 2, 3].map(() => ({
     x: 99,
     z: 99,
+    lastContactX: 99,
+    lastContactZ: 99,
+    hasContact: false,
     prevX: 99,
     prevZ: 99,
     targetStrength: 0,
@@ -7013,6 +7414,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     targetSpeed: 0,
     currentSpeed: 0,
     airborne: false,
+    inWater: false,
     stepPhase: 0.65,
     footSide: 1,
     prevFallbackX: 99,
@@ -7039,14 +7441,19 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     waterPulseSlots[idx].set(slot.x, slot.z, slot.age, slot.strength);
   }
 
-  function triggerWaterSplashRipple(x: number, z: number, strength = 1.0) {
+  function triggerWaterSplashRipple(x: number, z: number, strength = 1.0): boolean {
     const pd = pondNormalizedDist(x, z).organic;
-    if (pd >= 1.52) return;
-    const proximity = Math.max(0.38, 1.0 - THREE.MathUtils.smoothstep(pd, 0.90, 1.52));
+    if (pd > 1.04) return false;
+    const proximity = Math.max(0.45, 1.0 - THREE.MathUtils.smoothstep(pd, 0.86, 1.04));
     emitFootstepRipplePulse(x, z, THREE.MathUtils.clamp(strength * proximity * 1.15, 0.28, 1.45));
+    return true;
   }
 
-  function getWaterRippleDebugState(): { activeRipplePulses: number; maxStrength: number } {
+  function getWaterRippleDebugState(): {
+    activeRipplePulses: number;
+    maxStrength: number;
+    actorSlots: Array<{ x: number; z: number; strength: number; airborne: boolean }>;
+  } {
     let activeRipplePulses = 0;
     let maxStrength = 0;
     for (let i = 0; i < footstepPulses.length; i++) {
@@ -7056,63 +7463,63 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
         if (p.strength > maxStrength) maxStrength = p.strength;
       }
     }
+    const actorSlots: Array<{ x: number; z: number; strength: number; airborne: boolean }> = [];
     for (let i = 0; i < waterRippleStates.length; i++) {
-      const cur = waterRippleStates[i].currentStrength;
-      if (cur > maxStrength) maxStrength = cur;
+      const st = waterRippleStates[i];
+      if (st.currentStrength > maxStrength) maxStrength = st.currentStrength;
+      actorSlots.push({
+        x: waterActorSlots[i].x,
+        z: waterActorSlots[i].y,
+        strength: st.currentStrength,
+        airborne: st.airborne,
+      });
     }
-    return { activeRipplePulses, maxStrength };
+    return { activeRipplePulses, maxStrength, actorSlots };
   }
 
   function setWaterActors(
     actors: Array<{ x: number; z: number; speed: number; airborne?: boolean }>,
   ) {
     hasExplicitWaterActors = true;
-    const nearby: {
-      x: number;
-      z: number;
-      strength: number;
-      speed: number;
-      airborne: boolean;
-      pd: number;
-    }[] = [];
-    for (let i = 0; i < actors.length; i++) {
-      const a = actors[i];
-      const pd = pondNormalizedDist(a.x, a.z).organic;
-      if (pd < 1.38) {
-        const isAirborne = Boolean(a.airborne);
-        const spd = THREE.MathUtils.clamp(a.speed, 0, 6);
-        if (isAirborne || spd <= 0.12) {
-          nearby.push({ x: a.x, z: a.z, strength: 0.0, speed: 0.0, airborne: isAirborne, pd });
-        } else {
-          const proximity = 1.0 - THREE.MathUtils.smoothstep(pd, 0.85, 1.38);
-          const motionFactor = THREE.MathUtils.smoothstep(spd, 0.12, 0.85);
-          const strength =
-            proximity * motionFactor * THREE.MathUtils.clamp(0.45 + spd * 0.25, 0.0, 1.30);
-          nearby.push({
-            x: a.x,
-            z: a.z,
-            strength,
-            speed: Math.min(spd, 2.5),
-            airborne: false,
-            pd,
-          });
-        }
-      }
-    }
-    nearby.sort((a, b) => a.pd - b.pd);
+    // Preserve stable 1-to-1 slot identity (0=player, 1=partner, 2..3=wilds) so a jumping or dry-land actor's
+    // fading wake stays strictly anchored at its (lastContactX, lastContactZ) without slot-swap drift!
     for (let i = 0; i < 4; i++) {
       const st = waterRippleStates[i];
-      const item = nearby[i];
-      if (item) {
-        st.x = item.x;
-        st.z = item.z;
-        st.targetStrength = item.strength;
-        st.targetSpeed = item.speed;
-        st.airborne = item.airborne;
-      } else {
+      const a = actors[i];
+      if (!a) {
         st.targetStrength = 0;
         st.targetSpeed = 0;
         st.airborne = false;
+        st.inWater = false;
+        continue;
+      }
+      const pd = pondNormalizedDist(a.x, a.z).organic;
+      const isAirborne = Boolean(a.airborne);
+      const inWater = !isAirborne && pd <= 1.08;
+      st.airborne = isAirborne;
+      st.inWater = inWater;
+
+      if (inWater) {
+        st.lastContactX = a.x;
+        st.lastContactZ = a.z;
+        st.hasContact = true;
+        st.x = a.x;
+        st.z = a.z;
+        const spd = THREE.MathUtils.clamp(a.speed, 0, 6);
+        if (spd <= 0.12) {
+          st.targetStrength = 0;
+          st.targetSpeed = 0;
+        } else {
+          const proximity = 1.0 - THREE.MathUtils.smoothstep(pd, 0.84, 1.12);
+          const motionFactor = THREE.MathUtils.smoothstep(spd, 0.12, 0.85);
+          st.targetStrength =
+            proximity * motionFactor * THREE.MathUtils.clamp(0.48 + spd * 0.25, 0.0, 1.30);
+          st.targetSpeed = Math.min(spd, 2.5);
+        }
+      } else {
+        // Freeze (lastContactX, lastContactZ) while airborne or on dry land as existing wake decays to 0!
+        st.targetStrength = 0;
+        st.targetSpeed = 0;
       }
     }
   }
@@ -7143,18 +7550,30 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
           st.hasFallbackPrev = true;
           const estSpeed = moved / 0.016;
           const pd = pondNormalizedDist(pt.x, pt.z).organic;
-          if (pd < 1.32 && estSpeed > 0.15) {
-            const prox = 1.0 - THREE.MathUtils.smoothstep(pd, 0.86, 1.32);
-            const motion = THREE.MathUtils.smoothstep(estSpeed, 0.15, 0.85);
+          if (pd <= 1.08) {
+            st.inWater = true;
+            st.airborne = false;
+            st.lastContactX = pt.x;
+            st.lastContactZ = pt.z;
+            st.hasContact = true;
             st.x = pt.x;
             st.z = pt.z;
-            st.targetStrength = prox * motion * 0.72;
-            st.targetSpeed = Math.min(estSpeed, 2.2);
+            if (estSpeed > 0.15) {
+              const prox = 1.0 - THREE.MathUtils.smoothstep(pd, 0.84, 1.12);
+              const motion = THREE.MathUtils.smoothstep(estSpeed, 0.15, 0.85);
+              st.targetStrength = prox * motion * 0.72;
+              st.targetSpeed = Math.min(estSpeed, 2.2);
+            } else {
+              st.targetStrength = 0;
+              st.targetSpeed = 0;
+            }
           } else {
+            st.inWater = false;
             st.targetStrength = 0;
             st.targetSpeed = 0;
           }
         } else {
+          st.inWater = false;
           st.targetStrength = 0;
           st.targetSpeed = 0;
           st.hasFallbackPrev = false;
@@ -7231,30 +7650,33 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     horizonUniforms.uTime.value = elapsed;
 
     // Smoothly ramp active wading ripples & emit discrete footstep-cadence concentric ripple pulses;
-    // when airborne OR stationary (speed <= 0.12 / targetStrength === 0), NEVER advance stepPhase or emit pulses,
-    // and let existing ripples decay smoothly to 0.0!
+    // when airborne OR on dry land (pondDist > 1.08), FREEZE (uWaterActor.xy) at (lastContactX, lastContactZ)
+    // and let existing ripples decay smoothly to 0.0 without ever following the airborne player!
     const safeDt = Math.min(Math.max(dt, 0), 0.1);
     for (let i = 0; i < 4; i++) {
       const st = waterRippleStates[i];
+      const canEmit = st.inWater && !st.airborne;
       const decayTime = st.airborne ? 0.90 : 1.35;
-      if (!st.airborne && st.targetStrength > st.currentStrength) {
+      if (canEmit && st.targetStrength > st.currentStrength) {
         st.currentStrength = Math.min(st.targetStrength, st.currentStrength + safeDt * 5.5);
       } else {
-        st.currentStrength = Math.max(st.airborne ? 0 : st.targetStrength, st.currentStrength - safeDt / decayTime);
+        st.currentStrength = Math.max(canEmit ? st.targetStrength : 0, st.currentStrength - safeDt / decayTime);
       }
-      if (st.currentStrength < 0.004 && (st.targetStrength === 0 || st.airborne)) {
+      if (st.currentStrength < 0.004 && (!canEmit || st.targetStrength === 0)) {
         st.currentStrength = 0;
         st.currentSpeed = 0;
         st.stepPhase = 0.65;
+        st.hasContact = false;
         waterActorSlots[i].set(99, 99, 0, 0);
-      } else {
+      } else if (st.hasContact) {
         st.currentSpeed += (st.targetSpeed - st.currentSpeed) * Math.min(1, safeDt * 6.0);
-        waterActorSlots[i].set(st.x, st.z, st.currentStrength, st.currentSpeed);
+        // Always anchor shader wake position at (lastContactX, lastContactZ)!
+        waterActorSlots[i].set(st.lastContactX, st.lastContactZ, st.currentStrength, st.currentSpeed);
 
-        // Advance stride phase ONLY while grounded & genuinely moving near the pond -> discrete footstep ripple rings!
-        if (!st.airborne && st.targetStrength > 0.04 && st.targetSpeed > 0.12) {
-          const moveDx = st.x - st.prevX;
-          const moveDz = st.z - st.prevZ;
+        // Advance stride phase ONLY while grounded & genuinely moving in/near water -> discrete footstep ripple rings!
+        if (canEmit && st.targetStrength > 0.04 && st.targetSpeed > 0.12) {
+          const moveDx = st.lastContactX - st.prevX;
+          const moveDz = st.lastContactZ - st.prevZ;
           const moveLen = Math.hypot(moveDx, moveDz);
           st.stepPhase += safeDt * (1.85 + st.currentSpeed * 1.15);
           if (st.stepPhase >= 1.0) {
@@ -7262,13 +7684,13 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
             st.footSide = -st.footSide;
             const perpX = moveLen > 0.001 ? -moveDz / moveLen : 1;
             const perpZ = moveLen > 0.001 ? moveDx / moveLen : 0;
-            const footX = st.x + perpX * st.footSide * 0.16;
-            const footZ = st.z + perpZ * st.footSide * 0.16;
+            const footX = st.lastContactX + perpX * st.footSide * 0.16;
+            const footZ = st.lastContactZ + perpZ * st.footSide * 0.16;
             emitFootstepRipplePulse(footX, footZ, st.targetStrength * 1.08);
           }
+          st.prevX = st.lastContactX;
+          st.prevZ = st.lastContactZ;
         }
-        st.prevX = st.x;
-        st.prevZ = st.z;
       }
     }
 
@@ -7314,14 +7736,15 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
       }
     }
     for (const ch of chests) {
-      if (ch.beacon && !ch.opened) {
+      const hidden = battleHiddenChestIds.has(ch.id);
+      if (ch.beacon && !ch.opened && !hidden) {
         ch.beacon.position.y =
           terrainHeight(ch.x, ch.z) + 1.06 + Math.sin(elapsed * 2.4 + ch.x) * 0.08;
         (ch.beacon.material as THREE.SpriteMaterial).opacity =
           0.22 + 0.12 * Math.sin(elapsed * 3.2 + ch.z);
       }
       const motes = chestMotes.get(ch.id);
-      if (motes && !ch.opened) {
+      if (motes && !ch.opened && !hidden) {
         for (const mt of motes) {
           const ang = mt.angle + elapsed * mt.speed;
           const lift = ((elapsed * 0.28 + mt.phase) % 1.0);
@@ -7339,13 +7762,8 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     }
     const wakeFade = Math.max(0, 1 - grassUniforms.uWake.value.y / 0.8);
     const dimming = 1 - 0.78 * Math.min(1, grassUniforms.uBlastStrength.value * 2 * wakeFade);
-    for (const f of fireflies) {
-      f.sprite.position.x = f.bx + Math.sin(elapsed * f.speed + f.phase) * 0.85;
-      f.sprite.position.y = f.by + Math.sin(elapsed * (f.speed * 1.3) + f.phase) * 0.36;
-      f.sprite.position.z = f.bz + Math.cos(elapsed * (f.speed * 0.9) + f.phase) * 0.85;
-      (f.sprite.material as THREE.SpriteMaterial).opacity =
-        (0.21 + 0.19 * Math.sin(elapsed * 2.4 + f.phase)) * dimming;
-    }
+    fireflyUniforms.uTime.value = elapsed;
+    fireflyUniforms.uDimming.value = dimming;
   }
 
   return {
@@ -7360,6 +7778,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
     setWaterActors,
     triggerWaterSplashRipple,
     getWaterRippleDebugState,
+    setBattlePropVisibility,
     triggerGrassBlast,
     resolveWorldPosition,
     getColliders: () => colliders,

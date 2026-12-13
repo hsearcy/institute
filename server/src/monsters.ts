@@ -1,0 +1,636 @@
+import type { Database } from "bun:sqlite";
+import { Hono } from "hono";
+import { z } from "zod";
+import {
+  CLOAK_COLOR_IDS,
+  GRADE_BANDS,
+  GRADE_BAND_META,
+  MONSTER_SPECIES_IDS,
+  STARTER_SPECIES_IDS,
+  TOPICS,
+  applyMonsterXp,
+  createOwnedMonster,
+  getPartyMonsters,
+  type CloakColorId,
+  type GradeBand,
+  type MonsterProfile,
+  type MonsterSaveState,
+  type MonsterSpeciesId,
+} from "@institute/shared";
+
+/** Additive tables only: never modifies existing math/mastery rows. */
+export function ensureMonsterSchema(db: Database): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS monster_profiles (
+      profile_id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      cloak_color TEXT NOT NULL DEFAULT 'sage',
+      grade_band TEXT NOT NULL DEFAULT 'k1',
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS monster_saves (
+      profile_id TEXT PRIMARY KEY,
+      state_json TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+  `);
+}
+
+function makeDefaultSave(
+  profileId: string,
+  name: string,
+  cloakColor: CloakColorId,
+  gradeBand: GradeBand,
+): MonsterSaveState {
+  return {
+    profileId,
+    name,
+    cloakColor,
+    gradeBand,
+    starterChosen: false,
+    orbs: 10,
+    xpBerries: 2,
+    battlesWon: 0,
+    chestsOpened: [],
+    discoveredSpecies: [],
+    monsters: [],
+    updatedAt: Date.now(),
+  };
+}
+
+function saveMonsterState(db: Database, state: MonsterSaveState): MonsterSaveState {
+  const next: MonsterSaveState = { ...state, updatedAt: Date.now() };
+  db.query(
+    `INSERT INTO monster_saves (profile_id, state_json, updated_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT(profile_id) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at`,
+  ).run(next.profileId, JSON.stringify(next), next.updatedAt);
+  return next;
+}
+
+/** Seed starting topic mastery for brand-new higher-grade profiles ONLY when
+ *  the profile has zero prior attempts or topic_mastery rows. */
+export function seedGradeBandTopics(
+  db: Database,
+  profileId: string,
+  gradeBand: GradeBand,
+): number {
+  const meta = GRADE_BAND_META[gradeBand];
+  if (meta.maxSeedAge <= 0) return 0;
+
+  // Never alter a profile that already has learning history.
+  const hasAttempts = db
+    .query(`SELECT 1 FROM attempts WHERE profile_id = ? LIMIT 1`)
+    .get(profileId);
+  const hasTopics = db
+    .query(`SELECT 1 FROM topic_mastery WHERE profile_id = ? LIMIT 1`)
+    .get(profileId);
+  if (hasAttempts || hasTopics) return 0;
+
+  const now = Date.now();
+  const stmt = db.query(
+    `INSERT OR IGNORE INTO topic_mastery
+     (profile_id, topic_id, attempts, correct, last_difficulty, state, updated_at, mastery_difficulty)
+     VALUES (?, ?, 3, 3, 0.7, 'mastered', ?, 0.7)`,
+  );
+  const demoStmt = db.query(
+    `INSERT OR IGNORE INTO topic_demos (profile_id, topic_id, seen_at) VALUES (?, ?, ?)`,
+  );
+
+  let seeded = 0;
+  for (const t of TOPICS) {
+    if (t.ageRange[1] <= meta.maxSeedAge) {
+      stmt.run(profileId, t.id, now);
+      demoStmt.run(profileId, t.id, now);
+      seeded += 1;
+    }
+  }
+  return seeded;
+}
+
+/** Ensure any existing Institute math profile_id (e.g. "default") shows up in the picker. */
+function syncLegacyProfiles(db: Database): void {
+  const rows = db
+    .query(
+      `SELECT DISTINCT profile_id FROM (
+         SELECT profile_id FROM attempts
+         UNION SELECT profile_id FROM profile_state
+         UNION SELECT profile_id FROM topic_mastery
+       ) WHERE profile_id IS NOT NULL AND profile_id != ''`,
+    )
+    .all() as { profile_id: string }[];
+
+  for (const r of rows) {
+    const exists = db
+      .query(`SELECT 1 FROM monster_profiles WHERE profile_id = ?`)
+      .get(r.profile_id);
+    if (!exists) {
+      const displayName =
+        r.profile_id === "default"
+          ? "Explorer"
+          : r.profile_id.charAt(0).toUpperCase() + r.profile_id.slice(1, 20);
+      db.query(
+        `INSERT OR IGNORE INTO monster_profiles (profile_id, name, cloak_color, grade_band, created_at)
+         VALUES (?, ?, 'sage', 'g23', ?)`,
+      ).run(r.profile_id, displayName, Date.now());
+    }
+  }
+}
+
+export function listMonsterProfiles(db: Database): MonsterProfile[] {
+  syncLegacyProfiles(db);
+  const rows = db
+    .query(
+      `SELECT p.profile_id, p.name, p.cloak_color, p.grade_band, p.created_at, s.state_json
+       FROM monster_profiles p
+       LEFT JOIN monster_saves s ON s.profile_id = p.profile_id
+       ORDER BY p.created_at ASC`,
+    )
+    .all() as {
+    profile_id: string;
+    name: string;
+    cloak_color: string;
+    grade_band: string;
+    created_at: number;
+    state_json: string | null;
+  }[];
+
+  return rows.map((row) => {
+    const save = row.state_json
+      ? (JSON.parse(row.state_json) as MonsterSaveState)
+      : null;
+    const party = save ? getPartyMonsters(save) : [];
+    const cloakColor = CLOAK_COLOR_IDS.includes(row.cloak_color as CloakColorId)
+      ? (row.cloak_color as CloakColorId)
+      : "sage";
+    const gradeBand = GRADE_BANDS.includes(row.grade_band as GradeBand)
+      ? (row.grade_band as GradeBand)
+      : "k1";
+    return {
+      profileId: row.profile_id,
+      name: row.name,
+      cloakColor,
+      gradeBand,
+      createdAt: row.created_at,
+      starterChosen: save?.starterChosen ?? false,
+      monsterCount: save?.monsters.length ?? 0,
+      leadSpeciesId: party[0]?.speciesId ?? save?.monsters[0]?.speciesId ?? null,
+    };
+  });
+}
+
+export function createMonsterProfile(
+  db: Database,
+  input: {
+    name: string;
+    cloakColor: CloakColorId;
+    gradeBand: GradeBand;
+    profileId?: string;
+  },
+): { profile: MonsterProfile; state: MonsterSaveState } {
+  const cleanName = input.name.trim().slice(0, 24) || "Tamer";
+  const slug =
+    cleanName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "tamer";
+
+  let profileId = input.profileId?.trim() || slug;
+  if (!input.profileId) {
+    const existing = db
+      .query(`SELECT 1 FROM monster_profiles WHERE profile_id = ?`)
+      .get(profileId);
+    if (existing) {
+      profileId = `${slug}-${Math.random().toString(36).slice(2, 6)}`;
+    }
+  }
+
+  const now = Date.now();
+  db.query(
+    `INSERT OR REPLACE INTO monster_profiles (profile_id, name, cloak_color, grade_band, created_at)
+     VALUES (?, ?, ?, ?, ?)`,
+  ).run(profileId, cleanName, input.cloakColor, input.gradeBand, now);
+
+  seedGradeBandTopics(db, profileId, input.gradeBand);
+
+  const state = saveMonsterState(
+    db,
+    makeDefaultSave(profileId, cleanName, input.cloakColor, input.gradeBand),
+  );
+
+  return {
+    profile: {
+      profileId,
+      name: cleanName,
+      cloakColor: input.cloakColor,
+      gradeBand: input.gradeBand,
+      createdAt: now,
+      starterChosen: false,
+      monsterCount: 0,
+      leadSpeciesId: null,
+    },
+    state,
+  };
+}
+
+export function getMonsterState(
+  db: Database,
+  profileId: string,
+): MonsterSaveState {
+  const prof = db
+    .query(
+      `SELECT profile_id, name, cloak_color, grade_band FROM monster_profiles WHERE profile_id = ?`,
+    )
+    .get(profileId) as {
+    profile_id: string;
+    name: string;
+    cloak_color: string;
+    grade_band: string;
+  } | null;
+
+  const name = prof?.name ?? (profileId === "default" ? "Explorer" : profileId);
+  const cloakColor = CLOAK_COLOR_IDS.includes(prof?.cloak_color as CloakColorId)
+    ? (prof!.cloak_color as CloakColorId)
+    : "sage";
+  const gradeBand = GRADE_BANDS.includes(prof?.grade_band as GradeBand)
+    ? (prof!.grade_band as GradeBand)
+    : "k1";
+
+  const row = db
+    .query(`SELECT state_json FROM monster_saves WHERE profile_id = ?`)
+    .get(profileId) as { state_json: string } | null;
+
+  if (!row) {
+    if (!prof) {
+      db.query(
+        `INSERT OR IGNORE INTO monster_profiles (profile_id, name, cloak_color, grade_band, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      ).run(profileId, name, cloakColor, gradeBand, Date.now());
+    }
+    return saveMonsterState(
+      db,
+      makeDefaultSave(profileId, name, cloakColor, gradeBand),
+    );
+  }
+
+  const parsed = JSON.parse(row.state_json) as MonsterSaveState;
+  return {
+    ...parsed,
+    name,
+    cloakColor,
+    gradeBand,
+  };
+}
+
+function nextMonsterId(speciesId: MonsterSpeciesId): string {
+  return `${speciesId}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function ensureDiscovered(
+  state: MonsterSaveState,
+  speciesId: MonsterSpeciesId,
+): MonsterSpeciesId[] {
+  return state.discoveredSpecies.includes(speciesId)
+    ? state.discoveredSpecies
+    : [...state.discoveredSpecies, speciesId];
+}
+
+const CreateProfileSchema = z.object({
+  name: z.string().min(1).max(24),
+  cloakColor: z.enum(CLOAK_COLOR_IDS).default("sage"),
+  gradeBand: z.enum(GRADE_BANDS).default("k1"),
+});
+
+const ActionSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("pick_starter"),
+    profileId: z.string().min(1),
+    speciesId: z.enum(STARTER_SPECIES_IDS),
+    nickname: z.string().max(24).optional(),
+  }),
+  z.object({
+    type: z.literal("catch"),
+    profileId: z.string().min(1),
+    speciesId: z.enum(MONSTER_SPECIES_IDS),
+    level: z.number().int().min(1).max(50).default(2),
+    nickname: z.string().max(24).optional(),
+    usedOrb: z.boolean().optional(),
+  }),
+  z.object({
+    type: z.literal("nickname"),
+    profileId: z.string().min(1),
+    monsterId: z.string().min(1),
+    nickname: z.string().max(24),
+  }),
+  z.object({
+    type: z.literal("set_lead"),
+    profileId: z.string().min(1),
+    monsterId: z.string().min(1),
+  }),
+  z.object({
+    type: z.literal("swap_party"),
+    profileId: z.string().min(1),
+    monsterId: z.string().min(1),
+    slot: z.number().int().min(0).max(3).nullable(),
+  }),
+  z.object({
+    type: z.literal("heal_campfire"),
+    profileId: z.string().min(1),
+  }),
+  z.object({
+    type: z.literal("battle_victory"),
+    profileId: z.string().min(1),
+    leadMonsterId: z.string().min(1),
+    xpGain: z.number().int().min(1).max(200),
+    orbReward: z.number().int().min(0).max(10).default(1),
+    partyHp: z.record(z.string(), z.number().int().min(0)).optional(),
+  }),
+  z.object({
+    type: z.literal("sync_hp"),
+    profileId: z.string().min(1),
+    partyHp: z.record(z.string(), z.number().int().min(0)).optional(),
+    orbsDelta: z.number().int().min(-5).max(20).optional(),
+  }),
+  z.object({
+    type: z.literal("open_chest"),
+    profileId: z.string().min(1),
+    chestId: z.string().min(1),
+    orbReward: z.number().int().min(0).max(10).default(3),
+    berryReward: z.number().int().min(0).max(5).default(1),
+  }),
+  z.object({
+    type: z.literal("use_berry"),
+    profileId: z.string().min(1),
+    monsterId: z.string().min(1),
+  }),
+  z.object({
+    type: z.literal("update_profile"),
+    profileId: z.string().min(1),
+    name: z.string().min(1).max(24).optional(),
+    cloakColor: z.enum(CLOAK_COLOR_IDS).optional(),
+  }),
+]);
+
+export type MonsterAction = z.infer<typeof ActionSchema>;
+
+export function applyMonsterAction(
+  db: Database,
+  action: MonsterAction,
+): { state: MonsterSaveState; meta?: Record<string, unknown> } {
+  const state = getMonsterState(db, action.profileId);
+
+  switch (action.type) {
+    case "pick_starter": {
+      if (state.starterChosen && state.monsters.length > 0) {
+        return { state, meta: { alreadyChosen: true } };
+      }
+      const starter = createOwnedMonster(
+        action.speciesId,
+        3,
+        nextMonsterId(action.speciesId),
+        { nickname: action.nickname, inParty: true, partySlot: 0 },
+      );
+      const next = saveMonsterState(db, {
+        ...state,
+        starterChosen: true,
+        discoveredSpecies: ensureDiscovered(state, action.speciesId),
+        monsters: [starter],
+      });
+      return { state: next, meta: { monster: starter } };
+    }
+
+    case "catch": {
+      const party = getPartyMonsters(state);
+      const usedSlots = new Set(party.map((m) => m.partySlot));
+      let freeSlot: number | null = null;
+      for (let s = 0; s < 4; s++) {
+        if (!usedSlots.has(s)) {
+          freeSlot = s;
+          break;
+        }
+      }
+      const caught = createOwnedMonster(
+        action.speciesId,
+        action.level,
+        nextMonsterId(action.speciesId),
+        {
+          nickname: action.nickname,
+          inParty: freeSlot !== null,
+          partySlot: freeSlot,
+        },
+      );
+
+      // Lead partner also gets a friendly +10 XP for teamwork!
+      let leveledUp = false;
+      const updatedMonsters = state.monsters.map((m) => {
+        if (m.inParty && m.partySlot === 0) {
+          const r = applyMonsterXp(m, 10);
+          if (r.leveledUp) leveledUp = true;
+          return r.monster;
+        }
+        return m;
+      });
+
+      const orbs =
+        action.usedOrb === false ? state.orbs : Math.max(0, state.orbs - 1);
+      const next = saveMonsterState(db, {
+        ...state,
+        orbs,
+        discoveredSpecies: ensureDiscovered(state, action.speciesId),
+        monsters: [...updatedMonsters, caught],
+      });
+      return { state: next, meta: { monster: caught, leadLeveledUp: leveledUp } };
+    }
+
+    case "nickname": {
+      const clean = action.nickname.trim().slice(0, 24);
+      const monsters = state.monsters.map((m) =>
+        m.id === action.monsterId
+          ? { ...m, nickname: clean.length > 0 ? clean : undefined }
+          : m,
+      );
+      return { state: saveMonsterState(db, { ...state, monsters }) };
+    }
+
+    case "set_lead": {
+      const target = state.monsters.find((m) => m.id === action.monsterId);
+      if (!target) return { state };
+      const prevLead = state.monsters.find((m) => m.inParty && m.partySlot === 0);
+      const oldSlot = target.partySlot;
+      const monsters = state.monsters.map((m) => {
+        if (m.id === target.id) return { ...m, inParty: true, partySlot: 0 };
+        if (prevLead && m.id === prevLead.id && prevLead.id !== target.id) {
+          if (target.inParty && oldSlot !== null) {
+            return { ...m, inParty: true, partySlot: oldSlot };
+          }
+          // Find an open slot or move previous lead to slot 1 pushing down
+          const open = [1, 2, 3].find(
+            (s) => !state.monsters.some((x) => x.inParty && x.partySlot === s),
+          );
+          if (open !== undefined) return { ...m, inParty: true, partySlot: open };
+          return { ...m, inParty: false, partySlot: null };
+        }
+        return m;
+      });
+      return { state: saveMonsterState(db, { ...state, monsters }) };
+    }
+
+    case "swap_party": {
+      const target = state.monsters.find((m) => m.id === action.monsterId);
+      if (!target) return { state };
+      const party = getPartyMonsters(state);
+      if (action.slot === null) {
+        if (party.length <= 1 && target.inParty) return { state };
+        const monsters = state.monsters.map((m) =>
+          m.id === target.id ? { ...m, inParty: false, partySlot: null } : m,
+        );
+        // Re-pack slots cleanly so slot 0 always has a lead
+        const remaining = monsters
+          .filter((m) => m.inParty)
+          .sort((a, b) => (a.partySlot ?? 99) - (b.partySlot ?? 99));
+        const slotMap = new Map(remaining.map((m, idx) => [m.id, idx]));
+        const packed = monsters.map((m) =>
+          slotMap.has(m.id) ? { ...m, partySlot: slotMap.get(m.id)! } : m,
+        );
+        return { state: saveMonsterState(db, { ...state, monsters: packed }) };
+      }
+
+      const occupant = state.monsters.find(
+        (m) => m.inParty && m.partySlot === action.slot && m.id !== target.id,
+      );
+      const prevSlot = target.inParty ? target.partySlot : null;
+      const monsters = state.monsters.map((m) => {
+        if (m.id === target.id) {
+          return { ...m, inParty: true, partySlot: action.slot };
+        }
+        if (occupant && m.id === occupant.id) {
+          return prevSlot !== null
+            ? { ...m, inParty: true, partySlot: prevSlot }
+            : { ...m, inParty: false, partySlot: null };
+        }
+        return m;
+      });
+      return { state: saveMonsterState(db, { ...state, monsters }) };
+    }
+
+    case "heal_campfire": {
+      const monsters = state.monsters.map((m) => ({ ...m, hp: m.maxHp }));
+      const orbs = Math.max(state.orbs, 6);
+      return {
+        state: saveMonsterState(db, { ...state, monsters, orbs }),
+        meta: { healed: true },
+      };
+    }
+
+    case "battle_victory": {
+      let leveledUp = false;
+      let newLevel = 1;
+      const monsters = state.monsters.map((m) => {
+        const syncedHp =
+          action.partyHp && action.partyHp[m.id] !== undefined
+            ? Math.max(0, Math.min(m.maxHp, action.partyHp[m.id]))
+            : m.hp;
+        const base = { ...m, hp: syncedHp };
+        if (m.id === action.leadMonsterId) {
+          const r = applyMonsterXp(base, action.xpGain);
+          leveledUp = r.leveledUp;
+          newLevel = r.newLevel;
+          return r.monster;
+        }
+        return base;
+      });
+      const next = saveMonsterState(db, {
+        ...state,
+        battlesWon: state.battlesWon + 1,
+        orbs: state.orbs + action.orbReward,
+        monsters,
+      });
+      return { state: next, meta: { leveledUp, newLevel } };
+    }
+
+    case "sync_hp": {
+      const monsters = state.monsters.map((m) => {
+        const syncedHp =
+          action.partyHp && action.partyHp[m.id] !== undefined
+            ? Math.max(0, Math.min(m.maxHp, action.partyHp[m.id]))
+            : m.hp;
+        return { ...m, hp: syncedHp };
+      });
+      const orbs = Math.max(0, state.orbs + (action.orbsDelta ?? 0));
+      return { state: saveMonsterState(db, { ...state, monsters, orbs }) };
+    }
+
+    case "open_chest": {
+      if (state.chestsOpened.includes(action.chestId)) {
+        return { state, meta: { alreadyOpened: true } };
+      }
+      const next = saveMonsterState(db, {
+        ...state,
+        orbs: state.orbs + action.orbReward,
+        xpBerries: state.xpBerries + action.berryReward,
+        chestsOpened: [...state.chestsOpened, action.chestId],
+      });
+      return {
+        state: next,
+        meta: { orbReward: action.orbReward, berryReward: action.berryReward },
+      };
+    }
+
+    case "use_berry": {
+      if (state.xpBerries <= 0) return { state, meta: { empty: true } };
+      let leveledUp = false;
+      let newLevel = 1;
+      const monsters = state.monsters.map((m) => {
+        if (m.id !== action.monsterId) return m;
+        const r = applyMonsterXp(m, 22);
+        leveledUp = r.leveledUp;
+        newLevel = r.newLevel;
+        return r.monster;
+      });
+      const next = saveMonsterState(db, {
+        ...state,
+        xpBerries: state.xpBerries - 1,
+        monsters,
+      });
+      return { state: next, meta: { leveledUp, newLevel } };
+    }
+
+    case "update_profile": {
+      const name = action.name?.trim().slice(0, 24) || state.name;
+      const cloakColor = action.cloakColor ?? state.cloakColor;
+      db.query(
+        `UPDATE monster_profiles SET name = ?, cloak_color = ? WHERE profile_id = ?`,
+      ).run(name, cloakColor, action.profileId);
+      return {
+        state: saveMonsterState(db, { ...state, name, cloakColor }),
+      };
+    }
+  }
+}
+
+export function createMonsterRoutes(db: Database): Hono {
+  const routes = new Hono();
+
+  routes.get("/profiles", (c) => {
+    return c.json({ profiles: listMonsterProfiles(db) });
+  });
+
+  routes.post("/profiles", async (c) => {
+    const body = CreateProfileSchema.parse(await c.req.json());
+    const created = createMonsterProfile(db, body);
+    return c.json(created, 201);
+  });
+
+  routes.get("/state", (c) => {
+    const profileId = c.req.query("profileId") || "default";
+    return c.json({ state: getMonsterState(db, profileId) });
+  });
+
+  routes.post("/action", async (c) => {
+    const action = ActionSchema.parse(await c.req.json());
+    const result = applyMonsterAction(db, action);
+    return c.json(result);
+  });
+
+  return routes;
+}

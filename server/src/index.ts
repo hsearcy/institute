@@ -7,6 +7,7 @@ import { z } from 'zod';
 //  - POST /tts            → ElevenLabs reads text aloud
 import { Hono, type Context } from "hono";
 import { ensureRpgSchema, createRpgRoutes } from "./rpg.ts";
+import { ensureMonsterSchema, createMonsterRoutes } from "./monsters.ts";
 import { createRpgEconomyRoutes } from "./rpgEconomy.ts";
 import { createRpgTraderRoutes } from "./rpgTrader.ts";
 import { createSuggestionRoutes, startSuggestionDelivery } from "./suggestions.ts";
@@ -171,6 +172,7 @@ try {
 ensureDailyRecordSchema(db);
 ensureTopicTimelineSchema(db);
 ensureRpgSchema(db);
+ensureMonsterSchema(db);
 console.log(`[institute] daily record days are ${PLAYER_TIME_ZONE} calendar days`);
 // Seed the skill ladder (categories + descent order) from the shared schema.
 const seedSkill = db.query(`INSERT OR IGNORE INTO skills (skill, label, ladder) VALUES (?, ?, ?)`);
@@ -889,6 +891,7 @@ const legacyCors = cors();
 // Suggestions deliberately have no broad CORS: browser writes are same-origin only.
 // Do not trust forwarded host/proto headers; the public HTTPS origin is configured explicitly.
 app.use("*", (c, next) => /^\/rpg\/suggestions(?:\/|$)/.test(c.req.path) ? next() : legacyCors(c, next));
+app.route("/monsters", createMonsterRoutes(db));
 app.route("/rpg", createRpgRoutes(db, applyMiss, (profileId, reward) => {
   const state = getProfileState(profileId);
   state.crazy_coins += reward.bossCrazyCoins ?? 0;

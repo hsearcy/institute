@@ -369,3 +369,4 @@ export * from "./rpgElite";
 export * from "./rpgLocks";
 export * from "./rpgGear";
 export * from "./rpgWard";
+export * from "./monsters";

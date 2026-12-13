@@ -1,0 +1,593 @@
+import { z } from "zod";
+
+export const MONSTER_ELEMENTS = [
+  "fire",
+  "nature",
+  "water",
+  "electric",
+  "crystal",
+  "wind",
+] as const;
+export type MonsterElement = (typeof MONSTER_ELEMENTS)[number];
+
+export const MONSTER_RIG_KINDS = [
+  "quadruped",
+  "biped",
+  "ent",
+  "owl",
+  "stag",
+] as const;
+export type MonsterRigKind = (typeof MONSTER_RIG_KINDS)[number];
+
+export const MONSTER_SPECIES_IDS = [
+  "emberfox",
+  "twigkin",
+  "dewshell",
+  "voltkit",
+  "pebblit",
+  "puffowl",
+  "briarstag",
+] as const;
+export type MonsterSpeciesId = (typeof MONSTER_SPECIES_IDS)[number];
+
+export const STARTER_SPECIES_IDS = [
+  "emberfox",
+  "twigkin",
+  "dewshell",
+] as const satisfies readonly MonsterSpeciesId[];
+
+export const GRADE_BANDS = ["k1", "g23", "g45"] as const;
+export type GradeBand = (typeof GRADE_BANDS)[number];
+
+export const GRADE_BAND_META: Record<
+  GradeBand,
+  { label: string; subtitle: string; maxSeedAge: number }
+> = {
+  k1: {
+    label: "Sprout (K–1)",
+    subtitle: "Counting, addition & subtraction within 20",
+    maxSeedAge: 0,
+  },
+  g23: {
+    label: "Ranger (Grades 2–3)",
+    subtitle: "Two-digit math, place value & times tables",
+    maxSeedAge: 6,
+  },
+  g45: {
+    label: "Champion (Grades 4–5)",
+    subtitle: "Multiplication, division, fractions & more",
+    maxSeedAge: 7,
+  },
+};
+
+export const CLOAK_COLORS = [
+  { id: "sage", label: "Meadow Sage", hex: "#4d7c5d", accent: "#c7e09a" },
+  { id: "crimson", label: "Ember Red", hex: "#b5483a", accent: "#ffb86c" },
+  { id: "cobalt", label: "River Blue", hex: "#3d6a99", accent: "#88d8f0" },
+  { id: "amber", label: "Sun Gold", hex: "#c7862c", accent: "#ffe494" },
+  { id: "plum", label: "Amethyst", hex: "#765194", accent: "#d8b4fe" },
+  { id: "teal", label: "Slate Teal", hex: "#2f7578", accent: "#8be0d4" },
+] as const;
+export type CloakColorId = (typeof CLOAK_COLORS)[number]["id"];
+export const CLOAK_COLOR_IDS = CLOAK_COLORS.map((c) => c.id) as [
+  CloakColorId,
+  ...CloakColorId[],
+];
+
+export interface MonsterMove {
+  id: string;
+  name: string;
+  element: MonsterElement;
+  slot: "quick" | "power";
+  power: number;
+  vfx:
+    | "fireball"
+    | "fireburst"
+    | "vines"
+    | "leafstorm"
+    | "bubble"
+    | "wave"
+    | "lightning"
+    | "sparkburst"
+    | "shards"
+    | "crystalburst"
+    | "gust"
+    | "windburst"
+    | "starlight_horn"
+    | "starlight";
+  description: string;
+}
+
+export interface MonsterSpecies {
+  id: MonsterSpeciesId;
+  name: string;
+  title: string;
+  element: MonsterElement;
+  rigKind: MonsterRigKind;
+  isStarter: boolean;
+  isGuardian: boolean;
+  modelPath: string;
+  scale: number;
+  accentHex: string;
+  habitat: string;
+  lore: string;
+  baseHp: number;
+  baseAtk: number;
+  baseDef: number;
+  baseSpd: number;
+  catchEase: number; // higher = easier to catch
+  moves: [MonsterMove, MonsterMove];
+}
+
+export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
+  emberfox: {
+    id: "emberfox",
+    name: "Emberfox",
+    title: "Cinder-Tail Cub",
+    element: "fire",
+    rigKind: "quadruped",
+    isStarter: true,
+    isGuardian: false,
+    modelPath: "/assets/monsters/emberfox.glb",
+    scale: 1.0,
+    accentHex: "#f07b3a",
+    habitat: "Campfire Glade",
+    lore: "A warm-hearted russet fox whose blazing tail sparks brighter whenever its tamer solves a tricky sum.",
+    baseHp: 48,
+    baseAtk: 15,
+    baseDef: 10,
+    baseSpd: 14,
+    catchEase: 0.72,
+    moves: [
+      {
+        id: "ember_lob",
+        name: "Ember Lob",
+        element: "fire",
+        slot: "quick",
+        power: 13,
+        vfx: "fireball",
+        description: "Hurls an arcing fireball across the grass.",
+      },
+      {
+        id: "flame_dash",
+        name: "Flame Burst",
+        element: "fire",
+        slot: "power",
+        power: 19,
+        vfx: "fireburst",
+        description: "Erupts a blazing ring of meadow embers.",
+      },
+    ],
+  },
+  twigkin: {
+    id: "twigkin",
+    name: "Twigkin",
+    title: "Sprout-Branch Ent",
+    element: "nature",
+    rigKind: "ent",
+    isStarter: true,
+    isGuardian: false,
+    modelPath: "/assets/monsters/twigkin.glb",
+    scale: 1.02,
+    accentHex: "#6cb85b",
+    habitat: "Mossy Brook",
+    lore: "A sturdy little tree friend whose sprouting crown branches fork into dozens of tiny thin branches tipped with glowing dew.",
+    baseHp: 54,
+    baseAtk: 13,
+    baseDef: 14,
+    baseSpd: 10,
+    catchEase: 0.72,
+    moves: [
+      {
+        id: "root_snap",
+        name: "Root Snap",
+        element: "nature",
+        slot: "quick",
+        power: 13,
+        vfx: "vines",
+        description: "Sends mossy meadow roots surging forward.",
+      },
+      {
+        id: "twig_barrage",
+        name: "Twig Flurry",
+        element: "nature",
+        slot: "power",
+        power: 19,
+        vfx: "leafstorm",
+        description: "Shakes a glowing storm of leaves and twigs.",
+      },
+    ],
+  },
+  dewshell: {
+    id: "dewshell",
+    name: "Dewshell",
+    title: "Sea-Glass Turtle",
+    element: "water",
+    rigKind: "biped",
+    isStarter: true,
+    isGuardian: false,
+    modelPath: "/assets/monsters/dewshell.glb",
+    scale: 1.05,
+    accentHex: "#49b8c9",
+    habitat: "Pebble Pond",
+    lore: "A cheerful painted river-stone turtle with swirled sea-glass ripples on its shell and a bubbling foam tail.",
+    baseHp: 52,
+    baseAtk: 13,
+    baseDef: 15,
+    baseSpd: 11,
+    catchEase: 0.72,
+    moves: [
+      {
+        id: "bubble_jet",
+        name: "Bubble Jet",
+        element: "water",
+        slot: "quick",
+        power: 13,
+        vfx: "bubble",
+        description: "Launches a glistening orb of pond water.",
+      },
+      {
+        id: "tide_surge",
+        name: "Tide Surge",
+        element: "water",
+        slot: "power",
+        power: 19,
+        vfx: "wave",
+        description: "Splashes a shimmering crescent wave.",
+      },
+    ],
+  },
+  voltkit: {
+    id: "voltkit",
+    name: "Voltkit",
+    title: "Storm-Tail Lynx",
+    element: "electric",
+    rigKind: "biped",
+    isStarter: false,
+    isGuardian: false,
+    modelPath: "/assets/monsters/voltkit.glb",
+    scale: 0.96,
+    accentHex: "#f2c138",
+    habitat: "Sunlit Meadow",
+    lore: "A zippy golden storm-squirrel with cheek sparks and a jagged lightning tail that crackles when it bounds through tall grass.",
+    baseHp: 44,
+    baseAtk: 16,
+    baseDef: 9,
+    baseSpd: 17,
+    catchEase: 0.66,
+    moves: [
+      {
+        id: "spark_bolt",
+        name: "Spark Bolt",
+        element: "electric",
+        slot: "quick",
+        power: 13,
+        vfx: "lightning",
+        description: "Zaps an arcing bolt of golden static.",
+      },
+      {
+        id: "static_leap",
+        name: "Thunder Pop",
+        element: "electric",
+        slot: "power",
+        power: 19,
+        vfx: "sparkburst",
+        description: "Unleashes a bright crackle of storm sparks.",
+      },
+    ],
+  },
+  pebblit: {
+    id: "pebblit",
+    name: "Pebblit",
+    title: "Amethyst Beetle",
+    element: "crystal",
+    rigKind: "biped",
+    isStarter: false,
+    isGuardian: false,
+    modelPath: "/assets/monsters/pebblit.glb",
+    scale: 1.02,
+    accentHex: "#b374e8",
+    habitat: "Amethyst Cliffs",
+    lore: "A mossy slate-stone cub crowned with glowing amethyst crystal plates that chime softly when it rolls.",
+    baseHp: 58,
+    baseAtk: 12,
+    baseDef: 16,
+    baseSpd: 9,
+    catchEase: 0.62,
+    moves: [
+      {
+        id: "shard_toss",
+        name: "Shard Toss",
+        element: "crystal",
+        slot: "quick",
+        power: 13,
+        vfx: "shards",
+        description: "Flings spinning amethyst crystals.",
+      },
+      {
+        id: "crystal_shell",
+        name: "Prism Pulse",
+        element: "crystal",
+        slot: "power",
+        power: 18,
+        vfx: "crystalburst",
+        description: "Radiates a dazzling ring of crystal shards.",
+      },
+    ],
+  },
+  puffowl: {
+    id: "puffowl",
+    name: "Puffowl",
+    title: "Meadow Hatchling",
+    element: "wind",
+    rigKind: "owl",
+    isStarter: false,
+    isGuardian: false,
+    modelPath: "/assets/monsters/puffowl.glb",
+    scale: 0.98,
+    accentHex: "#d6a95c",
+    habitat: "Sunlit Meadow",
+    lore: "A cozy speckled-ochre barn-owl hatchling with leafy ear plumes that hops and glides on warm afternoon breezes.",
+    baseHp: 46,
+    baseAtk: 14,
+    baseDef: 10,
+    baseSpd: 16,
+    catchEase: 0.68,
+    moves: [
+      {
+        id: "gust_wing",
+        name: "Gust Wing",
+        element: "wind",
+        slot: "quick",
+        power: 13,
+        vfx: "gust",
+        description: "Sends a swirling ribbon of meadow wind.",
+      },
+      {
+        id: "feather_swirl",
+        name: "Feather Swirl",
+        element: "wind",
+        slot: "power",
+        power: 19,
+        vfx: "windburst",
+        description: "Whips up a glittering vortex of breeze.",
+      },
+    ],
+  },
+  briarstag: {
+    id: "briarstag",
+    name: "Briarstag",
+    title: "Archway Guardian",
+    element: "nature",
+    rigKind: "stag",
+    isStarter: false,
+    isGuardian: true,
+    modelPath: "/assets/monsters/briarstag.glb",
+    scale: 1.15,
+    accentHex: "#5ce0c4",
+    habitat: "Ruined Stone Arch",
+    lore: "The twilight guardian of Inkwell Valley. It appears beneath the Stone Arch only for tamers who have befriended three wild companions.",
+    baseHp: 72,
+    baseAtk: 18,
+    baseDef: 15,
+    baseSpd: 15,
+    catchEase: 0.48,
+    moves: [
+      {
+        id: "starlight_horn",
+        name: "Starlight Horn",
+        element: "nature",
+        slot: "quick",
+        power: 16,
+        vfx: "starlight_horn",
+        description: "Launches a twin-ribbon starlight lance from its glowing antlers.",
+      },
+      {
+        id: "arcane_bloom",
+        name: "Arcane Bloom",
+        element: "nature",
+        slot: "power",
+        power: 23,
+        vfx: "starlight",
+        description: "Showers the meadow with twilight starlight.",
+      },
+    ],
+  },
+};
+
+export const ELEMENT_LABELS: Record<MonsterElement, string> = {
+  fire: "Fire",
+  nature: "Nature",
+  water: "Water",
+  electric: "Electric",
+  crystal: "Crystal",
+  wind: "Wind",
+};
+
+const SUPER_EFFECTIVE: Record<MonsterElement, MonsterElement[]> = {
+  fire: ["nature", "wind"],
+  nature: ["water", "crystal"],
+  water: ["fire", "crystal"],
+  electric: ["water", "wind"],
+  crystal: ["electric", "fire"],
+  wind: ["nature", "electric"],
+};
+
+export function elementMultiplier(
+  attackEl: MonsterElement,
+  defendEl: MonsterElement,
+): number {
+  if (SUPER_EFFECTIVE[attackEl].includes(defendEl)) return 1.35;
+  if (SUPER_EFFECTIVE[defendEl].includes(attackEl)) return 0.85;
+  return 1.0;
+}
+
+export const OwnedMonsterSchema = z.object({
+  id: z.string(),
+  speciesId: z.enum(MONSTER_SPECIES_IDS),
+  nickname: z.string().max(24).optional(),
+  level: z.number().int().min(1).max(99),
+  xp: z.number().int().min(0),
+  hp: z.number().int().min(0),
+  maxHp: z.number().int().min(1),
+  caughtAt: z.number().int(),
+  inParty: z.boolean(),
+  partySlot: z.number().int().min(0).max(3).nullable(),
+});
+export type OwnedMonster = z.infer<typeof OwnedMonsterSchema>;
+
+export const MonsterProfileSchema = z.object({
+  profileId: z.string(),
+  name: z.string().min(1).max(24),
+  cloakColor: z.enum(CLOAK_COLOR_IDS),
+  gradeBand: z.enum(GRADE_BANDS),
+  createdAt: z.number().int(),
+  starterChosen: z.boolean(),
+  monsterCount: z.number().int().min(0),
+  leadSpeciesId: z.enum(MONSTER_SPECIES_IDS).nullable(),
+});
+export type MonsterProfile = z.infer<typeof MonsterProfileSchema>;
+
+export const MonsterSaveStateSchema = z.object({
+  profileId: z.string(),
+  name: z.string(),
+  cloakColor: z.enum(CLOAK_COLOR_IDS),
+  gradeBand: z.enum(GRADE_BANDS),
+  starterChosen: z.boolean(),
+  orbs: z.number().int().min(0),
+  xpBerries: z.number().int().min(0),
+  battlesWon: z.number().int().min(0),
+  chestsOpened: z.array(z.string()),
+  discoveredSpecies: z.array(z.enum(MONSTER_SPECIES_IDS)),
+  monsters: z.array(OwnedMonsterSchema),
+  updatedAt: z.number().int(),
+});
+export type MonsterSaveState = z.infer<typeof MonsterSaveStateSchema>;
+
+export function monsterStatsForLevel(
+  speciesId: MonsterSpeciesId,
+  level: number,
+): { maxHp: number; attack: number; defense: number; speed: number } {
+  const sp = MONSTER_SPECIES[speciesId];
+  const lv = Math.max(1, Math.floor(level));
+  return {
+    maxHp: Math.round(sp.baseHp + (lv - 1) * 7),
+    attack: Math.round(sp.baseAtk + (lv - 1) * 2.4),
+    defense: Math.round(sp.baseDef + (lv - 1) * 2.0),
+    speed: Math.round(sp.baseSpd + (lv - 1) * 1.8),
+  };
+}
+
+export function monsterXpForNextLevel(level: number): number {
+  return 24 + Math.max(0, level - 1) * 16;
+}
+
+export function createOwnedMonster(
+  speciesId: MonsterSpeciesId,
+  level: number,
+  id: string,
+  options?: { nickname?: string; inParty?: boolean; partySlot?: number | null },
+): OwnedMonster {
+  const stats = monsterStatsForLevel(speciesId, level);
+  return {
+    id,
+    speciesId,
+    nickname: options?.nickname?.trim() || undefined,
+    level: Math.max(1, Math.floor(level)),
+    xp: 0,
+    hp: stats.maxHp,
+    maxHp: stats.maxHp,
+    caughtAt: Date.now(),
+    inParty: options?.inParty ?? false,
+    partySlot: options?.partySlot ?? null,
+  };
+}
+
+export function applyMonsterXp(
+  monster: OwnedMonster,
+  xpGain: number,
+): { monster: OwnedMonster; leveledUp: boolean; newLevel: number } {
+  let level = monster.level;
+  let xp = monster.xp + Math.max(0, Math.round(xpGain));
+  let leveledUp = false;
+  let maxHp = monster.maxHp;
+  let hp = monster.hp;
+
+  while (xp >= monsterXpForNextLevel(level) && level < 99) {
+    xp -= monsterXpForNextLevel(level);
+    level += 1;
+    leveledUp = true;
+    const nextStats = monsterStatsForLevel(monster.speciesId, level);
+    const hpGain = Math.max(4, nextStats.maxHp - maxHp);
+    maxHp = nextStats.maxHp;
+    hp = Math.min(maxHp, hp + hpGain);
+  }
+
+  return {
+    monster: { ...monster, level, xp, hp, maxHp },
+    leveledUp,
+    newLevel: level,
+  };
+}
+
+export function calculateMoveDamage(input: {
+  attackerSpeciesId: MonsterSpeciesId;
+  attackerLevel: number;
+  defenderSpeciesId: MonsterSpeciesId;
+  defenderLevel: number;
+  move: MonsterMove;
+  streak?: number;
+  isWild?: boolean;
+}): { damage: number; effectiveness: "super" | "resist" | "normal"; isCrit: boolean } {
+  const atk = monsterStatsForLevel(input.attackerSpeciesId, input.attackerLevel);
+  const def = monsterStatsForLevel(input.defenderSpeciesId, input.defenderLevel);
+  const defSp = MONSTER_SPECIES[input.defenderSpeciesId];
+  const mult = elementMultiplier(input.move.element, defSp.element);
+  const streak = input.streak ?? 0;
+  const isCrit = !input.isWild && streak >= 2 && streak % 2 === 0;
+  const streakBonus = input.isWild ? 1.0 : 1 + Math.min(streak, 5) * 0.06;
+  const critBonus = isCrit ? 1.3 : 1.0;
+  const wildTuning = input.isWild ? 0.68 : 1.05;
+
+  const raw =
+    input.move.power *
+    (atk.attack / Math.max(8, def.defense * 0.82)) *
+    mult *
+    streakBonus *
+    critBonus *
+    wildTuning;
+
+  return {
+    damage: Math.max(4, Math.round(raw)),
+    effectiveness: mult > 1.05 ? "super" : mult < 0.95 ? "resist" : "normal",
+    isCrit,
+  };
+}
+
+export function calculateCatchChance(input: {
+  speciesId: MonsterSpeciesId;
+  hpRatio: number; // 0..1
+  isSneak: boolean;
+  streak?: number;
+}): number {
+  const sp = MONSTER_SPECIES[input.speciesId];
+  const hpBonus = (1 - Math.max(0, Math.min(1, input.hpRatio))) * 0.42;
+  const sneakBonus = input.isSneak ? 0.24 : 0;
+  const streakBonus = Math.min(input.streak ?? 0, 5) * 0.035;
+  return Math.max(0.22, Math.min(0.96, sp.catchEase * 0.55 + hpBonus + sneakBonus + streakBonus));
+}
+
+export function monsterDisplayName(m: Pick<OwnedMonster, "speciesId" | "nickname">): string {
+  const clean = m.nickname?.trim();
+  return clean && clean.length > 0 ? clean : MONSTER_SPECIES[m.speciesId].name;
+}
+
+export function getPartyMonsters(state: MonsterSaveState): OwnedMonster[] {
+  return state.monsters
+    .filter((m) => m.inParty)
+    .sort((a, b) => (a.partySlot ?? 99) - (b.partySlot ?? 99));
+}
+
+export function guardianUnlocked(state: MonsterSaveState): boolean {
+  return state.monsters.length >= 3;
+}

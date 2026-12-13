@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { previewNormals } from './preview-normals.mjs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -36,11 +37,12 @@ fs.mkdirSync(bakeDir, { recursive: true });
 
 console.log(`[export-glb] ${name} (tex=${textureSize}, tris=${targetTriangles})...`);
 const t0 = performance.now();
-const exportResult = ink.exportGlb(sculptFile, {
+const creature = require(sculptFile)(ink.load());
+const model = creature.model(creature.seed, { targetTriangles });
+const exportResult = ink.exportGlb(model, {
   out: outGlb,
   bakeDir,
-  textureSize,
-  triangles: targetTriangles
+  textureSize
 });
 console.log(
   `[export-glb] done in ${Math.round(performance.now() - t0)} ms -> ${path.relative(process.cwd(), outGlb)} (${(
@@ -96,6 +98,7 @@ const span = Math.max(maxX - minX, maxY - minY, maxZ - minZ, 1);
 const meshObj = K.sceneMeshes.create({
   id: name,
   positions: read.pos,
+  normals: previewNormals(outGlb, read.pos),
   indices: read.tri,
   uvs: uvBuf,
   materials: [

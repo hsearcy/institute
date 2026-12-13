@@ -1,38 +1,34 @@
-import './styles.css';
-import type { RpgGame } from './rpg/RpgGame';
-import { VoicePresence } from './rpg/VoicePresence';
-import { installStaleReload } from './utils/staleReload';
+import "./monsters/ui/styles.css";
+import type { MonsterGame } from "./monsters/MonsterGame";
+import { installStaleReload } from "./utils/staleReload";
 
 installStaleReload();
 
-const canvas = document.querySelector<HTMLCanvasElement>('#game-canvas');
+const canvas = document.querySelector<HTMLCanvasElement>("#game-canvas");
 
 if (!canvas) {
-  throw new Error('Missing #game-canvas element.');
+  throw new Error("Missing #game-canvas element.");
 }
 
-// Warm voice while the much larger game module is still loading.
-// HTTP self-hosting must still work: insecure pages cannot use the microphone.
-const voicePresence = window.isSecureContext ? new VoicePresence() : undefined;
-voicePresence?.start();
 let disposed = false;
-let game: RpgGame | undefined;
+let game: MonsterGame | undefined;
+
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
     disposed = true;
-    voicePresence?.dispose();
     game?.dispose();
   });
 }
-try {
-  const { RpgGame } = await import('./rpg/RpgGame');
+
+const params = new URLSearchParams(window.location.search);
+if (params.get("vfxLab") === "1") {
+  const { startVfxLab } = await import("./monsters/VfxLab");
+  await startVfxLab(canvas);
+} else {
+  const { MonsterGame: GameCtor } = await import("./monsters/MonsterGame");
   if (!disposed) {
-    game = new RpgGame(canvas);
-    game.start();
-    // Debug handle for QA/profiling (renderer diagnostics, frame timing).
-    (window as Window & { __game?: RpgGame }).__game = game;
+    game = new GameCtor(canvas);
+    (window as Window & { __INSTITUTE_WILDS__?: MonsterGame }).__INSTITUTE_WILDS__ = game;
+    void game.start();
   }
-} catch (error) {
-  voicePresence?.dispose();
-  throw error;
 }

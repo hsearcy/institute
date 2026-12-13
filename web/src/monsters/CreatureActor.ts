@@ -731,15 +731,10 @@ export async function createCreatureActor(
     }
   });
 
-  // Subtle warm eye/lantern bounce light
-  const eyeLight = new THREE.PointLight(
-    new THREE.Color(opts.eyeLightHex ?? "#ffcf78"),
-    1.05,
-    3.2,
-    2,
-  );
-  eyeLight.position.set(0, targetHeight * 0.58, 0.48);
-  motionRoot.add(eyeLight);
+  // Note: intentionally NO per-actor THREE.PointLight here — adding/removing/hiding
+  // dynamic PointLights changes Three.js's global numPointLights and triggers multi-second
+  // synchronous full-scene shader recompilation freezes! Eye/accent glow is handled in-shader
+  // via actor-hit-rim-v3 + emissive maps at zero scene-light cost.
 
   // Dual-layered rich soft AO contact shadow — lives in anchor (outside motionRoot) so it stays planted on terrain!
   // Layer 1: wider feathered ambient penumbra; Layer 2: tight darker umbra core directly under paws/boots.
@@ -842,7 +837,6 @@ export async function createCreatureActor(
     for (const m of clonedMaterials) {
       m.color.copy(tint);
     }
-    eyeLight.color.set(hex);
   }
   if (opts.cloakHex) setCloakAccent(opts.cloakHex);
 
@@ -1739,12 +1733,7 @@ export async function createCreatureActor(
     flashTimer = Math.max(0, flashTimer - dt);
     const flash = smoothstep(flashTimer, 0, flashRecovery) ** 2;
     flashStrength.value = flash;
-    // Lively eye-light sparkle pulse & brief natural blink dip
-    const eyeSparkle =
-      0.14 * sin(phase) +
-      0.08 * sin(elapsed * 5.6 + lifeSeed * 2.1) * (1 - blinkClosed);
-    const blinkDim = 1 - 0.42 * blinkClosed;
-    eyeLight.intensity = (1.02 + eyeSparkle) * blinkDim + 4.5 * flash;
+    // Lively emissive pulse & brief natural blink dip (zero dynamic scene PointLights!)
     for (const em of emissiveMaterials) {
       em.mat.emissiveIntensity =
         em.baseIntensity * (1 - 0.26 * blinkClosed + 0.06 * sin(elapsed * 4.8 + lifeSeed));

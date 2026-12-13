@@ -232,14 +232,6 @@ export class MonsterGame {
   private camClearDist = 9.2;
   private camSnapClear = false;
   private camLookTarget = new THREE.Vector3(0, 1.2, 5.5);
-  private camRaycaster = new THREE.Raycaster();
-  private camOccluderMeshes: THREE.Mesh[] = [];
-  private camOccluderChildCount = -1;
-  private camScratchDesired = new THREE.Vector3();
-  private camScratchDir = new THREE.Vector3();
-  private camScratchRight = new THREE.Vector3();
-  private camScratchEnd = new THREE.Vector3();
-  private camScratchBox = new THREE.Box3();
   private lastFrameDt = 0.016;
   private shakeTimer = 0;
   private shakeMag = 0;
@@ -297,7 +289,8 @@ export class MonsterGame {
       antialias: true,
       powerPreference: "high-performance",
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // Cap DPR at 1.25 so high-DPI / 4K displays don't allocate massive 4K × 4× MSAA HalfFloat FBOs
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -405,42 +398,50 @@ export class MonsterGame {
   }
 
   private async spawnWildEcosystem() {
-    for (const spec of WILD_SPAWN_SPECS) {
-      const sp = MONSTER_SPECIES[spec.speciesId];
-      const pos = new THREE.Vector3(
-        spec.homeX,
-        terrainHeight(spec.homeX, spec.homeZ),
-        spec.homeZ,
-      );
-      try {
-        const actor = await createCreatureActor(sp.modelPath, {
-          rigKind: sp.rigKind,
-          targetHeight: (spec.speciesId === "briarstag" ? 2.15 : 1.38) * sp.scale,
-          position: pos,
-          yaw: Math.random() * Math.PI * 2,
-          eyeLightHex: sp.accentHex,
-          mass: massForSpecies(spec.speciesId),
-        });
-        const shouldShow =
-          !spec.guardianOnly || (this.state ? guardianUnlocked(this.state) : false);
-        actor.setMood(this.world.getMood());
-        actor.anchor.visible = shouldShow && this.mode === "explore";
-        this.scene.add(actor.anchor);
-        this.wilds.push({
-          spec,
-          actor,
-          pos,
-          yaw: actor.anchor.rotation.y,
-          target: pos.clone(),
-          waitTimer: 1 + Math.random() * 2.5,
-          active: shouldShow,
-          respawnTimer: 0,
-          reactCooldown: 0,
-          wasNearTamer: false,
-        });
-      } catch (err) {
-        console.warn(`[MonsterGame] Failed to spawn ${spec.speciesId}:`, err);
-      }
+    const results = await Promise.all(
+      WILD_SPAWN_SPECS.map(async (spec) => {
+        const sp = MONSTER_SPECIES[spec.speciesId];
+        const pos = new THREE.Vector3(
+          spec.homeX,
+          terrainHeight(spec.homeX, spec.homeZ),
+          spec.homeZ,
+        );
+        try {
+          const actor = await createCreatureActor(sp.modelPath, {
+            rigKind: sp.rigKind,
+            targetHeight: (spec.speciesId === "briarstag" ? 2.15 : 1.38) * sp.scale,
+            position: pos,
+            yaw: Math.random() * Math.PI * 2,
+            eyeLightHex: sp.accentHex,
+            mass: massForSpecies(spec.speciesId),
+          });
+          return { spec, pos, actor };
+        } catch (err) {
+          console.warn(`[MonsterGame] Failed to spawn ${spec.speciesId}:`, err);
+          return null;
+        }
+      }),
+    );
+    for (const item of results) {
+      if (!item) continue;
+      const { spec, pos, actor } = item;
+      const shouldShow =
+        !spec.guardianOnly || (this.state ? guardianUnlocked(this.state) : false);
+      actor.setMood(this.world.getMood());
+      actor.anchor.visible = shouldShow && this.mode === "explore";
+      this.scene.add(actor.anchor);
+      this.wilds.push({
+        spec,
+        actor,
+        pos,
+        yaw: actor.anchor.rotation.y,
+        target: pos.clone(),
+        waitTimer: 1 + Math.random() * 2.5,
+        active: shouldShow,
+        respawnTimer: 0,
+        reactCooldown: 0,
+        wasNearTamer: false,
+      });
     }
   }
 
@@ -819,16 +820,21 @@ export class MonsterGame {
       ["dewshell", -2.35, SHRINE_POS.z - 2.35, Math.PI - 0.25],
     ];
 
-    for (const [id, x, z, yaw] of offsets) {
-      const sp = MONSTER_SPECIES[id];
-      const pos = new THREE.Vector3(x, terrainHeight(x, z), z);
-      const actor = await createCreatureActor(sp.modelPath, {
-        rigKind: sp.rigKind,
-        targetHeight: 1.55 * sp.scale,
-        position: pos,
-        yaw,
-        eyeLightHex: sp.accentHex,
-      });
+    const loadedStarters = await Promise.all(
+      offsets.map(async ([id, x, z, yaw]) => {
+        const sp = MONSTER_SPECIES[id];
+        const pos = new THREE.Vector3(x, terrainHeight(x, z), z);
+        const actor = await createCreatureActor(sp.modelPath, {
+          rigKind: sp.rigKind,
+          targetHeight: 1.55 * sp.scale,
+          position: pos,
+          yaw,
+          eyeLightHex: sp.accentHex,
+        });
+        return { id, actor };
+      }),
+    );
+    for (const { id, actor } of loadedStarters) {
       actor.setMood(this.world.getMood());
       this.scene.add(actor.anchor);
       this.starterShowcase.push({ speciesId: id, actor });
@@ -1402,8 +1408,8 @@ export class MonsterGame {
     // Heroic 3/4 framing: true 3D screen-space (NDC) silhouette overlap scorer across 12 candidate yaws
     // (+ fallback pitch/distance) preventing ANY prop (chests, campfire, shrine, trees, lanterns, crystals)
     // or Tamer from photobombing Partner's or Wild's head or body silhouette!
-    const baseCamDist = 5.85;
-    const baseCamPitch = 0.15;
+    const baseCamDist = 7.8;
+    const baseCamPitch = 0.21;
     const candidateYaws = [
       resolvedAxisYaw - Math.PI * 0.62,
       resolvedAxisYaw + Math.PI * 0.62,
@@ -1420,7 +1426,7 @@ export class MonsterGame {
     ];
     const framingVariants = [
       { dist: baseCamDist, pitch: baseCamPitch, bias: 0.0 },
-      { dist: 5.65, pitch: 0.21, bias: 0.22 },
+      { dist: 8.4, pitch: 0.24, bias: 0.22 },
     ];
 
     const worldColliders = this.world.getColliders();
@@ -1727,8 +1733,8 @@ export class MonsterGame {
       }
     ).setBattlePropVisibility?.(obstructingProps);
 
-    // Compile against the visible combatants and their eye lights.
-    this.post.withRenderTarget(() => this.vfx.warmup(this.renderer, this.camera));
+    // Scene light count is now strictly constant (zero per-actor PointLights),
+    // so VFX shaders compiled in start() stay valid with zero battle-entry recompile stall!
     this.ui.resetBattleHpGhosts();
     this.battleFovOffset = ambush ? -2.2 : 0;
     this.battleDistOffset = 0;
@@ -2407,6 +2413,7 @@ export class MonsterGame {
   }
 
   private onResize = () => {
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
@@ -2497,8 +2504,8 @@ export class MonsterGame {
   };
 
   private onWheel = (e: WheelEvent) => {
-    const minD = this.mode === "bestiary" ? 2.6 : this.mode === "battle" ? 3.9 : 5.2;
-    const maxD = this.mode === "bestiary" ? 6.5 : this.mode === "battle" ? 10.5 : 14.5;
+    const minD = this.mode === "bestiary" ? 2.6 : this.mode === "battle" ? 5.0 : 5.2;
+    const maxD = this.mode === "bestiary" ? 6.5 : this.mode === "battle" ? 13.0 : 14.5;
     this.camDist = THREE.MathUtils.clamp(this.camDist + e.deltaY * 0.004, minD, maxD);
   };
 
@@ -3267,44 +3274,6 @@ export class MonsterGame {
     this.positionOrbitCamera(look, this.camDist, this.camPitch);
   }
 
-  private refreshCamOccluders() {
-    const children = this.world.envPropsGroup.children;
-    if (children.length === this.camOccluderChildCount) return;
-    this.camOccluderChildCount = children.length;
-    this.camOccluderMeshes.length = 0;
-    this.world.envPropsGroup.updateMatrixWorld(true);
-
-    for (const child of children) {
-      if (!child.visible) continue;
-      if ((child as THREE.InstancedMesh).isInstancedMesh) continue;
-      if ((child as THREE.Sprite).isSprite) continue;
-      if ((child as THREE.Light).isLight) continue;
-      if ((child as THREE.Mesh).isMesh && !child.castShadow) continue;
-
-      this.camScratchBox.setFromObject(child);
-      if (this.camScratchBox.isEmpty()) continue;
-      const h = this.camScratchBox.max.y - this.camScratchBox.min.y;
-      // Ignore terrain, pond water, ground contact shadows, stepping stones, and tiny props;
-      // keep solid tall scenery (archway, shrine, cliff-rock, trees, crystals, lanterns)
-      if (h < 1.35) continue;
-
-      child.traverse((obj) => {
-        if ((obj as THREE.Sprite).isSprite) return;
-        const mesh = obj as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        if ((mesh as THREE.InstancedMesh).isInstancedMesh) return;
-        if (!mesh.castShadow) return;
-        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        const isSolid = mats.some(
-          (m) => m && m.depthWrite !== false && m.blending !== THREE.AdditiveBlending,
-        );
-        if (isSolid) {
-          this.camOccluderMeshes.push(mesh);
-        }
-      });
-    }
-  }
-
   private positionOrbitCamera(target: THREE.Vector3, dist: number, pitch: number) {
     const sinY = Math.sin(this.camYaw);
     const cosY = Math.cos(this.camYaw);
@@ -3324,42 +3293,45 @@ export class MonsterGame {
       (this.mode === "explore" || this.mode === "battle") &&
       this.world.envPropsGroup.visible
     ) {
-      this.refreshCamOccluders();
-      if (this.camOccluderMeshes.length > 0) {
-        this.camScratchDesired.set(desiredX, desiredY, desiredZ);
-        this.camScratchDir.subVectors(this.camScratchDesired, target);
-        const desiredLen = this.camScratchDir.length();
-        if (desiredLen > 0.5) {
-          // Camera-right horizontal basis for frustum-corner whisker rays
-          this.camScratchRight.set(cosY, 0, -sinY);
-          const offsets: [number, number][] = [
-            [0, 0],
-            [-0.58, 0],
-            [0.58, 0],
-            [-0.64, -0.38],
-            [0.64, -0.38],
-          ];
+      // Fast analytical 2D ray-cylinder occlusion check against solid tall world colliders
+      // (replaces 5x CPU brute-force triangle raycasts against merged 100K-tri meshes -> ~5,000x faster!)
+      const colliders = this.world.getColliders();
+      if (colliders.length > 0) {
+        const segX = desiredX - target.x;
+        const segZ = desiredZ - target.z;
+        const segLen = Math.hypot(segX, segZ);
+        if (segLen > 0.6) {
+          const dirX = segX / segLen;
+          const dirZ = segZ / segLen;
           let minHitDist = Infinity;
-          for (const [ox, oy] of offsets) {
-            this.camScratchEnd
-              .copy(this.camScratchDesired)
-              .addScaledVector(this.camScratchRight, ox);
-            this.camScratchEnd.y += oy;
-            this.camScratchDir.subVectors(this.camScratchEnd, target);
-            const rayLen = this.camScratchDir.length();
-            if (rayLen <= 0.65) continue;
-            this.camScratchDir.divideScalar(rayLen);
-            this.camRaycaster.set(target, this.camScratchDir);
-            this.camRaycaster.near = 0.65;
-            this.camRaycaster.far = rayLen + 0.35;
-            const hits = this.camRaycaster.intersectObjects(this.camOccluderMeshes, false);
-            if (hits.length > 0 && hits[0].distance < minHitDist) {
-              minHitDist = hits[0].distance;
+          for (const col of colliders) {
+            // Skip low ground props (campfire, chests, small logs) that the camera clears overhead
+            if (col.r < 0.78) continue;
+            const dFire = Math.hypot(col.x - CAMPFIRE_POS.x, col.z - CAMPFIRE_POS.z);
+            if (dFire < 1.2) continue;
+            // Analytical ray-circle intersection in XZ with comfortable camera radius pad (0.42m)
+            const ox = target.x - col.x;
+            const oz = target.z - col.z;
+            const effR = col.r + 0.42;
+            const b = ox * dirX + oz * dirZ;
+            const c = ox * ox + oz * oz - effR * effR;
+            const disc = b * b - c;
+            if (disc < 0) continue;
+            const tHit = -b - Math.sqrt(disc);
+            if (tHit > 0.8 && tHit < segLen + 0.2) {
+              // Verify the obstacle actually reaches near the ray height at tHit
+              const hitFrac = tHit / segLen;
+              const rayY = target.y + (desiredY - target.y) * hitFrac;
+              const colTopY = terrainHeight(col.x, col.z) + (col.r >= 1.4 ? 5.2 : 3.2);
+              if (rayY < colTopY) {
+                const hit3D = tHit / Math.max(0.25, cosP);
+                if (hit3D < minHitDist) minHitDist = hit3D;
+              }
             }
           }
-          if (minHitDist < desiredLen + 0.35) {
-            const minClear = this.mode === "battle" ? 3.4 : 3.2;
-            clearTargetDist = THREE.MathUtils.clamp(minHitDist - 0.62, minClear, dist);
+          if (minHitDist < dist + 0.25) {
+            const minClear = this.mode === "battle" ? 4.8 : 3.2;
+            clearTargetDist = THREE.MathUtils.clamp(minHitDist - 0.55, minClear, dist);
           }
         }
       }

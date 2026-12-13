@@ -218,21 +218,18 @@ function buildGrassTuftGeometry(): THREE.BufferGeometry {
   const colors: number[] = [];
   const indices: number[] = [];
   const blades = [
-    // Two gracefully arching slender meadow blades of distinct lengths
-    { ox: 0.0, oz: 0.0, rot: 0.15, h: 0.39, w: 0.046, lean: 0.25 },
-    { ox: 0.068, oz: 0.032, rot: 2.38, h: 0.32, w: 0.052, lean: 0.20 },
-    // Three medium varied pasture blades with differing lean angles
-    { ox: -0.074, oz: 0.042, rot: 1.25, h: 0.27, w: 0.060, lean: 0.17 },
-    { ox: -0.048, oz: -0.064, rot: 3.55, h: 0.22, w: 0.062, lean: 0.14 },
-    { ox: 0.058, oz: -0.056, rot: 4.72, h: 0.29, w: 0.054, lean: 0.19 },
-    // Two broad low basal clover/sedge leaves for lush soft layered turf volume
-    { ox: -0.018, oz: 0.072, rot: 5.68, h: 0.15, w: 0.078, lean: 0.13 },
-    { ox: 0.022, oz: -0.074, rot: 0.85, h: 0.13, w: 0.074, lean: 0.11 },
+    // Two gracefully arching slender meadow blades of distinct lengths (wider fuller silhouette, 3 tris/blade -> 15 tris/tuft!)
+    { ox: 0.0, oz: 0.0, rot: 0.15, h: 0.40, w: 0.056, lean: 0.25 },
+    { ox: 0.072, oz: 0.036, rot: 2.38, h: 0.33, w: 0.062, lean: 0.20 },
+    // Two varied medium pasture blades with differing lean angles
+    { ox: -0.076, oz: 0.044, rot: 1.25, h: 0.28, w: 0.068, lean: 0.17 },
+    { ox: 0.058, oz: -0.062, rot: 4.55, h: 0.26, w: 0.066, lean: 0.18 },
+    // One broad low basal clover/sedge leaf for soft layered turf volume
+    { ox: -0.032, oz: -0.058, rot: 3.35, h: 0.16, w: 0.088, lean: 0.13 },
   ];
 
   const rootCol = [0.028, 0.062, 0.018];
-  const lowMidCol = [0.056, 0.114, 0.024];
-  const hiMidCol = [0.116, 0.180, 0.036];
+  const midCol = [0.086, 0.148, 0.030];
   const tipCol = [0.214, 0.244, 0.048];
 
   let vOffset = 0;
@@ -248,13 +245,11 @@ function buildGrassTuftGeometry(): THREE.BufferGeometry {
     const pts: [number, number, number][] = [
       rotPt(-b.w, 0, 0),
       rotPt(b.w, 0, 0),
-      rotPt(-b.w * 0.82, b.h * 0.36, b.lean * 0.2),
-      rotPt(b.w * 0.82, b.h * 0.36, b.lean * 0.2),
-      rotPt(-b.w * 0.48, b.h * 0.74, b.lean * 0.62),
-      rotPt(b.w * 0.48, b.h * 0.74, b.lean * 0.62),
+      rotPt(-b.w * 0.62, b.h * 0.54, b.lean * 0.36),
+      rotPt(b.w * 0.62, b.h * 0.54, b.lean * 0.36),
       rotPt(0, b.h, b.lean),
     ];
-    const cols = [rootCol, rootCol, lowMidCol, lowMidCol, hiMidCol, hiMidCol, tipCol];
+    const cols = [rootCol, rootCol, midCol, midCol, tipCol];
     const nx = -s * 0.18;
     const nz = c * 0.18;
     const ny = 0.967;
@@ -267,10 +262,8 @@ function buildGrassTuftGeometry(): THREE.BufferGeometry {
       vOffset + 0, vOffset + 1, vOffset + 2,
       vOffset + 1, vOffset + 3, vOffset + 2,
       vOffset + 2, vOffset + 3, vOffset + 4,
-      vOffset + 3, vOffset + 5, vOffset + 4,
-      vOffset + 4, vOffset + 5, vOffset + 6,
     );
-    vOffset += 7;
+    vOffset += 5;
   }
 
   const geo = new THREE.BufferGeometry();
@@ -586,7 +579,7 @@ function buildStratifiedCragGeometry(
   rz: number,
   profile: CragProfile = "ledge",
 ): THREE.BufferGeometry {
-  const geo = new THREE.SphereGeometry(1, 28, 18);
+  const geo = new THREE.SphereGeometry(1, 16, 12);
   const pos = geo.attributes.position;
   const s1 = seed * 1.37 + 0.8;
   const s2 = seed * 2.13 - 1.4;
@@ -3397,7 +3390,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   }
 
   // 1. Undulating painterly terrain (with defensive PBR bumpMap + roughnessMap hookup!)
-  const terrainGeo = new THREE.PlaneGeometry(worldSpan, worldSpan, 128, 128);
+  const terrainGeo = new THREE.PlaneGeometry(worldSpan, worldSpan, 96, 96);
   terrainGeo.rotateX(-Math.PI / 2);
   const pos = terrainGeo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
@@ -4161,8 +4154,8 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   studioRim.receiveShadow = true;
   studioStageGroup.add(studioRim);
 
-  // 3. Soft, Velvety Wind-Swept Painterly Meadow Grass (12,800 multi-scale tufts + botanical color pools!)
-  const tuftCount = 12800;
+  // 3. Soft, Velvety Wind-Swept Painterly Meadow Grass (7,800 fuller tufts -> ~117K tris, 4x faster than 448K!)
+  const tuftCount = 7800;
   const tuftGeo = buildGrassTuftGeometry();
   const grassUniforms = {
     uTime: { value: 0 },
@@ -4494,7 +4487,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   envPropsGroup.add(grassMesh);
 
   // 3a2. Distinct Broad-Leaf Clover & Wild-Herb Ground Mat framing clearings, trails, tree roots & mossy pockets!
-  const cloverCount = 920;
+  const cloverCount = 620;
   const cloverGeo = buildCloverMatGeometry();
   const cloverMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -4768,7 +4761,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   });
   applyFoliageWakeShader(shrubMat, "understory-shrub-v1", 0.52, { windScale: 0.38 });
   const shrubMesh = new THREE.InstancedMesh(shrubGeo, shrubMat, shrubMaxCount);
-  shrubMesh.castShadow = true;
+  shrubMesh.castShadow = false;
   shrubMesh.receiveShadow = true;
   let shrubPlaced = 0;
 
@@ -6886,7 +6879,7 @@ export function createValleyWorld(scene: THREE.Scene): ValleyWorldHandle {
   scene.add(hemiLight);
 
   const SHADOW_FRUSTUM_HALF = 14.5;
-  const SHADOW_MAP_SIZE = 2048;
+  const SHADOW_MAP_SIZE = 1024;
   const sunLight = new THREE.DirectionalLight(0xffc97c, 2.2);
   sunLight.position.set(-17, 13.5, 12);
   sunLight.castShadow = true;

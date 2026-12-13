@@ -190,6 +190,8 @@ interface FacialEyeSpec {
   lnz: number;
   /** Species-matched brow fur / skin / bark / stone color */
   lidColor: string;
+  /** Subtle lower-cheek fur / skin tint for organic closed-lid blending */
+  cheekColor?: string;
   /** Subtle closed-lid lash crease color */
   lashColor: string;
   /** Catchlight specular dot radius multiplier */
@@ -199,16 +201,17 @@ interface FacialEyeSpec {
 /** Exact eye coordinates & brow colors measured from each single-mesh Ink Studio GLB */
 const FACIAL_EYE_SPECS: Record<string, FacialEyeSpec> = {
   emberfox: {
-    lx: 0.28,
-    ly: 0.188,
-    lz: -0.119,
-    rx: 0.062,
-    ry: 0.06,
+    lx: 0.254,
+    ly: 0.181,
+    lz: -0.126,
+    rx: 0.076,
+    ry: 0.068,
     lnx: 0.77,
     lny: 0.03,
     lnz: -0.64,
-    lidColor: "#a24e22",
-    lashColor: "#2e150b",
+    lidColor: "#8b4220",
+    cheekColor: "#a07650",
+    lashColor: "#281108",
   },
   dewshell: {
     lx: 0.314,
@@ -220,66 +223,72 @@ const FACIAL_EYE_SPECS: Record<string, FacialEyeSpec> = {
     lny: 0.09,
     lnz: -0.44,
     lidColor: "#267f71",
+    cheekColor: "#329182",
     lashColor: "#11312b",
   },
   voltkit: {
     lx: 0.295,
     ly: 0.235,
     lz: -0.176,
-    rx: 0.062,
-    ry: 0.072,
+    rx: 0.064,
+    ry: 0.074,
     lnx: 0.91,
     lny: 0.11,
     lnz: -0.39,
     lidColor: "#b87d1a",
+    cheekColor: "#c89028",
     lashColor: "#2d1a07",
   },
   twigkin: {
     lx: 0.287,
     ly: 0.197,
     lz: -0.192,
-    rx: 0.056,
-    ry: 0.06,
+    rx: 0.058,
+    ry: 0.062,
     lnx: 0.9,
     lny: 0.1,
     lnz: -0.42,
     lidColor: "#4b2618",
+    cheekColor: "#583020",
     lashColor: "#1d0e09",
   },
   puffowl: {
     lx: 0.365,
     ly: 0.129,
     lz: -0.138,
-    rx: 0.074,
-    ry: 0.084,
+    rx: 0.076,
+    ry: 0.086,
     lnx: 1.0,
     lny: 0.0,
     lnz: 0.02,
     lidColor: "#3f2722",
+    cheekColor: "#543830",
     lashColor: "#190f0d",
   },
   pebblit: {
     lx: 0.323,
     ly: 0.207,
     lz: -0.188,
-    rx: 0.082,
-    ry: 0.068,
+    rx: 0.084,
+    ry: 0.070,
     lnx: 0.82,
     lny: 0.31,
     lnz: -0.49,
     lidColor: "#4a5c6e",
+    cheekColor: "#566a7c",
     lashColor: "#1d252e",
   },
   briarstag: {
     lx: 0.304,
     ly: 0.19,
     lz: -0.145,
-    rx: 0.052,
-    ry: 0.056,
+    rx: 0.056,
+    ry: 0.060,
     lnx: 0.53,
     lny: 0.11,
     lnz: -0.84,
     lidColor: "#6c6356",
+    cheekColor: "#7a7062",
     lashColor: "#241f1a",
   },
   tamer: {
@@ -292,6 +301,7 @@ const FACIAL_EYE_SPECS: Record<string, FacialEyeSpec> = {
     lny: 0.08,
     lnz: -0.42,
     lidColor: "#b87654",
+    cheekColor: "#c58664",
     lashColor: "#2d1a12",
     glintScale: 0.17,
   },
@@ -305,9 +315,11 @@ function speciesKeyFromUrl(url: string): string | null {
 export interface BlinkDebugState {
   blinkClosed: number;
   hasEyelids: boolean;
+  shaderBlink: boolean;
   hasCatchlights: boolean;
   lidVisible: boolean;
   lidRotX: number;
+  lidSweep: number;
   speciesKey: string | null;
 }
 
@@ -372,9 +384,70 @@ export async function createCreatureActor(
   const bones = new Map<string, BoneRef>();
   const flashStrength = { value: 0 };
   const flashTint = { value: new THREE.Color() };
+  const blinkUniform = { value: 0 };
+  const glintAliveUniform = { value: 1 };
   const clonedMaterials: THREE.MeshStandardMaterial[] = [];
   const emissiveMaterials: { mat: THREE.MeshStandardMaterial; baseIntensity: number }[] = [];
   const eyeMeshes: { mesh: THREE.Object3D; baseScaleY: number }[] = [];
+
+  const speciesKey = speciesKeyFromUrl(url);
+  const eyeSpec = speciesKey ? FACIAL_EYE_SPECS[speciesKey] ?? null : null;
+
+  // First pass: register all bind-pose bones & ensure exact bind-pose world matrices before computing shader eye maps
+  model.traverse((obj) => {
+    if ((obj as THREE.Bone).isBone) {
+      const b = obj as THREE.Bone;
+      bones.set(b.name, {
+        bone: b,
+        pos: b.position.clone(),
+        quat: b.quaternion.clone(),
+      });
+    }
+  });
+  model.updateMatrixWorld(true);
+  const headBoneRef = bones.get("head");
+  const hasShaderBlink = Boolean(eyeSpec && headBoneRef);
+
+  const upVec = new THREE.Vector3(0, 1, 0);
+  const buildEyeInvMatrix = (
+    mesh: THREE.Mesh,
+    spec: FacialEyeSpec,
+    headBone: THREE.Bone,
+    side: -1 | 1,
+  ): THREE.Matrix4 => {
+    // Convert head-bone bind-pose eye ellipse directly into mesh bind-pose local space!
+    // Vertices in the vertex shader (`position`) stay 100% locked to this space through all head rotations & skinning.
+    const headInMesh = mesh.matrixWorld.clone().invert().multiply(headBone.matrixWorld);
+    const zAxis = new THREE.Vector3(
+      spec.lnx,
+      spec.lny,
+      side < 0 ? -Math.abs(spec.lnz) : Math.abs(spec.lnz),
+    ).normalize();
+    const xAxis = new THREE.Vector3().crossVectors(upVec, zAxis).normalize();
+    const yAxis = new THREE.Vector3().crossVectors(zAxis, xAxis).normalize();
+    const depth = Math.max(spec.rx, spec.ry) * 1.15;
+    const eyeInHead = new THREE.Matrix4().makeBasis(
+      xAxis.clone().multiplyScalar(spec.rx * 1.24),
+      yAxis.clone().multiplyScalar(spec.ry * 1.24),
+      zAxis.clone().multiplyScalar(depth),
+    );
+    eyeInHead.setPosition(
+      spec.lx,
+      spec.ly,
+      side < 0 ? -Math.abs(spec.lz) : Math.abs(spec.lz),
+    );
+    return headInMesh.multiply(eyeInHead).invert();
+  };
+
+  const lidColorUniform = {
+    value: new THREE.Color(eyeSpec?.lidColor ?? "#8b4220"),
+  };
+  const cheekColorUniform = {
+    value: new THREE.Color(eyeSpec?.cheekColor ?? eyeSpec?.lidColor ?? "#a07650"),
+  };
+  const lashColorUniform = {
+    value: new THREE.Color(eyeSpec?.lashColor ?? "#281108"),
+  };
 
   model.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
@@ -387,6 +460,18 @@ export async function createCreatureActor(
       if (isEyeMesh) {
         eyeMeshes.push({ mesh, baseScaleY: mesh.scale.y });
       }
+      const eyeInvMatL =
+        eyeSpec && headBoneRef
+          ? buildEyeInvMatrix(mesh, eyeSpec, headBoneRef.bone, -1)
+          : new THREE.Matrix4();
+      const eyeInvMatR =
+        eyeSpec && headBoneRef
+          ? buildEyeInvMatrix(mesh, eyeSpec, headBoneRef.bone, 1)
+          : new THREE.Matrix4();
+      const hasEyeBlinkUniform = { value: eyeSpec && headBoneRef ? 1.0 : 0.0 };
+      const eyeInvLUniform = { value: eyeInvMatL };
+      const eyeInvRUniform = { value: eyeInvMatR };
+
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       const nextMats = mats.map((m) => {
         if (!m) return m;
@@ -412,41 +497,146 @@ export async function createCreatureActor(
             if (!c.roughnessMap) c.roughness = Math.max(c.roughness, 0.72);
           }
         }
-        // Tint before the color map so the flash preserves painted markings, plus a subtle warm silhouette rim.
-        c.customProgramCacheKey = () => "actor-hit-rim-v2";
+        // Zero-protrusion shader-based eyelid blink + flush cornea catchlights + warm silhouette rim & hit flash!
+        c.customProgramCacheKey = () => "actor-hit-rim-v3";
         c.onBeforeCompile = (shader) => {
           shader.uniforms.hitStrength = flashStrength;
           shader.uniforms.hitTint = flashTint;
-          shader.fragmentShader = "uniform float hitStrength; uniform vec3 hitTint;\n" +
-            shader.fragmentShader.replace(
-              "#include <map_fragment>",
-              `diffuseColor.rgb = mix(diffuseColor.rgb, hitTint, .36 * hitStrength);
-               #include <map_fragment>`,
-            ).replace(
-              "#include <emissivemap_fragment>",
-              `#include <emissivemap_fragment>
-               float hitEdge = 1.0 - abs(dot(normal, normalize(vViewPosition)));
-               float detail = dot(diffuseColor.rgb, vec3(.299, .587, .114));
-               float rim = smoothstep(.08, .78, hitEdge);
-               float warmRim = smoothstep(.46, .92, hitEdge) * (0.45 + 0.55 * max(normal.y, 0.0));
-               totalEmissiveRadiance += vec3(0.062, 0.052, 0.036) * warmRim * (0.4 + 0.6 * sqrt(detail));
-               vec3 hot = mix(vec3(1., .94, .84), hitTint, .18 + .46 * rim);
-               float relief = .012 + .39 * sqrt(detail) + .19 * rim * smoothstep(.0, .08, detail);
-               totalEmissiveRadiance += hot * (1.55 * hitStrength * relief);`,
+          shader.uniforms.uBlink = blinkUniform;
+          shader.uniforms.uHasEyeBlink = hasEyeBlinkUniform;
+          shader.uniforms.uEyeInvMatL = eyeInvLUniform;
+          shader.uniforms.uEyeInvMatR = eyeInvRUniform;
+          shader.uniforms.uLidColor = lidColorUniform;
+          shader.uniforms.uCheekColor = cheekColorUniform;
+          shader.uniforms.uLashColor = lashColorUniform;
+          shader.uniforms.uGlintAlive = glintAliveUniform;
+
+          shader.vertexShader = shader.vertexShader
+            .replace(
+              "#include <common>",
+              `#include <common>
+               varying vec3 vBindPos;`,
+            )
+            .replace(
+              "#include <begin_vertex>",
+              `#include <begin_vertex>
+               vBindPos = position;`,
             );
+
+          shader.fragmentShader =
+            `uniform float hitStrength;
+             uniform vec3 hitTint;
+             uniform float uBlink;
+             uniform float uHasEyeBlink;
+             uniform mat4 uEyeInvMatL;
+             uniform mat4 uEyeInvMatR;
+             uniform vec3 uLidColor;
+             uniform vec3 uCheekColor;
+             uniform vec3 uLashColor;
+             uniform float uGlintAlive;
+             varying vec3 vBindPos;
+
+             // Zero-protrusion stylized eyelid closure + flush cornea catchlights directly on face mesh!
+             // Returns vec4(lidCover, lashLine, glintWeight, vGrad)
+             vec4 evalShaderEye(mat4 invMat, float blink) {
+               vec3 p = (invMat * vec4(vBindPos, 1.0)).xyz;
+               float r2 = p.x * p.x + p.y * p.y;
+               if (r2 > 1.50 || p.z < -0.72 || p.z > 0.85) {
+                 return vec4(0.0);
+               }
+               float r = sqrt(r2);
+               float frontMask = smoothstep(-0.68, -0.32, p.z) * (1.0 - smoothstep(0.55, 0.85, p.z));
+               float socketMask = (1.0 - smoothstep(0.96, 1.20, r)) * frontMask;
+
+               float lidCover = 0.0;
+               float lashLine = 0.0;
+               float vGrad = clamp(p.y * 0.5 + 0.5, 0.0, 1.0);
+
+               if (blink > 0.005) {
+                 float creaseV = -0.38 + 0.20 * p.x * p.x;
+                 float upperEdge = mix(1.22, creaseV - 0.025, blink);
+                 float lowerBlink = smoothstep(0.18, 1.0, blink);
+                 float lowerEdge = mix(-1.22, creaseV + 0.035, lowerBlink);
+
+                 float upperCover = smoothstep(upperEdge - 0.045, upperEdge + 0.045, p.y);
+                 float lowerCover = 1.0 - smoothstep(lowerEdge - 0.045, lowerEdge + 0.045, p.y);
+                 float rawCover = clamp(upperCover + lowerCover, 0.0, 1.0);
+                 float activeBlink = smoothstep(0.005, 0.04, blink);
+                 lidCover = socketMask * rawCover * activeBlink;
+
+                 float dLash = abs(p.y - (upperEdge + 0.02));
+                 float lashSpan = 1.0 - smoothstep(0.62, 0.96, abs(p.x));
+                 lashLine = (1.0 - smoothstep(0.032, 0.11, dLash)) * lashSpan * socketMask * smoothstep(0.08, 0.34, blink);
+               }
+
+               float glintMask = 0.0;
+               if (lidCover < 0.92 && p.z > -0.35) {
+                 vec2 dMain = (p.xy - vec2(-0.20, 0.23)) / vec2(0.17, 0.19);
+                 float mainDot = 1.0 - smoothstep(0.58, 1.0, length(dMain));
+                 vec2 dSub = (p.xy - vec2(0.21, -0.20)) / vec2(0.085, 0.085);
+                 float subDot = (1.0 - smoothstep(0.55, 1.0, length(dSub))) * 0.58;
+                 glintMask = clamp(mainDot + subDot, 0.0, 1.0) * frontMask * (1.0 - lidCover) * (1.0 - lashLine);
+               }
+
+               return vec4(lidCover, lashLine, glintMask, vGrad);
+             }\n` +
+            shader.fragmentShader
+              .replace(
+                "#include <map_fragment>",
+                `diffuseColor.rgb = mix(diffuseColor.rgb, hitTint, .36 * hitStrength);
+                 #include <map_fragment>`,
+              )
+              .replace(
+                "#include <color_fragment>",
+                `#include <color_fragment>
+                 float eyeLidSuppress = 0.0;
+                 float eyeGlintWeight = 0.0;
+                 if (uHasEyeBlink > 0.5) {
+                   vec4 eyeL = evalShaderEye(uEyeInvMatL, uBlink);
+                   vec4 eyeR = evalShaderEye(uEyeInvMatR, uBlink);
+                   float lidCover = max(eyeL.x, eyeR.x);
+                   float lashLine = max(eyeL.y, eyeR.y);
+                   eyeGlintWeight = max(eyeL.z, eyeR.z);
+                   float vGrad = eyeL.x >= eyeR.x ? eyeL.w : eyeR.w;
+                   if (lidCover > 0.001 || lashLine > 0.001) {
+                     float furGrain = 0.97 + 0.03 * sin(vBindPos.x * 165.0 + vBindPos.y * 120.0 + vBindPos.z * 140.0);
+                     vec3 lidBase = mix(uCheekColor, uLidColor, smoothstep(0.18, 0.58, vGrad));
+                     float browShade = mix(0.90, 1.05, smoothstep(0.28, 0.92, vGrad));
+                     vec3 lidFur = lidBase * browShade * furGrain;
+                     diffuseColor.rgb = mix(diffuseColor.rgb, lidFur, lidCover);
+                     diffuseColor.rgb = mix(diffuseColor.rgb, uLashColor, lashLine * 0.94);
+                     eyeLidSuppress = clamp(max(lidCover, lashLine), 0.0, 1.0);
+                   }
+                 }`,
+              )
+              .replace(
+                "#include <roughnessmap_fragment>",
+                `#include <roughnessmap_fragment>
+                 if (eyeLidSuppress > 0.001) {
+                   roughnessFactor = mix(roughnessFactor, 0.88, eyeLidSuppress);
+                 }`,
+              )
+              .replace(
+                "#include <emissivemap_fragment>",
+                `#include <emissivemap_fragment>
+                 totalEmissiveRadiance *= (1.0 - eyeLidSuppress);
+                 if (eyeGlintWeight > 0.001) {
+                   totalEmissiveRadiance += vec3(1.12, 1.10, 1.02) * eyeGlintWeight * uGlintAlive * 0.72;
+                 }
+                 float hitEdge = 1.0 - abs(dot(normal, normalize(vViewPosition)));
+                 float detail = dot(diffuseColor.rgb, vec3(.299, .587, .114));
+                 float rim = smoothstep(.08, .78, hitEdge);
+                 float warmRim = smoothstep(.46, .92, hitEdge) * (0.45 + 0.55 * max(normal.y, 0.0));
+                 totalEmissiveRadiance += vec3(0.062, 0.052, 0.036) * warmRim * (0.4 + 0.6 * sqrt(detail));
+                 vec3 hot = mix(vec3(1., .94, .84), hitTint, .18 + .46 * rim);
+                 float relief = .012 + .39 * sqrt(detail) + .19 * rim * smoothstep(.0, .08, detail);
+                 totalEmissiveRadiance += hot * (1.55 * hitStrength * relief);`,
+              );
         };
         c.needsUpdate = true;
         return c;
       });
       mesh.material = Array.isArray(mesh.material) ? nextMats : nextMats[0];
-    }
-    if ((obj as THREE.Bone).isBone) {
-      const b = obj as THREE.Bone;
-      bones.set(b.name, {
-        bone: b,
-        pos: b.position.clone(),
-        quat: b.quaternion.clone(),
-      });
     }
   });
 
@@ -459,190 +649,6 @@ export async function createCreatureActor(
   );
   eyeLight.position.set(0, targetHeight * 0.58, 0.48);
   motionRoot.add(eyeLight);
-
-  // Real animated thin flush fur eyelids (upper lid + cheek squint lower lid + smile-blink lash crease)
-  // and glossy eye catchlights parented directly to the head bone!
-  const speciesKey = speciesKeyFromUrl(url);
-  const eyeSpec = speciesKey ? FACIAL_EYE_SPECS[speciesKey] ?? null : null;
-  const headBoneRef = bones.get("head");
-  const eyelidPivots: THREE.Group[] = [];
-  const lowerLidPivots: THREE.Group[] = [];
-  const catchlightGroups: THREE.Group[] = [];
-  const eyeExtraGeos: THREE.BufferGeometry[] = [];
-  const eyeExtraMats: THREE.Material[] = [];
-  let primaryGlintMat: THREE.MeshBasicMaterial | null = null;
-  let secondaryGlintMat: THREE.MeshBasicMaterial | null = null;
-
-  if (eyeSpec && headBoneRef) {
-    // Wider coverage thin shell + subtle brow-to-lash vertex color shading so closed lid blends organically into fur
-    const lidGeo = new THREE.SphereGeometry(
-      1,
-      16,
-      12,
-      Math.PI * 0.04,
-      Math.PI * 0.92,
-      Math.PI * 0.02,
-      Math.PI * 0.72,
-    );
-    const applyLidFurGradient = (geo: THREE.SphereGeometry, invert = false) => {
-      const posAttr = geo.attributes.position;
-      const colors = new Float32Array(posAttr.count * 3);
-      for (let i = 0; i < posAttr.count; i++) {
-        const py = posAttr.getY(i);
-        // py ~ +1 at top brow, ~ -0.6 at lower lash edge
-        const t = THREE.MathUtils.clamp((py + 0.65) / 1.65, 0, 1);
-        const shade = invert
-          ? THREE.MathUtils.lerp(0.98, 0.86, t)
-          : THREE.MathUtils.lerp(0.84, 1.04, t);
-        // Slight warm-fur bias near brow, cooler soft crease at lash edge
-        colors[i * 3 + 0] = Math.min(1.06, shade * 1.01);
-        colors[i * 3 + 1] = shade;
-        colors[i * 3 + 2] = shade * 0.97;
-      }
-      geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-    };
-    applyLidFurGradient(lidGeo, false);
-
-    // Subtle lower-lid cheek squint shell that rises at blink > 0.35 so 100% of the eyeball closes cleanly
-    const lowerLidGeo = new THREE.SphereGeometry(
-      1.004,
-      14,
-      8,
-      Math.PI * 0.06,
-      Math.PI * 0.88,
-      Math.PI * 0.58,
-      Math.PI * 0.36,
-    );
-    applyLidFurGradient(lowerLidGeo, true);
-
-    // Delicate warm downward-curved smile-blink lash crease hugging the bottom edge of the upper lid
-    const lashGeo = new THREE.SphereGeometry(
-      1.012,
-      16,
-      4,
-      Math.PI * 0.08,
-      Math.PI * 0.84,
-      Math.PI * 0.70,
-      Math.PI * 0.055,
-    );
-    // Curve the lash line gently into a charming smile arc at outer & inner corners
-    const lashPos = lashGeo.attributes.position;
-    for (let i = 0; i < lashPos.count; i++) {
-      const px = lashPos.getX(i);
-      const py = lashPos.getY(i);
-      const cornerLift = Math.min(1, px * px) * 0.14;
-      lashPos.setY(i, py + cornerLift);
-    }
-    lashGeo.computeVertexNormals();
-
-    const glintGeo = new THREE.SphereGeometry(1, 10, 8);
-    eyeExtraGeos.push(lidGeo, lowerLidGeo, lashGeo, glintGeo);
-
-    const lidMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(eyeSpec.lidColor),
-      vertexColors: true,
-      roughness: 0.90,
-      metalness: 0.0,
-      envMapIntensity: 0.50,
-      side: THREE.DoubleSide,
-    });
-    const lashMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(eyeSpec.lashColor),
-      roughness: 0.86,
-      metalness: 0.0,
-      envMapIntensity: 0.35,
-      side: THREE.DoubleSide,
-    });
-    primaryGlintMat = new THREE.MeshBasicMaterial({
-      color: 0xfffef6,
-      transparent: true,
-      opacity: 0.92,
-      depthWrite: false,
-    });
-    secondaryGlintMat = new THREE.MeshBasicMaterial({
-      color: 0xf7fbff,
-      transparent: true,
-      opacity: 0.62,
-      depthWrite: false,
-    });
-    eyeExtraMats.push(lidMat, lashMat, primaryGlintMat, secondaryGlintMat);
-
-    // Natural spherical eye-socket curvature recessed behind the cornea so edges tuck cleanly into the brow/cheek fur!
-    const depth = Math.min(eyeSpec.rx, eyeSpec.ry) * 0.78;
-    const glintR = Math.min(eyeSpec.rx, eyeSpec.ry) * (eyeSpec.glintScale ?? 0.21);
-    const upVec = new THREE.Vector3(0, 1, 0);
-    const zAxis = new THREE.Vector3();
-    const xAxis = new THREE.Vector3();
-    const yAxis = new THREE.Vector3();
-    const basisMat = new THREE.Matrix4();
-
-    // side = -1 => left eye (lz < 0), side = +1 => right eye (lz > 0)
-    for (const side of [-1, 1] as const) {
-      const mount = new THREE.Group();
-      mount.name = side < 0 ? "eyeMountL" : "eyeMountR";
-      mount.position.set(eyeSpec.lx, eyeSpec.ly, side < 0 ? -Math.abs(eyeSpec.lz) : Math.abs(eyeSpec.lz));
-
-      zAxis
-        .set(eyeSpec.lnx, eyeSpec.lny, side < 0 ? -Math.abs(eyeSpec.lnz) : Math.abs(eyeSpec.lnz))
-        .normalize();
-      xAxis.crossVectors(upVec, zAxis).normalize();
-      yAxis.crossVectors(zAxis, xAxis).normalize();
-      basisMat.makeBasis(xAxis, yAxis, zAxis);
-      mount.quaternion.setFromRotationMatrix(basisMat);
-
-      // Recessed spherical upper eyelid shell rotating cleanly inside the eye socket
-      const lidPivot = new THREE.Group();
-      lidPivot.position.set(0, eyeSpec.ry * 0.03, -depth * 0.68);
-      lidPivot.rotation.x = -0.92;
-      lidPivot.visible = false;
-
-      const lidMesh = new THREE.Mesh(lidGeo, lidMat);
-      lidMesh.scale.set(eyeSpec.rx * 1.14, eyeSpec.ry * 1.12, depth);
-      lidMesh.castShadow = false;
-      lidMesh.receiveShadow = true;
-
-      const lashMesh = new THREE.Mesh(lashGeo, lashMat);
-      lashMesh.scale.set(eyeSpec.rx * 1.15, eyeSpec.ry * 1.13, depth * 1.01);
-      lashMesh.castShadow = false;
-
-      lidPivot.add(lidMesh, lashMesh);
-      mount.add(lidPivot);
-      eyelidPivots.push(lidPivot);
-
-      // Subtle lower-lid cheek squint rise tucked into the lower eye socket
-      const lowerPivot = new THREE.Group();
-      lowerPivot.position.set(0, -eyeSpec.ry * 0.06, -depth * 0.68);
-      lowerPivot.rotation.x = 0.65;
-      lowerPivot.visible = false;
-
-      const lowerMesh = new THREE.Mesh(lowerLidGeo, lidMat);
-      lowerMesh.scale.set(eyeSpec.rx * 1.12, eyeSpec.ry * 1.04, depth * 0.96);
-      lowerMesh.castShadow = false;
-      lowerMesh.receiveShadow = true;
-
-      lowerPivot.add(lowerMesh);
-      mount.add(lowerPivot);
-      lowerLidPivots.push(lowerPivot);
-
-      // Glossy specular eye catchlights (primary upper-outer glint + secondary subtle lower-inner pin)
-      const glintGroup = new THREE.Group();
-      const mainGlint = new THREE.Mesh(glintGeo, primaryGlintMat);
-      mainGlint.position.set(-side * eyeSpec.rx * 0.24, eyeSpec.ry * 0.27, 0.013);
-      mainGlint.scale.set(glintR, glintR * 1.16, glintR * 0.42);
-      mainGlint.renderOrder = 3;
-
-      const subGlint = new THREE.Mesh(glintGeo, secondaryGlintMat);
-      subGlint.position.set(side * eyeSpec.rx * 0.2, -eyeSpec.ry * 0.2, 0.012);
-      subGlint.scale.set(glintR * 0.45, glintR * 0.45, glintR * 0.3);
-      subGlint.renderOrder = 3;
-
-      glintGroup.add(mainGlint, subGlint);
-      mount.add(glintGroup);
-      catchlightGroups.push(glintGroup);
-
-      headBoneRef.bone.add(mount);
-    }
-  }
 
   // Dual-layered rich soft AO contact shadow — lives in anchor (outside motionRoot) so it stays planted on terrain!
   // Layer 1: wider feathered ambient penumbra; Layer 2: tight darker umbra core directly under paws/boots.
@@ -892,16 +898,21 @@ export async function createCreatureActor(
 
   function setBlinkForQa(value: number | null) {
     qaBlinkOverride = value === null ? null : clamp(value, 0, 1);
+    if (qaBlinkOverride !== null) {
+      lastBlinkClosed = qaBlinkOverride;
+      blinkUniform.value = qaBlinkOverride;
+    }
   }
 
   function getBlinkDebugState(): BlinkDebugState {
-    const firstLid = eyelidPivots[0];
     return {
       blinkClosed: Number(lastBlinkClosed.toFixed(3)),
-      hasEyelids: eyelidPivots.length > 0,
-      hasCatchlights: catchlightGroups.length > 0,
-      lidVisible: Boolean(firstLid?.visible),
-      lidRotX: firstLid ? Number(firstLid.rotation.x.toFixed(3)) : 0,
+      hasEyelids: hasShaderBlink,
+      shaderBlink: hasShaderBlink,
+      hasCatchlights: hasShaderBlink,
+      lidVisible: hasShaderBlink && lastBlinkClosed > 0.02,
+      lidRotX: hasShaderBlink ? Number(lerp(-0.92, 0.44, lastBlinkClosed).toFixed(3)) : 0,
+      lidSweep: hasShaderBlink ? Number(lastBlinkClosed.toFixed(3)) : 0,
       speciesKey,
     };
   }
@@ -1637,39 +1648,11 @@ export async function createCreatureActor(
       emesh.mesh.scale.y = emesh.baseScaleY * (1 - 0.9 * blinkClosed);
     }
 
-    // Animate thin flush fur-matched upper eyelids + subtle lower-lid cheek squint + glossy eye catchlights
-    const lidVisible = blinkClosed > 0.03;
-    const lidRotX = lerp(-0.92, 0.44, blinkClosed);
-    const lidScaleY = lerp(0.14, 1.06, smoothstep(blinkClosed, 0.02, 0.34));
-    for (const lidPivot of eyelidPivots) {
-      lidPivot.visible = lidVisible;
-      if (lidVisible) {
-        lidPivot.rotation.x = lidRotX;
-        lidPivot.scale.y = lidScaleY;
-      }
-    }
-    // Lower-lid cheek squint rises smoothly for blink > 0.35 so 100% of eyeball closes with zero sliver!
-    const lowerSquint = smoothstep(blinkClosed, 0.32, 0.96);
-    const lowerVisible = lowerSquint > 0.02;
-    const lowerRotX = lerp(0.68, -0.14, lowerSquint);
-    const lowerScaleY = lerp(0.18, 1.02, lowerSquint);
-    for (const lowerPivot of lowerLidPivots) {
-      lowerPivot.visible = lowerVisible;
-      if (lowerVisible) {
-        lowerPivot.rotation.x = lowerRotX;
-        lowerPivot.scale.y = lowerScaleY;
-      }
-    }
-    const glintVis = 1 - smoothstep(blinkClosed, 0.14, 0.54);
-    const glintAlive = 0.9 + 0.1 * sin(elapsed * 4.2 + lifeSeed * 1.7);
-    if (primaryGlintMat) primaryGlintMat.opacity = 0.92 * glintVis * glintAlive;
-    if (secondaryGlintMat) secondaryGlintMat.opacity = 0.62 * glintVis * glintAlive;
-    for (const g of catchlightGroups) {
-      g.visible = glintVis > 0.04 && capturedState < 0.9;
-      if (g.visible) {
-        g.scale.setScalar(0.84 + 0.16 * glintVis);
-      }
-    }
+    // Update zero-protrusion shader eyelid closure & flush cornea catchlight shimmer directly on face mesh!
+    blinkUniform.value = blinkClosed;
+    const glintAlive =
+      (0.9 + 0.1 * sin(elapsed * 4.2 + lifeSeed * 1.7)) * (capturedState < 0.9 ? 1 : 0);
+    glintAliveUniform.value = glintAlive;
 
     // Capture Orb absorption spin/shrink
     const capRate = captureTarget > capturedState ? 6.5 : 4.5;
@@ -1761,8 +1744,6 @@ export async function createCreatureActor(
 
   function dispose() {
     for (const m of clonedMaterials) m.dispose();
-    for (const g of eyeExtraGeos) g.dispose();
-    for (const m of eyeExtraMats) m.dispose();
     contactShadowGeo.dispose();
     penumbraMat.dispose();
     umbraMat.dispose();

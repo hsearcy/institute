@@ -2653,6 +2653,150 @@ export function createDappledCanopyShadowTexture(): THREE.CanvasTexture {
 }
 
 /**
+ * 1024×1024 museum-grade Bestiary studio turntable floor diffuse + roughness pair.
+ * Features a rich radial slate-to-teal vignette gradient, soft inner spotlight pool,
+ * delicate brushed stone grain, and subtle concentric etched plinth rings so Bestiary
+ * creatures stand on a luminous dimensional pedestal rather than a flat uniform floor.
+ */
+export function createStudioFloorTexture(): {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
+  const size = 1024;
+  const half = size * 0.5;
+  const rng = makeRng(91247);
+
+  const diffCanvas = makeCanvas(size, size);
+  const ctx = diffCanvas.getContext("2d")!;
+  const roughCanvas = makeCanvas(size, size);
+  const rctx = roughCanvas.getContext("2d")!;
+
+  // 1. Deep slate-teal outer vignette -> luminous painted teal-slate inner plinth core
+  const baseGrad = ctx.createRadialGradient(
+    half * 0.94,
+    half * 0.92,
+    size * 0.03,
+    half,
+    half,
+    half * 1.02,
+  );
+  baseGrad.addColorStop(0.0, "#4c7278");
+  baseGrad.addColorStop(0.24, "#3e5f65");
+  baseGrad.addColorStop(0.52, "#2c464c");
+  baseGrad.addColorStop(0.78, "#1d3136");
+  baseGrad.addColorStop(1.0, "#122024");
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, size, size);
+
+  // 2. Soft studio overhead spotlight pool (gentle warm-pearl falloff centered under creature)
+  const spotGrad = ctx.createRadialGradient(
+    half * 0.92,
+    half * 0.90,
+    size * 0.02,
+    half * 0.96,
+    half * 0.95,
+    half * 0.58,
+  );
+  spotGrad.addColorStop(0.0, "rgba(182, 224, 222, 0.34)");
+  spotGrad.addColorStop(0.38, "rgba(128, 184, 188, 0.16)");
+  spotGrad.addColorStop(0.76, "rgba(62, 112, 118, 0.05)");
+  spotGrad.addColorStop(1.0, "rgba(22, 42, 48, 0.0)");
+  ctx.fillStyle = spotGrad;
+  ctx.fillRect(0, 0, size, size);
+
+  // 3. Subtle cool rim-side reflection sheen on back-right edge (echoing studio rim light)
+  const rimGrad = ctx.createRadialGradient(
+    half * 1.38,
+    half * 0.66,
+    size * 0.04,
+    half * 1.32,
+    half * 0.72,
+    half * 0.56,
+  );
+  rimGrad.addColorStop(0.0, "rgba(140, 212, 220, 0.14)");
+  rimGrad.addColorStop(0.6, "rgba(92, 158, 168, 0.05)");
+  rimGrad.addColorStop(1.0, "rgba(28, 52, 58, 0.0)");
+  ctx.fillStyle = rimGrad;
+  ctx.fillRect(0, 0, size, size);
+
+  // 4. Tactile brushed-slate mineral grain & painterly stone washes (subtle museum finish)
+  const grainCols = ["#587d82", "#22373c", "#46686e", "#192a2e", "#638a8e"];
+  for (let i = 0; i < 1400; i++) {
+    const a = rng() * Math.PI * 2;
+    const r = Math.sqrt(rng()) * half * 0.98;
+    const x = half + Math.cos(a) * r;
+    const y = half + Math.sin(a) * r;
+    const rx = 6 + rng() * 24;
+    const ry = 2 + rng() * 8;
+    ctx.fillStyle = grainCols[Math.floor(rng() * grainCols.length)];
+    ctx.globalAlpha = 0.055 + rng() * 0.065;
+    drawOrientedEllipse(ctx, x, y, rx, ry, a + Math.PI * 0.5 + (rng() - 0.5) * 0.5);
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+
+  // 5. Delicate recessed museum plinth inlay rings (refined architectural framing)
+  const ringRadii = [half * 0.42, half * 0.74, half * 0.915];
+  ringRadii.forEach((rad, idx) => {
+    ctx.strokeStyle =
+      idx === 2 ? "rgba(148, 198, 200, 0.24)" : "rgba(136, 186, 190, 0.14)";
+    ctx.lineWidth = idx === 2 ? 3.0 : 1.8;
+    ctx.beginPath();
+    ctx.arc(half, half, rad, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = "rgba(10, 18, 22, 0.28)";
+    ctx.lineWidth = idx === 2 ? 2.2 : 1.4;
+    ctx.beginPath();
+    ctx.arc(half, half, rad + 2.2, 0, Math.PI * 2);
+    ctx.stroke();
+  });
+
+  // 6. Roughness map: satin-honed center spotlight zone (~0.62 -> 158) -> velvety matte rim (~0.93 -> 238)
+  const rGrad = rctx.createRadialGradient(
+    half * 0.94,
+    half * 0.92,
+    size * 0.04,
+    half,
+    half,
+    half,
+  );
+  rGrad.addColorStop(0.0, "rgb(154,154,154)");
+  rGrad.addColorStop(0.36, "rgb(176,176,176)");
+  rGrad.addColorStop(0.72, "rgb(212,212,212)");
+  rGrad.addColorStop(1.0, "rgb(238,238,238)");
+  rctx.fillStyle = rGrad;
+  rctx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 800; i++) {
+    const a = rng() * Math.PI * 2;
+    const r = Math.sqrt(rng()) * half * 0.96;
+    const x = half + Math.cos(a) * r;
+    const y = half + Math.sin(a) * r;
+    const v = 148 + Math.floor(rng() * 84);
+    rctx.fillStyle = `rgb(${v},${v},${v})`;
+    rctx.globalAlpha = 0.08;
+    drawOrientedEllipse(rctx, x, y, 8 + rng() * 20, 3 + rng() * 8, rng() * Math.PI);
+  }
+  rctx.setTransform(1, 0, 0, 1, 0, 0);
+  rctx.globalAlpha = 1;
+
+  const map = new THREE.CanvasTexture(diffCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.magFilter = THREE.LinearFilter;
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  roughnessMap.anisotropy = 8;
+  roughnessMap.minFilter = THREE.LinearMipmapLinearFilter;
+  roughnessMap.magFilter = THREE.LinearFilter;
+
+  return { map, roughnessMap };
+}
+
+/**
  * 256×256 warm hand-painted amber lantern glass gradient texture with subtle wrought-iron
  * frame muntins so trail lanterns glow with warm glass detail instead of clipping flat white.
  */

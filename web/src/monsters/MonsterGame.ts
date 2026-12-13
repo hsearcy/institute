@@ -91,6 +91,7 @@ interface BattleState {
   savedPartnerPos: THREE.Vector3;
   center: THREE.Vector3;
   axisYaw: number;
+  pendingCounterTimer?: number;
 }
 
 const WILD_SPAWN_SPECS: WildSpawnSpec[] = [
@@ -116,6 +117,59 @@ function wrapAngle(a: number): number {
   while (r > Math.PI) r -= Math.PI * 2;
   while (r < -Math.PI) r += Math.PI * 2;
   return r;
+}
+
+export interface JumpStepResult {
+  jumpY: number;
+  jumpVel: number;
+  landed: boolean;
+  apexY: number;
+  airTimeUsed: number;
+}
+
+/**
+ * Analytical frame-rate-independent vertical jump integrator (0.00% spread across 15–120 FPS).
+ * Uses exact trapezoidal kinematics for constant gravity + analytical apex & quadratic landing sub-time.
+ */
+export function stepJumpVertical(
+  jumpY: number,
+  jumpVel: number,
+  dt: number,
+  gravity = 17.5,
+): JumpStepResult {
+  const safeDt = Math.max(0, dt);
+  if (safeDt <= 1e-9) {
+    return { jumpY, jumpVel, landed: false, apexY: jumpY, airTimeUsed: 0 };
+  }
+
+  const v1 = jumpVel - gravity * safeDt;
+  const nextY = jumpY + 0.5 * (jumpVel + v1) * safeDt;
+
+  let apexY = Math.max(jumpY, Math.max(0, nextY));
+  if (jumpVel > 0 && v1 <= 0) {
+    const tApex = jumpVel / gravity;
+    apexY = Math.max(apexY, jumpY + 0.5 * jumpVel * tApex);
+  }
+
+  if (nextY <= 0) {
+    const disc = Math.max(0, jumpVel * jumpVel + 2 * gravity * Math.max(0, jumpY));
+    const tLand = Math.min(safeDt, Math.max(0, (jumpVel + Math.sqrt(disc)) / gravity));
+    return {
+      jumpY: 0,
+      jumpVel: 0,
+      landed: true,
+      apexY,
+      airTimeUsed: tLand,
+    };
+  }
+
+  return {
+    jumpY: nextY,
+    jumpVel: v1,
+    landed: false,
+    apexY,
+    airTimeUsed: safeDt,
+  };
 }
 
 export class MonsterGame {
@@ -219,6 +273,9 @@ export class MonsterGame {
   private hudSyncTimer = 0;
   private lastPerfNowMs = 0;
   private avgFrameTimeMs = 16.67;
+  private lastPondFallbackCalls = 0;
+  private lastPondFallbackTriangles = 0;
+  private lastPondRan = false;
 
   // Dedicated studio floor-bounce fill lights (active ONLY in bestiary / starter studio modes)
   private studioBounceSpot: THREE.SpotLight;
@@ -261,8 +318,8 @@ export class MonsterGame {
     this.studioBounceSpot.castShadow = false;
     this.scene.add(this.studioBounceSpot);
 
-    this.studioUnderFill = new THREE.PointLight(0xefe0c8, 0, 4.6, 1.65);
-    this.studioUnderFill.position.set(-0.28, 0.14, 0.72);
+    this.studioUnderFill = new THREE.PointLight(0xffe7c9, 0, 5.6, 1.55);
+    this.studioUnderFill.position.set(-1.1, 0.78, 1.95);
     this.scene.add(this.studioUnderFill);
 
     this.post = createPostProcess(this.renderer, this.scene, this.camera);
@@ -396,14 +453,14 @@ export class MonsterGame {
 
   private syncStudioBounceLight() {
     if (this.mode === "bestiary") {
-      // Soft wide warm-teal studio fill elevated cleanly off the pedestal floor so paws & chest fur read clearly with ZERO floor hotspot!
-      this.studioBounceTarget.position.set(0, 0.56, 0.08);
-      this.studioBounceSpot.position.set(0.62, 0.88, 2.55);
-      this.studioBounceSpot.color.setHex(0xc4ebe4);
-      this.studioBounceSpot.intensity = 2.15;
-      this.studioUnderFill.position.set(-1.35, 0.92, 1.85);
-      this.studioUnderFill.color.setHex(0xf4e4cb);
-      this.studioUnderFill.intensity = 1.05;
+      // Soft wide warm-balanced studio fill elevated cleanly off the pedestal floor so lower chest & hind legs read clearly with ZERO floor hotspot!
+      this.studioBounceTarget.position.set(0, 0.54, 0.05);
+      this.studioBounceSpot.position.set(0.72, 0.92, 2.45);
+      this.studioBounceSpot.color.setHex(0xd2efe8);
+      this.studioBounceSpot.intensity = 2.55;
+      this.studioUnderFill.position.set(-1.1, 0.78, 1.95);
+      this.studioUnderFill.color.setHex(0xffe7c9);
+      this.studioUnderFill.intensity = 1.38;
     } else if (this.mode === "starter") {
       const sy = terrainHeight(0, SHRINE_POS.z - 2.4);
       this.studioBounceTarget.position.set(0, sy + 0.68, SHRINE_POS.z - 2.45);
@@ -1519,6 +1576,20 @@ export class MonsterGame {
         for (const prop of sceneProps) {
           const pDisc = projectDisc(prop.pos, prop.r);
           if (!pDisc.inFront || Math.abs(pDisc.x) > 1.25 || Math.abs(pDisc.y) > 1.25) continue;
+          // Foreground lens-intrusion guard: keep chests/campfire/rocks from photo-bombing lower-center foreground!
+          const combatMinDepth = Math.min(pBody.depth, wBody.depth);
+          if (
+            pDisc.depth < combatMinDepth - 0.15 &&
+            Math.abs(pDisc.x) < 1.05 &&
+            Math.abs(pDisc.y) < 1.05
+          ) {
+            const proximity = THREE.MathUtils.clamp(
+              (combatMinDepth - pDisc.depth) / Math.max(1.0, combatMinDepth),
+              0.25,
+              1.0,
+            );
+            penalty += (12.0 + pDisc.rx * 28.0) * prop.weight * proximity;
+          }
           for (const tgt of targets) {
             const ov = ndcOverlap(pDisc, tgt.disc, tgt.headBonus > 1.5 ? 0.065 : 0.04);
             if (ov <= 0) continue;
@@ -1852,9 +1923,10 @@ export class MonsterGame {
         this.renderBattleHud();
 
         if (this.battle.wildHp <= 0) {
-          window.setTimeout(() => void this.handleBattleVictory(), 960);
+          window.setTimeout(() => void this.handleBattleVictory(), 1150);
         } else {
-          window.setTimeout(() => this.executeWildCounterattack(), 920);
+          // Simulation-time (+1.35s) impact-aftermath beat so scorch, embers & damage popup settle cleanly at ANY FPS before wild counter-attack!
+          this.battle.pendingCounterTimer = 1.35;
         }
       });
     };
@@ -1873,7 +1945,7 @@ export class MonsterGame {
   }
 
   private executeWildCounterattack() {
-    if (!this.battle || !this.state) return;
+    if (!this.battle || !this.state || this.battle.wildHp <= 0) return;
     const player = this.getBattlePlayer();
     if (!player) return;
 
@@ -2487,10 +2559,24 @@ export class MonsterGame {
 
     if (this.mode === "explore" || this.mode === "battle") {
       this.camera.updateMatrixWorld();
-      (this.world as ExtendedValleyWorld).renderPondReflection?.(
-        this.renderer,
-        this.camera,
-      );
+      const prevAutoReset = this.renderer.info.autoReset;
+      this.renderer.info.autoReset = false;
+      this.renderer.info.reset();
+      try {
+        (this.world as ExtendedValleyWorld).renderPondReflection?.(
+          this.renderer,
+          this.camera,
+        );
+        this.lastPondFallbackCalls = this.renderer.info.render.calls;
+        this.lastPondFallbackTriangles = this.renderer.info.render.triangles;
+        this.lastPondRan = true;
+      } finally {
+        this.renderer.info.autoReset = prevAutoReset;
+      }
+    } else {
+      this.lastPondFallbackCalls = 0;
+      this.lastPondFallbackTriangles = 0;
+      this.lastPondRan = false;
     }
 
     this.post.render();
@@ -2595,11 +2681,10 @@ export class MonsterGame {
     this.prevSurface = surface;
 
     if (this.tamerAirborne) {
-      this.tamerJumpVel -= 17.5 * dt;
-      this.tamerJumpY += this.tamerJumpVel * dt;
-      if (this.tamerJumpY <= 0) {
-        this.tamerJumpY = 0;
-        this.tamerJumpVel = 0;
+      const jumpStep = stepJumpVertical(this.tamerJumpY, this.tamerJumpVel, dt, 17.5);
+      this.tamerJumpY = jumpStep.jumpY;
+      this.tamerJumpVel = jumpStep.jumpVel;
+      if (jumpStep.landed) {
         this.tamerAirborne = false;
         this.vfx.spawnDustPuff(this.tamerPos, puffColor);
         if (surface === "water") {
@@ -3017,6 +3102,13 @@ export class MonsterGame {
     this.partner?.update(dt, this.elapsed);
     this.battle?.wild.actor.update(dt, this.elapsed);
     if (this.battle) {
+      if (this.battle.pendingCounterTimer !== undefined && this.battle.pendingCounterTimer > 0) {
+        this.battle.pendingCounterTimer -= dt;
+        if (this.battle.pendingCounterTimer <= 0) {
+          this.battle.pendingCounterTimer = undefined;
+          this.executeWildCounterattack();
+        }
+      }
       (this.world as ExtendedValleyWorld).updateShadowFocus?.(
         this.battle.center.x,
         this.battle.center.z,
@@ -3450,9 +3542,48 @@ export class MonsterGame {
     const spreadPct = Number((((maxDisp - minDisp) / Math.max(0.001, maxDisp)) * 100).toFixed(2));
     const multiFpsPass = spreadPct < 1.5;
 
+    // (f) Analytical vertical jump consistency across [15, 30, 60, 120] FPS using exact production stepJumpVertical()!
+    const peakHeights: Record<number, number> = {};
+    const airTimes: Record<number, number> = {};
+    for (const fps of fpsList) {
+      let jy = 0;
+      let jv = 6.2;
+      let peakY = 0;
+      let airTime = 0;
+      const dt = 1 / fps;
+      for (let i = 0; i < fps * 3; i++) {
+        const res = stepJumpVertical(jy, jv, dt, 17.5);
+        jy = res.jumpY;
+        jv = res.jumpVel;
+        peakY = Math.max(peakY, res.apexY);
+        airTime += res.airTimeUsed;
+        if (res.landed) break;
+      }
+      peakHeights[fps] = Number(peakY.toFixed(4));
+      airTimes[fps] = Number(airTime.toFixed(4));
+    }
+    const peakVals = Object.values(peakHeights);
+    const minPeak = Math.min(...peakVals);
+    const maxPeak = Math.max(...peakVals);
+    const peakHeightSpreadPct = Number(
+      (((maxPeak - minPeak) / Math.max(0.001, maxPeak)) * 100).toFixed(2),
+    );
+    const airVals = Object.values(airTimes);
+    const minAir = Math.min(...airVals);
+    const maxAir = Math.max(...airVals);
+    const airTimeSpreadPct = Number(
+      (((maxAir - minAir) / Math.max(0.001, maxAir)) * 100).toFixed(2),
+    );
+    const jumpConsistencyPass = peakHeightSpreadPct < 0.5 && airTimeSpreadPct < 0.5;
+
     return {
       allPassed:
-        exactCenterPass && archwayPass && wedgeStablePass && slopeAndPondPass && multiFpsPass,
+        exactCenterPass &&
+        archwayPass &&
+        wedgeStablePass &&
+        slopeAndPondPass &&
+        multiFpsPass &&
+        jumpConsistencyPass,
       exactCenter: { pass: exactCenterPass, resolvedDist: Number(centerDist.toFixed(3)) },
       archwayPassage: { pass: archwayPass, endZ: Number(archRun.pos.z.toFixed(3)) },
       wedgeStability: {
@@ -3472,19 +3603,61 @@ export class MonsterGame {
         displacements,
         spreadPct,
       },
+      jumpConsistency: {
+        pass: jumpConsistencyPass,
+        peakHeights,
+        airTimes,
+        peakHeightSpreadPct,
+        airTimeSpreadPct,
+      },
     };
   }
 
-  /** Automated QA exact scene performance & render telemetry (captured from RenderPass before fullscreen quads) */
+  /** Automated QA complete multi-pass render & performance telemetry (main pass + pond reflection/refraction + post passes) */
   getPerformanceTelemetryForQa() {
     const sceneRender = this.post.getSceneRenderInfo();
-    const worldStats = (this.world as ExtendedValleyWorld).getRenderStats?.() ?? {
+    const extWorld = this.world as ExtendedValleyWorld;
+    const worldStats = extWorld.getRenderStats?.() ?? {
       groveTriangles: 0,
       treeSpecies: 0,
     };
+    const rawPondStats = this.lastPondRan ? extWorld.getPondPassStats?.() : undefined;
+    const pondReflectCalls = rawPondStats
+      ? rawPondStats.reflectionCalls
+      : this.lastPondFallbackCalls;
+    const pondReflectTriangles = rawPondStats
+      ? rawPondStats.reflectionTris
+      : this.lastPondFallbackTriangles;
+    const pondRefractCalls = rawPondStats ? rawPondStats.refractionCalls : 0;
+    const pondRefractTriangles = rawPondStats ? rawPondStats.refractionTris : 0;
+    const pondSkipped = !this.lastPondRan
+      ? true
+      : Boolean(
+          rawPondStats?.skipped ?? (pondReflectCalls === 0 && pondRefractCalls === 0),
+        );
+
+    const mainPassCalls = sceneRender.drawCalls;
+    const mainPassTriangles = sceneRender.triangles;
+    const postPasses = sceneRender.postPasses;
+    const postPassTriangles = sceneRender.postPassTriangles;
+    const totalCalls = mainPassCalls + pondReflectCalls + pondRefractCalls + postPasses;
+    const totalTriangles =
+      mainPassTriangles + pondReflectTriangles + pondRefractTriangles + postPassTriangles;
+
     return {
-      drawCalls: sceneRender.drawCalls,
-      triangles: sceneRender.triangles,
+      drawCalls: mainPassCalls,
+      triangles: mainPassTriangles,
+      mainPassCalls,
+      mainPassTriangles,
+      pondReflectCalls,
+      pondReflectTriangles,
+      pondRefractCalls,
+      pondRefractTriangles,
+      pondSkipped,
+      postPasses,
+      postPassTriangles,
+      totalCalls,
+      totalTriangles,
       geometries: this.renderer.info.memory.geometries,
       textures: this.renderer.info.memory.textures,
       groveTriangles: worldStats.groveTriangles,

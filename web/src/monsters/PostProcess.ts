@@ -16,7 +16,12 @@ export interface PostProcessHandle {
    * (preventing first-cast shader recompilations).
    */
   withRenderTarget: (fn: () => void) => void;
-  getSceneRenderInfo: () => { drawCalls: number; triangles: number };
+  getSceneRenderInfo: () => {
+    drawCalls: number;
+    triangles: number;
+    postPasses: number;
+    postPassTriangles: number;
+  };
   getMsaaSamples: () => number;
   render: () => void;
   dispose: () => void;
@@ -136,38 +141,54 @@ const PainterlyGradeShader = {
       vec4 texel = texture2D(tDiffuse, vUv);
       vec3 col = max(texel.rgb, vec3(0.0));
 
-      // 0. Luma-guided FXAA-lite edge anti-aliasing micro-pass (smooths silhouette ears, fur,
-      // grass tips & flame plumes cleanly when software/non-MSAA rendering is active while leaving
-      // flat surfaces & painted brushwork sharp)
+      // 0. Subpixel edge-gradient clamped FXAA-lite silhouette anti-aliasing micro-pass:
+      // Smooths high-contrast silhouette jaggedness on fur ears, pine needles, and grass tips
+      // while preserving crisp interior fur & stone brushwork via directional coherence clamping!
       if (uEdgeAaStrength > 0.001) {
-        vec2 diag = uTexelSize * 0.88;
-        vec3 cNW = max(texture2D(tDiffuse, vUv + vec2(-diag.x, -diag.y)).rgb, vec3(0.0));
-        vec3 cNE = max(texture2D(tDiffuse, vUv + vec2( diag.x, -diag.y)).rgb, vec3(0.0));
-        vec3 cSW = max(texture2D(tDiffuse, vUv + vec2(-diag.x,  diag.y)).rgb, vec3(0.0));
-        vec3 cSE = max(texture2D(tDiffuse, vUv + vec2( diag.x,  diag.y)).rgb, vec3(0.0));
+        vec2 px = uTexelSize;
+        vec3 cN  = max(texture2D(tDiffuse, vUv + vec2( 0.0,  -px.y)).rgb, vec3(0.0));
+        vec3 cS  = max(texture2D(tDiffuse, vUv + vec2( 0.0,   px.y)).rgb, vec3(0.0));
+        vec3 cW  = max(texture2D(tDiffuse, vUv + vec2(-px.x,  0.0 )).rgb, vec3(0.0));
+        vec3 cE  = max(texture2D(tDiffuse, vUv + vec2( px.x,  0.0 )).rgb, vec3(0.0));
+        vec3 cNW = max(texture2D(tDiffuse, vUv + vec2(-px.x, -px.y)).rgb, vec3(0.0));
+        vec3 cNE = max(texture2D(tDiffuse, vUv + vec2( px.x, -px.y)).rgb, vec3(0.0));
+        vec3 cSW = max(texture2D(tDiffuse, vUv + vec2(-px.x,  px.y)).rgb, vec3(0.0));
+        vec3 cSE = max(texture2D(tDiffuse, vUv + vec2( px.x,  px.y)).rgb, vec3(0.0));
 
-        float lM = getLuma(col);
+        float lM  = getLuma(col);
+        float lN  = getLuma(cN);
+        float lS  = getLuma(cS);
+        float lW  = getLuma(cW);
+        float lE  = getLuma(cE);
         float lNW = getLuma(cNW);
         float lNE = getLuma(cNE);
         float lSW = getLuma(cSW);
         float lSE = getLuma(cSE);
 
-        float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
-        float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+        float lMin = min(lM, min(min(lN, lS), min(lW, lE)));
+        float lMax = max(lM, max(max(lN, lS), max(lW, lE)));
         float lRange = lMax - lMin;
-        float edgeThresh = max(0.052, lMax * 0.12);
+        float edgeThresh = max(0.048, lMax * 0.115);
 
         if (lRange > edgeThresh) {
-          vec2 dir = vec2(
-            -((lNW + lNE) - (lSW + lSE)),
-             ((lNW + lSW) - (lNE + lSE))
-          );
-          float dirReduce = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125);
-          float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
-          dir = clamp(dir * rcpDirMin, vec2(-2.25), vec2(2.25)) * uTexelSize;
+          // Sobel-weighted edge tangent for coherent silhouette alignment (ears, pine needles, blades)
+          vec2 dirRaw = vec2(
+            -((lNW + 2.0 * lN + lNE) - (lSW + 2.0 * lS + lSE)),
+             ((lNW + 2.0 * lW + lSW) - (lNE + 2.0 * lE + lSE))
+          ) * 0.25;
 
-          vec3 innerA = max(texture2D(tDiffuse, vUv + dir * 0.18).rgb, vec3(0.0));
-          vec3 innerB = max(texture2D(tDiffuse, vUv - dir * 0.18).rgb, vec3(0.0));
+          float gradMag = length(dirRaw);
+          float dirCoherence = smoothstep(0.26, 0.78, gradMag / max(lRange, 0.001));
+          float lAvg = (lN + lS + lW + lE) * 0.25;
+          float subpix = clamp(abs(lAvg - lM) / max(lRange, 0.001), 0.0, 1.0);
+          float subpixClamp = smoothstep(0.08, 0.56, subpix) * (0.45 + 0.55 * dirCoherence);
+
+          float dirReduce = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125);
+          float rcpDirMin = 1.0 / (min(abs(dirRaw.x), abs(dirRaw.y)) + dirReduce);
+          vec2 dir = clamp(dirRaw * rcpDirMin, vec2(-2.6), vec2(2.6)) * px;
+
+          vec3 innerA = max(texture2D(tDiffuse, vUv + dir * 0.20).rgb, vec3(0.0));
+          vec3 innerB = max(texture2D(tDiffuse, vUv - dir * 0.20).rgb, vec3(0.0));
           vec3 rgbA = (innerA + innerB) * 0.5;
 
           vec3 outerA = max(texture2D(tDiffuse, vUv + dir * 0.50).rgb, vec3(0.0));
@@ -175,9 +196,13 @@ const PainterlyGradeShader = {
           vec3 rgbB = rgbA * 0.5 + (outerA + outerB) * 0.25;
 
           float lumaB = getLuma(rgbB);
-          vec3 smoothed = (lumaB < lMin || lumaB > lMax) ? rgbA : rgbB;
+          float lMinAll = min(lMin, min(min(lNW, lNE), min(lSW, lSE)));
+          float lMaxAll = max(lMax, max(max(lNW, lNE), max(lSW, lSE)));
+          vec3 smoothed = (lumaB < lMinAll || lumaB > lMaxAll) ? rgbA : rgbB;
+
           float edgeMask = smoothstep(edgeThresh, edgeThresh + 0.14, lRange);
-          col = mix(col, smoothed, edgeMask * uEdgeAaStrength * 0.78);
+          float blend = edgeMask * clamp(dirCoherence * 0.78 + subpixClamp * 0.42, 0.0, 1.0);
+          col = mix(col, smoothed, clamp(blend * uEdgeAaStrength * 0.86, 0.0, 0.88));
         }
       }
 
@@ -305,12 +330,16 @@ export function createPostProcess(
   const renderPass = new RenderPass(scene, camera);
   let lastSceneDrawCalls = 0;
   let lastSceneTriangles = 0;
+  let lastPostPasses = 0;
+  let lastPostPassTriangles = 0;
   const origRenderPassRender = renderPass.render.bind(renderPass);
   renderPass.render = (r, writeBuffer, readBuffer, deltaTime, maskActive) => {
     origRenderPassRender(r, writeBuffer, readBuffer, deltaTime, maskActive);
-    // Capture true complete 3D scene draw calls & triangles BEFORE bloom/output/grade fullscreen quads reset info.render!
+    // Capture true complete 3D scene draw calls & triangles BEFORE bloom/output/grade fullscreen quads!
     lastSceneDrawCalls = r.info.render.calls;
     lastSceneTriangles = r.info.render.triangles;
+    // Reset render info cleanly so subsequent composer passes accumulate exact post-pass calls & triangles
+    r.info.reset();
   };
   composer.addPass(renderPass);
 
@@ -334,7 +363,7 @@ export function createPostProcess(
     1 / Math.max(1, Math.floor(height * pixelRatio)),
   );
   // Stronger silhouette AA micro-pass when hardware MSAA is unavailable (e.g. SwiftShader/headless)
-  gradePass.uniforms.uEdgeAaStrength.value = samples === 0 ? 0.88 : 0.18;
+  gradePass.uniforms.uEdgeAaStrength.value = samples === 0 ? 0.92 : 0.24;
   composer.addPass(gradePass);
 
   function syncBloomStrength() {
@@ -403,6 +432,8 @@ export function createPostProcess(
     return {
       drawCalls: lastSceneDrawCalls,
       triangles: lastSceneTriangles,
+      postPasses: lastPostPasses,
+      postPassTriangles: lastPostPassTriangles,
     };
   }
 
@@ -411,7 +442,16 @@ export function createPostProcess(
   }
 
   function render() {
-    composer.render();
+    const prevAutoReset = renderer.info.autoReset;
+    renderer.info.autoReset = false;
+    renderer.info.reset();
+    try {
+      composer.render();
+      lastPostPasses = renderer.info.render.calls;
+      lastPostPassTriangles = renderer.info.render.triangles;
+    } finally {
+      renderer.info.autoReset = prevAutoReset;
+    }
   }
 
   function dispose() {

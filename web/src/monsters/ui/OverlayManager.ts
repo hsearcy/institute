@@ -916,7 +916,7 @@ export class OverlayManager {
           <span style="color:${sp.accentHex}">${monsterDisplayName(mon)}</span>
           <span style="color:#f5cd74;">Lv ${mon.level}</span>
         </div>
-        <div style="font-size:11px;color:#b6c8cc;margin-top:2px;">
+        <div style="font-size:11.5px;color:#d2e3e8;margin-top:2px;">
           ${sp.name} · ${mon.inParty ? (mon.partySlot === 0 ? "Lead Partner" : `Party #${(mon.partySlot ?? 0) + 1}`) : "In Camp"}
         </div>
       `;
@@ -935,13 +935,14 @@ export class OverlayManager {
     if (missing.length > 0) {
       const sep = el("div", "", "Still Wild in the Valley:");
       sep.style.fontSize = "12px";
-      sep.style.color = "#b6c8cc";
+      sep.style.fontWeight = "700";
+      sep.style.color = "#dce9ed";
       sep.style.marginTop = "6px";
       left.appendChild(sep);
       for (const id of missing) {
         const sp = MONSTER_SPECIES[id];
         const locked = el("div", "iw-bestiary-item is-locked");
-        locked.innerHTML = `<div style="font-weight:800;">??? (${ELEMENT_LABELS[sp.element]})</div><div style="font-size:11px;">Habitat: ${sp.habitat}</div>`;
+        locked.innerHTML = `<div style="font-weight:800;color:#eef5f7;">??? (${ELEMENT_LABELS[sp.element]})</div><div style="font-size:11.5px;color:#cde0e6;margin-top:2px;">Habitat: ${sp.habitat}</div>`;
         left.appendChild(locked);
       }
     }
@@ -961,11 +962,11 @@ export class OverlayManager {
       const xpPct = Math.min(100, Math.round((active.xp / Math.max(1, nextXp)) * 100));
       right.innerHTML = `
         <div class="iw-bestiary-head">
-          <div>
+          <div class="iw-bestiary-head-row">
             <div class="iw-bestiary-name" style="color:${sp.accentHex}">${monsterDisplayName(active)}</div>
-            <div class="iw-bestiary-sub">${sp.name} · ${sp.title} · Lv ${active.level}</div>
+            <span class="iw-el-badge" style="border-color:${sp.accentHex}77;color:${sp.accentHex}">${ELEMENT_LABELS[sp.element]}</span>
           </div>
-          <span class="iw-el-badge" style="border-color:${sp.accentHex}66;color:${sp.accentHex}">${ELEMENT_LABELS[sp.element]}</span>
+          <div class="iw-bestiary-sub">${sp.name} · ${sp.title} · Lv ${active.level}</div>
         </div>
         <div class="iw-bestiary-lore">${sp.lore}</div>
         <div class="iw-stat-grid">

@@ -491,6 +491,7 @@ export class MonsterGame {
       onOpenBestiary: () => void this.openBestiary(),
       onCloseBestiary: () => this.closeBestiary(),
       onOpenMap: () => this.openWorldMap(),
+      onOpenMenu: () => this.openExplorerMenu(),
       onOpenQuestJournal: () => this.openQuestJournal(),
       onOpenParent: () => void this.openParentDashboard(),
       onFastTravel: (zoneId) => void this.travelToZone(zoneId),
@@ -1717,6 +1718,13 @@ export class MonsterGame {
     this.keys.clear();
     this.sound.playUiPop(1.06);
     this.ui.showWorldMap(this.state);
+  }
+
+  private openExplorerMenu() {
+    if (!this.state || this.mode !== "explore") return;
+    this.keys.clear();
+    this.sound.playUiPop(1.08);
+    this.ui.showExplorerMenu(this.state, this.ui.countReadyQuests(this.state));
   }
 
   private openQuestJournal() {
@@ -4368,6 +4376,13 @@ export class MonsterGame {
       if (code === "Escape") this.ui.closeDialogue();
       return;
     }
+    if (this.ui.isExplorerMenuOpen()) {
+      if (code === "Escape" || code === "Tab") {
+        e.preventDefault();
+        this.ui.closeExplorerMenu();
+      }
+      return;
+    }
     if (this.ui.isWorldMapOpen()) {
       if (code === "Escape" || code === "KeyM") this.ui.closeWorldMap();
       return;
@@ -4421,6 +4436,9 @@ export class MonsterGame {
         this.openQuestJournal();
       } else if (code === "KeyB") {
         void this.openBestiary();
+      } else if (code === "Tab" || code === "Escape") {
+        e.preventDefault();
+        this.openExplorerMenu();
       } else if (code === "KeyQ" && !this.sneakBusy) {
         this.sneakAiming = true;
       }

@@ -300,4 +300,17 @@ export const UI_ICONS = {
     <path d="M5.5 9.5v10h13v-10" fill="#fff7e2" stroke="#3c2f27" stroke-width="1.7" stroke-linejoin="round"/>
     <rect x="9.5" y="13.5" width="5" height="6" rx="1" fill="#49a870" stroke="#3c2f27" stroke-width="1.4"/>
   </svg>`,
+
+  pack: (size = 19) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="M8.5 7V5.6a3.5 3.5 0 0 1 7 0V7" stroke="#3c2f27" stroke-width="1.8" stroke-linecap="round"/>
+    <rect x="4.5" y="7" width="15" height="13.5" rx="3.4" fill="#d97b3e" stroke="#3c2f27" stroke-width="1.7"/>
+    <path d="M4.5 11.4c4.5 1.8 10.5 1.8 15 0" stroke="#3c2f27" stroke-width="1.6"/>
+    <rect x="9.8" y="11" width="4.4" height="3.2" rx="1" fill="#ffe17d" stroke="#3c2f27" stroke-width="1.4"/>
+  </svg>`,
+
+  veil: (size = 17) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="M4 14.5c2.2-2.2 4.6-2.2 6.8 0s4.6 2.2 6.8 0c1-.9 1.9-1.4 2.8-1.5" stroke="#6c5299" stroke-width="2" stroke-linecap="round"/>
+    <path d="M3.5 9.8c2.6-2 5.4-2 8 0s5.4 2 8.5-.4" stroke="#9072bf" stroke-width="1.9" stroke-linecap="round"/>
+    <circle cx="12" cy="18.2" r="1.4" fill="#7c5fb0"/>
+  </svg>`,
 };

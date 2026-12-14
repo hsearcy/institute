@@ -1,7 +1,6 @@
 import {
   BADGES,
   BADGE_ORDER,
-  CHAPTER_2_SEAMS,
   CLOAK_COLORS,
   ELEMENT_LABELS,
   GRADE_BANDS,
@@ -132,6 +131,7 @@ export interface OverlayCallbacks {
   onOpenBestiary: () => void;
   onCloseBestiary: () => void;
   onOpenMap: () => void;
+  onOpenMenu: () => void;
   onOpenQuestJournal: () => void;
   onOpenParent: () => void;
   onFastTravel: (zoneId: PlayableZoneId) => void;
@@ -224,6 +224,7 @@ export class OverlayManager {
 
   private modalLayer: HTMLDivElement;
   private partyLayer: HTMLDivElement;
+  private menuLayer: HTMLDivElement;
   private dialogueLayer: HTMLDivElement;
   private mapLayer: HTMLDivElement;
   private journalLayer: HTMLDivElement;
@@ -278,7 +279,7 @@ export class OverlayManager {
 
     const controls = el("div", "iw-controls-hint");
     controls.innerHTML =
-      "<span><b>WASD</b> Move</span><span><b>Space</b> Jump</span><span><b>E</b> Talk</span><span><b>F</b> Battle</span><span><b>Q</b> Orb</span><span><b>P</b> Party</span><span><b>M</b> Map</span><span><b>J</b> Quests</span>";
+      "<span><b>WASD</b> Move</span><span><b>Space</b> Jump</span><span><b>E</b> Talk</span><span><b>F</b> Battle</span><span><b>Q</b> Orb</span><span><b>M</b> Map</span><span><b>Tab</b> Menu</span>";
 
     this.exploreLayer.append(topbar, bottomWrap, controls);
     this.root.appendChild(this.exploreLayer);
@@ -288,6 +289,7 @@ export class OverlayManager {
     this.bestiaryLayer = el("div", "iw-bestiary-hud iw-hidden");
     this.modalLayer = el("div", "iw-modal-backdrop iw-interactive iw-hidden");
     this.partyLayer = el("div", "iw-modal-backdrop iw-interactive iw-hidden");
+    this.menuLayer = el("div", "iw-modal-backdrop iw-interactive iw-hidden");
     this.dialogueLayer = el("div", "iw-dialogue-dock iw-interactive iw-hidden");
     this.mapLayer = el("div", "iw-modal-backdrop iw-interactive iw-hidden");
     this.journalLayer = el("div", "iw-modal-backdrop iw-interactive iw-hidden");
@@ -301,6 +303,7 @@ export class OverlayManager {
       this.dialogueLayer,
       this.modalLayer,
       this.partyLayer,
+      this.menuLayer,
       this.mapLayer,
       this.journalLayer,
       this.shopLayer,
@@ -588,21 +591,6 @@ export class OverlayManager {
     partyBtn.innerHTML = `${lead ? `<span class="iw-pill-avatar"><img src="${portraitUrl(lead.speciesId)}" alt="${escapeHtml(MONSTER_SPECIES[lead.speciesId].name)}" /></span>` : UI_ICONS.party(19)}<span class="iw-counter-val">${party.length}/${MAX_PARTY_SIZE}</span><span class="iw-counter-lbl">Party</span>`;
     partyBtn.onclick = () => this.cb.onOpenParty();
 
-    const coinPill = el("div", "iw-ivory-pill");
-    coinPill.title = "Frontier Coins";
-    coinPill.innerHTML = `${UI_ICONS.coin(19)}<span class="iw-counter-val">${state.coins}</span><span class="iw-counter-lbl">Coins</span>`;
-
-    const orbPill = el("div", "iw-ivory-pill");
-    orbPill.title = "Capture Orbs";
-    orbPill.innerHTML = `${UI_ICONS.orb(21)}<span class="iw-counter-val">×${state.orbs}</span>`;
-
-    const dexBtn = el("button", "iw-ivory-pill iw-ivory-btn");
-    dexBtn.type = "button";
-    dexBtn.setAttribute("data-open-bestiary", "true");
-    dexBtn.title = "Open 3D Field Atlas [B]";
-    dexBtn.innerHTML = `${UI_ICONS.bestiary(19)}<span class="iw-counter-val">${state.discoveredSpecies.length}/${MONSTER_SPECIES_IDS.length}</span><span class="iw-counter-lbl">Atlas</span>`;
-    dexBtn.onclick = () => this.cb.onOpenBestiary();
-
     const mapBtn = el("button", "iw-ivory-pill iw-ivory-btn");
     mapBtn.type = "button";
     mapBtn.setAttribute("data-open-map", "true");
@@ -610,26 +598,18 @@ export class OverlayManager {
     mapBtn.innerHTML = `${UI_ICONS.map(19)}<span class="iw-counter-lbl">Map</span>`;
     mapBtn.onclick = () => this.cb.onOpenMap();
 
-    const questBtn = el("button", "iw-ivory-pill iw-ivory-btn");
-    questBtn.type = "button";
-    questBtn.setAttribute("data-open-quests", "true");
-    questBtn.title = "Open Badges and Quests [J]";
+    const menuBtn = el("button", "iw-ivory-pill iw-ivory-btn iw-menu-pill");
+    menuBtn.type = "button";
+    menuBtn.setAttribute("data-open-menu", "true");
+    menuBtn.title = "Open Explorer Menu [Tab / Esc]";
     const readyDot =
       worldInfo && worldInfo.readyQuestsCount > 0
         ? `<span class="iw-ready-dot" title="Reward Ready!"></span>`
         : "";
-    questBtn.innerHTML = `${UI_ICONS.badge(18, state.badges.length > 0 ? "#44b85e" : "#c7b99e")}<span class="iw-counter-val">${state.badges.length}/5</span><span class="iw-counter-lbl">Badges</span>${readyDot}`;
-    questBtn.onclick = () => this.cb.onOpenQuestJournal();
+    menuBtn.innerHTML = `${UI_ICONS.pack(19)}<span class="iw-counter-lbl">Menu</span>${readyDot}`;
+    menuBtn.onclick = () => this.cb.onOpenMenu();
 
-    this.topLeftPills.append(
-      profBtn,
-      partyBtn,
-      coinPill,
-      orbPill,
-      dexBtn,
-      mapBtn,
-      questBtn,
-    );
+    this.topLeftPills.append(profBtn, partyBtn, mapBtn, menuBtn);
 
     this.topRightPills.innerHTML = "";
     const musicBtn = el("button", "iw-ivory-pill iw-ivory-btn iw-icon-pill");
@@ -663,14 +643,7 @@ export class OverlayManager {
     moodBtn.innerHTML = `${isDusk ? UI_ICONS.dusk(18) : UI_ICONS.sun(18)}<span>${escapeHtml(moodLabel)}</span>`;
     moodBtn.onclick = () => this.cb.onToggleMood();
 
-    const parentBtn = el("button", "iw-ivory-pill iw-ivory-btn iw-icon-pill");
-    parentBtn.type = "button";
-    parentBtn.setAttribute("data-open-parent", "true");
-    parentBtn.title = "Open Parent Learning Journal";
-    parentBtn.innerHTML = `${UI_ICONS.journal(18)}<span>Parent</span>`;
-    parentBtn.onclick = () => this.cb.onOpenParent();
-
-    this.topRightPills.append(musicBtn, soundBtn, moodBtn, parentBtn);
+    this.topRightPills.append(musicBtn, soundBtn, moodBtn);
 
     // Compact Sub-Area & Active Objective Strip
     this.worldStrip.innerHTML = "";
@@ -1882,9 +1855,162 @@ export class OverlayManager {
     this.shopLayer.innerHTML = "";
   }
 
+  isExplorerMenuOpen(): boolean {
+    return !this.menuLayer.classList.contains("iw-hidden");
+  }
+
+  closeExplorerMenu() {
+    this.menuLayer.classList.add("iw-hidden");
+    this.menuLayer.innerHTML = "";
+  }
+
+  showExplorerMenu(state: MonsterSaveState, readyQuestsCount: number) {
+    this.closeDialogue();
+    this.closeWorldMap();
+    this.closeQuestJournal();
+    this.closeShopModal();
+    this.closePartyMenu();
+    this.menuLayer.innerHTML = "";
+    this.menuLayer.classList.remove("iw-hidden");
+
+    const party = getPartyMonsters(state);
+    const swatch =
+      CLOAK_COLORS.find((c) => c.id === state.cloakColor)?.hex ?? "#4d7c5d";
+
+    const modal = el("div", "iw-modal iw-explorer-menu-modal");
+    modal.setAttribute("data-explorer-menu", "true");
+
+    const head = el("div", "iw-party-head");
+    const headLeft = el("div");
+    headLeft.innerHTML = `
+      <div class="iw-brand-badge">${UI_ICONS.pack(16)}<span>Explorer Field Pack</span></div>
+      <h2 class="iw-title" style="font-size:24px;display:flex;align-items:center;gap:9px;">
+        <span class="iw-swatch" style="background:${swatch};width:15px;height:15px;"></span>
+        <span>${escapeHtml(state.name)}</span>
+      </h2>
+    `;
+    const closeBtn = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Close");
+    closeBtn.type = "button";
+    closeBtn.setAttribute("data-close-menu", "true");
+    closeBtn.onclick = () => this.closeExplorerMenu();
+    head.append(headLeft, closeBtn);
+    modal.appendChild(head);
+
+    // Satchel & Supplies Summary (Coins, Capture Orbs, Tonics, Berries)
+    const satchel = el("div", "iw-menu-satchel");
+    satchel.innerHTML = `
+      <div class="iw-satchel-item" data-menu-coins="${state.coins}">
+        ${UI_ICONS.coin(22)}
+        <div>
+          <div class="iw-satchel-val">${state.coins}</div>
+          <div class="iw-satchel-lbl">Coins</div>
+        </div>
+      </div>
+      <div class="iw-satchel-item" data-menu-orbs="${state.orbs}">
+        ${UI_ICONS.orb(23)}
+        <div>
+          <div class="iw-satchel-val">×${state.orbs}</div>
+          <div class="iw-satchel-lbl">Capture Orbs</div>
+        </div>
+      </div>
+      <div class="iw-satchel-item">
+        ${UI_ICONS.tonic(21)}
+        <div>
+          <div class="iw-satchel-val">×${state.tonics}</div>
+          <div class="iw-satchel-lbl">Meadow Tonics</div>
+        </div>
+      </div>
+      <div class="iw-satchel-item">
+        ${UI_ICONS.berry(21)}
+        <div>
+          <div class="iw-satchel-val">×${state.xpBerries}</div>
+          <div class="iw-satchel-lbl">XP Berries</div>
+        </div>
+      </div>
+    `;
+    modal.appendChild(satchel);
+
+    // Main Explorer Menu Tiles
+    const grid = el("div", "iw-menu-grid");
+    const makeTile = (opts: {
+      icon: string;
+      title: string;
+      sub: string;
+      attr: string;
+      badge?: string;
+      onClick: () => void;
+    }) => {
+      const btn = el("button", "iw-menu-tile");
+      btn.type = "button";
+      btn.setAttribute(opts.attr, "true");
+      btn.innerHTML = `
+        <div class="iw-menu-tile-icon">${opts.icon}</div>
+        <div class="iw-menu-tile-body">
+          <div class="iw-menu-tile-title">${escapeHtml(opts.title)}${opts.badge ? `<span class="iw-menu-tile-badge">${escapeHtml(opts.badge)}</span>` : ""}</div>
+          <div class="iw-menu-tile-sub">${escapeHtml(opts.sub)}</div>
+        </div>
+      `;
+      btn.onclick = () => {
+        this.closeExplorerMenu();
+        opts.onClick();
+      };
+      return btn;
+    };
+
+    grid.append(
+      makeTile({
+        icon: UI_ICONS.party(26),
+        title: "Party",
+        sub: `${party.length}/${MAX_PARTY_SIZE} Active Wildlings · Heal & Reorder`,
+        attr: "data-menu-party",
+        onClick: () => this.cb.onOpenParty(),
+      }),
+      makeTile({
+        icon: UI_ICONS.bestiary(26),
+        title: "Field Atlas",
+        sub: `${state.discoveredSpecies.length}/${MONSTER_SPECIES_IDS.length} Species Discovered · 3D Bestiary`,
+        attr: "data-open-bestiary",
+        onClick: () => this.cb.onOpenBestiary(),
+      }),
+      makeTile({
+        icon: UI_ICONS.badge(26, state.badges.length > 0 ? "#44b85e" : "#c7b99e"),
+        title: "Badges and Quests",
+        sub: `${state.badges.length}/5 Frontier Badges · Active Tasks`,
+        attr: "data-open-quests",
+        badge: readyQuestsCount > 0 ? `${readyQuestsCount} Ready!` : undefined,
+        onClick: () => this.cb.onOpenQuestJournal(),
+      }),
+      makeTile({
+        icon: UI_ICONS.map(26),
+        title: "World Map",
+        sub: "Charted Frontiers and Fast Travel",
+        attr: "data-menu-map",
+        onClick: () => this.cb.onOpenMap(),
+      }),
+      makeTile({
+        icon: UI_ICONS.journal(25),
+        title: "Parent Journal",
+        sub: "Math Mastery Progress and Practice Stats",
+        attr: "data-open-parent",
+        onClick: () => this.cb.onOpenParent(),
+      }),
+      makeTile({
+        icon: UI_ICONS.quest(25),
+        title: "Switch Explorer",
+        sub: "Change Profile or Start a New Adventure",
+        attr: "data-menu-switch",
+        onClick: () => this.cb.onSwitchProfile(),
+      }),
+    );
+
+    modal.appendChild(grid);
+    this.menuLayer.appendChild(modal);
+  }
+
   isAnyOverlayOpen(): boolean {
     return (
       this.isPartyOpen() ||
+      this.isExplorerMenuOpen() ||
       this.isDialogueOpen() ||
       this.isWorldMapOpen() ||
       this.isQuestJournalOpen() ||
@@ -1895,6 +2021,7 @@ export class OverlayManager {
 
   closeAllPopups() {
     this.closeDialogue();
+    this.closeExplorerMenu();
     this.closeWorldMap();
     this.closeQuestJournal();
     this.closeShopModal();
@@ -1973,6 +2100,7 @@ export class OverlayManager {
 
   showWorldMap(state: MonsterSaveState) {
     this.closeDialogue();
+    this.closeExplorerMenu();
     this.closeQuestJournal();
     this.closeShopModal();
     this.mapLayer.innerHTML = "";
@@ -2000,19 +2128,27 @@ export class OverlayManager {
     mapImg.alt = "Illustrated map of The Wildreach framed by the luminous mist of The Veil";
     board.appendChild(mapImg);
 
-    // Coordinates aligned directly to landmarks on wildreach-world-map.webp:
-    // - Beacon Town walled city: upper center
-    // - Sunmeadow Valley (Windmill / Waystation / Moss Sanctum): center valley
-    // - Driftglass Coast (Saltpray Dock & Leaning Lighthouse): southern bay
-    // - West / North / East Veil frontiers: Whispering Canopy, Starfall Citadel, Frostspire, Cindersteppe
-    const nodePositions: Record<string, { x: string; y: string }> = {
-      beacon_town: { x: "48%", y: "33%" },
-      r1_sunmeadow: { x: "51%", y: "58%" },
-      r2_driftglass: { x: "71%", y: "77%" },
-      r3_canopy: { x: "19%", y: "56%" },
-      r4_cindersteppe: { x: "83%", y: "34%" },
-      r5_frostspire: { x: "64%", y: "16%" },
-      c1_starfall_citadel: { x: "26%", y: "17%" },
+    // Coordinates aligned directly to landmarks on wildreach-world-map.webp,
+    // plus Veil cloud cover dimensions for undiscovered frontiers!
+    const nodePositions: Record<
+      string,
+      { x: string; y: string; veilW: string; veilH: string }
+    > = {
+      beacon_town: { x: "48%", y: "33%", veilW: "28%", veilH: "30%" },
+      r1_sunmeadow: { x: "51%", y: "58%", veilW: "32%", veilH: "34%" },
+      r2_driftglass: { x: "71%", y: "77%", veilW: "56%", veilH: "52%" },
+      r3_canopy: { x: "19%", y: "56%", veilW: "46%", veilH: "62%" },
+      r4_cindersteppe: { x: "83%", y: "34%", veilW: "46%", veilH: "58%" },
+      r5_frostspire: { x: "64%", y: "16%", veilW: "52%", veilH: "40%" },
+      c1_starfall_citadel: { x: "26%", y: "17%", veilW: "52%", veilH: "42%" },
+    };
+
+    const isRegionRevealed = (podId: RegionId): boolean => {
+      const pod = REGION_PODS[podId];
+      if (!pod) return false;
+      if (pod.id === "beacon_town" || pod.id === "r1_sunmeadow") return true;
+      if (pod.playableZoneId && pod.playableZoneId === state.currentZoneId) return true;
+      return pod.playableZoneId !== null && isRegionUnlocked(pod.id, state.badges);
     };
 
     let selectedId: RegionId =
@@ -2023,6 +2159,7 @@ export class OverlayManager {
 
     const renderDetail = () => {
       const pod = REGION_PODS[selectedId];
+      const revealed = isRegionRevealed(pod.id);
       const unlocked = isRegionUnlocked(pod.id, state.badges);
       const isPlayablePod = pod.playableZoneId !== null;
       const isPlayable = isPlayablePod && unlocked;
@@ -2035,12 +2172,28 @@ export class OverlayManager {
         btn.classList.toggle("is-selected", id === selectedId);
       }
 
-      let statusLabel = "Veiled Beyond the Mist";
-      if (isHere) statusLabel = "Current Frontier";
-      else if (isPlayable) statusLabel = "Open for Fast Travel";
-      else if (pod.unlockRequiresBadgeId && isPlayablePod) {
-        statusLabel = `Requires ${BADGES[pod.unlockRequiresBadgeId].name}`;
+      if (!revealed) {
+        const hint =
+          pod.unlockRequiresBadgeId && isPlayablePod
+            ? `Shrouded in The Veil · Earn the ${BADGES[pod.unlockRequiresBadgeId].name} to part the mist along this frontier!`
+            : "Shrouded deep within The Veil · Keep exploring and earning Frontier Badges to chart what lies beyond.";
+        detailBar.innerHTML = `
+          <div class="iw-map-detail-info">
+            <div class="iw-map-detail-title">
+              ${UI_ICONS.veil(18)}
+              <span>Uncharted Frontier</span>
+            </div>
+            <div class="iw-map-detail-sub">${escapeHtml(hint)}</div>
+          </div>
+        `;
+        const actionWrap = el("div", "iw-map-detail-actions");
+        actionWrap.appendChild(el("span", "iw-map-locked-pill", "Veiled"));
+        detailBar.appendChild(actionWrap);
+        return;
       }
+
+      let statusLabel = "Open for Fast Travel";
+      if (isHere) statusLabel = "Current Frontier";
 
       const badgeChip = pod.badgeId
         ? `<span class="iw-map-badge-chip${badgeEarned ? " is-earned" : ""}">${UI_ICONS.badge(14, badgeEarned ? pod.accentHex : "#a89d8a")}<span>${escapeHtml(BADGES[pod.badgeId].name)}${badgeEarned ? " Earned" : ""}</span></span>`
@@ -2073,16 +2226,28 @@ export class OverlayManager {
           this.cb.onFastTravel(targetZone);
         };
         actionWrap.appendChild(travelBtn);
-      } else {
-        const pill = el("span", "iw-map-locked-pill", statusLabel);
-        actionWrap.appendChild(pill);
       }
       detailBar.appendChild(actionWrap);
     };
 
+    // Place luminous Veil mist patches over undiscovered regions first (underneath pins)
     for (const pod of Object.values(REGION_PODS)) {
       const pos = nodePositions[pod.id];
       if (!pos) continue;
+      if (isRegionRevealed(pod.id)) continue;
+      const cloud = el("div", "iw-map-veil-cloud");
+      cloud.style.left = pos.x;
+      cloud.style.top = pos.y;
+      cloud.style.width = pos.veilW;
+      cloud.style.height = pos.veilH;
+      cloud.setAttribute("data-veil-cloud", pod.id);
+      board.appendChild(cloud);
+    }
+
+    for (const pod of Object.values(REGION_PODS)) {
+      const pos = nodePositions[pod.id];
+      if (!pos) continue;
+      const revealed = isRegionRevealed(pod.id);
       const unlocked = isRegionUnlocked(pod.id, state.badges);
       const isPlayablePod = pod.playableZoneId !== null;
       const isPlayable = isPlayablePod && unlocked;
@@ -2093,29 +2258,36 @@ export class OverlayManager {
 
       const pin = el(
         "button",
-        `iw-map-pin${isHere ? " is-here" : ""}${!isPlayable ? " is-veiled" : ""}`,
+        `iw-map-pin${isHere ? " is-here" : ""}${!revealed ? " is-veiled" : ""}`,
       ) as HTMLButtonElement;
       pin.type = "button";
       pin.style.left = pos.x;
       pin.style.top = pos.y;
       pin.setAttribute("data-map-region", pod.id);
+      pin.setAttribute("data-map-revealed", revealed ? "true" : "false");
 
-      const dotHtml =
-        pod.badgeId && badgeEarned
-          ? UI_ICONS.badge(16, pod.accentHex)
-          : `<span class="iw-map-pin-core" style="background:${pod.accentHex};"></span>`;
-
-      pin.innerHTML = `
-        <span class="iw-map-pin-orb">${dotHtml}</span>
-        <span class="iw-map-pin-label">${escapeHtml(pod.name)}</span>
-      `;
+      if (revealed) {
+        const dotHtml =
+          pod.badgeId && badgeEarned
+            ? UI_ICONS.badge(16, pod.accentHex)
+            : `<span class="iw-map-pin-core" style="background:${pod.accentHex};"></span>`;
+        pin.innerHTML = `
+          <span class="iw-map-pin-orb">${dotHtml}</span>
+          <span class="iw-map-pin-label">${escapeHtml(pod.name)}</span>
+        `;
+      } else {
+        pin.innerHTML = `
+          <span class="iw-map-pin-orb iw-map-pin-orb-veil">${UI_ICONS.veil(14)}</span>
+          <span class="iw-map-pin-label">???</span>
+        `;
+      }
 
       pin.onmouseenter = () => {
         selectedId = pod.id;
         renderDetail();
       };
       pin.onclick = () => {
-        if (selectedId === pod.id && isPlayable) {
+        if (selectedId === pod.id && isPlayable && revealed) {
           const targetZone: PlayableZoneId =
             pod.id === "r2_driftglass" ? "r2_driftglass" : "r1_sunmeadow";
           this.closeWorldMap();
@@ -2134,9 +2306,12 @@ export class OverlayManager {
     renderDetail();
     modal.appendChild(detailBar);
 
+    const revealedCount = Object.values(REGION_PODS).filter((p) =>
+      isRegionRevealed(p.id),
+    ).length;
     const seams = el("div", "iw-map-seams");
     seams.innerHTML = `
-      <span><strong>Endless Frontiers Beyond the Veil:</strong> ${CHAPTER_2_SEAMS.map((s) => escapeHtml(s.name)).join(" · ")}</span>
+      <span><strong>Charted Lands:</strong> ${revealedCount} of ${Object.values(REGION_PODS).length} regions revealed. Push back The Veil by earning Frontier Badges and exploring new trails!</span>
     `;
     modal.appendChild(seams);
 

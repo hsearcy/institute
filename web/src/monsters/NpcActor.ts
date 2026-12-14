@@ -808,15 +808,22 @@ export function createNpcActor(opts: {
   let walking = false;
   let walkBlend = 0;
   let glbHolder: THREE.Group | null = null;
-  let glbMixer: THREE.AnimationMixer | null = null;
-  let glbIdleAction: THREE.AnimationAction | null = null;
-  let glbWaveAction: THREE.AnimationAction | null = null;
-  let glbHeadBone: THREE.Object3D | null = null;
-  let glbHeadBaseYaw = 0;
-  let glbLegL: { bone: THREE.Object3D; baseX: number } | null = null;
-  let glbLegR: { bone: THREE.Object3D; baseX: number } | null = null;
-  let glbArmL: { bone: THREE.Object3D; baseX: number } | null = null;
-  let glbArmR: { bone: THREE.Object3D; baseX: number } | null = null;
+  type GlbBoneRef = { bone: THREE.Object3D; pos: THREE.Vector3; quat: THREE.Quaternion };
+  const glbBones = new Map<string, GlbBoneRef>();
+  let glbRestArmOut = 0.5;
+  const glbEulerTmp = new THREE.Euler();
+  const glbQuatTmp = new THREE.Quaternion();
+
+  function turnGlb(name: string, pitch: number, yaw = 0, roll = 0) {
+    const ref = glbBones.get(name);
+    if (!ref) return;
+    if (name === "body") {
+      glbQuatTmp.setFromEuler(glbEulerTmp.set(pitch, yaw, roll, "YXZ"));
+      ref.bone.quaternion.copy(glbQuatTmp).multiply(ref.quat);
+    } else {
+      ref.bone.quaternion.setFromEuler(glbEulerTmp.set(roll, yaw, -pitch, "YZX"));
+    }
+  }
 
   // Upgrade seamlessly to the sculpted Ink Studio GLB when available!
   if (glbUrl) {
@@ -830,35 +837,47 @@ export function createNpcActor(opts: {
       holder.add(cloned);
       cloned.traverse((o) => {
         if (!(o as THREE.Bone).isBone) return;
-        const n = o.name.toLowerCase();
-        if (n.includes("head") && !glbHeadBone) {
-          glbHeadBone = o;
-          glbHeadBaseYaw = o.rotation.y;
-        } else if ((n === "legl" || n === "thighl") && !glbLegL) {
-          glbLegL = { bone: o, baseX: o.rotation.x };
-        } else if ((n === "legr" || n === "thighr") && !glbLegR) {
-          glbLegR = { bone: o, baseX: o.rotation.x };
-        } else if ((n === "arml" || n === "upperarml") && !glbArmL) {
-          glbArmL = { bone: o, baseX: o.rotation.x };
-        } else if ((n === "armr" || n === "upperarmr") && !glbArmR) {
-          glbArmR = { bone: o, baseX: o.rotation.x };
+        const n = o.name;
+        const nl = n.toLowerCase();
+        const keyName =
+          nl === "body"
+            ? "body"
+            : nl === "head"
+              ? "head"
+              : nl === "cloak"
+                ? "cloak"
+                : nl === "arml" || nl === "upperarml"
+                  ? "armL"
+                  : nl === "armr" || nl === "upperarmr"
+                    ? "armR"
+                    : nl === "forearml" || nl === "lowerarml"
+                      ? "forearmL"
+                      : nl === "forearmr" || nl === "lowerarmr"
+                        ? "forearmR"
+                        : nl === "legl" || nl === "thighl"
+                          ? "legL"
+                          : nl === "legr" || nl === "thighr"
+                            ? "legR"
+                            : nl === "shinl"
+                              ? "shinL"
+                              : nl === "shinr"
+                                ? "shinR"
+                                : null;
+        if (keyName && !glbBones.has(keyName)) {
+          glbBones.set(keyName, {
+            bone: o,
+            pos: o.position.clone(),
+            quat: o.quaternion.clone(),
+          });
         }
       });
-      if (tpl.animations.length > 0) {
-        glbMixer = new THREE.AnimationMixer(cloned);
-        const idle =
-          tpl.animations.find((a) => a.name.toLowerCase().includes("idle")) ??
-          tpl.animations[0];
-        const wave = tpl.animations.find((a) => a.name.toLowerCase().includes("wave"));
-        if (idle) {
-          glbIdleAction = glbMixer.clipAction(idle);
-          glbIdleAction.play();
-        }
-        if (wave) {
-          glbWaveAction = glbMixer.clipAction(wave);
-          glbWaveAction.setLoop(THREE.LoopOnce, 1);
-          glbWaveAction.clampWhenFinished = false;
-        }
+      const faR = glbBones.get("forearmR");
+      if (faR) {
+        glbRestArmOut = THREE.MathUtils.clamp(
+          Math.atan2(Math.abs(faR.pos.z), Math.max(0.05, Math.abs(faR.pos.y))),
+          0.26,
+          0.64,
+        );
       }
       enqueueWorldMount(() => {
         if (disposed) return;
@@ -869,15 +888,30 @@ export function createNpcActor(opts: {
     });
   }
 
+  // Distinct per-NPC personality stances & seeded phase so NO two NPCs stand like identical statues!
   const phase = opts.position.x * 1.73 + opts.position.z * 0.63;
+  const poseVariant = Math.abs(Math.floor(opts.position.x * 3.1 + opts.position.z * 5.7)) % 3;
+  const stanceBias = ((Math.abs(Math.floor(opts.position.x + opts.position.z)) % 2) === 0 ? 1 : -1);
+  let glbHeadYawCur = 0;
+  let glanceTimer = 2.0 + (Math.abs(phase) % 3.5);
+  let glanceYawTarget = 0;
+  let glancePitchTarget = 0;
+  let glanceYaw = 0;
+  let glancePitch = 0;
+  let walkPhase = Math.abs(phase) % (pi * 2);
   const local = new THREE.Vector3();
   function update(dt: number, elapsed: number, lookAtPos?: THREE.Vector3) {
-    const breath = Math.sin(2.47 * elapsed + phase);
+    const breath = Math.sin(2.3 * elapsed + phase);
+    const breathSlow = Math.sin(1.15 * elapsed + phase * 1.3);
     if (badge.visible) badge.position.y = targetHeight + 0.292 + 0.036 * Math.sin(elapsed * 3.25 + phase);
     let yaw = 0;
+    let playerNearby = false;
     if (lookAtPos) {
       anchor.worldToLocal(local.copy(lookAtPos));
-      if (local.lengthSq() < 64) yaw = THREE.MathUtils.clamp(Math.atan2(local.x, local.z), -0.55, 0.55);
+      if (local.lengthSq() < 64) {
+        yaw = THREE.MathUtils.clamp(Math.atan2(local.x, local.z), -0.58, 0.58);
+        playerNearby = true;
+      }
     }
     time += dt;
     const t = Math.min(1, time / (action === "shock" ? 0.87 : 1.47));
@@ -885,24 +919,239 @@ export function createNpcActor(opts: {
     const beat = Math.sin(t * pi * 6);
 
     walkBlend = THREE.MathUtils.damp(walkBlend, walking ? 1 : 0, 10, dt);
+    if (walkBlend > 0.03) {
+      walkPhase += dt * (6.8 + 1.4 * walkBlend);
+    }
 
     if (glbHolder) {
-      glbMixer?.update(dt);
-      const stride = Math.sin(elapsed * 8.4);
-      const walkBob = Math.abs(stride) * 0.068 * walkBlend;
-      const emoteHop = action === "cheer" ? Math.abs(beat) * 0.14 * amount : action === "wave" ? Math.sin(t * pi) * 0.04 * amount : 0;
-      glbHolder.position.y = emoteHop + walkBob + 0.006 * breath;
-      glbHolder.rotation.x = 0.065 * walkBlend;
-      glbHolder.rotation.z =
-        0.042 * stride * walkBlend +
-        amount * (action === "wave" ? 0.06 * beat : action === "taunt" ? 0.04 * beat : 0);
-      if (glbLegL) glbLegL.bone.rotation.x = glbLegL.baseX + 0.42 * stride * walkBlend;
-      if (glbLegR) glbLegR.bone.rotation.x = glbLegR.baseX - 0.42 * stride * walkBlend;
-      if (glbArmL) glbArmL.bone.rotation.x = glbArmL.baseX - 0.34 * stride * walkBlend;
-      if (glbArmR) glbArmR.bone.rotation.x = glbArmR.baseX + 0.34 * stride * walkBlend;
-      if (glbHeadBone) {
-        glbHeadBone.rotation.y = THREE.MathUtils.damp(glbHeadBone.rotation.y, glbHeadBaseYaw + yaw * 0.75, 6, dt);
+      // Periodic natural look-around when player isn't right next to the NPC
+      glanceTimer -= dt;
+      if (glanceTimer <= 0) {
+        glanceTimer = 2.6 + Math.random() * 3.8;
+        if (Math.random() < 0.35) {
+          glanceYawTarget = 0;
+          glancePitchTarget = 0;
+        } else {
+          glanceYawTarget = (Math.random() * 2 - 1) * 0.28;
+          glancePitchTarget = (Math.random() * 2 - 1) * 0.08;
+        }
       }
+      const idleW = 1 - walkBlend;
+      glanceYaw = THREE.MathUtils.damp(glanceYaw, playerNearby ? 0 : glanceYawTarget * idleW, 3.6, dt);
+      glancePitch = THREE.MathUtils.damp(glancePitch, playerNearby ? 0 : glancePitchTarget * idleW, 3.6, dt);
+
+      const stride = Math.sin(walkPhase);
+      const walkBob = (0.044 * stride * stride - 0.014) * walkBlend;
+      const emoteHop =
+        action === "cheer"
+          ? Math.abs(beat) * 0.14 * amount
+          : action === "wave"
+            ? Math.sin(t * pi) * 0.035 * amount
+            : 0;
+
+      // Archetype personality idle profiles (NO A-pose, varied arms, contrapposto weight shifts!)
+      let bodyYawIdle = 0.09 * stanceBias;
+      let bodyRollIdle = 0.036 * stanceBias;
+      let bodyPitchIdle = 0.02 + 0.02 * breath;
+      let armLPitch = -0.10, armLRollOff = 0, elbowL = 0.30;
+      let armRPitch = -0.10, armRRollOff = 0, elbowR = 0.34;
+      let legLPitch = -0.05 * Math.max(0, stanceBias), kneeL = 0.14 * Math.max(0, stanceBias);
+      let legRPitch = -0.05 * Math.max(0, -stanceBias), kneeR = 0.14 * Math.max(0, -stanceBias);
+
+      if (kind === "prof_ares") {
+        // Warm poised researcher: left forearm gently cradling field notes, right arm expressive
+        bodyYawIdle = 0.11 + 0.04 * breathSlow;
+        bodyRollIdle = 0.03 + 0.015 * breathSlow;
+        armLPitch = -0.34;
+        elbowL = 0.88;
+        armLRollOff = 0.06;
+        armRPitch = -0.12 + 0.05 * breathSlow;
+        elbowR = 0.36;
+        legLPitch = -0.08;
+        kneeL = 0.14;
+        legRPitch = 0.03;
+        kneeR = 0.04;
+      } else if (kind === "merchant_pippa") {
+        // Cheerful welcoming shopkeeper: buoyant rhythm, friendly open elbows
+        bodyYawIdle = 0.08 * Math.sin(elapsed * 0.9 + phase);
+        bodyRollIdle = 0.048 * Math.sin(elapsed * 1.4 + phase);
+        bodyPitchIdle = 0.035 + 0.025 * breath;
+        armLPitch = -0.26;
+        elbowL = 0.72 + 0.08 * breath;
+        armRPitch = -0.22;
+        elbowR = 0.68 - 0.08 * breath;
+        legLPitch = -0.06;
+        kneeL = 0.12;
+      } else if (kind === "rival_flint" || kind === "rival_briar") {
+        // Cool confident rival: angled torso, bold hip-cocked right arm, relaxed left arm
+        bodyYawIdle = -0.18;
+        bodyRollIdle = -0.055;
+        bodyPitchIdle = -0.02 + 0.02 * breath;
+        armRPitch = 0.14;
+        armRRollOff = -0.22; // hand angled back on hip
+        elbowR = 0.92;
+        armLPitch = -0.08;
+        elbowL = 0.28;
+        legLPitch = -0.11;
+        kneeL = 0.18;
+        legRPitch = 0.04;
+        kneeR = 0.05;
+      } else if (kind === "warden_rowan" || kind === "warden_mara") {
+        // Grounded proud Frontier Warden: tall steady presence, one hand poised at belt/staff
+        bodyYawIdle = 0.13 * stanceBias;
+        bodyRollIdle = 0.028 * stanceBias;
+        bodyPitchIdle = -0.025 + 0.018 * breath;
+        armLPitch = -0.18;
+        elbowL = 0.56;
+        armRPitch = -0.12;
+        elbowR = 0.34;
+        legLPitch = -0.09;
+        kneeL = 0.12;
+        legRPitch = 0.05;
+        kneeR = 0.06;
+      } else if (kind === "stray_bram" || kind === "stray_trix" || kind === "stray_grunt") {
+        // Mischievous Stray Crown swagger: angled shoulders, sly cocky posture
+        bodyYawIdle = 0.19 * stanceBias;
+        bodyRollIdle = 0.055 * stanceBias + 0.022 * breathSlow;
+        bodyPitchIdle = 0.045 + 0.024 * breath;
+        armLPitch = 0.12;
+        armLRollOff = 0.18;
+        elbowL = 0.78;
+        armRPitch = -0.24;
+        elbowR = 0.62;
+        legLPitch = -0.1;
+        kneeL = 0.16;
+        legRPitch = 0.04;
+        kneeR = 0.08;
+      } else {
+        // Scouts, Hikers, Sailors, Villagers: 3 distinct relaxed everyday stances!
+        if (poseVariant === 0) {
+          bodyYawIdle = 0.12 * stanceBias;
+          bodyRollIdle = 0.042 * stanceBias;
+          armLPitch = -0.24;
+          elbowL = 0.68;
+          armRPitch = -0.08;
+          elbowR = 0.28;
+        } else if (poseVariant === 1) {
+          bodyYawIdle = -0.14 * stanceBias;
+          bodyRollIdle = -0.04 * stanceBias;
+          armLPitch = -0.08;
+          elbowL = 0.32;
+          armRPitch = 0.10;
+          armRRollOff = -0.16;
+          elbowR = 0.78;
+        } else {
+          bodyYawIdle = 0.07 * Math.sin(elapsed * 0.7 + phase);
+          bodyRollIdle = 0.036 * stanceBias;
+          armLPitch = -0.16;
+          elbowL = 0.44;
+          armRPitch = -0.18;
+          elbowR = 0.48;
+        }
+      }
+
+      glbHolder.position.y = emoteHop + walkBob;
+      glbHolder.rotation.set(0, 0, 0);
+
+      const bodyRef = glbBones.get("body");
+      if (bodyRef) {
+        bodyRef.bone.position.copy(bodyRef.pos);
+        bodyRef.bone.position.y += 0.012 * breath * idleW;
+        const bPitch =
+          bodyPitchIdle * idleW +
+          0.095 * walkBlend +
+          (action === "shock" ? -0.18 * amount : action === "taunt" ? 0.1 * amount : 0);
+        const bYaw = bodyYawIdle * idleW + 0.14 * stride * walkBlend;
+        const bRoll =
+          bodyRollIdle * idleW +
+          0.055 * stride * walkBlend +
+          amount * (action === "wave" ? 0.05 * beat : action === "taunt" ? 0.04 * beat : 0);
+        turnGlb("body", bPitch, bYaw, bRoll);
+      }
+
+      // Expressive head tracking + subtle curiosity tilts
+      glbHeadYawCur = THREE.MathUtils.damp(
+        glbHeadYawCur,
+        yaw * 0.78 + glanceYaw - bodyYawIdle * 0.45 * idleW,
+        6,
+        dt,
+      );
+      const hPitch =
+        -0.02 * breath * idleW +
+        glancePitch +
+        (action === "shock" ? -0.22 * amount : action === "cheer" ? -0.14 * amount : 0);
+      const hRoll = -bodyRollIdle * 0.65 * idleW + (action === "wave" ? 0.08 * amount : 0);
+      turnGlb("head", hPitch, glbHeadYawCur, hRoll);
+
+      // Cloak gentle idle sway + lively walk billow
+      if (glbBones.has("cloak")) {
+        turnGlb(
+          "cloak",
+          0.03 * breath + walkBlend * (0.14 + 0.07 * Math.sin(walkPhase * 2)),
+          0.06 * stride * walkBlend,
+          0,
+        );
+      }
+
+      // Articulated legs & shins (true forward/back pitch axis + knee flexion!)
+      const recL = Math.max(0, Math.sin(walkPhase - 0.85));
+      const recR = Math.max(0, -Math.sin(walkPhase - 0.85));
+      const walkKneeL = (0.12 + 0.64 * recL) * walkBlend;
+      const walkKneeR = (0.12 + 0.64 * recR) * walkBlend;
+      const strideAmp = 0.56 * walkBlend;
+      turnGlb("legL", legLPitch * idleW + stride * strideAmp - 0.36 * walkKneeL, 0.05 * idleW, -0.02 * idleW);
+      turnGlb("shinL", THREE.MathUtils.clamp(kneeL * idleW + walkKneeL, 0, 1.2));
+      turnGlb("legR", legRPitch * idleW - stride * strideAmp - 0.36 * walkKneeR, -0.05 * idleW, 0.02 * idleW);
+      turnGlb("shinR", THREE.MathUtils.clamp(kneeR * idleW + walkKneeR, 0, 1.2));
+
+      // Articulated arms & forearms: lower cleanly out of A-pose + natural personality poses + emotes!
+      const drop = glbRestArmOut * 0.74;
+      const walkArmAmp = 0.48 * walkBlend;
+      const walkElbow = 0.42 * walkBlend;
+      const emoteWavePitch = action === "wave" ? -1.45 * amount : 0;
+      const emoteWaveRoll = action === "wave" ? (-0.36 - 0.22 * beat) * amount : 0;
+      const emoteCheerPitch = action === "cheer" ? (-1.55 - 0.2 * beat) * amount : 0;
+      const emoteTauntPitch = action === "taunt" ? (-1.15 - 0.2 * beat) * amount : 0;
+      const emoteShockPitch = action === "shock" ? -0.9 * amount : 0;
+
+      turnGlb(
+        "armL",
+        armLPitch * idleW - stride * walkArmAmp + emoteCheerPitch + emoteShockPitch + 0.03 * breath,
+        0.06 * idleW,
+        -drop + armLRollOff * idleW + 0.02 * breath + (action === "cheer" ? 0.24 * amount : 0),
+      );
+      turnGlb(
+        "forearmL",
+        -THREE.MathUtils.clamp(
+          elbowL * idleW + walkElbow + (action === "shock" ? 0.8 * amount : 0),
+          0,
+          1.38,
+        ),
+      );
+
+      turnGlb(
+        "armR",
+        armRPitch * idleW +
+          stride * walkArmAmp +
+          emoteWavePitch +
+          emoteCheerPitch +
+          emoteTauntPitch +
+          emoteShockPitch +
+          0.03 * breath,
+        -0.06 * idleW,
+        drop + armRRollOff * idleW - 0.02 * breath + emoteWaveRoll - (action === "cheer" ? 0.24 * amount : 0),
+      );
+      turnGlb(
+        "forearmR",
+        -THREE.MathUtils.clamp(
+          elbowR * idleW +
+            walkElbow +
+            (action === "wave" ? (0.82 + 0.28 * beat) * amount : 0) +
+            (action === "shock" ? 0.8 * amount : 0),
+          0,
+          1.38,
+        ),
+      );
       return;
     }
 
@@ -949,24 +1198,12 @@ export function createNpcActor(opts: {
     playEmote(emote) {
       action = emote;
       time = 0;
-      if (emote === "wave" && glbWaveAction && glbIdleAction) {
-        glbWaveAction.reset().setEffectiveWeight(1).play();
-        glbIdleAction.crossFadeTo(glbWaveAction, 0.16, false);
-        setTimeout(() => {
-          if (!disposed && glbIdleAction && glbWaveAction) {
-            glbIdleAction.reset().setEffectiveWeight(1).play();
-            glbWaveAction.crossFadeTo(glbIdleAction, 0.25, false);
-          }
-        }, Math.max(800, glbWaveAction.getClip().duration * 850));
-      }
     },
     dispose() {
       if (disposed) return;
       disposed = true;
-      glbMixer?.stopAllAction();
-      glbMixer = null;
       glbHolder = null;
-      glbHeadBone = null;
+      glbBones.clear();
       anchor.removeFromParent();
       anchor.clear();
       if (model && --model.users === 0) {

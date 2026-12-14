@@ -941,6 +941,23 @@ export async function createCreatureActor(
 
   // Organic living micro-motion state (randomized per actor so creatures never sync up!)
   const lifeSeed = Math.random() * Math.PI * 2;
+  const forearmRRef = bones.get("forearmR");
+  const restArmOut = forearmRRef
+    ? clamp(
+        Math.atan2(
+          Math.abs(forearmRRef.pos.z),
+          Math.max(0.05, Math.abs(forearmRRef.pos.y)),
+        ),
+        0.24,
+        0.64,
+      )
+    : 0.42;
+  let stanceSide = Math.random() < 0.5 ? 1 : -1;
+  let stanceShift = stanceSide * (0.65 + Math.random() * 0.35);
+  let stanceTimer = 3.2 + Math.random() * 4.5;
+  let fidgetTimer = 2.6 + Math.random() * 4.2;
+  let fidgetAge = 10;
+  let fidgetKind: "shift" | "hop" | "stretch" | "ruffle" = "shift";
   let blinkTimer = 1.4 + Math.random() * 2.8;
   let blinkAge = 1.0;
   let blinkDoublePending = false;
@@ -1401,23 +1418,87 @@ export async function createCreatureActor(
     curiosityPitch = damp(curiosityPitch, curiosityPitchTarget * idle, 4.2, dt);
     curiosityRoll = damp(curiosityRoll, curiosityRollTarget * idle, 4.2, dt);
 
-    const phase = elapsed * 2.4 + lifeSeed * 0.35 + (rig === "tamer" ? 0 : 1.1);
+    // Contrapposto weight shift & per-creature idle fidgets so nobody stands identically!
+    stanceTimer -= dt;
+    if (stanceTimer <= 0) {
+      stanceSide = -stanceSide;
+      stanceTimer = 4.2 + Math.random() * 4.8;
+    }
+    const stanceTarget =
+      idle * (1 - battleStance * 0.72) * stanceSide * (0.72 + 0.28 * sin(elapsed * 0.55 + lifeSeed));
+    stanceShift = damp(stanceShift, stanceTarget, 2.1, dt);
+
+    fidgetTimer -= dt;
+    if (fidgetAge < 2.0) fidgetAge += dt;
+    if (fidgetTimer <= 0) {
+      fidgetTimer = 4.0 + Math.random() * 5.2;
+      if (idle > 0.75 && !cur && battleStance < 0.3) {
+        fidgetAge = 0;
+        const r = Math.random();
+        fidgetKind =
+          rig === "owl"
+            ? r < 0.55
+              ? "ruffle"
+              : "hop"
+            : rig === "tamer"
+              ? r < 0.5
+                ? "shift"
+                : "stretch"
+              : r < 0.38
+                ? "hop"
+                : r < 0.72
+                  ? "stretch"
+                  : "shift";
+      }
+    }
+    const fidgetEnv =
+      fidgetAge < 1.15
+        ? smoothstep(fidgetAge, 0.0, 0.22) * (1 - smoothstep(fidgetAge, 0.65, 1.15)) * idle
+        : 0;
+    const fidgetHop =
+      fidgetKind === "hop" && fidgetAge < 0.62
+        ? Math.sin((fidgetAge / 0.62) * PI) * 0.14 * idle * (1 - battleStance)
+        : 0;
+    const fidgetStretch = fidgetKind === "stretch" ? fidgetEnv : 0;
+    const fidgetRuffle =
+      fidgetKind === "ruffle" && fidgetAge < 0.85
+        ? Math.sin(fidgetAge * 26) * fidgetEnv
+        : 0;
+
+    const phase = elapsed * 2.35 + lifeSeed * 0.35 + (rig === "tamer" ? 0 : 1.1);
     const breath = sin(phase) * idle;
     const follow = sin(phase - 0.55) * idle;
     const breathShoulder = sin(phase - 0.32) * idle;
 
     let x = 0,
-      y = 0,
+      y = fidgetHop - 0.014 * fidgetStretch,
       z = 0;
-    let pitch = 0.026 * breath,
-      yaw = 0.012 * sin(elapsed * 0.9 + lifeSeed) * idle,
-      roll = 0.014 * sin(elapsed * 0.72 + lifeSeed) * idle;
-    let sx = 1 + 0.008 * breath,
-      sy = 1 + 0.014 * breath,
-      sz = 1 + 0.008 * breath;
-    let headPitch = 0.048 * follow + curiosityPitch + 0.024 * blinkClosed * idle,
-      headYaw = sin(elapsed * 1.15 + lifeSeed * 0.5) * 0.065 * idle + curiosityYaw,
-      headRoll = curiosityRoll + 0.018 * sin(elapsed * 0.85 + lifeSeed) * idle;
+    let pitch =
+        0.028 * breath +
+        (rig === "tamer" ? 0.028 * idle : 0.02 * idle) -
+        0.075 * fidgetStretch,
+      yaw =
+        (rig === "tamer" ? 0.115 : 0.095) * stanceShift +
+        0.024 * sin(elapsed * 0.88 + lifeSeed) * idle,
+      roll =
+        (rig === "tamer" ? 0.048 : 0.042) * stanceShift +
+        0.018 * sin(elapsed * 0.72 + lifeSeed) * idle;
+    let sx = 1 + 0.009 * breath - 0.02 * fidgetStretch,
+      sy = 1 + 0.015 * breath + 0.032 * fidgetStretch + 0.05 * (fidgetHop > 0.01 ? 1 : 0),
+      sz = 1 + 0.009 * breath - 0.02 * fidgetStretch;
+    let headPitch =
+        0.048 * follow +
+        curiosityPitch +
+        0.024 * blinkClosed * idle -
+        0.06 * fidgetStretch,
+      headYaw =
+        sin(elapsed * 1.12 + lifeSeed * 0.5) * 0.075 * idle +
+        curiosityYaw -
+        (rig === "tamer" ? 0.075 : 0.055) * stanceShift,
+      headRoll =
+        curiosityRoll +
+        0.032 * sin(elapsed * 0.82 + lifeSeed) * idle -
+        0.038 * stanceShift;
     let actionArmL = 0,
       actionArmR = 0,
       throwBend = 0,
@@ -1634,33 +1715,36 @@ export async function createCreatureActor(
     sz += 0.075 * landBounce + 0.028 * settleLean + battleStance * 0.014;
 
     if (rig === "tamer") {
-      // Grounded stance foot contact — stance boot kisses terrain instead of hovering mid-air
+      // Grounded stance foot contact with smooth hip bounce, lively stride & subtle counter-twist
       y +=
-        legCycle * (articulated ? 0.042 * beat * beat - 0.014 : 0.036 * Math.abs(beat) - 0.012) -
+        legCycle * (articulated ? 0.052 * beat * beat - 0.018 : 0.042 * Math.abs(beat) - 0.014) -
         0.022 * settleLean;
       pitch +=
         running *
           (articulated
-            ? 0.12 + 0.18 * strideBlend + 0.08 * gallop
-            : 0.11 + 0.14 * strideBlend) +
+            ? 0.09 + 0.16 * strideBlend + 0.08 * gallop
+            : 0.1 + 0.14 * strideBlend) +
         air * lerp(0.12, -0.14, rise);
-      yaw += (articulated ? 0.12 : 0.07) * beat * legCycle * (0.45 + 0.55 * strideBlend);
-      roll += (articulated ? 0.05 : 0.025) * beat * legCycle * (0.45 + 0.55 * strideBlend);
-      if (articulated) headPitch -= 0.7 * pitch;
+      yaw += (articulated ? 0.165 : 0.09) * beat * legCycle * (0.48 + 0.52 * strideBlend);
+      roll += (articulated ? 0.068 : 0.038) * beat * legCycle * (0.48 + 0.52 * strideBlend);
+      if (articulated) headPitch -= 0.72 * pitch;
     } else if (isQuad) {
-      const rock = running * lerp(0.03 * beat, 0.14 * cos(gaitPhase), gallop);
-      y += legCycle * lerp(0.022 * bounce - 0.008, 0.03 + 0.056 * bounce, gallop);
+      const rock = running * lerp(0.055 * beat, 0.175 * cos(gaitPhase), gallop);
+      y += legCycle * lerp(0.032 * bounce - 0.01, 0.038 + 0.068 * bounce, gallop);
       pitch += rock + air * lerp(0.16, -0.25, rise);
-      yaw += 0.065 * beat * legCycle * (1 - gallop);
+      yaw += 0.09 * beat * legCycle * (1 - gallop * 0.65);
+      roll += 0.05 * beat * legCycle * (1 - gallop * 0.5);
     } else if (rig === "owl") {
-      y += legCycle * (0.042 + 0.062 * Math.abs(beat)) + air * 0.08;
-      pitch += running * (0.09 + 0.07 * strideBlend);
-      roll += 0.09 * beat * legCycle;
+      y += legCycle * (0.048 + 0.075 * Math.abs(beat)) + air * 0.08;
+      pitch += running * (0.1 + 0.08 * strideBlend);
+      roll += 0.125 * beat * legCycle;
+      yaw += 0.08 * beat * legCycle;
     } else {
-      // Ent (Twigkin) cheerful root-stomp waddle
-      y += legCycle * (0.02 + 0.04 * Math.abs(beat) - 0.01);
-      roll += 0.11 * beat * legCycle;
-      pitch += running * (0.06 + 0.05 * strideBlend);
+      // Biped / Ent (Twigkin, Dewshell, Voltkit, Pebblit) springy, bouncy Pokémon-style stride!
+      y += legCycle * (0.028 + 0.054 * Math.abs(beat) - 0.012);
+      roll += 0.135 * beat * legCycle;
+      yaw += 0.105 * beat * legCycle;
+      pitch += running * (0.085 + 0.08 * strideBlend);
     }
 
     // Smooth pose cross-fading so idle <-> walk <-> sprint <-> jump <-> land <-> battle never snaps
@@ -1735,31 +1819,42 @@ export async function createCreatureActor(
       turn("branchR", -sway * 0.6, 0, -sway - 0.03 * breathShoulder - (type === "cheer" ? 0.18 : 0));
     }
 
-    // Owl wings flap & gently breathe!
+    // Owl wings fold comfortably at rest, ruffle during fidgets, and beat briskly when hopping!
     if (hasBone("wingL") && hasBone("wingR")) {
+      const restFold = -0.24 * (1 - air);
       const flap =
-        idle * (0.12 * sin(phase * 1.6) + 0.04 * breathShoulder) +
-        legCycle * 0.58 * sin(gaitPhase * 1.6) +
-        air * 0.72 * sin(elapsed * 16) +
+        restFold +
+        idle * (0.08 * sin(phase * 1.5) + 0.04 * breathShoulder + 0.24 * fidgetRuffle) +
+        legCycle * (0.28 + 0.62 * sin(gaitPhase * 1.7)) +
+        air * (0.35 + 0.72 * sin(elapsed * 16)) +
         actionWing;
-      turn("wingL", 0.12 * running, 0, flap);
-      turn("wingR", 0.12 * running, 0, -flap);
+      turn("wingL", 0.14 * running + 0.06 * idle, 0, flap);
+      turn("wingR", 0.14 * running + 0.06 * idle, 0, -flap);
     }
 
     if (articulated) {
-      // The heel lifts after toe-off and extends before the next footfall.
-      // Smooth 0.18s legCycle damping + slope-aware knee compensation keep boots grounded during turns & stops!
-      const stride = legCycle * (0.24 + 0.6 * strideBlend);
-      const pump = legCycle * (0.3 + 0.62 * strideBlend);
+      // Natural contrapposto idle stance (NO A-pose!) + fluid articulated walk/sprint cycle!
+      // Lower arms dynamically out of the sculpted A-pose using restArmOut measured from the GLB rig.
+      const stride = legCycle * (0.32 + 0.62 * strideBlend);
+      const pump = legCycle * (0.38 + 0.68 * strideBlend);
       const reach = type === "throw" ? smoothstep(t, 0.42, 0.86) : 1;
       const slopeKnee = clamp(Math.abs(groundPitch) * 0.34 + Math.abs(groundRoll) * 0.22, 0, 0.24) * (1 - air);
+      const relaxedWeight = idle * (1 - legCycle);
       for (const side of ["L", "R"]) {
         const sign = side === "L" ? 1 : -1;
         const swing = sign * beat;
         const recovery = Math.max(0, sign * sin(gaitPhase - 0.86));
         const slopeSideKnee = clamp(sign * groundRoll * 0.28, 0, 0.18) * (1 - air);
+
+        // Relaxed contrapposto leg pose at rest: unweighted knee softly bent, foot settled naturally!
+        const isRelaxedLeg = clamp(-sign * stanceShift, 0, 1);
+        const idleKnee = relaxedWeight * (0.06 + 0.16 * isRelaxedLeg);
+        const idleHipPitch = relaxedWeight * (-0.085 * isRelaxedLeg + 0.035 * (1 - isRelaxedLeg));
+        const idleHipRoll = -sign * relaxedWeight * (0.03 + 0.028 * isRelaxedLeg);
+
         const knee =
-          legCycle * (0.08 + (0.34 + 0.76 * strideBlend) * recovery) +
+          idleKnee +
+          legCycle * (0.1 + (0.42 + 0.76 * strideBlend) * recovery) +
           air * (side === "L" ? 0.94 : 0.54) +
           0.32 * Math.max(0, landBounce) +
           0.16 * settleLean +
@@ -1767,29 +1862,57 @@ export async function createCreatureActor(
           slopeSideKnee;
         turn(
           "leg" + side,
-          swing * stride -
+          idleHipPitch +
+            swing * stride -
             0.42 * knee -
             pitch * legCycle -
             groundPitch * 0.28 * (1 - air) -
             air * (0.32 - sign * 0.27),
+          sign * relaxedWeight * (0.06 + 0.05 * isRelaxedLeg),
+          idleHipRoll,
         );
-        turn("shin" + side, clamp(knee, 0, 1.22));
+        turn("shin" + side, clamp(knee, 0, 1.24));
 
         const actionPitch = side === "L" ? actionArmL : actionArmR;
-        const bend = legCycle * (0.24 + 0.66 * strideBlend + 0.19 * swing) + air * 0.53;
+        // Soft natural elbow bend at rest (never ramrod straight!), deepening smoothly into walk/sprint pump
+        const idleElbow = relaxedWeight * (0.28 + 0.11 * (side === "R" ? 1 : 0.55) + 0.05 * sin(phase + sign));
+        const walkBend = legCycle * (0.34 + 0.68 * strideBlend + 0.22 * swing) + air * 0.53;
+        const bend = idleElbow + walkBend;
         const elbow = side === "R" ? bend * reach + throwBend : bend;
+        // Relaxed shoulder hang: -sign * armDrop lowers both armL and armR cleanly down beside the torso!
+        const armDrop = lerp(restArmOut * 0.74, restArmOut * 0.66, legCycle) * (1 - air * 0.65);
+        const idleArmPitch =
+          relaxedWeight *
+          (-0.075 - 0.045 * isRelaxedLeg + 0.032 * sin(phase - 0.4 + sign * 0.6));
+        const armRoll =
+          -sign * armDrop +
+          sign * (0.022 * breathShoulder + 0.035 * fidgetStretch + 0.26 * air);
         turn(
           "arm" + side,
-          (-swing * pump + 0.36 * bend) * reach + actionPitch + 0.05 * follow,
-          0,
-          sign * (0.05 + 0.032 * breathShoulder - 0.08 * legCycle + 0.29 * air),
+          idleArmPitch + (-swing * pump + 0.34 * walkBend) * reach + actionPitch + 0.04 * follow,
+          sign * relaxedWeight * 0.07,
+          armRoll,
         );
-        turn("forearm" + side, -clamp(elbow, 0, 1.39));
+        turn("forearm" + side, -clamp(elbow, 0, 1.42));
       }
     } else if (hasBone("armL") && hasBone("armR")) {
-      const armSwing = legCycle * (0.62 + 0.28 * gallop) * beat;
-      turn("armL", -armSwing + actionArmL + 0.08 * follow, 0, 0.12 + 0.038 * breathShoulder + 0.08 * legCycle);
-      turn("armR", armSwing + actionArmR + 0.08 * follow, 0, -0.12 - 0.038 * breathShoulder - 0.08 * legCycle);
+      // Biped Wildlings (Twigkin, Dewshell, Voltkit, Pebblit): relax arms cleanly inward from A-pose!
+      const armSwing = legCycle * (0.76 + 0.3 * gallop) * beat;
+      const relaxIn = 0.22 * (1 - air * 0.7);
+      const idleAsymL = idle * (-0.09 + 0.05 * sin(phase + 0.4) - 0.08 * Math.max(0, stanceShift));
+      const idleAsymR = idle * (-0.09 + 0.05 * sin(phase - 0.8) - 0.08 * Math.max(0, -stanceShift));
+      turn(
+        "armL",
+        idleAsymL - armSwing + actionArmL + 0.07 * follow,
+        0,
+        -relaxIn + 0.038 * breathShoulder + 0.09 * legCycle + 0.14 * fidgetStretch,
+      );
+      turn(
+        "armR",
+        idleAsymR + armSwing + actionArmR + 0.07 * follow,
+        0,
+        relaxIn - 0.038 * breathShoulder - 0.09 * legCycle - 0.14 * fidgetStretch,
+      );
     }
 
     // Quadruped individual 4-paw terrain sampling for flush slope leg articulation & paw shadows
@@ -1871,10 +1994,16 @@ export async function createCreatureActor(
       pairGroundPitch = damp(pairGroundPitch, 0, 14, dt);
     }
 
-    // Quadruped legs (legFL/FR/BL/BR) + individual paw slope & stride grounding + battle stance brace!
+    // Quadruped legs (legFL/FR/BL/BR) + natural idle paw stagger + expressive stride!
     if (hasBone("legFL") && hasBone("legFR") && hasBone("legBL") && hasBone("legBR")) {
-      const swing = 0.62 * (0.28 + 0.72 * strideBlend);
+      const swing = 0.74 * (0.3 + 0.7 * strideBlend);
       const grounded = 1 - air;
+      const idleRest = idle * (1 - legCycle) * (1 - battleStance * 0.65);
+      // Natural asymmetric idle stance so quadrupeds don't look like frozen toy statues
+      const idleFL = idleRest * (-0.11 * Math.max(0, stanceShift) + 0.04 * Math.max(0, -stanceShift) - 0.12 * fidgetStretch);
+      const idleFR = idleRest * (-0.11 * Math.max(0, -stanceShift) + 0.04 * Math.max(0, stanceShift) - 0.12 * fidgetStretch);
+      const idleBL = idleRest * (0.08 * Math.max(0, stanceShift) + 0.09 * fidgetStretch);
+      const idleBR = idleRest * (0.08 * Math.max(0, -stanceShift) + 0.09 * fidgetStretch);
       // Front legs brace downhill & lift slightly uphill; hind legs drive uphill & tuck slightly downhill
       const slopeFront = -groundPitch * 0.42 * grounded;
       const slopeBack = -groundPitch * 0.34 * grounded;
@@ -1882,24 +2011,27 @@ export async function createCreatureActor(
       const slopeRollR = -slopeRollL;
       const battleFrontBrace = battleStance * 0.11;
       const battleBackBrace = -battleStance * 0.09;
-      const fL = cos(gaitPhase) * swing * legCycle + air * -0.45 + actionFrontLeg + slopeFront + pawOffFL * grounded + battleFrontBrace;
-      const fR = cos(gaitPhase + lerp(PI, 0.45, gallop)) * swing * legCycle + air * -0.35 + actionFrontLeg + slopeFront + pawOffFR * grounded + battleFrontBrace;
-      const bL = cos(gaitPhase + PI) * swing * legCycle + air * 0.42 + actionBackLeg + slopeBack + pawOffBL * grounded + battleBackBrace;
-      const bR = cos(gaitPhase + lerp(0, PI - 0.45, gallop)) * swing * legCycle + air * 0.38 + actionBackLeg + slopeBack + pawOffBR * grounded + battleBackBrace;
+      const fL = idleFL + cos(gaitPhase) * swing * legCycle + air * -0.45 + actionFrontLeg + slopeFront + pawOffFL * grounded + battleFrontBrace;
+      const fR = idleFR + cos(gaitPhase + lerp(PI, 0.45, gallop)) * swing * legCycle + air * -0.35 + actionFrontLeg + slopeFront + pawOffFR * grounded + battleFrontBrace;
+      const bL = idleBL + cos(gaitPhase + PI) * swing * legCycle + air * 0.42 + actionBackLeg + slopeBack + pawOffBL * grounded + battleBackBrace;
+      const bR = idleBR + cos(gaitPhase + lerp(0, PI - 0.45, gallop)) * swing * legCycle + air * 0.38 + actionBackLeg + slopeBack + pawOffBR * grounded + battleBackBrace;
       turn("legFL", fL, 0, slopeRollL);
       turn("legFR", fR, 0, slopeRollR);
       turn("legBL", bL, 0, slopeRollL * 0.85);
       turn("legBR", bR, 0, slopeRollR * 0.85);
     }
 
-    // Biped legs (legL/legR for Tamer, Twigkin, Puffowl) + side-slope grounding
+    // Biped legs (legL/legR for Twigkin, Dewshell, Voltkit, Pebblit, Puffowl) + natural idle stagger!
     if (!articulated && hasBone("legL") && hasBone("legR")) {
-      const swing = (rig === "tamer" ? 0.75 : 0.48) * (0.25 + 0.75 * strideBlend);
+      const swing = (rig === "tamer" ? 0.78 : 0.64) * (0.28 + 0.72 * strideBlend);
       const grounded = 1 - air;
+      const idleRest = idle * (1 - legCycle);
       const slopeLeg = -groundPitch * 0.36 * grounded;
       const sideRoll = clamp(groundRoll * 0.26, -0.18, 0.18) * grounded;
-      turn("legL", beat * swing * legCycle + air * 0.28 + slopeLeg, 0, sideRoll);
-      turn("legR", -beat * swing * legCycle + air * -0.22 + slopeLeg, 0, -sideRoll);
+      const idleStaggerL = idleRest * (-0.08 * Math.max(0, stanceShift) + 0.03);
+      const idleStaggerR = idleRest * (-0.08 * Math.max(0, -stanceShift) + 0.03);
+      turn("legL", idleStaggerL + beat * swing * legCycle + air * 0.28 + slopeLeg, 0, sideRoll);
+      turn("legR", idleStaggerR - beat * swing * legCycle + air * -0.22 + slopeLeg, 0, -sideRoll);
     }
 
     // Fire action trigger callback at peak frame

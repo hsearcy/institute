@@ -1,0 +1,225 @@
+import type { MonsterElement, MonsterSpeciesId } from "@institute/shared";
+
+export function portraitUrl(speciesId: MonsterSpeciesId): string {
+  return `/assets/portraits/${speciesId}.webp`;
+}
+
+export interface ElementTheme {
+  label: string;
+  pillBg: string;
+  pillBorder: string;
+  pillText: string;
+  btnTop: string;
+  btnBottom: string;
+  btnShadow: string;
+  btnRing: string;
+  powerTop: string;
+  powerBottom: string;
+  powerShadow: string;
+  portraitRing: string;
+  portraitTint: string;
+}
+
+export const ELEMENT_THEMES: Record<MonsterElement, ElementTheme> = {
+  fire: {
+    label: "FIRE",
+    pillBg: "#f26133",
+    pillBorder: "#c43f1c",
+    pillText: "#fffaf2",
+    btnTop: "#fb923c",
+    btnBottom: "#ea580c",
+    btnShadow: "#b53c08",
+    btnRing: "#ffe4b8",
+    powerTop: "#f95738",
+    powerBottom: "#d62828",
+    powerShadow: "#961818",
+    portraitRing: "#f26133",
+    portraitTint: "#fff3e2",
+  },
+  nature: {
+    label: "NATURE",
+    pillBg: "#3ba95a",
+    pillBorder: "#257a3d",
+    pillText: "#f8fff9",
+    btnTop: "#62c771",
+    btnBottom: "#359b4f",
+    btnShadow: "#206c33",
+    btnRing: "#d7f8d9",
+    powerTop: "#36b37e",
+    powerBottom: "#1d8258",
+    powerShadow: "#12573a",
+    portraitRing: "#3ba95a",
+    portraitTint: "#eef9ee",
+  },
+  water: {
+    label: "WATER",
+    pillBg: "#2ea8c4",
+    pillBorder: "#1b7892",
+    pillText: "#f5fdff",
+    btnTop: "#4fc3de",
+    btnBottom: "#2390b0",
+    btnShadow: "#14637c",
+    btnRing: "#cff4fc",
+    powerTop: "#2b9fd9",
+    powerBottom: "#1b6fb8",
+    powerShadow: "#114980",
+    portraitRing: "#2ea8c4",
+    portraitTint: "#edf9fc",
+  },
+  electric: {
+    label: "ELECTRIC",
+    pillBg: "#f0b429",
+    pillBorder: "#c2860e",
+    pillText: "#473004",
+    btnTop: "#fbd34d",
+    btnBottom: "#e5a014",
+    btnShadow: "#ad7308",
+    btnRing: "#fff3c2",
+    powerTop: "#f59e0b",
+    powerBottom: "#d97706",
+    powerShadow: "#9a4f04",
+    portraitRing: "#eab023",
+    portraitTint: "#fffbe6",
+  },
+  crystal: {
+    label: "CRYSTAL",
+    pillBg: "#9b64df",
+    pillBorder: "#713cb5",
+    pillText: "#fdfaff",
+    btnTop: "#b884f5",
+    btnBottom: "#8a4fd4",
+    btnShadow: "#5e2e9e",
+    btnRing: "#efe1ff",
+    powerTop: "#a855f7",
+    powerBottom: "#7e22ce",
+    powerShadow: "#531390",
+    portraitRing: "#9b64df",
+    portraitTint: "#f7f1ff",
+  },
+  wind: {
+    label: "WIND",
+    pillBg: "#d49b42",
+    pillBorder: "#a16e21",
+    pillText: "#fffaf0",
+    btnTop: "#e6b865",
+    btnBottom: "#c4882e",
+    btnShadow: "#8d5c16",
+    btnRing: "#fff0d0",
+    powerTop: "#46b89e",
+    powerBottom: "#238b78",
+    powerShadow: "#165f52",
+    portraitRing: "#d49b42",
+    portraitTint: "#fdf9ee",
+  },
+};
+
+export function elementIconSvg(element: MonsterElement, size = 16): string {
+  const s = `width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true"`;
+  switch (element) {
+    case "fire":
+      return `<svg ${s}><path d="M12.9 2.1c.6 3.1-1.9 5.3-1.9 7.8 0 1.2.8 2 1.8 2 1.3 0 2.1-1.1 2.2-2.6 2.5 1.8 4.1 4.6 4.1 7.6 0 3.7-3.1 6.3-7.1 6.3s-7.1-2.7-7.1-6.6c0-3.4 2.2-6.5 4.8-8.7.1 1.5.9 2.4 1.8 2.4-.2-3 .5-5.9 1.4-8.2Z" fill="currentColor"/><path d="M12 13.6c1.4 1.2 2.4 2.6 2.4 4.3 0 1.6-1.1 2.7-2.4 2.7s-2.4-1.1-2.4-2.5c0-1.6 1-3.1 2.4-4.5Z" fill="#ffb74d"/></svg>`;
+    case "nature":
+      return `<svg ${s}><path d="M19.8 4.2c-6.8.3-12.1 3.7-13.9 9.5-.5 1.7-.4 3.4.3 4.8l-1.9 1.9a1.2 1.2 0 1 0 1.7 1.7l1.9-1.9c1.4.7 3.2.8 4.9.3 5.8-1.8 9.2-7.1 9.5-13.9 0-1.4-1.1-2.5-2.5-2.4Z" fill="currentColor"/><path d="M8.4 15.6c2.2-2.3 5.2-4.6 8.5-6.2" stroke="#eaffdf" stroke-width="2" stroke-linecap="round"/></svg>`;
+    case "water":
+      return `<svg ${s}><path d="M12 2.4c-3.5 5-6.8 8.7-6.8 12.6a6.8 6.8 0 1 0 13.6 0C18.8 11.1 15.5 7.4 12 2.4Z" fill="currentColor"/><path d="M9.4 15.2c0 1.8 1.2 3.1 2.9 3.3" stroke="#e4fbff" stroke-width="2" stroke-linecap="round"/></svg>`;
+    case "electric":
+      return `<svg ${s}><path d="M13.6 2.2 5.3 13.1h5.6l-1.4 8.7 9.2-11.4h-5.6l.5-8.2Z" fill="currentColor" stroke="currentColor" stroke-width="0.8" stroke-linejoin="round"/></svg>`;
+    case "crystal":
+      return `<svg ${s}><path d="M12 2.2 18.8 9l-6.8 12.8L5.2 9 12 2.2Z" fill="currentColor"/><path d="M12 2.2 15.1 9 12 21.8 8.9 9 12 2.2Z" fill="#f7ebff" opacity="0.55"/></svg>`;
+    case "wind":
+      return `<svg ${s}><path d="M3.5 9.5h11.2a2.8 2.8 0 1 0-2.6-3.8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M3.5 14h14.4a2.6 2.6 0 1 1-2.4 3.6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M5.5 18.2h5.2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`;
+  }
+}
+
+export function moveBurstIconSvg(element: MonsterElement, isPower: boolean, size = 24): string {
+  if (!isPower) return elementIconSvg(element, size);
+  const s = `width="${size}" height="${size}" viewBox="0 0 28 28" fill="none" aria-hidden="true"`;
+  return `<svg ${s}>
+    <path d="M14 2.5 16.9 9l7.1-.7-4.5 5.4 4.1 5.9-7-.9L14 25.5l-2.6-6.8-7 .9 4.1-5.9L4 8.3 11.1 9 14 2.5Z" fill="#fff7d6" stroke="#fff7d6" stroke-width="1" stroke-linejoin="round"/>
+    <circle cx="14" cy="14" r="4.6" fill="currentColor"/>
+  </svg>`;
+}
+
+export const UI_ICONS = {
+  orb: (size = 24) => `<svg width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+    <defs>
+      <radialGradient id="iwOrbG" cx="35%" cy="28%" r="72%">
+        <stop offset="0%" stop-color="#b9fffb"/>
+        <stop offset="48%" stop-color="#33c5cf"/>
+        <stop offset="100%" stop-color="#14748c"/>
+      </radialGradient>
+    </defs>
+    <circle cx="16" cy="16" r="13.5" fill="url(#iwOrbG)" stroke="#2c3e45" stroke-width="2.2"/>
+    <path d="M3.2 16h25.6" stroke="#2c3e45" stroke-width="2.4"/>
+    <path d="M5 17.6a11.3 11.3 0 0 0 22 0H5Z" fill="#f3fcfd" opacity="0.88"/>
+    <circle cx="16" cy="16" r="4.4" fill="#fffbf0" stroke="#2c3e45" stroke-width="2.2"/>
+    <circle cx="16" cy="16" r="1.9" fill="#4fe0e8"/>
+    <ellipse cx="11.2" cy="9.6" rx="3.4" ry="2" transform="rotate(-24 11.2 9.6)" fill="#ffffff" opacity="0.72"/>
+  </svg>`,
+
+  berry: (size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="M12 6.5c2.2-2.6 5.6-3 7-2.2-.8 2.4-2.8 4-5.4 4.2" fill="#52c468" stroke="#3c2f27" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M12 6.5c-1.8-2.2-4.6-2.5-5.8-1.8.6 2 2.2 3.3 4.4 3.5" fill="#77db7f" stroke="#3c2f27" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M12 7.4c4.3 0 7.2 3 6.8 7.2-.4 3.8-3.4 6.6-6.8 6.6s-6.4-2.8-6.8-6.6C4.8 10.4 7.7 7.4 12 7.4Z" fill="#ec5680" stroke="#3c2f27" stroke-width="1.8"/>
+    <ellipse cx="9.6" cy="11.8" rx="1.6" ry="2.5" transform="rotate(-18 9.6 11.8)" fill="#ffd1df" opacity="0.8"/>
+  </svg>`,
+
+  bestiary: (size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <rect x="4" y="3.2" width="16" height="17.6" rx="3" fill="#e59a38" stroke="#3c2f27" stroke-width="1.8"/>
+    <path d="M8 3.2v17.6" stroke="#3c2f27" stroke-width="1.8"/>
+    <circle cx="14.2" cy="11.5" r="3.2" fill="#fff8e4" stroke="#3c2f27" stroke-width="1.5"/>
+    <path d="M14.2 9.4v4.2M12.1 11.5h4.2" stroke="#d95b38" stroke-width="1.5" stroke-linecap="round"/>
+  </svg>`,
+
+  soundOn: (size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="M4.5 9.5h3.8L13.5 5v14l-5.2-4.5H4.5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1Z" fill="currentColor"/>
+    <path d="M16.8 8.6a4.8 4.8 0 0 1 0 6.8M19.4 6.2a8.2 8.2 0 0 1 0 11.6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+  </svg>`,
+
+  soundOff: (size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="M4.5 9.5h3.8L13.5 5v14l-5.2-4.5H4.5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1Z" fill="currentColor" opacity="0.65"/>
+    <path d="m16.5 9.2 5 5.6m0-5.6-5 5.6" stroke="#d64545" stroke-width="2.2" stroke-linecap="round"/>
+  </svg>`,
+
+  sun: (size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <circle cx="12" cy="12" r="4.8" fill="#f5a623" stroke="#3c2f27" stroke-width="1.6"/>
+    <path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M18.7 5.3 17 7M7 17l-1.7 1.7" stroke="#d98218" stroke-width="2" stroke-linecap="round"/>
+  </svg>`,
+
+  dusk: (size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="M18.8 14.4A7.2 7.2 0 0 1 9.6 5.2a7.2 7.2 0 1 0 9.2 9.2Z" fill="#f4b942" stroke="#3c2f27" stroke-width="1.6" stroke-linejoin="round"/>
+    <circle cx="17.5" cy="6.5" r="1.3" fill="#e87946"/>
+  </svg>`,
+
+  journal: (size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="M5 4.5h9.5A3.5 3.5 0 0 1 18 8v11.5H7.5A2.5 2.5 0 0 1 5 17V4.5Z" fill="#5fb49c" stroke="#3c2f27" stroke-width="1.7" stroke-linejoin="round"/>
+    <path d="M8.5 9h6M8.5 12.5h4.5" stroke="#fffbf0" stroke-width="1.8" stroke-linecap="round"/>
+  </svg>`,
+
+  run: (size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="M4 9h8M2.5 13h7M5 17h5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" opacity="0.6"/>
+    <path d="M13 6.5 19.5 12 13 17.5V14H9.5v-4H13V6.5Z" fill="currentColor"/>
+  </svg>`,
+
+  swap: (size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="M7 8h11l-3-3M17 16H6l3 3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>`,
+
+  speaker: (size = 15) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="M4 9.5h3.5L13 5v14l-5.5-4.5H4v-5Z" fill="currentColor"/>
+    <path d="M16.5 9a4.5 4.5 0 0 1 0 6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+  </svg>`,
+
+  sparkle: (size = 15) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="M12 2.5 14.3 9.7 21.5 12l-7.2 2.3L12 21.5l-2.3-7.2L2.5 12l7.2-2.3L12 2.5Z" fill="currentColor"/>
+  </svg>`,
+
+  crown: (size = 14) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="M3 18h18l1-10-5.5 4L12 5l-4.5 7L2 8l1 10Z" fill="#f5b82e" stroke="#6d4708" stroke-width="1.6" stroke-linejoin="round"/>
+  </svg>`,
+
+  mystery: (size = 24) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="M9.2 9.2a3.1 3.1 0 1 1 4.8 2.6c-.9.6-1.6 1.2-1.6 2.3v.6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+    <circle cx="12.4" cy="18.2" r="1.4" fill="currentColor"/>
+  </svg>`,
+};

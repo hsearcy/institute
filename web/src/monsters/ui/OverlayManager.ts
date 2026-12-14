@@ -12,6 +12,7 @@ import {
   monsterXpForNextLevel,
   type CloakColorId,
   type GradeBand,
+  type MonsterElement,
   type MonsterMove,
   type MonsterProfile,
   type MonsterSaveState,
@@ -19,6 +20,13 @@ import {
   type OwnedMonster,
   type Problem,
 } from "@institute/shared";
+import {
+  ELEMENT_THEMES,
+  UI_ICONS,
+  elementIconSvg,
+  moveBurstIconSvg,
+  portraitUrl,
+} from "./icons";
 
 export interface MathGatePromptOpts {
   actionLabel: string;
@@ -83,10 +91,41 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 function hpClass(ratio: number): string {
   if (ratio <= 0.28) return "is-low";
   if (ratio <= 0.56) return "is-mid";
   return "";
+}
+
+function elementPillHtml(element: MonsterElement, iconSize = 12): string {
+  const th = ELEMENT_THEMES[element];
+  return `<span class="iw-el-pill" style="--el-bg:${th.pillBg};--el-border:${th.pillBorder};--el-text:${th.pillText};">${elementIconSvg(element, iconSize)}<span>${ELEMENT_LABELS[element]}</span></span>`;
+}
+
+function portraitHtml(
+  speciesId: MonsterSpeciesId,
+  extraClass: string,
+  accentRing = false,
+): string {
+  const sp = MONSTER_SPECIES[speciesId];
+  const th = ELEMENT_THEMES[sp.element];
+  return `<div class="iw-portrait ${extraClass}${accentRing ? " iw-portrait-ring-accent" : ""}" style="--portrait-tint:${th.portraitTint};--portrait-ring:${th.portraitRing};"><img src="${portraitUrl(speciesId)}" alt="${escapeHtml(sp.name)}" loading="eager" decoding="async" /></div>`;
+}
+
+function formatContextPromptHtml(prompt: string): string {
+  const escaped = escapeHtml(prompt);
+  return escaped.replace(
+    /\[([A-Z0-9]+)\]/g,
+    '<span class="iw-keycap">$1</span>',
+  );
 }
 
 export class OverlayManager {
@@ -126,7 +165,7 @@ export class OverlayManager {
     this.aimBadgeEl = el(
       "div",
       "iw-aim-badge iw-hidden",
-      "Aim Capture Orb — Release [Q] or Right-Click to Throw!",
+      "Aim Capture Orb: Release [Q] or Right-Click to Throw!",
     );
     this.root.appendChild(this.aimBadgeEl);
 
@@ -141,13 +180,15 @@ export class OverlayManager {
     this.promptChip = el("button", "iw-prompt-chip iw-interactive iw-hidden");
     this.promptChip.type = "button";
     this.promptChip.onclick = () => this.cb.onContextPromptClick();
+
+    const dockRow = el("div", "iw-explore-dock-row");
     this.partyStrip = el("div", "iw-party-strip iw-interactive");
-    const controls = el(
-      "div",
-      "iw-controls-hint",
-      "WASD Move · Shift Sprint · Space Jump · [F] Battle · [Q] Orb · [E] Interact · [B] Bestiary",
-    );
-    bottomWrap.append(this.promptChip, this.partyStrip, controls);
+    const controls = el("div", "iw-controls-hint");
+    controls.innerHTML =
+      "<span><b>WASD</b> Move</span><span><b>Space</b> Jump</span><span><b>F</b> Battle</span><span><b>Q</b> Orb</span><span><b>E</b> Use</span><span><b>B</b> Guide</span>";
+    dockRow.append(this.partyStrip, controls);
+
+    bottomWrap.append(this.promptChip, dockRow);
 
     this.exploreLayer.append(topbar, bottomWrap);
     this.root.appendChild(this.exploreLayer);
@@ -182,7 +223,7 @@ export class OverlayManager {
       return;
     }
     this.aimBadgeEl.textContent =
-      label ?? "Aim Capture Orb — Release [Q] or Right-Click to Throw!";
+      label ?? "Aim Capture Orb: Release [Q] or Right-Click to Throw!";
     this.aimBadgeEl.classList.remove("iw-hidden");
   }
 
@@ -193,9 +234,6 @@ export class OverlayManager {
     this.starterLayer.classList.toggle("iw-hidden", mode !== "starter");
     this.battleLayer.classList.toggle("iw-hidden", mode !== "battle");
     this.bestiaryLayer.classList.toggle("iw-hidden", mode !== "bestiary");
-    if (mode !== "profile") {
-      // Keep nickname modal independent; only hide profile modal if open
-    }
   }
 
   showProfilePicker(profiles: MonsterProfile[]) {
@@ -204,12 +242,15 @@ export class OverlayManager {
     this.modalLayer.classList.remove("iw-hidden");
 
     const modal = el("div", "iw-modal");
+    const brand = el("div", "iw-brand-badge");
+    brand.innerHTML = `${UI_ICONS.orb(18)}<span>3D Creature-Taming Math Adventure</span>`;
     modal.append(
+      brand,
       el("h1", "iw-title", "Institute Wilds"),
       el(
         "p",
         "iw-subtitle",
-        "Pick your tamer profile or make a new one — every kid keeps their own creatures and math level!",
+        "Pick your tamer profile or make a new one. Every player keeps their own creatures and math level!",
       ),
     );
 
@@ -224,16 +265,22 @@ export class OverlayManager {
         const leadName = p.leadSpeciesId
           ? MONSTER_SPECIES[p.leadSpeciesId].name
           : "Pick a Starter!";
+        const avatarHtml = p.leadSpeciesId
+          ? portraitHtml(p.leadSpeciesId, "iw-profile-avatar")
+          : `<div class="iw-bestiary-locked-thumb" style="width:46px;height:46px;background:${swatch}28;border-color:${swatch};color:${swatch};">${UI_ICONS.orb(24)}</div>`;
         card.innerHTML = `
-          <div style="display:flex;align-items:center;gap:8px;font-size:17px;font-weight:900;">
-            <span class="iw-swatch" style="background:${swatch}"></span>
-            <span>${p.name}</span>
-          </div>
-          <div style="font-size:12px;color:#b6c8cc;margin-top:6px;">
-            ${GRADE_BAND_META[p.gradeBand].label}
-          </div>
-          <div style="font-size:12px;color:#f5cd74;margin-top:4px;font-weight:700;">
-            ${p.monsterCount > 0 ? `${p.monsterCount} Caught · Lead: ${leadName}` : "New Adventure"}
+          ${avatarHtml}
+          <div style="min-width:0;flex:1;">
+            <div style="display:flex;align-items:center;gap:6px;font-family:var(--iw-font-display);font-size:16px;font-weight:700;">
+              <span class="iw-swatch" style="background:${swatch}"></span>
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(p.name)}</span>
+            </div>
+            <div style="font-size:11.5px;font-weight:800;color:var(--iw-ink-soft);margin-top:2px;">
+              ${escapeHtml(GRADE_BAND_META[p.gradeBand].label)}
+            </div>
+            <div style="font-size:11.5px;color:#c95218;margin-top:2px;font-weight:800;">
+              ${p.monsterCount > 0 ? `${p.monsterCount} Caught · ${escapeHtml(leadName)}` : "New Adventure"}
+            </div>
           </div>
         `;
         card.onclick = () => {
@@ -246,16 +293,11 @@ export class OverlayManager {
     }
 
     // New Tamer creation form
-    const formBox = el("div");
-    formBox.style.borderTop = "1px solid rgba(235, 208, 148, 0.22)";
-    formBox.style.paddingTop = "16px";
-    const heading = el("h3", "", "Create New Tamer");
-    heading.style.margin = "0 0 12px";
-    heading.style.color = "#f5cd74";
-    formBox.appendChild(heading);
+    const formBox = el("div", "iw-form-divider");
+    formBox.appendChild(el("h3", "iw-section-heading", "Create New Tamer"));
 
     const nameField = el("div", "iw-field");
-    nameField.appendChild(el("label", "", "Kid's Name"));
+    nameField.appendChild(el("label", "", "Tamer Name"));
     const nameInput = el("input", "iw-input") as HTMLInputElement;
     nameInput.placeholder = "e.g. Leo or Maya";
     nameInput.maxLength = 24;
@@ -297,7 +339,7 @@ export class OverlayManager {
         `iw-grade-btn ${gb === chosenGrade ? "is-selected" : ""}`,
       );
       gbtn.type = "button";
-      gbtn.innerHTML = `<div style="font-weight:800;font-size:13px;">${meta.label}</div><div style="font-size:11px;color:#b6c8cc;margin-top:3px;">${meta.subtitle}</div>`;
+      gbtn.innerHTML = `<div style="font-family:var(--iw-font-display);font-weight:700;font-size:13.5px;color:var(--iw-ink);">${escapeHtml(meta.label)}</div><div style="font-size:11.5px;font-weight:700;color:var(--iw-ink-soft);margin-top:3px;line-height:1.3;">${escapeHtml(meta.subtitle)}</div>`;
       gbtn.onclick = () => {
         chosenGrade = gb;
         gradeGrid
@@ -310,8 +352,9 @@ export class OverlayManager {
     gradeField.appendChild(gradeGrid);
     formBox.appendChild(gradeField);
 
-    const createBtn = el("button", "iw-btn", "Start Adventure!");
+    const createBtn = el("button", "iw-btn iw-btn-emerald", "Start Adventure!");
     createBtn.type = "button";
+    createBtn.style.width = "100%";
     createBtn.onclick = () => {
       const name = nameInput.value.trim() || "Tamer";
       this.modalLayer.classList.add("iw-hidden");
@@ -337,31 +380,33 @@ export class OverlayManager {
 
     const header = el("div", "iw-starter-header iw-interactive");
     header.innerHTML = `
-      <div style="font-size:22px;font-weight:900;color:#f5cd74;">Welcome, ${profileName}! Choose Your First Partner</div>
-      <div style="font-size:13px;color:#b6c8cc;margin-top:4px;">Click a creature in the meadow or pick a card below — drag to look around!</div>
+      <div class="iw-starter-title">Welcome, ${escapeHtml(profileName)}! Choose Your First Partner</div>
+      <div class="iw-starter-sub">Click a creature in the meadow or pick a card below. Drag to look around!</div>
     `;
 
-    const bottomCol = el("div");
-    bottomCol.style.display = "flex";
-    bottomCol.style.flexDirection = "column";
-    bottomCol.style.gap = "12px";
+    const bottomCol = el("div", "iw-starter-bottom");
 
     const cards = el("div", "iw-starter-cards iw-interactive");
     for (const id of STARTER_SPECIES_IDS) {
       const sp = MONSTER_SPECIES[id];
+      const th = ELEMENT_THEMES[sp.element];
       const card = el(
         "button",
         `iw-starter-card ${id === this.selectedStarter ? "is-selected" : ""}`,
       );
       card.type = "button";
       card.setAttribute("data-starter-id", id);
+      card.style.setProperty("--starter-ring", th.portraitRing);
       card.innerHTML = `
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <span style="font-size:18px;font-weight:900;color:${sp.accentHex}">${sp.name}</span>
-          <span class="iw-el-badge">${ELEMENT_LABELS[sp.element]}</span>
+        ${portraitHtml(id, "iw-starter-portrait", id === this.selectedStarter)}
+        <div style="flex:1;min-width:0;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <span style="font-family:var(--iw-font-display);font-size:18px;font-weight:700;color:var(--iw-ink);">${escapeHtml(sp.name)}</span>
+            ${elementPillHtml(sp.element, 11)}
+          </div>
+          <div style="font-size:12px;color:#b85814;font-weight:800;margin-top:2px;">${escapeHtml(sp.title)}</div>
+          <div style="font-size:12px;color:var(--iw-ink-soft);font-weight:700;margin-top:5px;line-height:1.35;">${escapeHtml(sp.lore)}</div>
         </div>
-        <div style="font-size:12px;color:#f5cd74;font-weight:700;margin-top:2px;">${sp.title}</div>
-        <div style="font-size:12px;color:#c9d8dc;margin-top:6px;line-height:1.35;">${sp.lore}</div>
       `;
       card.onclick = () => {
         this.selectedStarter = id;
@@ -374,10 +419,11 @@ export class OverlayManager {
     const spSel = MONSTER_SPECIES[this.selectedStarter];
     const confirmBar = el("div", "iw-starter-confirm iw-interactive");
     const nickInput = el("input", "iw-input") as HTMLInputElement;
-    nickInput.style.width = "190px";
+    nickInput.style.width = "210px";
+    nickInput.style.padding = "8px 12px";
     nickInput.placeholder = `Nickname (${spSel.name})`;
     nickInput.maxLength = 24;
-    const goBtn = el("button", "iw-btn", `Choose ${spSel.name}!`);
+    const goBtn = el("button", "iw-btn iw-btn-emerald", `Choose ${spSel.name}!`);
     goBtn.type = "button";
     goBtn.setAttribute("data-confirm-starter", "true");
     goBtn.onclick = () => {
@@ -398,72 +444,88 @@ export class OverlayManager {
     const swatch =
       CLOAK_COLORS.find((c) => c.id === state.cloakColor)?.hex ?? "#4d7c5d";
     this.topLeftPills.innerHTML = "";
-    const profBtn = el("button", "iw-pill iw-pill-btn");
+
+    const profBtn = el("button", "iw-ivory-pill iw-ivory-btn");
     profBtn.type = "button";
-    profBtn.innerHTML = `<span class="iw-swatch" style="background:${swatch}"></span><span>${state.name}</span><span style="opacity:.65;font-size:12px;">Switch</span>`;
+    profBtn.innerHTML = `<span class="iw-swatch" style="background:${swatch}"></span><span>${escapeHtml(state.name)}</span><span class="iw-pill-subtag">Switch</span>`;
     profBtn.onclick = () => this.cb.onSwitchProfile();
 
-    const orbPill = el("div", "iw-pill", `Capture Orbs: ${state.orbs}`);
-    const berryPill = el("div", "iw-pill", `XP Berries: ${state.xpBerries}`);
-    const dexBtn = el(
-      "button",
-      "iw-pill iw-pill-btn",
-      `Bestiary: ${state.discoveredSpecies.length} / ${MONSTER_SPECIES_IDS.length}`,
-    );
+    const orbPill = el("div", "iw-ivory-pill");
+    orbPill.title = "Capture Orbs";
+    orbPill.innerHTML = `${UI_ICONS.orb(22)}<span class="iw-counter-val">×${state.orbs}</span><span class="iw-counter-lbl">Orbs</span>`;
+
+    const berryPill = el("div", "iw-ivory-pill");
+    berryPill.title = "XP Berries";
+    berryPill.innerHTML = `${UI_ICONS.berry(19)}<span class="iw-counter-val">×${state.xpBerries}</span><span class="iw-counter-lbl">Berries</span>`;
+
+    const dexBtn = el("button", "iw-ivory-pill iw-ivory-btn");
     dexBtn.type = "button";
     dexBtn.setAttribute("data-open-bestiary", "true");
+    dexBtn.title = "Open 3D Bestiary [B]";
+    dexBtn.innerHTML = `${UI_ICONS.bestiary(19)}<span class="iw-counter-val">${state.discoveredSpecies.length}/${MONSTER_SPECIES_IDS.length}</span><span class="iw-counter-lbl">Bestiary</span>`;
     dexBtn.onclick = () => this.cb.onOpenBestiary();
 
     this.topLeftPills.append(profBtn, orbPill, berryPill, dexBtn);
 
     this.topRightPills.innerHTML = "";
-    const soundBtn = el(
-      "button",
-      "iw-pill iw-pill-btn",
-      soundMuted ? "Sound: Muted" : "Sound: On",
-    );
+    const soundBtn = el("button", "iw-ivory-pill iw-ivory-btn iw-icon-pill");
     soundBtn.type = "button";
+    soundBtn.title = soundMuted ? "Unmute Sound" : "Mute Sound";
+    const renderSound = (muted: boolean) => {
+      soundBtn.innerHTML = `${muted ? UI_ICONS.soundOff(18) : UI_ICONS.soundOn(18)}<span>${muted ? "Muted" : "Sound"}</span>`;
+    };
+    renderSound(soundMuted);
     soundBtn.onclick = () => {
       const nextMuted = this.cb.onToggleSound();
-      soundBtn.textContent = nextMuted ? "Sound: Muted" : "Sound: On";
+      renderSound(nextMuted);
     };
 
-    const moodBtn = el("button", "iw-pill iw-pill-btn", `Sky: ${moodLabel}`);
+    const moodBtn = el("button", "iw-ivory-pill iw-ivory-btn iw-icon-pill");
     moodBtn.type = "button";
+    const isDusk = moodLabel.toLowerCase().includes("dusk");
+    moodBtn.innerHTML = `${isDusk ? UI_ICONS.dusk(18) : UI_ICONS.sun(18)}<span>${escapeHtml(moodLabel)}</span>`;
     moodBtn.onclick = () => this.cb.onToggleMood();
 
-    const parentLink = el("a", "iw-pill iw-pill-btn", "Parent Journal");
+    const parentLink = el("a", "iw-ivory-pill iw-ivory-btn iw-icon-pill");
     parentLink.href = this.cb.getParentDashboardUrl();
     parentLink.target = "_blank";
     parentLink.rel = "noopener";
-    parentLink.style.textDecoration = "none";
+    parentLink.innerHTML = `${UI_ICONS.journal(18)}<span>Journal</span>`;
 
     this.topRightPills.append(soundBtn, moodBtn, parentLink);
 
     if (contextPrompt) {
-      this.promptChip.textContent = contextPrompt;
+      this.promptChip.innerHTML = formatContextPromptHtml(contextPrompt);
       this.promptChip.classList.remove("iw-hidden");
     } else {
       this.promptChip.classList.add("iw-hidden");
     }
 
-    // Render 4-slot party strip
+    // Party strip with painted creature portraits
     this.partyStrip.innerHTML = "";
     const party = getPartyMonsters(state);
     for (const mon of party) {
-      const sp = MONSTER_SPECIES[mon.speciesId];
       const isLead = mon.partySlot === 0;
       const ratio = mon.hp / Math.max(1, mon.maxHp);
       const slot = el("button", `iw-party-slot ${isLead ? "is-lead" : ""}`);
       slot.type = "button";
+      slot.title = isLead
+        ? `${monsterDisplayName(mon)} (Lead Partner)`
+        : `Click to make ${monsterDisplayName(mon)} your Lead Partner`;
       slot.innerHTML = `
-        <div class="iw-slot-top">
-          <span style="color:${sp.accentHex}">${monsterDisplayName(mon)}</span>
-          <span style="font-size:12px;color:#f5cd74;">Lv ${mon.level}</span>
-        </div>
-        <div class="iw-slot-sub">${isLead ? "Lead Partner" : "Click to Lead"} · ${mon.hp}/${mon.maxHp} HP</div>
-        <div class="iw-hp-track">
-          <div class="iw-hp-fill ${hpClass(ratio)}" style="width:${Math.round(ratio * 100)}%"></div>
+        ${isLead ? `<span class="iw-lead-crown">${UI_ICONS.crown(15)}</span>` : ""}
+        ${portraitHtml(mon.speciesId, "iw-party-avatar")}
+        <div class="iw-party-info">
+          <div class="iw-slot-top">
+            <span>${escapeHtml(monsterDisplayName(mon))}</span>
+            <span class="iw-slot-lv">Lv.${mon.level}</span>
+          </div>
+          <div class="iw-slot-hp-row">
+            <div class="iw-hp-track">
+              <div class="iw-hp-fill ${hpClass(ratio)}" style="width:${Math.round(ratio * 100)}%"></div>
+            </div>
+            <span class="iw-slot-hp-txt">${mon.hp}/${mon.maxHp}</span>
+          </div>
         </div>
       `;
       slot.onclick = () => {
@@ -559,49 +621,65 @@ export class OverlayManager {
 
     const topRow = el("div", "iw-battle-top");
 
-    // Player status card
+    // Player status plaque (left by default, mirrored cleanly when swapped)
+    const pWrap = el("div", "iw-status-wrap is-left");
     const pCard = el(
       "div",
       `iw-status-card iw-status-player iw-interactive${shakePlayer ? " iw-card-hit" : ""}`,
     );
-    pCard.style.setProperty("--card-accent", pSp.accentHex);
     pCard.innerHTML = `
-      <div class="iw-status-head">
-        <span class="iw-status-name" style="color:${pSp.accentHex}">${monsterDisplayName(b.player)}</span>
-        <span class="iw-el-badge" style="border-color:${pSp.accentHex}55;color:${pSp.accentHex}">${ELEMENT_LABELS[pSp.element]} · Lv ${b.player.level}</span>
-      </div>
-      <div class="iw-hp-track iw-battle-hp-track">
-        <div class="iw-hp-ghost" data-ghost="player" style="width:${pGhostStart}%"></div>
-        <div class="iw-hp-fill ${hpClass(pRatio)}" style="width:${pPct}%"></div>
-      </div>
-      <div class="iw-status-meta">
-        <span>HP ${b.player.hp}/${b.player.maxHp}</span>
-        <span style="color:#f5cd74;font-weight:800;">${b.streak > 0 ? `Streak ×${b.streak}` : "Solve to Attack"}</span>
+      ${portraitHtml(b.player.speciesId, "iw-battle-portrait")}
+      <div class="iw-status-body">
+        <div class="iw-status-head">
+          <span class="iw-status-name">${escapeHtml(monsterDisplayName(b.player))}</span>
+          ${elementPillHtml(pSp.element, 12)}
+        </div>
+        <div class="iw-status-lv">Lv. ${b.player.level}</div>
+        <div class="iw-battle-hp-row">
+          <div class="iw-hp-track iw-battle-hp-track">
+            <div class="iw-hp-ghost" data-ghost="player" style="width:${pGhostStart}%"></div>
+            <div class="iw-hp-fill ${hpClass(pRatio)}" style="width:${pPct}%"></div>
+          </div>
+          <span class="iw-hp-num">${b.player.hp}/${b.player.maxHp}</span>
+        </div>
       </div>
     `;
+    pWrap.appendChild(pCard);
+    if (b.streak > 0) {
+      pWrap.appendChild(
+        el("div", "iw-ribbon-tag iw-ribbon-streak", `Streak ×${b.streak}`),
+      );
+    }
 
-    // Wild monster status card
+    // Wild monster status plaque (right by default, mirrored cleanly when swapped)
+    const wWrap = el("div", "iw-status-wrap is-right");
     const wCard = el(
       "div",
       `iw-status-card iw-status-wild iw-interactive${shakeWild ? " iw-card-hit" : ""}`,
     );
-    wCard.style.setProperty("--card-accent", wildSp.accentHex);
     wCard.innerHTML = `
-      <div class="iw-status-head">
-        <span class="iw-status-name" style="color:${wildSp.accentHex}">Wild ${wildSp.name}</span>
-        <span class="iw-el-badge" style="border-color:${wildSp.accentHex}55;color:${wildSp.accentHex}">${ELEMENT_LABELS[wildSp.element]} · Lv ${b.wildLevel}</span>
-      </div>
-      <div class="iw-hp-track iw-battle-hp-track">
-        <div class="iw-hp-ghost" data-ghost="wild" style="width:${wildGhostStart}%"></div>
-        <div class="iw-hp-fill ${hpClass(wildRatio)}" style="width:${wildPct}%"></div>
-      </div>
-      <div class="iw-status-meta">
-        <span>HP ${b.wildHp}/${b.wildMaxHp}</span>
-        <span style="color:#5fd6cc;font-weight:800;">Catch ${b.catchPercent}%</span>
+      ${portraitHtml(b.wildSpeciesId, "iw-battle-portrait")}
+      <div class="iw-status-body">
+        <div class="iw-status-head">
+          <span class="iw-status-name">Wild ${escapeHtml(wildSp.name)}</span>
+          ${elementPillHtml(wildSp.element, 12)}
+        </div>
+        <div class="iw-status-lv">Lv. ${b.wildLevel}</div>
+        <div class="iw-battle-hp-row">
+          <div class="iw-hp-track iw-battle-hp-track">
+            <div class="iw-hp-ghost" data-ghost="wild" style="width:${wildGhostStart}%"></div>
+            <div class="iw-hp-fill ${hpClass(wildRatio)}" style="width:${wildPct}%"></div>
+          </div>
+          <span class="iw-hp-num">${b.wildHp}/${b.wildMaxHp}</span>
+        </div>
       </div>
     `;
+    wWrap.appendChild(wCard);
+    wWrap.appendChild(
+      el("div", "iw-ribbon-tag iw-ribbon-catch iw-num", `Catch ${b.catchPercent}%`),
+    );
 
-    topRow.append(pCard, wCard);
+    topRow.append(pWrap, wWrap);
     this.lastPlayerHpPct = pPct;
     this.lastWildHpPct = wildPct;
     requestAnimationFrame(() => {
@@ -611,33 +689,44 @@ export class OverlayManager {
       if (wg) wg.style.width = `${wildPct}%`;
     });
 
-    // Bottom action bar
+    // Bottom combat action dock (floating enamel buttons, zero heavy dark bar)
     const bottomCol = el("div", "iw-battle-bottom");
 
     if (b.statusText) {
-      const banner = el("div", "iw-pill iw-battle-banner", b.statusText);
+      const banner = el("div", "iw-battle-banner", b.statusText);
       bottomCol.appendChild(banner);
     }
 
     const actions = el("div", "iw-battle-actions iw-interactive");
     for (const mv of pSp.moves) {
-      const btn = el("button", "iw-move-btn");
+      const th = ELEMENT_THEMES[mv.element];
+      const isPower = mv.slot === "power";
+      const btn = el("button", `iw-move-btn${isPower ? " is-power" : ""}`);
       btn.type = "button";
       btn.disabled = b.busy;
       btn.setAttribute("data-move-id", mv.id);
-      btn.style.setProperty("--move-accent", pSp.accentHex);
+      btn.style.setProperty("--btn-top", isPower ? th.powerTop : th.btnTop);
+      btn.style.setProperty("--btn-bottom", isPower ? th.powerBottom : th.btnBottom);
+      btn.style.setProperty("--btn-shadow", isPower ? th.powerShadow : th.btnShadow);
       btn.innerHTML = `
-        <div class="iw-move-title" style="color:${pSp.accentHex}">${mv.name}</div>
-        <div class="iw-move-sub">${mv.slot === "power" ? "Power" : "Quick"} · Pow ${mv.power}</div>
+        <span class="iw-move-icon">${moveBurstIconSvg(mv.element, isPower, 22)}</span>
+        <span class="iw-move-copy">
+          <span class="iw-move-title">${escapeHtml(mv.name)}</span>
+          <span class="iw-move-sub">${isPower ? "Power" : "Quick"} · ${mv.power}</span>
+        </span>
       `;
       btn.onclick = () => this.cb.onBattleMove(mv);
       actions.appendChild(btn);
     }
 
-    const orbBtn = el("button", "iw-btn iw-btn-teal", `Capture Orb (${b.orbs})`);
+    // Round glossy Capture Orb button with overlapping ×count badge
+    const orbBtn = el("button", "iw-orb-btn");
     orbBtn.type = "button";
     orbBtn.disabled = b.busy || b.orbs <= 0;
+    orbBtn.title = `Throw Capture Orb (${b.orbs} left)`;
+    orbBtn.setAttribute("aria-label", `Capture Orb (${b.orbs})`);
     orbBtn.setAttribute("data-battle-orb", "true");
+    orbBtn.innerHTML = `${UI_ICONS.orb(44)}<span class="iw-orb-count">×${b.orbs}</span>`;
     orbBtn.onclick = () => this.cb.onBattleOrb();
     actions.appendChild(orbBtn);
 
@@ -646,20 +735,19 @@ export class OverlayManager {
     );
     if (aliveAlternates.length > 0) {
       const nextAlt = aliveAlternates[0];
-      const swapBtn = el(
-        "button",
-        "iw-btn iw-btn-secondary",
-        `Swap → ${monsterDisplayName(nextAlt)}`,
-      );
+      const swapBtn = el("button", "iw-run-btn iw-swap-btn");
       swapBtn.type = "button";
       swapBtn.disabled = b.busy;
+      swapBtn.title = `Swap to ${monsterDisplayName(nextAlt)}`;
+      swapBtn.innerHTML = `${portraitHtml(nextAlt.speciesId, "iw-swap-avatar")}${UI_ICONS.swap(16)}<span>${escapeHtml(monsterDisplayName(nextAlt))}</span>`;
       swapBtn.onclick = () => this.cb.onBattleSwap(nextAlt.id);
       actions.appendChild(swapBtn);
     }
 
-    const runBtn = el("button", "iw-btn iw-btn-secondary", "Run");
+    const runBtn = el("button", "iw-run-btn");
     runBtn.type = "button";
     runBtn.disabled = b.busy;
+    runBtn.innerHTML = `${UI_ICONS.run(18)}<span>Run</span>`;
     runBtn.onclick = () => this.cb.onBattleRun();
     actions.appendChild(runBtn);
 
@@ -670,7 +758,6 @@ export class OverlayManager {
   showMathGate(opts: MathGatePromptOpts) {
     this.mathLayer.innerHTML = "";
     this.mathLayer.classList.remove("iw-hidden");
-    // Hide the bottom battle action bar while solving so there's zero overlap
     const battleBar = this.battleLayer.querySelector(".iw-battle-actions");
     if (battleBar) battleBar.classList.add("iw-hidden");
 
@@ -685,37 +772,29 @@ export class OverlayManager {
 
     const card = el("div", "iw-math-card");
     const topMeta = el("div", "iw-math-top-row");
-    const leftMeta = el("span", "", opts.actionLabel);
-    const rightMeta = el("div");
-    rightMeta.style.display = "flex";
-    rightMeta.style.alignItems = "center";
-    rightMeta.style.gap = "6px";
+
+    const actionPill = el("span", "iw-math-action-pill");
+    actionPill.innerHTML = `${UI_ICONS.sparkle(13)}<span>${escapeHtml(opts.actionLabel)}</span>`;
+
+    const rightMeta = el("div", "iw-math-meta-right");
     const topicSpan = el(
       "span",
-      "",
+      "iw-math-topic",
       `${opts.problem.topicLabel ?? opts.problem.skill}${opts.streak > 0 ? ` · Streak ×${opts.streak}` : ""}`,
     );
-    topicSpan.style.color = "#b6c8cc";
     rightMeta.appendChild(topicSpan);
 
-    const speakBtn = el("button", "iw-btn iw-btn-secondary", "Read");
+    const speakBtn = el("button", "iw-math-mini-btn");
     speakBtn.type = "button";
-    speakBtn.style.padding = "3px 9px";
-    speakBtn.style.fontSize = "11px";
+    speakBtn.innerHTML = `${UI_ICONS.speaker(13)}<span>Read</span>`;
     speakBtn.onclick = () => opts.onSpeak(opts.problem.spoken);
     rightMeta.appendChild(speakBtn);
 
-    const hintBox = el("div");
-    hintBox.style.fontSize = "12px";
-    hintBox.style.color = "#9de8de";
-    hintBox.style.marginTop = "6px";
-    hintBox.classList.add("iw-hidden");
+    const hintBox = el("div", "iw-math-hint iw-hidden");
 
     if (opts.problem.hint) {
-      const hintBtn = el("button", "iw-btn iw-btn-secondary", "Hint");
+      const hintBtn = el("button", "iw-math-mini-btn", "Hint");
       hintBtn.type = "button";
-      hintBtn.style.padding = "3px 9px";
-      hintBtn.style.fontSize = "11px";
       hintBtn.onclick = () => {
         hintBox.textContent = opts.problem.hint ?? "";
         hintBox.classList.remove("iw-hidden");
@@ -724,10 +803,8 @@ export class OverlayManager {
     }
 
     if (opts.onCancel) {
-      const cancelBtn = el("button", "iw-btn iw-btn-secondary", "Back");
+      const cancelBtn = el("button", "iw-math-mini-btn", "Back");
       cancelBtn.type = "button";
-      cancelBtn.style.padding = "3px 9px";
-      cancelBtn.style.fontSize = "11px";
       cancelBtn.onclick = () => {
         if (settled) return;
         settled = true;
@@ -737,7 +814,7 @@ export class OverlayManager {
       rightMeta.appendChild(cancelBtn);
     }
 
-    topMeta.append(leftMeta, rightMeta);
+    topMeta.append(actionPill, rightMeta);
     card.appendChild(topMeta);
 
     const mainRow = el("div", "iw-math-main-row");
@@ -753,11 +830,13 @@ export class OverlayManager {
     input.type = "text";
     input.inputMode = "numeric";
     input.autocomplete = "off";
+    input.placeholder = "?";
     input.setAttribute("data-math-input", "true");
 
-    const goBtn = el("button", "iw-btn", "Cast!");
+    const goBtn = el("button", "iw-btn iw-btn-emerald", "Cast!");
     goBtn.type = "button";
-    goBtn.style.padding = "9px 18px";
+    goBtn.style.height = "46px";
+    goBtn.style.padding = "0 20px";
     goBtn.setAttribute("data-math-submit", "true");
     inputRow.append(input, goBtn);
 
@@ -768,7 +847,11 @@ export class OverlayManager {
       const ladder = el("div", "iw-fact-ladder");
       const v = opts.problem.visual;
       const rows = [
-        ...v.rows.map((r) => ({ factor: r.factor, text: `${v.table}×${r.factor}=${r.product}`, target: false })),
+        ...v.rows.map((r) => ({
+          factor: r.factor,
+          text: `${v.table}×${r.factor}=${r.product}`,
+          target: false,
+        })),
         { factor: v.target, text: `${v.table}×${v.target}=?`, target: true },
       ].sort((a, b) => a.factor - b.factor);
       for (const r of rows) {
@@ -779,7 +862,7 @@ export class OverlayManager {
 
     card.appendChild(hintBox);
 
-    // Compact single-row 1-9-0 numpad
+    // Compact single-row 1-9-0 + backspace tactile keycap numpad
     const numpad = el("div", "iw-numpad");
     const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
     for (const k of keys) {
@@ -792,6 +875,15 @@ export class OverlayManager {
       };
       numpad.appendChild(kb);
     }
+    const backKey = el("button", "iw-num-key is-back", "⌫");
+    backKey.type = "button";
+    backKey.title = "Backspace";
+    backKey.onclick = () => {
+      if (settled) return;
+      input.value = input.value.slice(0, -1);
+      input.focus();
+    };
+    numpad.appendChild(backKey);
     card.appendChild(numpad);
 
     const feedback = el("div", "iw-math-feedback iw-hidden");
@@ -814,10 +906,10 @@ export class OverlayManager {
       feedback.classList.remove("iw-hidden");
       if (correct) {
         feedback.classList.add("is-right");
-        feedback.textContent = `Spot on! ${opts.problem.prompt} → ${opts.problem.answer}!`;
+        feedback.textContent = `Spot on! ${opts.problem.prompt} = ${opts.problem.answer}!`;
       } else {
         feedback.classList.add("is-wrong");
-        feedback.textContent = `Close! The answer is ${opts.problem.answer} — watch out, the wild creature strikes back!`;
+        feedback.textContent = `Close! The answer is ${opts.problem.answer}. Watch out, the wild creature strikes back!`;
       }
 
       window.setTimeout(
@@ -851,9 +943,12 @@ export class OverlayManager {
     modal.style.maxWidth = "460px";
     modal.style.textAlign = "center";
     modal.innerHTML = `
-      <div style="font-size:13px;font-weight:800;color:#5fd6cc;text-transform:uppercase;letter-spacing:1px;">New Friend Caught!</div>
-      <h2 class="iw-title" style="color:${sp.accentHex};margin-top:4px;">You caught ${sp.name}!</h2>
-      <p class="iw-subtitle">${sp.lore}</p>
+      <div class="iw-catch-portrait-wrap">
+        ${portraitHtml(monster.speciesId, "iw-catch-portrait", true)}
+      </div>
+      <div class="iw-brand-badge">${UI_ICONS.orb(16)}<span>New Friend Caught!</span></div>
+      <h2 class="iw-title" style="margin-top:4px;">You caught ${escapeHtml(sp.name)}!</h2>
+      <p class="iw-subtitle">${escapeHtml(sp.lore)}</p>
     `;
 
     const input = el("input", "iw-input") as HTMLInputElement;
@@ -864,8 +959,9 @@ export class OverlayManager {
     input.style.marginBottom = "14px";
     input.setAttribute("data-nickname-input", "true");
 
-    const saveBtn = el("button", "iw-btn", "Welcome to the Team!");
+    const saveBtn = el("button", "iw-btn iw-btn-emerald", "Welcome to the Team!");
     saveBtn.type = "button";
+    saveBtn.style.width = "100%";
     saveBtn.setAttribute("data-nickname-save", "true");
     const finish = () => {
       this.modalLayer.classList.add("iw-hidden");
@@ -894,15 +990,9 @@ export class OverlayManager {
 
     // Left panel: caught team + undiscovered species tracker
     const left = el("div", "iw-bestiary-panel iw-interactive");
-    left.append(
-      el(
-        "div",
-        "",
-        `3D Bestiary (${state.discoveredSpecies.length}/${MONSTER_SPECIES_IDS.length} Species)`,
-      ),
-    );
-    (left.firstChild as HTMLElement).style.fontWeight = "900";
-    (left.firstChild as HTMLElement).style.color = "#f5cd74";
+    const leftTitle = el("div", "iw-bestiary-panel-title");
+    leftTitle.innerHTML = `<span style="display:inline-flex;align-items:center;gap:7px;">${UI_ICONS.bestiary(20)}<span>Field Bestiary</span></span><span class="iw-bestiary-count-chip">${state.discoveredSpecies.length} / ${MONSTER_SPECIES_IDS.length}</span>`;
+    left.appendChild(leftTitle);
 
     for (const mon of state.monsters) {
       const sp = MONSTER_SPECIES[mon.speciesId];
@@ -912,12 +1002,15 @@ export class OverlayManager {
       );
       item.type = "button";
       item.innerHTML = `
-        <div style="display:flex;justify-content:space-between;font-weight:800;">
-          <span style="color:${sp.accentHex}">${monsterDisplayName(mon)}</span>
-          <span style="color:#f5cd74;">Lv ${mon.level}</span>
-        </div>
-        <div style="font-size:11.5px;color:#d2e3e8;margin-top:2px;">
-          ${sp.name} · ${mon.inParty ? (mon.partySlot === 0 ? "Lead Partner" : `Party #${(mon.partySlot ?? 0) + 1}`) : "In Camp"}
+        ${portraitHtml(mon.speciesId, "iw-bestiary-thumb")}
+        <div style="flex:1;min-width:0;">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px;font-family:var(--iw-font-display);font-weight:700;font-size:14.5px;">
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(monsterDisplayName(mon))}</span>
+            <span style="font-size:12px;color:#b85814;">Lv.${mon.level}</span>
+          </div>
+          <div style="font-size:11.5px;font-weight:700;color:var(--iw-ink-soft);margin-top:2px;">
+            ${escapeHtml(sp.name)} · ${mon.inParty ? (mon.partySlot === 0 ? "Lead Partner" : `Party #${(mon.partySlot ?? 0) + 1}`) : "In Camp"}
+          </div>
         </div>
       `;
       item.onclick = () => {
@@ -933,22 +1026,24 @@ export class OverlayManager {
       (id) => !state.discoveredSpecies.includes(id),
     );
     if (missing.length > 0) {
-      const sep = el("div", "", "Still Wild in the Valley:");
-      sep.style.fontSize = "12px";
-      sep.style.fontWeight = "700";
-      sep.style.color = "#dce9ed";
-      sep.style.marginTop = "6px";
-      left.appendChild(sep);
+      left.appendChild(el("div", "iw-bestiary-sep", "Still Wild in the Valley"));
       for (const id of missing) {
         const sp = MONSTER_SPECIES[id];
         const locked = el("div", "iw-bestiary-item is-locked");
-        locked.innerHTML = `<div style="font-weight:800;color:#eef5f7;">??? (${ELEMENT_LABELS[sp.element]})</div><div style="font-size:11.5px;color:#cde0e6;margin-top:2px;">Habitat: ${sp.habitat}</div>`;
+        locked.innerHTML = `
+          <div class="iw-bestiary-locked-thumb">${UI_ICONS.mystery(20)}</div>
+          <div style="flex:1;min-width:0;">
+            <div style="font-family:var(--iw-font-display);font-weight:700;font-size:14px;color:var(--iw-ink);">??? (${escapeHtml(ELEMENT_LABELS[sp.element])})</div>
+            <div style="font-size:11.5px;font-weight:700;color:var(--iw-ink-soft);margin-top:1px;">Habitat: ${escapeHtml(sp.habitat)}</div>
+          </div>
+        `;
         left.appendChild(locked);
       }
     }
 
     const closeBtn = el("button", "iw-btn iw-btn-secondary", "Back to Valley");
     closeBtn.type = "button";
+    closeBtn.style.marginTop = "auto";
     closeBtn.setAttribute("data-close-bestiary", "true");
     closeBtn.onclick = () => this.cb.onCloseBestiary();
     left.appendChild(closeBtn);
@@ -962,13 +1057,16 @@ export class OverlayManager {
       const xpPct = Math.min(100, Math.round((active.xp / Math.max(1, nextXp)) * 100));
       right.innerHTML = `
         <div class="iw-bestiary-head">
-          <div class="iw-bestiary-head-row">
-            <div class="iw-bestiary-name" style="color:${sp.accentHex}">${monsterDisplayName(active)}</div>
-            <span class="iw-el-badge" style="border-color:${sp.accentHex}77;color:${sp.accentHex}">${ELEMENT_LABELS[sp.element]}</span>
+          ${portraitHtml(active.speciesId, "iw-bestiary-hero-portrait", true)}
+          <div class="iw-bestiary-head-copy">
+            <div class="iw-bestiary-head-row">
+              <div class="iw-bestiary-name">${escapeHtml(monsterDisplayName(active))}</div>
+              ${elementPillHtml(sp.element, 11)}
+            </div>
+            <div class="iw-bestiary-sub" title="${escapeHtml(`${sp.name} · ${sp.title} · Lv ${active.level}`)}">${escapeHtml(sp.title)} · Lv.${active.level}</div>
           </div>
-          <div class="iw-bestiary-sub" title="${sp.name} · ${sp.title} · Lv ${active.level}">${sp.name} · ${sp.title} · Lv ${active.level}</div>
         </div>
-        <div class="iw-bestiary-lore">${sp.lore}</div>
+        <div class="iw-bestiary-lore">${escapeHtml(sp.lore)}</div>
         <div class="iw-stat-grid">
           <div class="iw-stat-cell">
             <span class="iw-stat-label">HP</span>
@@ -1002,11 +1100,11 @@ export class OverlayManager {
       const animRow = el("div");
       animRow.style.display = "flex";
       animRow.style.gap = "8px";
-      const castBtn = el("button", "iw-btn iw-btn-secondary", "Cast Pose");
+      const castBtn = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Cast Pose");
       castBtn.type = "button";
       castBtn.style.flex = "1";
       castBtn.onclick = () => this.cb.onBestiaryAction("cast", active);
-      const cheerBtn = el("button", "iw-btn iw-btn-secondary", "Cheer");
+      const cheerBtn = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Cheer");
       cheerBtn.type = "button";
       cheerBtn.style.flex = "1";
       cheerBtn.onclick = () => this.cb.onBestiaryAction("cheer", active);
@@ -1023,34 +1121,31 @@ export class OverlayManager {
       nickIn.style.padding = "7px 10px";
       nickIn.style.fontSize = "13px";
       nickIn.onkeydown = (e) => e.stopPropagation();
-      const saveNick = el("button", "iw-btn iw-btn-secondary", "Rename");
+      const saveNick = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Rename");
       saveNick.type = "button";
-      saveNick.style.padding = "7px 10px";
-      saveNick.style.fontSize = "13px";
       saveNick.onclick = () =>
         this.cb.onBestiaryAction("rename", active, nickIn.value.trim());
       renameRow.append(nickIn, saveNick);
       right.appendChild(renameRow);
 
       if (!(active.inParty && active.partySlot === 0)) {
-        const leadBtn = el("button", "iw-btn", "Make Lead Partner");
+        const leadBtn = el("button", "iw-btn iw-btn-emerald", "Make Lead Partner");
         leadBtn.type = "button";
         leadBtn.onclick = () => this.cb.onBestiaryAction("makeLead", active);
         right.appendChild(leadBtn);
       }
 
       if (state.xpBerries > 0) {
-        const berryBtn = el(
-          "button",
-          "iw-btn iw-btn-teal",
-          `Feed XP Berry (+22 XP · ${state.xpBerries} left)`,
-        );
+        const berryBtn = el("button", "iw-btn iw-btn-teal");
         berryBtn.type = "button";
+        berryBtn.innerHTML = `${UI_ICONS.berry(18)}<span>Feed XP Berry (+22 XP · ${state.xpBerries} left)</span>`;
         berryBtn.onclick = () => this.cb.onBestiaryAction("feedBerry", active);
         right.appendChild(berryBtn);
       }
     } else {
-      right.appendChild(el("div", "", "Catch monsters to inspect them here in 3D!"));
+      right.appendChild(
+        el("div", "iw-bestiary-lore", "Catch creatures in the valley to inspect them here in 3D!"),
+      );
     }
 
     this.bestiaryLayer.append(left, right);

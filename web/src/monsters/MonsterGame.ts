@@ -464,6 +464,11 @@ export class MonsterGame {
         if (!muted) this.sound.playUiPop(1.15);
         return muted;
       },
+      onToggleMusic: () => {
+        const muted = this.sound.toggleMusicMute();
+        this.sound.playUiPop(muted ? 0.92 : 1.15);
+        return muted;
+      },
       onBattleMove: (mv) => void this.triggerBattleMove(mv),
       onBattleOrb: () => void this.triggerBattleOrb(),
       onBattleSwap: (mid) => void this.triggerBattleSwap(mid),
@@ -1643,6 +1648,7 @@ export class MonsterGame {
         objectiveTitle: obj.title,
         objectiveDetail: obj.detail,
         readyQuestsCount: this.ui.countReadyQuests(this.state),
+        musicMuted: this.sound.isMusicMuted(),
       },
     );
   }

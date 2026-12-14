@@ -206,6 +206,19 @@ export const UI_ICONS = {
     <path d="m16.5 9.2 5 5.6m0-5.6-5 5.6" stroke="#d64545" stroke-width="2.2" stroke-linecap="round"/>
   </svg>`,
 
+  musicOn: (size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="M9 17.5V6.6l10-2.1v10.8" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="6.5" cy="17.8" r="2.7" fill="currentColor"/>
+    <circle cx="16.5" cy="15.5" r="2.7" fill="currentColor"/>
+  </svg>`,
+
+  musicOff: (size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="M9 17.5V6.6l10-2.1v10.8" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" opacity="0.45"/>
+    <circle cx="6.5" cy="17.8" r="2.7" fill="currentColor" opacity="0.45"/>
+    <circle cx="16.5" cy="15.5" r="2.7" fill="currentColor" opacity="0.45"/>
+    <path d="M4.5 4.5 19.5 19.5" stroke="#d64545" stroke-width="2.3" stroke-linecap="round"/>
+  </svg>`,
+
   sun: (size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
     <circle cx="12" cy="12" r="4.8" fill="#f5a623" stroke="#3c2f27" stroke-width="1.6"/>
     <path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M18.7 5.3 17 7M7 17l-1.7 1.7" stroke="#d98218" stroke-width="2" stroke-linecap="round"/>

@@ -141,11 +141,19 @@ export class SoundEngine {
   private disposed = false;
   private preloadStarted = false;
   private muted = false;
+  private musicMuted = false;
   private stepParity = 0;
   private lastPlayedAt = new Map<string, number>();
   private lastPitchSign = new Map<string, number>();
 
   constructor() {
+    if (typeof window !== "undefined") {
+      try {
+        this.musicMuted = window.localStorage.getItem("institute_music_muted") === "1";
+      } catch {
+        // ignore storage errors
+      }
+    }
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", this.onVisibilityChange);
     }
@@ -186,7 +194,7 @@ export class SoundEngine {
       const ambience = this.ctx.createGain();
       ambience.gain.value = 0.22;
       this.musicGain = this.ctx.createGain();
-      this.musicGain.gain.value = 0.28;
+      this.musicGain.gain.value = this.musicMuted ? 0 : 0.28;
       this.ambienceDuckGain = this.ctx.createGain();
       this.ambienceDuckGain.gain.value = this.duckTarget;
 
@@ -341,6 +349,7 @@ export class SoundEngine {
     activeOneShots: number;
     meadowActive: boolean;
     musicZone: MusicZone;
+    musicMuted: boolean;
     muted: boolean;
   } {
     return {
@@ -354,6 +363,7 @@ export class SoundEngine {
       activeOneShots: this.activeOneShots,
       meadowActive: Boolean(this.ambienceSource) || this.music.getZone() !== "none",
       musicZone: this.music.getZone(),
+      musicMuted: this.musicMuted,
       muted: this.muted,
     };
   }
@@ -547,6 +557,30 @@ export class SoundEngine {
     return this.muted;
   }
 
+  setMusicMuted(m: boolean) {
+    this.musicMuted = m;
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem("institute_music_muted", m ? "1" : "0");
+      } catch {
+        // ignore storage errors
+      }
+    }
+    if (this.musicGain && this.ctx) {
+      this.musicGain.gain.setTargetAtTime(m ? 0 : 0.28, this.ctx.currentTime, 0.06);
+    }
+  }
+
+  isMusicMuted(): boolean {
+    return this.musicMuted;
+  }
+
+  toggleMusicMute(): boolean {
+    this.unlock();
+    this.setMusicMuted(!this.musicMuted);
+    return this.musicMuted;
+  }
+
   private playSample(
     key: string,
     opts?: {
@@ -624,13 +658,13 @@ export class SoundEngine {
     if (surface === "water") {
       this.playSample("water-splash", {
         group: "sfx",
-        vol: sprinting ? 0.66 : 0.48,
+        vol: sprinting ? 0.30 : 0.20,
         volJitter: 0.08,
-        rate: sprinting ? 1.1 : 0.96,
+        rate: sprinting ? 1.06 : 0.95,
         rateJitter: 0.055,
-        filterFreq: sprinting ? 6400 : 5200,
+        filterFreq: sprinting ? 4200 : 3400,
         filterJitter: 0.2,
-        cooldownMs: 145,
+        cooldownMs: 165,
       });
       return;
     }
@@ -644,39 +678,39 @@ export class SoundEngine {
           : "footstep-2";
     this.playSample(key, {
       group: "sfx",
-      vol: sprinting ? 0.54 : 0.38,
+      vol: sprinting ? 0.22 : 0.14,
       volJitter: 0.08,
-      rate: sprinting ? 1.07 : 0.98,
+      rate: sprinting ? 1.04 : 0.96,
       rateJitter: 0.055,
-      filterFreq: surface === "dirt" ? 4600 : 3900,
-      filterJitter: 0.22,
-      cooldownMs: 130,
+      filterFreq: surface === "dirt" ? 2400 : 2100,
+      filterJitter: 0.2,
+      cooldownMs: 145,
     });
   }
 
   playWaterSplash() {
     this.playSample("water-splash", {
       group: "sfx",
-      vol: 0.68,
+      vol: 0.44,
       volJitter: 0.07,
       rate: 1.0,
       rateJitter: 0.055,
-      filterFreq: 5800,
+      filterFreq: 4600,
       filterJitter: 0.18,
-      cooldownMs: 165,
+      cooldownMs: 180,
     });
   }
 
   playGrassRustle() {
     this.playSample("grass-rustle", {
       group: "sfx",
-      vol: 0.48,
+      vol: 0.20,
       volJitter: 0.09,
       rate: 1.0,
       rateJitter: 0.06,
-      filterFreq: 4200,
-      filterJitter: 0.24,
-      cooldownMs: 210,
+      filterFreq: 2800,
+      filterJitter: 0.22,
+      cooldownMs: 240,
     });
   }
 

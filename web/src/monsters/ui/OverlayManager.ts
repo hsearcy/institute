@@ -109,6 +109,7 @@ export interface ExploreWorldHudInfo {
   objectiveTitle: string;
   objectiveDetail: string;
   readyQuestsCount: number;
+  musicMuted?: boolean;
 }
 
 export interface OverlayCallbacks {
@@ -142,6 +143,7 @@ export interface OverlayCallbacks {
   onSwitchProfile: () => void;
   onToggleMood: () => void;
   onToggleSound: () => boolean;
+  onToggleMusic: () => boolean;
   onBattleMove: (move: MonsterMove) => void;
   onBattleOrb: () => void;
   onBattleSwap: (monsterId: string) => void;
@@ -628,6 +630,19 @@ export class OverlayManager {
     );
 
     this.topRightPills.innerHTML = "";
+    const musicBtn = el("button", "iw-ivory-pill iw-ivory-btn iw-icon-pill");
+    musicBtn.type = "button";
+    musicBtn.setAttribute("data-toggle-music", "true");
+    const renderMusic = (muted: boolean) => {
+      musicBtn.title = muted ? "Unmute Background Music" : "Mute Background Music";
+      musicBtn.innerHTML = `${muted ? UI_ICONS.musicOff(18) : UI_ICONS.musicOn(18)}<span>${muted ? "Music Off" : "Music"}</span>`;
+    };
+    renderMusic(Boolean(worldInfo?.musicMuted));
+    musicBtn.onclick = () => {
+      const nextMuted = this.cb.onToggleMusic();
+      renderMusic(nextMuted);
+    };
+
     const soundBtn = el("button", "iw-ivory-pill iw-ivory-btn iw-icon-pill");
     soundBtn.type = "button";
     soundBtn.title = soundMuted ? "Unmute Sound" : "Mute Sound";
@@ -652,7 +667,7 @@ export class OverlayManager {
     parentLink.rel = "noopener";
     parentLink.innerHTML = `${UI_ICONS.journal(18)}<span>Parent</span>`;
 
-    this.topRightPills.append(soundBtn, moodBtn, parentLink);
+    this.topRightPills.append(musicBtn, soundBtn, moodBtn, parentLink);
 
     // Compact Sub-Area & Active Objective Strip
     this.worldStrip.innerHTML = "";

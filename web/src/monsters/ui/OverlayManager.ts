@@ -43,6 +43,11 @@ export interface MathGatePromptOpts {
 export interface BattleVictoryBanner {
   title: string;
   subtitle?: string;
+  partnerSpeciesId?: MonsterSpeciesId;
+  xpPct?: number;
+  xpText?: string;
+  level?: number;
+  levelFlash?: boolean;
   statGains?: { maxHp: number; attack: number; defense: number; speed: number };
   learnedMoves?: MonsterMove[];
   canContinue?: boolean;
@@ -175,6 +180,13 @@ export class OverlayManager {
   private lastWildHpPct = 100;
   private hitSidePulse: { side: "player" | "wild"; at: number } | null = null;
   private battleHudSwapped = false;
+  private victoryXpState: {
+    speciesId: MonsterSpeciesId;
+    xpPct: number;
+    xpText: string;
+    level: number;
+    levelFlash: boolean;
+  } | null = null;
 
   constructor(mount: HTMLElement, cb: OverlayCallbacks) {
     this.cb = cb;
@@ -560,8 +572,8 @@ export class OverlayManager {
     const head = el("div", "iw-party-head");
     const headLeft = el("div");
     headLeft.innerHTML = `
-      <div class="iw-brand-badge">${UI_ICONS.party(16)}<span>${mode === "battle" ? "Choose Your Next Partner" : `Active Party · ${party.length} / ${MAX_PARTY_SIZE}`}</span></div>
-      <h2 class="iw-title" style="font-size:25px;">${mode === "battle" ? "Switch Partner" : "Your Party"}</h2>
+      <div class="iw-brand-badge">${UI_ICONS.party(16)}<span>${mode === "battle" ? "Choose Your Next Wildling" : `Active Party · ${party.length} / ${MAX_PARTY_SIZE}`}</span></div>
+      <h2 class="iw-title" style="font-size:25px;">${mode === "battle" ? "Switch Wildling" : "Your Wildling Party"}</h2>
     `;
     head.appendChild(headLeft);
 
@@ -653,7 +665,7 @@ export class OverlayManager {
           actRow.appendChild(leadBtn);
         } else {
           actRow.appendChild(
-            el("span", "iw-pill-subtag", "Lead Partner"),
+            el("span", "iw-pill-subtag", "Lead Wildling"),
           );
         }
         if (state.xpBerries > 0) {
@@ -888,8 +900,16 @@ export class OverlayManager {
     bottomCol.setAttribute("data-battle-bottom", "true");
 
     if (b.victoryBanner) {
+      this.victoryXpState = {
+        speciesId: b.victoryBanner.partnerSpeciesId ?? b.player.speciesId,
+        xpPct: b.victoryBanner.xpPct ?? pXpPct,
+        xpText: b.victoryBanner.xpText ?? `${b.player.xp}/${pNextXp}`,
+        level: b.victoryBanner.level ?? b.player.level,
+        levelFlash: Boolean(b.victoryBanner.levelFlash),
+      };
       bottomCol.appendChild(this.buildVictoryBox(b.victoryBanner));
     } else {
+      this.victoryXpState = null;
       if (b.statusText) {
         const banner = el("div", "iw-battle-banner", b.statusText);
         bottomCol.appendChild(banner);
@@ -944,7 +964,7 @@ export class OverlayManager {
         partyBtn.type = "button";
         partyBtn.disabled = b.busy || aliveAlternates.length === 0;
         partyBtn.setAttribute("data-battle-party", "true");
-        partyBtn.title = "Switch partner from your party";
+        partyBtn.title = "Switch Wildling from your party";
         partyBtn.innerHTML = `${UI_ICONS.party(20)}<span>Party</span>`;
         partyBtn.onclick = () => this.cb.onBattleOpenParty();
         utilRow.appendChild(partyBtn);
@@ -965,22 +985,48 @@ export class OverlayManager {
 
   private buildVictoryBox(banner: BattleVictoryBanner): HTMLDivElement {
     const box = el("div", "iw-victory-box iw-interactive");
+    const xpState = this.victoryXpState;
     const row = el("div", "iw-victory-row");
-    const copy = el("div");
-    copy.appendChild(el("div", "iw-victory-text", banner.title));
-    if (banner.subtitle) {
-      copy.appendChild(el("div", "iw-victory-sub", banner.subtitle));
-    }
-    row.appendChild(copy);
 
+    const lead = el("div", "iw-victory-lead");
+    const spId = banner.partnerSpeciesId ?? xpState?.speciesId;
+    if (spId) {
+      lead.insertAdjacentHTML("beforeend", portraitHtml(spId, "iw-victory-portrait", true));
+    }
+    const copy = el("div", "iw-victory-copy");
+    copy.appendChild(el("div", "iw-victory-text", banner.title));
+    copy.appendChild(el("div", "iw-victory-sub", banner.subtitle ?? ""));
+    lead.appendChild(copy);
+    row.appendChild(lead);
+
+    const actionSlot = el("div", "iw-victory-action-slot");
     if (banner.canContinue && banner.onContinue) {
       const contBtn = el("button", "iw-btn iw-btn-emerald", "Continue");
       contBtn.type = "button";
       contBtn.setAttribute("data-battle-continue", "true");
       contBtn.onclick = () => banner.onContinue?.();
-      row.appendChild(contBtn);
+      actionSlot.appendChild(contBtn);
     }
+    row.appendChild(actionSlot);
     box.appendChild(row);
+
+    // Prominent real-time EXP bar right in the bottom Victory Box (where the player's eyes look!)
+    const xpPct = banner.xpPct ?? xpState?.xpPct ?? 0;
+    const xpText = banner.xpText ?? xpState?.xpText ?? "";
+    const lv = banner.level ?? xpState?.level;
+    const flash = banner.levelFlash ?? xpState?.levelFlash ?? false;
+    if (lv !== undefined) {
+      const xpWrap = el("div", "iw-victory-xp-wrap");
+      xpWrap.innerHTML = `
+        <span class="iw-victory-lv-badge" data-victory-lv="true">Lv. ${lv}</span>
+        <span class="iw-xp-tag">EXP</span>
+        <div class="iw-victory-xp-track">
+          <div class="iw-victory-xp-fill${flash ? " is-level-flash" : ""}" data-victory-xp-fill="true" style="width:${Math.max(0, Math.min(100, xpPct)).toFixed(2)}%"></div>
+        </div>
+        <span class="iw-victory-xp-num" data-victory-xp-text="true">${escapeHtml(xpText)}</span>
+      `;
+      box.appendChild(xpWrap);
+    }
 
     const pills = el("div", "iw-victory-pills");
     if (banner.statGains) {
@@ -1001,11 +1047,12 @@ export class OverlayManager {
         pills.appendChild(chip);
       }
     }
-    if (pills.childElementCount > 0) box.appendChild(pills);
+    if (pills.childElementCount === 0) pills.classList.add("iw-hidden");
+    box.appendChild(pills);
     return box;
   }
 
-  /** Smoothly updates the live Player Battle XP bar (driven frame-by-frame in real time!) */
+  /** Smoothly updates BOTH the top Battle Plaque EXP bar AND the bottom Victory Box EXP bar in lockstep! */
   updateBattleXpBar(opts: {
     xpPct: number;
     xpText?: string;
@@ -1015,18 +1062,32 @@ export class OverlayManager {
     levelFlash?: boolean;
     pulseCard?: boolean;
   }) {
-    const fill = this.battleLayer.querySelector<HTMLElement>('[data-battle-xp-fill="true"]');
-    if (fill) {
+    const pctStr = `${Math.max(0, Math.min(100, opts.xpPct)).toFixed(2)}%`;
+    if (this.victoryXpState) {
+      this.victoryXpState.xpPct = opts.xpPct;
+      if (opts.xpText !== undefined) this.victoryXpState.xpText = opts.xpText;
+      if (opts.level !== undefined) this.victoryXpState.level = opts.level;
+      if (opts.levelFlash !== undefined) this.victoryXpState.levelFlash = opts.levelFlash;
+    }
+
+    const fills = this.battleLayer.querySelectorAll<HTMLElement>(
+      '[data-battle-xp-fill="true"], [data-victory-xp-fill="true"]',
+    );
+    for (const fill of fills) {
       fill.classList.toggle("is-level-flash", Boolean(opts.levelFlash));
-      fill.style.width = `${Math.max(0, Math.min(100, opts.xpPct)).toFixed(2)}%`;
+      fill.style.width = pctStr;
     }
     if (opts.xpText !== undefined) {
-      const txt = this.battleLayer.querySelector<HTMLElement>('[data-battle-xp-text="true"]');
-      if (txt) txt.textContent = opts.xpText;
+      const txts = this.battleLayer.querySelectorAll<HTMLElement>(
+        '[data-battle-xp-text="true"], [data-victory-xp-text="true"]',
+      );
+      for (const txt of txts) txt.textContent = opts.xpText;
     }
     if (opts.level !== undefined) {
-      const lvEl = this.battleLayer.querySelector<HTMLElement>('[data-battle-lv="true"]');
-      if (lvEl) lvEl.textContent = `Lv. ${opts.level}`;
+      const lvs = this.battleLayer.querySelectorAll<HTMLElement>(
+        '[data-battle-lv="true"], [data-victory-lv="true"]',
+      );
+      for (const lvEl of lvs) lvEl.textContent = `Lv. ${opts.level}`;
     }
     if (opts.hp !== undefined && opts.maxHp !== undefined) {
       const hpNum = this.battleLayer.querySelector<HTMLElement>('[data-battle-hp-num="true"]');
@@ -1045,15 +1106,65 @@ export class OverlayManager {
         void card.offsetWidth;
         card.classList.add("iw-card-levelup");
       }
+      const vbox = this.battleLayer.querySelector<HTMLElement>(".iw-victory-box");
+      if (vbox) {
+        vbox.classList.remove("iw-card-levelup");
+        void vbox.offsetWidth;
+        vbox.classList.add("iw-card-levelup");
+      }
     }
   }
 
-  /** Swaps only the bottom victory dialogue box in-place so the top XP bar keeps animating smoothly. */
+  /** Updates the victory box text/pills/button in-place so the bottom EXP bar never flickers! */
   setBattleVictoryBanner(banner: BattleVictoryBanner) {
     const bottom = this.battleLayer.querySelector<HTMLElement>('[data-battle-bottom="true"]');
     if (!bottom) return;
-    bottom.innerHTML = "";
-    bottom.appendChild(this.buildVictoryBox(banner));
+    const existing = bottom.querySelector<HTMLElement>(".iw-victory-box");
+    if (!existing) {
+      bottom.innerHTML = "";
+      bottom.appendChild(this.buildVictoryBox(banner));
+      return;
+    }
+    const titleEl = existing.querySelector<HTMLElement>(".iw-victory-text");
+    if (titleEl) titleEl.textContent = banner.title;
+    const subEl = existing.querySelector<HTMLElement>(".iw-victory-sub");
+    if (subEl) subEl.textContent = banner.subtitle ?? "";
+
+    const actionSlot = existing.querySelector<HTMLElement>(".iw-victory-action-slot");
+    if (actionSlot) {
+      actionSlot.innerHTML = "";
+      if (banner.canContinue && banner.onContinue) {
+        const contBtn = el("button", "iw-btn iw-btn-emerald", "Continue");
+        contBtn.type = "button";
+        contBtn.setAttribute("data-battle-continue", "true");
+        contBtn.onclick = () => banner.onContinue?.();
+        actionSlot.appendChild(contBtn);
+      }
+    }
+
+    const pills = existing.querySelector<HTMLElement>(".iw-victory-pills");
+    if (pills) {
+      pills.innerHTML = "";
+      if (banner.statGains) {
+        const g = banner.statGains;
+        if (g.maxHp > 0) pills.appendChild(el("span", "iw-stat-gain-pill", `HP +${g.maxHp}`));
+        if (g.attack > 0) pills.appendChild(el("span", "iw-stat-gain-pill", `ATK +${g.attack}`));
+        if (g.defense > 0) pills.appendChild(el("span", "iw-stat-gain-pill", `DEF +${g.defense}`));
+        if (g.speed > 0) pills.appendChild(el("span", "iw-stat-gain-pill", `SPD +${g.speed}`));
+      }
+      if (banner.learnedMoves && banner.learnedMoves.length > 0) {
+        for (const mv of banner.learnedMoves) {
+          const th = ELEMENT_THEMES[mv.element];
+          const chip = el("span", "iw-el-pill");
+          chip.style.setProperty("--el-bg", th.pillBg);
+          chip.style.setProperty("--el-border", th.pillBorder);
+          chip.style.setProperty("--el-text", th.pillText);
+          chip.innerHTML = `${elementIconSvg(mv.element, 12)}<span>NEW: ${escapeHtml(mv.name)}</span>`;
+          pills.appendChild(chip);
+        }
+      }
+      pills.classList.toggle("iw-hidden", pills.childElementCount === 0);
+    }
   }
 
   showMathGate(opts: MathGatePromptOpts) {

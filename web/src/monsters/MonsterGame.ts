@@ -1086,7 +1086,7 @@ export class MonsterGame {
       const moveNote =
         learned.length > 0 ? ` Learned ${learned.map((m) => m.name).join(", ")}!` : "";
       this.ui.toast(
-        `${updated ? monsterDisplayName(updated) : "Partner"} grew to Lv. ${res.meta.newLevel}!${moveNote}`,
+        `${updated ? monsterDisplayName(updated) : "Wildling"} grew to Lv. ${res.meta.newLevel}!${moveNote}`,
         3200,
       );
     } else {
@@ -2754,7 +2754,7 @@ export class MonsterGame {
       (m) => m.id !== this.battle?.playerMonsterId && m.hp > 0,
     );
     if (aliveOthers.length > 0) {
-      this.battle.statusText = "Choose your next partner!";
+      this.battle.statusText = "Choose your next Wildling!";
       this.renderBattleHud();
       this.openBattlePartyPicker(true);
       return;

@@ -30,9 +30,31 @@ for (const name of names) {
   const read = ink.readMesh(outGlb, { attributes: true });
   const report = JSON.parse(fs.readFileSync(path.join(bakeDir, 'material-bake.json'), 'utf8'));
   const firstMesh = report.meshes[0];
+  const downsamplePreview = (r) => {
+    while (r && r.w * r.h > 1024 * 1024 && r.w >= 2 && r.h >= 2) {
+      const nw = r.w >> 1;
+      const nh = r.h >> 1;
+      const ch = Math.round(r.data.length / (r.w * r.h));
+      const out = new Uint8Array(nw * nh * ch);
+      for (let y = 0; y < nh; y++) {
+        for (let x = 0; x < nw; x++) {
+          const i00 = ((y * 2) * r.w + (x * 2)) * ch;
+          const i10 = i00 + ch;
+          const i01 = i00 + r.w * ch;
+          const i11 = i01 + ch;
+          const dst = (y * nw + x) * ch;
+          for (let c = 0; c < ch; c++) {
+            out[dst + c] = (r.data[i00 + c] + r.data[i10 + c] + r.data[i01 + c] + r.data[i11 + c] + 2) >> 2;
+          }
+        }
+      }
+      r = { ...r, w: nw, h: nh, data: out };
+    }
+    return r;
+  };
   const loadMap = key => {
     const entry = firstMesh?.maps?.[key];
-    return entry ? PNG.raster(path.join(bakeDir, entry.file)) : null;
+    return entry ? downsamplePreview(PNG.raster(path.join(bakeDir, entry.file))) : null;
   };
   const pigment = loadMap('pigment');
   const normal = loadMap('normal');

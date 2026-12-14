@@ -25,15 +25,8 @@ import "../../rpg/mastery-map.css";
 
 type ParentPanel = "parent" | "topic-timeline" | "mastery-map";
 
-function newRequestId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return `req-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
 /**
- * Hosts the complete original Institute Parent Learning Journal inside Wildreach:
+ * Hosts the original Institute Parent Learning Journal inside Wildreach:
  * - Learning Path (topological domains, speed goals, help counts, prereqs, assessment prompts)
  * - Math Records (14-day bar chart + 6 stat tiles + encouragement banner)
  * - Daily Quests & Parent Reward Redemptions (Crazy Coins & Dimes)
@@ -58,7 +51,6 @@ export class ParentDashboardHost {
     window: "all",
   };
   private timelineSelectedId: string | null = null;
-  private redemptionBusy = false;
 
   constructor(
     container: HTMLElement,
@@ -128,13 +120,27 @@ export class ParentDashboardHost {
       legacy,
       this.state.battlesWon,
     );
-    // Open Math Records by default so the 14-day chart & stat tiles are visible immediately!
+
+    // Streamline the Parent Journal for Wildreach:
+    // - Replace legacy gems/coins/dimes/expeditions strip with clean math-only stats
+    // - Remove the legacy Daily Quests & Crazy Coin / Dime redemption drawer (daily quests now live with town villagers!)
+    // - Open Math Records by default so the 14-day chart & stat tiles are visible immediately
+    const topics = mastery?.topics ?? [];
+    const masteredCount = topics.filter((t) => t.unlocked && t.state === "mastered").length;
+    const practicingCount = topics.filter((t) => t.unlocked && t.state === "practicing").length;
+    const readyCount = topics.filter((t) => t.unlocked && t.state === "unstarted").length;
+    const solvedToday = legacy?.daily?.today ?? 0;
+    const dayStreak = legacy?.daily?.stats.currentStreakDays ?? 0;
+
+    const cleanStatsHtml = `<div class="rpg-journal-stats"><span><b>${mastery ? masteredCount : "..."}</b>topics mastered</span><span><b>${mastery ? practicingCount : "..."}</b>practicing</span><span><b>${mastery ? readyCount : "..."}</b>ready next</span><span><b>${legacy ? solvedToday : "..."}</b>solved today</span><span><b>${legacy ? dayStreak : "..."}</b>day streak</span></div>`;
+
     const html = this.adaptCopy(rawHtml)
+      .replace(/<div class="rpg-journal-stats">[\s\S]*?<\/div>/, cleanStatsHtml)
+      .replace(/<details class="rpg-journal-rewards">[\s\S]*?<\/details>/, "")
       .replace(
         '<details class="rpg-journal-rewards rpg-journal-records">',
         '<details class="rpg-journal-rewards rpg-journal-records" open>',
-      )
-      .replace("expeditions cleared", "battles won");
+      );
     this.content.innerHTML = html;
   }
 
@@ -290,76 +296,6 @@ export class ParentDashboardHost {
       );
   }
 
-  private async redeemParentReward(currency: "coin" | "dime") {
-    if (this.redemptionBusy || this.panel !== "parent") return;
-    const journal = this.content.querySelector<HTMLElement>(".rpg-parent-journal");
-    if (!journal) return;
-    const buttons = [
-      ...journal.querySelectorAll<HTMLButtonElement>(
-        '[data-action="redeem"], [data-action="redeem-dime"]',
-      ),
-    ];
-    const status = journal.querySelector<HTMLElement>(
-      "[data-parent-redemption-status]",
-    );
-    const storageKey = `wildreach:${this.state.profileId}:redeem:${currency}`;
-    const requestId =
-      window.sessionStorage.getItem(storageKey) ?? newRequestId();
-    window.sessionStorage.setItem(storageKey, requestId);
-
-    this.redemptionBusy = true;
-    buttons.forEach((b) => {
-      b.disabled = true;
-    });
-    if (status) status.textContent = "Saving redemption...";
-    try {
-      const result = await this.client.redeemParentReward(
-        this.state.profileId,
-        currency,
-        requestId,
-      );
-      if (!result) {
-        if (status) {
-          status.textContent =
-            "Could not confirm the redemption. Try again to check the same request.";
-        }
-        return;
-      }
-      window.sessionStorage.removeItem(storageKey);
-      const balance =
-        "crazyCoins" in result ? result.crazyCoins : result.dimes;
-      const balEl = journal.querySelector<HTMLElement>(
-        `[data-parent-balance="${currency}"]`,
-      );
-      if (balEl) balEl.textContent = String(balance);
-      if (status) {
-        status.textContent = result.ok
-          ? currency === "coin"
-            ? `Redeemed one Crazy Coin. ${balance} left.`
-            : `Redeemed one dime. ${balance} left to pay.`
-          : result.reason ?? "Nothing left to redeem.";
-      }
-    } finally {
-      this.redemptionBusy = false;
-      const coinBal = Number(
-        journal.querySelector<HTMLElement>('[data-parent-balance="coin"]')
-          ?.textContent ?? 0,
-      );
-      const dimeBal = Number(
-        journal.querySelector<HTMLElement>('[data-parent-balance="dime"]')
-          ?.textContent ?? 0,
-      );
-      const coinBtn = journal.querySelector<HTMLButtonElement>(
-        '[data-action="redeem"]',
-      );
-      const dimeBtn = journal.querySelector<HTMLButtonElement>(
-        '[data-action="redeem-dime"]',
-      );
-      if (coinBtn) coinBtn.disabled = coinBal < 1;
-      if (dimeBtn) dimeBtn.disabled = dimeBal < 1;
-    }
-  }
-
   private handleClick = (event: MouseEvent) => {
     const target = event.target as HTMLElement | null;
     if (!target) return;
@@ -420,12 +356,6 @@ export class ParentDashboardHost {
         break;
       case "mastery-map":
         void this.showMasteryMap();
-        break;
-      case "redeem":
-        void this.redeemParentReward("coin");
-        break;
-      case "redeem-dime":
-        void this.redeemParentReward("dime");
         break;
     }
   };

@@ -1414,6 +1414,77 @@ export const WILDREACH_QUESTS: QuestDef[] = [
   },
 ];
 
+export interface DailyVillagerQuestDef {
+  /** Matches server `/state` daily quest key */
+  questKey: "solve_10" | "streak_5" | "speed_8" | "topic_explorer";
+  title: string;
+  giverNpcIds: string[];
+  giverName: string;
+  pitchLine: string;
+  completeLine: string;
+  rewardCoins: number;
+  rewardOrbs?: number;
+  rewardBerries?: number;
+  rewardTonics?: number;
+}
+
+export const DAILY_VILLAGER_QUESTS: DailyVillagerQuestDef[] = [
+  {
+    questKey: "solve_10",
+    title: "Campfire Warmup",
+    giverNpcIds: ["camp_cook"],
+    giverName: "Camp Cook Bramwell",
+    pitchLine:
+      "Nothing warms up Beacon Town like sharp math! Solve 20 math challenges today and I will pack your satchel with Coins and XP Berries.",
+    completeLine:
+      "Twenty crisp solves in one day! You earned a hearty campfire bonus for your Wildlings!",
+    rewardCoins: 45,
+    rewardBerries: 2,
+  },
+  {
+    questKey: "streak_5",
+    title: "Surveyor's Streak",
+    giverNpcIds: ["prof_ares"],
+    giverName: "Professor Ares",
+    pitchLine:
+      "Steady focus makes every partner stronger! Reach a 10-answer streak today and report back to Survey Hall for a Field Bonus.",
+    completeLine:
+      "A 10-answer streak! Remarkable focus, Explorer. Take these Coins and Capture Orbs for the trail!",
+    rewardCoins: 50,
+    rewardOrbs: 3,
+  },
+  {
+    questKey: "speed_8",
+    title: "Quick-Cart Delivery",
+    giverNpcIds: ["merchant_pippa_town", "merchant_pippa_coast"],
+    giverName: "Merchant Pippa",
+    pitchLine:
+      "Quick thinking keeps my supply cart rolling! Answer 5 math challenges in under 20 seconds today and I will treat you to a fresh Meadow Tonic!",
+    completeLine:
+      "Lightning fast! Here is your Quick-Cart reward from my finest shelf!",
+    rewardCoins: 40,
+    rewardTonics: 1,
+    rewardOrbs: 1,
+  },
+  {
+    questKey: "topic_explorer",
+    title: "Four-Trail Sampler",
+    giverNpcIds: ["miller_hale", "old_sal", "camp_cook"],
+    giverName: "Old Miller Hale",
+    pitchLine:
+      "Curious explorers try every wind that blows! Practice 4 different math topics today and stop by for a special frontier reward.",
+    completeLine:
+      "Four whole topics in a single day! You have the spirit of a true Frontier Explorer!",
+    rewardCoins: 55,
+    rewardOrbs: 2,
+    rewardBerries: 1,
+  },
+];
+
+export function dailyQuestClaimId(day: string, questKey: string): string {
+  return `daily:${day}:${questKey}`;
+}
+
 export interface ShopItemDef {
   id: "orb_pack" | "tonic" | "xp_berry";
   name: string;

@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import {
   CLOAK_COLOR_IDS,
+  DAILY_VILLAGER_QUESTS,
   GRADE_BANDS,
   GRADE_BAND_META,
   MAX_PARTY_SIZE,
@@ -828,24 +829,52 @@ export function applyMonsterAction(
       if (state.claimedQuests.includes(action.questId)) {
         return { state, meta: { alreadyClaimed: true } };
       }
-      const quest = WILDREACH_QUESTS.find((q) => q.id === action.questId);
-      if (!quest) return { state, meta: { notFound: true } };
+      // Support both story quests (WILDREACH_QUESTS) and date-scoped daily villager quests (`daily:<YYYY-MM-DD>:<questKey>`)
+      let rewardCoins = 0;
+      let rewardOrbs = 0;
+      let rewardBerries = 0;
+      let rewardTonics = 0;
+      let matchedId: string | null = null;
+
+      if (action.questId.startsWith("daily:")) {
+        const parts = action.questId.split(":");
+        const questKey = parts[2];
+        const dq = DAILY_VILLAGER_QUESTS.find((d) => d.questKey === questKey);
+        if (dq && /^\d{4}-\d{2}-\d{2}$/.test(parts[1] ?? "")) {
+          matchedId = action.questId;
+          rewardCoins = dq.rewardCoins;
+          rewardOrbs = dq.rewardOrbs ?? 0;
+          rewardBerries = dq.rewardBerries ?? 0;
+          rewardTonics = dq.rewardTonics ?? 0;
+        }
+      } else {
+        const quest = WILDREACH_QUESTS.find((q) => q.id === action.questId);
+        if (quest) {
+          matchedId = quest.id;
+          rewardCoins = quest.rewardCoins;
+          rewardOrbs = quest.rewardOrbs ?? 0;
+          rewardBerries = quest.rewardBerries ?? 0;
+          rewardTonics = quest.rewardTonics ?? 0;
+        }
+      }
+      if (!matchedId) return { state, meta: { notFound: true } };
+
       const next = saveMonsterState(db, {
         ...state,
-        coins: state.coins + quest.rewardCoins,
-        orbs: state.orbs + (quest.rewardOrbs ?? 0),
-        xpBerries: state.xpBerries + (quest.rewardBerries ?? 0),
-        tonics: state.tonics + (quest.rewardTonics ?? 0),
-        claimedQuests: [...state.claimedQuests, quest.id],
+        coins: state.coins + rewardCoins,
+        orbs: state.orbs + rewardOrbs,
+        xpBerries: state.xpBerries + rewardBerries,
+        tonics: state.tonics + rewardTonics,
+        claimedQuests: [...state.claimedQuests, matchedId],
       });
       return {
         state: next,
         meta: {
-          questId: quest.id,
-          rewardCoins: quest.rewardCoins,
-          rewardOrbs: quest.rewardOrbs ?? 0,
-          rewardBerries: quest.rewardBerries ?? 0,
-          rewardTonics: quest.rewardTonics ?? 0,
+          questId: matchedId,
+          rewardCoins,
+          rewardOrbs,
+          rewardBerries,
+          rewardTonics,
         },
       };
     }

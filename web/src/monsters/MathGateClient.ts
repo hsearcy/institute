@@ -1,4 +1,5 @@
 import {
+  DAILY_VILLAGER_QUESTS,
   MAX_PARTY_SIZE,
   MONSTER_SPECIES,
   PIPPA_SHOP_ITEMS,
@@ -219,6 +220,19 @@ export interface ParentMasteryTopic {
   skips?: number;
 }
 
+export interface DailyQuestItem {
+  key: string;
+  label: string;
+  progress: number;
+  target: number;
+  done: boolean;
+}
+
+export interface DailyQuestSnapshot {
+  day: string;
+  quests: DailyQuestItem[];
+}
+
 export interface ParentJournalData {
   profileId: string;
   online: boolean;
@@ -260,6 +274,27 @@ export class MathGateClient {
     ]);
     if (mastery || legacy) this.online = true;
     return { mastery, legacy };
+  }
+
+  async fetchDailyQuests(profileId: string): Promise<DailyQuestSnapshot> {
+    const fallbackDay = new Date().toISOString().slice(0, 10);
+    try {
+      const st = await fetchJson<State>(
+        `/state?profileId=${encodeURIComponent(profileId)}`,
+      );
+      this.online = true;
+      const day = st.daily?.day ?? fallbackDay;
+      const quests: DailyQuestItem[] = (st.quests ?? []).map((q) => ({
+        key: q.key,
+        label: q.label,
+        progress: q.progress,
+        target: q.target,
+        done: Boolean(q.done),
+      }));
+      return { day, quests };
+    } catch {
+      return { day: fallbackDay, quests: [] };
+    }
   }
 
   async fetchTopicTimeline(profileId: string): Promise<TopicTimeline | null> {
@@ -779,24 +814,48 @@ export class MathGateClient {
     if (type === "claim_quest") {
       const questId = String(action.questId);
       if (state.claimedQuests.includes(questId)) return { state, meta: { alreadyClaimed: true } };
-      const quest = WILDREACH_QUESTS.find((q) => q.id === questId);
-      if (!quest) return { state, meta: { notFound: true } };
+      let rewardCoins = 0;
+      let rewardOrbs = 0;
+      let rewardBerries = 0;
+      let rewardTonics = 0;
+      let matchedId: string | null = null;
+      if (questId.startsWith("daily:")) {
+        const parts = questId.split(":");
+        const dq = DAILY_VILLAGER_QUESTS.find((d) => d.questKey === parts[2]);
+        if (dq && /^\d{4}-\d{2}-\d{2}$/.test(parts[1] ?? "")) {
+          matchedId = questId;
+          rewardCoins = dq.rewardCoins;
+          rewardOrbs = dq.rewardOrbs ?? 0;
+          rewardBerries = dq.rewardBerries ?? 0;
+          rewardTonics = dq.rewardTonics ?? 0;
+        }
+      } else {
+        const quest = WILDREACH_QUESTS.find((q) => q.id === questId);
+        if (quest) {
+          matchedId = quest.id;
+          rewardCoins = quest.rewardCoins;
+          rewardOrbs = quest.rewardOrbs ?? 0;
+          rewardBerries = quest.rewardBerries ?? 0;
+          rewardTonics = quest.rewardTonics ?? 0;
+        }
+      }
+      if (!matchedId) return { state, meta: { notFound: true } };
       return {
         state: {
           ...state,
-          coins: state.coins + quest.rewardCoins,
-          orbs: state.orbs + (quest.rewardOrbs ?? 0),
-          xpBerries: state.xpBerries + (quest.rewardBerries ?? 0),
-          tonics: state.tonics + (quest.rewardTonics ?? 0),
-          claimedQuests: [...state.claimedQuests, quest.id],
+          coins: state.coins + rewardCoins,
+          orbs: state.orbs + rewardOrbs,
+          xpBerries: state.xpBerries + rewardBerries,
+          tonics: state.tonics + rewardTonics,
+          claimedQuests: [...state.claimedQuests, matchedId],
           updatedAt: Date.now(),
         },
         meta: {
-          questId: quest.id,
-          rewardCoins: quest.rewardCoins,
-          rewardOrbs: quest.rewardOrbs ?? 0,
-          rewardBerries: quest.rewardBerries ?? 0,
-          rewardTonics: quest.rewardTonics ?? 0,
+          questId: matchedId,
+          rewardCoins,
+          rewardOrbs,
+          rewardBerries,
+          rewardTonics,
         },
       };
     }

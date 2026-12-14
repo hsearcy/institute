@@ -2,6 +2,8 @@ import {
   BADGES,
   BADGE_ORDER,
   CLOAK_COLORS,
+  DAILY_VILLAGER_QUESTS,
+  dailyQuestClaimId,
   ELEMENT_LABELS,
   GRADE_BANDS,
   GRADE_BAND_META,
@@ -2352,19 +2354,35 @@ export class OverlayManager {
     return { current, target, complete: current >= target, claimed };
   }
 
-  countReadyQuests(state: MonsterSaveState): number {
-    return WILDREACH_QUESTS.filter((q) => {
+  countReadyQuests(
+    state: MonsterSaveState,
+    daily?: { day: string; quests: Array<{ key: string; progress: number; target: number; done: boolean }> },
+  ): number {
+    const storyReady = WILDREACH_QUESTS.filter((q) => {
       if (!isRegionUnlocked(q.regionId, state.badges)) return false;
       const p = this.getQuestProgress(q, state);
       return p.complete && !p.claimed;
     }).length;
+    const dailyReady = daily
+      ? DAILY_VILLAGER_QUESTS.filter((dq) => {
+          const live = daily.quests.find((q) => q.key === dq.questKey);
+          const claimId = dailyQuestClaimId(daily.day, dq.questKey);
+          return Boolean(live?.done) && !state.claimedQuests.includes(claimId);
+        }).length
+      : 0;
+    return storyReady + dailyReady;
   }
 
-  showQuestJournal(state: MonsterSaveState) {
+  showQuestJournal(
+    state: MonsterSaveState,
+    daily?: { day: string; quests: Array<{ key: string; label: string; progress: number; target: number; done: boolean }> },
+  ) {
     this.closeDialogue();
     this.closeExplorerMenu();
     this.closeWorldMap();
     this.closeShopModal();
+    this.journalCleanup?.();
+    this.journalCleanup = null;
     this.journalLayer.innerHTML = "";
     this.journalLayer.classList.remove("iw-hidden");
 
@@ -2415,7 +2433,58 @@ export class OverlayManager {
     }
     modal.appendChild(caseGrid);
 
-    modal.appendChild(el("h3", "iw-section-heading", "Active and Completed Quests"));
+    // Daily Villager Requests (resets every day, also offered & claimable from town villagers!)
+    const dayStr = daily?.day ?? new Date().toISOString().slice(0, 10);
+    modal.appendChild(el("h3", "iw-section-heading", "Today's Villager Requests"));
+    const dailyList = el("div", "iw-quest-list");
+    dailyList.setAttribute("data-daily-quest-list", "true");
+    for (const dq of DAILY_VILLAGER_QUESTS) {
+      const live = daily?.quests.find((q) => q.key === dq.questKey);
+      const claimId = dailyQuestClaimId(dayStr, dq.questKey);
+      const claimed = state.claimedQuests.includes(claimId);
+      const complete = Boolean(live?.done);
+      const cur = live?.progress ?? 0;
+      const target = live?.target ?? (dq.questKey === "solve_10" ? 20 : dq.questKey === "streak_5" ? 10 : dq.questKey === "speed_8" ? 5 : 4);
+      const taskLabel = live?.label ?? dq.title;
+
+      const card = el(
+        "div",
+        `iw-quest-card${complete && !claimed ? " is-ready" : ""}${claimed ? " is-claimed" : ""}`,
+      );
+      card.setAttribute("data-daily-quest", dq.questKey);
+      const rewardTags: string[] = [`+${dq.rewardCoins} Coins`];
+      if (dq.rewardOrbs) rewardTags.push(`+${dq.rewardOrbs} Orbs`);
+      if (dq.rewardBerries) rewardTags.push(`+${dq.rewardBerries} XP Berries`);
+      if (dq.rewardTonics) rewardTags.push(`+${dq.rewardTonics} Tonics`);
+
+      const leftCopy = el("div");
+      leftCopy.style.flex = "1";
+      leftCopy.innerHTML = `
+        <div class="iw-quest-title">${escapeHtml(dq.title)} <span style="font-size:11.5px;font-weight:700;color:#8a5d24;">· ${escapeHtml(dq.giverName)}</span></div>
+        <div class="iw-quest-desc">${escapeHtml(taskLabel)}</div>
+        <div class="iw-quest-rewards">
+          ${rewardTags.map((t) => `<span class="iw-reward-tag">${escapeHtml(t)}</span>`).join("")}
+        </div>
+      `;
+
+      const rightCol = el("div");
+      if (claimed) {
+        rightCol.appendChild(el("span", "iw-pill-subtag", "Claimed"));
+      } else if (complete) {
+        const claimBtn = el("button", "iw-btn iw-btn-emerald iw-btn-sm", "Claim Reward!");
+        claimBtn.type = "button";
+        claimBtn.setAttribute("data-claim-quest", claimId);
+        claimBtn.onclick = () => this.cb.onClaimQuest(claimId);
+        rightCol.appendChild(claimBtn);
+      } else {
+        rightCol.appendChild(el("span", "iw-pill-subtag", `${cur} / ${target}`));
+      }
+      card.append(leftCopy, rightCol);
+      dailyList.appendChild(card);
+    }
+    modal.appendChild(dailyList);
+
+    modal.appendChild(el("h3", "iw-section-heading", "Frontier Quests"));
     const list = el("div", "iw-quest-list");
 
     const visibleQuests = WILDREACH_QUESTS.filter(

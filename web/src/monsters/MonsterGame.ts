@@ -2,6 +2,8 @@ import * as THREE from "three";
 import {
   BADGES,
   CLOAK_COLORS,
+  DAILY_VILLAGER_QUESTS,
+  dailyQuestClaimId,
   FRIENDLY_NPCS,
   MONSTER_SPECIES,
   SANCTUM_SWITCHES,
@@ -65,7 +67,7 @@ import {
   createElementalVfx,
   type ElementalVfxSystem,
 } from "./ElementalVfx";
-import { MathGateClient } from "./MathGateClient";
+import { MathGateClient, type DailyQuestSnapshot } from "./MathGateClient";
 import { SoundEngine } from "./SoundEngine";
 import {
   OverlayManager,
@@ -291,6 +293,10 @@ export class MonsterGame {
   private mode: GameMode = "profile";
   private savedExploreMood: WorldMood = "sunlitMeadow";
   private state: MonsterSaveState | null = null;
+  private dailyQuests: DailyQuestSnapshot = {
+    day: new Date().toISOString().slice(0, 10),
+    quests: [],
+  };
   private activeZoneId: PlayableZoneId = "r1_sunmeadow";
   private zoneLoadSeq = 0;
 
@@ -693,7 +699,13 @@ export class MonsterGame {
           const p = this.ui.getQuestProgress(q, st);
           return p.complete && !p.claimed;
         });
-        n.actor.setAlert(needsStarter || hasReadyQuest ? "quest" : "talk");
+        const hasReadyDaily = DAILY_VILLAGER_QUESTS.some((dq) => {
+          if (!dq.giverNpcIds.includes(n.friendly!.id)) return false;
+          const live = this.dailyQuests.quests.find((q) => q.key === dq.questKey);
+          const claimId = dailyQuestClaimId(this.dailyQuests.day, dq.questKey);
+          return Boolean(live?.done) && !st.claimedQuests.includes(claimId);
+        });
+        n.actor.setAlert(needsStarter || hasReadyQuest || hasReadyDaily ? "quest" : "talk");
       }
     }
   }
@@ -1542,6 +1554,7 @@ export class MonsterGame {
 
     await this.ensureLeadPartnerActor();
     this.syncWorldStory();
+    void this.refreshDailyQuests();
 
     // Unlock Briarstag guardian if 3+ caught!
     if (this.state && guardianUnlocked(this.state)) {
@@ -1735,18 +1748,34 @@ export class MonsterGame {
     this.ui.showWorldMap(this.state);
   }
 
+  private async refreshDailyQuests() {
+    if (!this.state) return;
+    const snap = await this.client.fetchDailyQuests(this.state.profileId);
+    this.dailyQuests = snap;
+    this.syncWorldStory();
+    this.syncExploreHud();
+  }
+
   private openExplorerMenu() {
     if (!this.state || this.mode !== "explore") return;
     this.keys.clear();
     this.sound.playUiPop(1.08);
-    this.ui.showExplorerMenu(this.state, this.ui.countReadyQuests(this.state));
+    this.ui.showExplorerMenu(
+      this.state,
+      this.ui.countReadyQuests(this.state, this.dailyQuests),
+    );
   }
 
   private openQuestJournal() {
     if (!this.state || this.mode !== "explore") return;
     this.keys.clear();
     this.sound.playUiPop(1.1);
-    this.ui.showQuestJournal(this.state);
+    this.ui.showQuestJournal(this.state, this.dailyQuests);
+    void this.refreshDailyQuests().then(() => {
+      if (this.state && this.ui.isQuestJournalOpen() && document.querySelector("[data-quest-journal]")) {
+        this.ui.showQuestJournal(this.state, this.dailyQuests);
+      }
+    });
   }
 
   private async openParentDashboard() {
@@ -1783,8 +1812,8 @@ export class MonsterGame {
     }
     this.syncWorldStory();
     this.syncExploreHud();
-    if (this.ui.isQuestJournalOpen()) {
-      this.ui.showQuestJournal(this.state);
+    if (this.ui.isQuestJournalOpen() && document.querySelector("[data-quest-journal]")) {
+      this.ui.showQuestJournal(this.state, this.dailyQuests);
     }
   }
 
@@ -1852,7 +1881,7 @@ export class MonsterGame {
         areaLabel: this.world.getSubAreaLabel(this.tamerPos.x, this.tamerPos.z),
         objectiveTitle: obj.title,
         objectiveDetail: obj.detail,
-        readyQuestsCount: this.ui.countReadyQuests(this.state),
+        readyQuestsCount: this.ui.countReadyQuests(this.state, this.dailyQuests),
         musicMuted: this.sound.isMusicMuted(),
       },
     );
@@ -1910,6 +1939,36 @@ export class MonsterGame {
         variant: "emerald",
         onClick: () => void this.claimQuest(readyQuest.id),
       });
+    }
+
+    // Daily Villager Requests baked directly into town & frontier villagers!
+    const villagerDailies = DAILY_VILLAGER_QUESTS.filter((dq) =>
+      dq.giverNpcIds.includes(def.id),
+    );
+    for (const dq of villagerDailies) {
+      const live = this.dailyQuests.quests.find((q) => q.key === dq.questKey);
+      const claimId = dailyQuestClaimId(this.dailyQuests.day, dq.questKey);
+      const claimed = this.state.claimedQuests.includes(claimId);
+      if (live?.done && !claimed) {
+        lines.push(`${dq.title}: ${dq.completeLine}`);
+        actions.push({
+          label: `Claim ${dq.title} Reward!`,
+          variant: "emerald",
+          onClick: () => void this.claimQuest(claimId),
+        });
+      } else if (!claimed) {
+        const cur = live?.progress ?? 0;
+        const target =
+          live?.target ??
+          (dq.questKey === "solve_10"
+            ? 20
+            : dq.questKey === "streak_5"
+              ? 10
+              : dq.questKey === "speed_8"
+                ? 5
+                : 4);
+        lines.push(`Today's Request (${dq.title}, ${cur}/${target}): ${dq.pitchLine}`);
+      }
     }
     if (def.role === "merchant") {
       actions.push({

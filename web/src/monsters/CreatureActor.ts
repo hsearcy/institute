@@ -1846,11 +1846,11 @@ export async function createCreatureActor(
         const recovery = Math.max(0, sign * sin(gaitPhase - 0.86));
         const slopeSideKnee = clamp(sign * groundRoll * 0.28, 0, 0.18) * (1 - air);
 
-        // Relaxed contrapposto leg pose at rest: unweighted knee softly bent, foot settled naturally!
+        // Relaxed contrapposto leg pose at rest: subtle weight shift, both boots firmly planted!
         const isRelaxedLeg = clamp(-sign * stanceShift, 0, 1);
-        const idleKnee = relaxedWeight * (0.06 + 0.16 * isRelaxedLeg);
-        const idleHipPitch = relaxedWeight * (-0.085 * isRelaxedLeg + 0.035 * (1 - isRelaxedLeg));
-        const idleHipRoll = -sign * relaxedWeight * (0.03 + 0.028 * isRelaxedLeg);
+        const idleKnee = relaxedWeight * (0.04 + 0.09 * isRelaxedLeg);
+        const idleHipPitch = relaxedWeight * (-0.045 * isRelaxedLeg + 0.02 * (1 - isRelaxedLeg));
+        const idleHipRoll = -sign * relaxedWeight * (0.02 + 0.022 * isRelaxedLeg);
 
         const knee =
           idleKnee +
@@ -1868,32 +1868,37 @@ export async function createCreatureActor(
             pitch * legCycle -
             groundPitch * 0.28 * (1 - air) -
             air * (0.32 - sign * 0.27),
-          sign * relaxedWeight * (0.06 + 0.05 * isRelaxedLeg),
+          sign * relaxedWeight * (0.045 + 0.04 * isRelaxedLeg),
           idleHipRoll,
         );
         turn("shin" + side, clamp(knee, 0, 1.24));
 
         const actionPitch = side === "L" ? actionArmL : actionArmR;
-        // Soft natural elbow bend at rest (never ramrod straight!), deepening smoothly into walk/sprint pump
-        const idleElbow = relaxedWeight * (0.28 + 0.11 * (side === "R" ? 1 : 0.55) + 0.05 * sin(phase + sign));
+        // Gentle, natural hanging elbow curve at rest (NO stiff A-pose, NO zombie arms!), deepening into walk/sprint pump
+        const idleElbow = relaxedWeight * (0.11 + 0.04 * (side === "R" ? 1 : 0.6) + 0.025 * sin(phase + sign));
         const walkBend = legCycle * (0.34 + 0.68 * strideBlend + 0.22 * swing) + air * 0.53;
         const bend = idleElbow + walkBend;
         const elbow = side === "R" ? bend * reach + throwBend : bend;
         // Relaxed shoulder hang: -sign * armDrop lowers both armL and armR cleanly down beside the torso!
-        const armDrop = lerp(restArmOut * 0.74, restArmOut * 0.66, legCycle) * (1 - air * 0.65);
+        const armDrop = lerp(restArmOut * 0.80, restArmOut * 0.68, legCycle) * (1 - air * 0.65);
         const idleArmPitch =
           relaxedWeight *
-          (-0.075 - 0.045 * isRelaxedLeg + 0.032 * sin(phase - 0.4 + sign * 0.6));
+          (0.025 - 0.025 * isRelaxedLeg + 0.022 * sin(phase - 0.4 + sign * 0.6));
         const armRoll =
           -sign * armDrop +
-          sign * (0.022 * breathShoulder + 0.035 * fidgetStretch + 0.26 * air);
+          sign * (0.018 * breathShoulder + 0.03 * fidgetStretch + 0.26 * air);
         turn(
           "arm" + side,
-          idleArmPitch + (-swing * pump + 0.34 * walkBend) * reach + actionPitch + 0.04 * follow,
-          sign * relaxedWeight * 0.07,
+          idleArmPitch + (-swing * pump + 0.34 * walkBend) * reach + actionPitch + 0.03 * follow,
+          0,
           armRoll,
         );
-        turn("forearm" + side, -clamp(elbow, 0, 1.42));
+        turn(
+          "forearm" + side,
+          -clamp(elbow, 0, 1.42),
+          0,
+          -sign * relaxedWeight * 0.06,
+        );
       }
     } else if (hasBone("armL") && hasBone("armR")) {
       // Biped Wildlings (Twigkin, Dewshell, Voltkit, Pebblit): relax arms cleanly inward from A-pose!

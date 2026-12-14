@@ -949,104 +949,131 @@ export function createNpcActor(opts: {
             ? Math.sin(t * pi) * 0.035 * amount
             : 0;
 
-      // Archetype personality idle profiles (NO A-pose, varied arms, contrapposto weight shifts!)
-      let bodyYawIdle = 0.09 * stanceBias;
-      let bodyRollIdle = 0.036 * stanceBias;
-      let bodyPitchIdle = 0.02 + 0.02 * breath;
-      let armLPitch = -0.10, armLRollOff = 0, elbowL = 0.30;
-      let armRPitch = -0.10, armRRollOff = 0, elbowR = 0.34;
-      let legLPitch = -0.05 * Math.max(0, stanceBias), kneeL = 0.14 * Math.max(0, stanceBias);
-      let legRPitch = -0.05 * Math.max(0, -stanceBias), kneeR = 0.14 * Math.max(0, -stanceBias);
+      // Anatomically natural per-archetype idle poses!
+      // All relaxed arms hang cleanly down beside the torso (elbow ~0.10-0.15, never sticking out in front!),
+      // while hip-cocked / belt-poised poses roll the forearm INWARD so hands rest naturally on hip/waist!
+      const drop = glbRestArmOut * 0.80;
+      let bodyYawIdle = 0.08 * stanceBias;
+      let bodyRollIdle = 0.028 * stanceBias;
+      let bodyPitchIdle = 0.015 + 0.016 * breath;
+      // armL/armR roll targets are absolute local roll; forearm roll tucks hands inward naturally!
+      let armLPitch = 0.03, armLRoll = -drop, elbowL = 0.12, forearmLRoll = -0.06;
+      let armRPitch = 0.03, armRRoll = drop, elbowR = 0.12, forearmRRoll = 0.06;
+      let legLPitch = -0.035 * Math.max(0, stanceBias), kneeL = 0.08 * Math.max(0, stanceBias);
+      let legRPitch = -0.035 * Math.max(0, -stanceBias), kneeR = 0.08 * Math.max(0, -stanceBias);
 
       if (kind === "prof_ares") {
-        // Warm poised researcher: left forearm gently cradling field notes, right arm expressive
-        bodyYawIdle = 0.11 + 0.04 * breathSlow;
-        bodyRollIdle = 0.03 + 0.015 * breathSlow;
-        armLPitch = -0.34;
-        elbowL = 0.88;
-        armLRollOff = 0.06;
-        armRPitch = -0.12 + 0.05 * breathSlow;
-        elbowR = 0.36;
-        legLPitch = -0.08;
-        kneeL = 0.14;
-        legRPitch = 0.03;
-        kneeR = 0.04;
+        // Warm poised researcher: left hand resting neatly near waist/belt, right arm hanging relaxed
+        bodyYawIdle = 0.10 + 0.03 * breathSlow;
+        bodyRollIdle = 0.022 + 0.012 * breathSlow;
+        armLPitch = -0.03;
+        armLRoll = -glbRestArmOut * 0.62;
+        elbowL = 0.34;
+        forearmLRoll = -0.56; // tucks left hand naturally inward near belt/satchel!
+        armRPitch = 0.03 + 0.02 * breathSlow;
+        armRRoll = drop;
+        elbowR = 0.13;
+        forearmRRoll = 0.06;
+        legLPitch = -0.04;
+        kneeL = 0.08;
       } else if (kind === "merchant_pippa") {
-        // Cheerful welcoming shopkeeper: buoyant rhythm, friendly open elbows
-        bodyYawIdle = 0.08 * Math.sin(elapsed * 0.9 + phase);
-        bodyRollIdle = 0.048 * Math.sin(elapsed * 1.4 + phase);
-        bodyPitchIdle = 0.035 + 0.025 * breath;
-        armLPitch = -0.26;
-        elbowL = 0.72 + 0.08 * breath;
-        armRPitch = -0.22;
-        elbowR = 0.68 - 0.08 * breath;
-        legLPitch = -0.06;
-        kneeL = 0.12;
+        // Cheerful shopkeeper: left hand playfully on hip, right arm relaxed by apron pocket!
+        bodyYawIdle = 0.09 + 0.04 * Math.sin(elapsed * 0.85 + phase);
+        bodyRollIdle = 0.032 * Math.sin(elapsed * 1.25 + phase);
+        bodyPitchIdle = 0.018 + 0.018 * breath;
+        armLPitch = 0.11;
+        armLRoll = 0.08; // elbow angles cleanly outward
+        elbowL = 0.20;
+        forearmLRoll = -1.04; // hand tucks right onto left hip/apron!
+        armRPitch = 0.03;
+        armRRoll = drop;
+        elbowR = 0.13;
+        forearmRRoll = 0.06;
+        legLPitch = -0.04;
+        kneeL = 0.07;
       } else if (kind === "rival_flint" || kind === "rival_briar") {
-        // Cool confident rival: angled torso, bold hip-cocked right arm, relaxed left arm
-        bodyYawIdle = -0.18;
-        bodyRollIdle = -0.055;
-        bodyPitchIdle = -0.02 + 0.02 * breath;
-        armRPitch = 0.14;
-        armRRollOff = -0.22; // hand angled back on hip
-        elbowR = 0.92;
-        armLPitch = -0.08;
-        elbowL = 0.28;
-        legLPitch = -0.11;
-        kneeL = 0.18;
-        legRPitch = 0.04;
-        kneeR = 0.05;
+        // Cool confident rival: right hand cocked boldly on hip, left arm relaxed!
+        bodyYawIdle = -0.15;
+        bodyRollIdle = -0.04;
+        bodyPitchIdle = -0.015 + 0.016 * breath;
+        armRPitch = 0.12;
+        armRRoll = -0.10; // right elbow angles out
+        elbowR = 0.22;
+        forearmRRoll = 1.06; // right hand rests squarely on right hip!
+        armLPitch = 0.03;
+        armLRoll = -drop;
+        elbowL = 0.12;
+        forearmLRoll = -0.06;
+        legLPitch = -0.05;
+        kneeL = 0.09;
       } else if (kind === "warden_rowan" || kind === "warden_mara") {
-        // Grounded proud Frontier Warden: tall steady presence, one hand poised at belt/staff
-        bodyYawIdle = 0.13 * stanceBias;
-        bodyRollIdle = 0.028 * stanceBias;
-        bodyPitchIdle = -0.025 + 0.018 * breath;
-        armLPitch = -0.18;
-        elbowL = 0.56;
-        armRPitch = -0.12;
-        elbowR = 0.34;
-        legLPitch = -0.09;
-        kneeL = 0.12;
-        legRPitch = 0.05;
-        kneeR = 0.06;
+        // Grounded proud Frontier Warden: calm dignified posture, right hand near belt, left arm relaxed
+        bodyYawIdle = 0.11 * stanceBias;
+        bodyRollIdle = 0.022 * stanceBias;
+        bodyPitchIdle = -0.018 + 0.015 * breath;
+        armRPitch = -0.02;
+        armRRoll = glbRestArmOut * 0.62;
+        elbowR = 0.30;
+        forearmRRoll = 0.52;
+        armLPitch = 0.03;
+        armLRoll = -drop;
+        elbowL = 0.12;
+        forearmLRoll = -0.06;
+        legLPitch = -0.045;
+        kneeL = 0.07;
       } else if (kind === "stray_bram" || kind === "stray_trix" || kind === "stray_grunt") {
-        // Mischievous Stray Crown swagger: angled shoulders, sly cocky posture
-        bodyYawIdle = 0.19 * stanceBias;
-        bodyRollIdle = 0.055 * stanceBias + 0.022 * breathSlow;
-        bodyPitchIdle = 0.045 + 0.024 * breath;
+        // Mischievous Stray Crown swagger: angled shoulders, one hand on hip
+        bodyYawIdle = 0.16 * stanceBias;
+        bodyRollIdle = 0.042 * stanceBias + 0.016 * breathSlow;
+        bodyPitchIdle = 0.025 + 0.018 * breath;
         armLPitch = 0.12;
-        armLRollOff = 0.18;
-        elbowL = 0.78;
-        armRPitch = -0.24;
-        elbowR = 0.62;
-        legLPitch = -0.1;
-        kneeL = 0.16;
-        legRPitch = 0.04;
-        kneeR = 0.08;
+        armLRoll = 0.09;
+        elbowL = 0.22;
+        forearmLRoll = -1.04;
+        armRPitch = 0.04;
+        armRRoll = drop;
+        elbowR = 0.14;
+        forearmRRoll = 0.08;
+        legLPitch = -0.05;
+        kneeL = 0.09;
       } else {
-        // Scouts, Hikers, Sailors, Villagers: 3 distinct relaxed everyday stances!
+        // Scouts, Hikers, Sailors, Villagers: 3 natural, relaxed everyday stances (ZERO zombie arms!)
         if (poseVariant === 0) {
-          bodyYawIdle = 0.12 * stanceBias;
-          bodyRollIdle = 0.042 * stanceBias;
-          armLPitch = -0.24;
-          elbowL = 0.68;
-          armRPitch = -0.08;
-          elbowR = 0.28;
+          // Relaxed symmetric stand with gentle contrapposto sway
+          bodyYawIdle = 0.10 * stanceBias;
+          bodyRollIdle = 0.032 * stanceBias;
+          armLPitch = 0.02;
+          armLRoll = -drop;
+          elbowL = 0.12;
+          forearmLRoll = -0.06;
+          armRPitch = 0.04;
+          armRRoll = drop;
+          elbowR = 0.14;
+          forearmRRoll = 0.06;
         } else if (poseVariant === 1) {
-          bodyYawIdle = -0.14 * stanceBias;
-          bodyRollIdle = -0.04 * stanceBias;
-          armLPitch = -0.08;
-          elbowL = 0.32;
-          armRPitch = 0.10;
-          armRRollOff = -0.16;
-          elbowR = 0.78;
+          // Casual one-hand-on-hip stand
+          bodyYawIdle = -0.12 * stanceBias;
+          bodyRollIdle = -0.034 * stanceBias;
+          armLPitch = 0.03;
+          armLRoll = -drop;
+          elbowL = 0.12;
+          forearmLRoll = -0.06;
+          armRPitch = 0.11;
+          armRRoll = -0.08;
+          elbowR = 0.20;
+          forearmRRoll = 1.02;
         } else {
-          bodyYawIdle = 0.07 * Math.sin(elapsed * 0.7 + phase);
-          bodyRollIdle = 0.036 * stanceBias;
-          armLPitch = -0.16;
-          elbowL = 0.44;
-          armRPitch = -0.18;
-          elbowR = 0.48;
+          // Relaxed thoughtful stand with one hand tucked casually near waist
+          bodyYawIdle = 0.08 * Math.sin(elapsed * 0.65 + phase);
+          bodyRollIdle = 0.028 * stanceBias;
+          armLPitch = -0.02;
+          armLRoll = -glbRestArmOut * 0.64;
+          elbowL = 0.30;
+          forearmLRoll = -0.50;
+          armRPitch = 0.03;
+          armRRoll = drop;
+          elbowR = 0.12;
+          forearmRRoll = 0.06;
         }
       }
 
@@ -1099,26 +1126,29 @@ export function createNpcActor(opts: {
       const walkKneeL = (0.12 + 0.64 * recL) * walkBlend;
       const walkKneeR = (0.12 + 0.64 * recR) * walkBlend;
       const strideAmp = 0.56 * walkBlend;
-      turnGlb("legL", legLPitch * idleW + stride * strideAmp - 0.36 * walkKneeL, 0.05 * idleW, -0.02 * idleW);
+      turnGlb("legL", legLPitch * idleW + stride * strideAmp - 0.36 * walkKneeL, 0.04 * idleW, -0.015 * idleW);
       turnGlb("shinL", THREE.MathUtils.clamp(kneeL * idleW + walkKneeL, 0, 1.2));
-      turnGlb("legR", legRPitch * idleW - stride * strideAmp - 0.36 * walkKneeR, -0.05 * idleW, 0.02 * idleW);
+      turnGlb("legR", legRPitch * idleW - stride * strideAmp - 0.36 * walkKneeR, -0.04 * idleW, 0.015 * idleW);
       turnGlb("shinR", THREE.MathUtils.clamp(kneeR * idleW + walkKneeR, 0, 1.2));
 
-      // Articulated arms & forearms: lower cleanly out of A-pose + natural personality poses + emotes!
-      const drop = glbRestArmOut * 0.74;
+      // Articulated arms & forearms: natural relaxed hang + tucked hip/waist poses + emotes!
+      const walkDrop = glbRestArmOut * 0.70;
       const walkArmAmp = 0.48 * walkBlend;
-      const walkElbow = 0.42 * walkBlend;
+      const walkElbow = 0.38 * walkBlend;
       const emoteWavePitch = action === "wave" ? -1.45 * amount : 0;
       const emoteWaveRoll = action === "wave" ? (-0.36 - 0.22 * beat) * amount : 0;
       const emoteCheerPitch = action === "cheer" ? (-1.55 - 0.2 * beat) * amount : 0;
       const emoteTauntPitch = action === "taunt" ? (-1.15 - 0.2 * beat) * amount : 0;
       const emoteShockPitch = action === "shock" ? -0.9 * amount : 0;
 
+      const finalArmLRoll = THREE.MathUtils.lerp(armLRoll, -walkDrop, walkBlend);
+      const finalArmRRoll = THREE.MathUtils.lerp(armRRoll, walkDrop, walkBlend);
+
       turnGlb(
         "armL",
-        armLPitch * idleW - stride * walkArmAmp + emoteCheerPitch + emoteShockPitch + 0.03 * breath,
-        0.06 * idleW,
-        -drop + armLRollOff * idleW + 0.02 * breath + (action === "cheer" ? 0.24 * amount : 0),
+        armLPitch * idleW - stride * walkArmAmp + emoteCheerPitch + emoteShockPitch + 0.022 * breath,
+        0,
+        finalArmLRoll + 0.016 * breath + (action === "cheer" ? 0.24 * amount : 0),
       );
       turnGlb(
         "forearmL",
@@ -1127,6 +1157,8 @@ export function createNpcActor(opts: {
           0,
           1.38,
         ),
+        0,
+        forearmLRoll * idleW * (1 - amount),
       );
 
       turnGlb(
@@ -1137,9 +1169,9 @@ export function createNpcActor(opts: {
           emoteCheerPitch +
           emoteTauntPitch +
           emoteShockPitch +
-          0.03 * breath,
-        -0.06 * idleW,
-        drop + armRRollOff * idleW - 0.02 * breath + emoteWaveRoll - (action === "cheer" ? 0.24 * amount : 0),
+          0.022 * breath,
+        0,
+        finalArmRRoll - 0.016 * breath + emoteWaveRoll - (action === "cheer" ? 0.24 * amount : 0),
       );
       turnGlb(
         "forearmR",
@@ -1151,6 +1183,8 @@ export function createNpcActor(opts: {
           0,
           1.38,
         ),
+        0,
+        forearmRRoll * idleW * (1 - amount),
       );
       return;
     }

@@ -14,7 +14,7 @@ import {
   STARTER_SPECIES_IDS,
   WILDREACH_QUESTS,
   WORLD_COLLECTIBLES,
-  getMonsterMoves,
+  getActiveMonsterMoves,
   getNextLockedMove,
   getPartyMonsters,
   isRegionUnlocked,
@@ -87,6 +87,8 @@ export interface BattleHudState {
   trainerTeamRemaining?: number;
   canCatch?: boolean;
   canRun?: boolean;
+  playerStatusBadges?: string[];
+  wildStatusBadges?: string[];
 }
 
 export interface DialogueAction {
@@ -751,7 +753,7 @@ export class OverlayManager {
       const ratio = mon.hp / Math.max(1, mon.maxHp);
       const nextXp = monsterXpForNextLevel(mon.level);
       const xpPct = Math.min(100, Math.round((mon.xp / Math.max(1, nextXp)) * 100));
-      const moves = getMonsterMoves(mon.speciesId, mon.level);
+      const moves = getActiveMonsterMoves(mon);
       const nextMove = getNextLockedMove(mon.speciesId, mon.level);
 
       const card = el(
@@ -979,6 +981,9 @@ export class OverlayManager {
     );
     const pNextXp = monsterXpForNextLevel(b.player.level);
     const pXpPct = Math.min(100, Math.round((b.player.xp / Math.max(1, pNextXp)) * 100));
+    const pStatusHtml = (b.playerStatusBadges ?? [])
+      .map((tag) => `<span class="iw-battle-status-chip">${escapeHtml(tag)}</span>`)
+      .join("");
     pCard.innerHTML = `
       ${portraitHtml(b.player.speciesId, "iw-battle-portrait")}
       <div class="iw-status-body">
@@ -986,7 +991,7 @@ export class OverlayManager {
           <span class="iw-status-name">${escapeHtml(monsterDisplayName(b.player))}</span>
           ${elementPillHtml(pSp.element, 12)}
         </div>
-        <div class="iw-status-lv" data-battle-lv="true">Lv. ${b.player.level}</div>
+        <div class="iw-status-lv" data-battle-lv="true">Lv. ${b.player.level}${pStatusHtml}</div>
         <div class="iw-battle-hp-row">
           <div class="iw-hp-track iw-battle-hp-track">
             <div class="iw-hp-ghost" data-ghost="player" style="width:${pGhostStart}%"></div>
@@ -1028,6 +1033,9 @@ export class OverlayManager {
       }).join("");
       teamDotsHtml = `<span class="iw-trainer-team-dots" title="${rem} of ${b.trainerTeamTotal} Wildlings left">${dots}</span>`;
     }
+    const wStatusHtml = (b.wildStatusBadges ?? [])
+      .map((tag) => `<span class="iw-battle-status-chip">${escapeHtml(tag)}</span>`)
+      .join("");
     wCard.innerHTML = `
       ${portraitHtml(b.wildSpeciesId, "iw-battle-portrait")}
       <div class="iw-status-body">
@@ -1035,7 +1043,7 @@ export class OverlayManager {
           <span class="iw-status-name">${escapeHtml(oppTitle)}</span>
           ${elementPillHtml(wildSp.element, 12)}
         </div>
-        <div class="iw-status-lv">Lv. ${b.wildLevel}${teamDotsHtml}</div>
+        <div class="iw-status-lv">Lv. ${b.wildLevel}${teamDotsHtml}${wStatusHtml}</div>
         <div class="iw-battle-hp-row">
           <div class="iw-hp-track iw-battle-hp-track">
             <div class="iw-hp-ghost" data-ghost="wild" style="width:${wildGhostStart}%"></div>
@@ -1087,7 +1095,7 @@ export class OverlayManager {
       }
 
       const actions = el("div", "iw-battle-actions iw-interactive");
-      const knownMoves = getMonsterMoves(b.player.speciesId, b.player.level);
+      const knownMoves = getActiveMonsterMoves(b.player);
       const moveGrid = el(
         "div",
         `iw-move-grid${knownMoves.length >= 3 ? " is-quad" : ""}`,
@@ -1098,15 +1106,23 @@ export class OverlayManager {
         const btn = el("button", `iw-move-btn${isPower ? " is-power" : ""}`);
         btn.type = "button";
         btn.disabled = b.busy;
+        btn.title = mv.description;
         btn.setAttribute("data-move-id", mv.id);
         btn.style.setProperty("--btn-top", isPower ? th.powerTop : th.btnTop);
         btn.style.setProperty("--btn-bottom", isPower ? th.powerBottom : th.btnBottom);
         btn.style.setProperty("--btn-shadow", isPower ? th.powerShadow : th.btnShadow);
+        const subMeta =
+          mv.power > 0
+            ? `${ELEMENT_LABELS[mv.element]} · ${mv.power}`
+            : `${ELEMENT_LABELS[mv.element]} · ${mv.category === "heal" ? "Heal" : mv.category === "status" ? "Status" : "Boost"}`;
+        const tagHtml = mv.badgeTag
+          ? `<span class="iw-move-tag">${escapeHtml(mv.badgeTag)}</span>`
+          : "";
         btn.innerHTML = `
           <span class="iw-move-icon">${moveBurstIconSvg(mv.element, isPower, 22)}</span>
           <span class="iw-move-copy">
-            <span class="iw-move-title">${escapeHtml(mv.name)}</span>
-            <span class="iw-move-sub">${ELEMENT_LABELS[mv.element]} · ${mv.power}</span>
+            <span class="iw-move-title">${escapeHtml(mv.name)}${tagHtml}</span>
+            <span class="iw-move-sub">${subMeta}</span>
           </span>
         `;
         btn.onclick = () => this.cb.onBattleMove(mv);
@@ -1565,6 +1581,91 @@ export class OverlayManager {
     window.setTimeout(() => input.focus(), 40);
   }
 
+  showMoveLearnModal(opts: {
+    monster: OwnedMonster;
+    newMove: MonsterMove;
+    onChooseReplace: (replaceMoveId: string) => void;
+    onKeepOld: () => void;
+  }) {
+    const { monster, newMove, onChooseReplace, onKeepOld } = opts;
+    const name = monsterDisplayName(monster);
+    const currentMoves = getActiveMonsterMoves(monster);
+    const newTh = ELEMENT_THEMES[newMove.element];
+
+    this.modalLayer.innerHTML = "";
+    this.modalLayer.classList.remove("iw-hidden");
+
+    const modal = el("div", "iw-modal iw-move-learn-modal");
+    modal.style.maxWidth = "560px";
+
+    const newPowerLabel =
+      newMove.power > 0
+        ? `Power ${newMove.power}`
+        : newMove.category === "heal"
+          ? "Healing Move"
+          : newMove.category === "status"
+            ? "Status Move"
+            : "Boost Move";
+
+    modal.innerHTML = `
+      <div class="iw-brand-badge">${UI_ICONS.party(16)}<span>New Move Unlocked!</span></div>
+      <h2 class="iw-title" style="margin-top:6px;">${escapeHtml(name)} wants to learn ${escapeHtml(newMove.name)}!</h2>
+      <p class="iw-subtitle" style="margin-bottom:12px;">${escapeHtml(name)} already knows 4 moves. Pick a move below to replace, or keep its current moves.</p>
+      <div class="iw-move-learn-new" style="--el-bg:${newTh.pillBg};--el-border:${newTh.pillBorder};">
+        <div class="iw-move-learn-head">
+          <strong>${escapeHtml(newMove.name)}</strong>
+          ${elementPillHtml(newMove.element, 12)}
+          ${newMove.badgeTag ? `<span class="iw-move-learn-tag">${escapeHtml(newMove.badgeTag)}</span>` : ""}
+          <span class="iw-move-learn-pwr">${newPowerLabel}</span>
+        </div>
+        <div class="iw-move-learn-desc">${escapeHtml(newMove.description)}</div>
+      </div>
+    `;
+
+    const grid = el("div", "iw-move-learn-grid");
+    for (const oldMv of currentMoves) {
+      const th = ELEMENT_THEMES[oldMv.element];
+      const card = el("button", "iw-move-learn-option");
+      card.type = "button";
+      card.setAttribute("data-replace-move", oldMv.id);
+      card.style.setProperty("--el-border", th.pillBorder);
+      const pwr =
+        oldMv.power > 0
+          ? `Power ${oldMv.power}`
+          : oldMv.category === "heal"
+            ? "Heal"
+            : oldMv.category === "status"
+              ? "Status"
+              : "Boost";
+      card.innerHTML = `
+        <div class="iw-move-learn-head">
+          <strong>Forget ${escapeHtml(oldMv.name)}</strong>
+          ${elementPillHtml(oldMv.element, 11)}
+        </div>
+        <div class="iw-move-learn-meta">${pwr}${oldMv.badgeTag ? ` · ${escapeHtml(oldMv.badgeTag)}` : ""}</div>
+        <div class="iw-move-learn-desc">${escapeHtml(oldMv.description)}</div>
+      `;
+      card.onclick = () => {
+        this.modalLayer.classList.add("iw-hidden");
+        onChooseReplace(oldMv.id);
+      };
+      grid.appendChild(card);
+    }
+
+    const keepBtn = el("button", "iw-btn iw-btn-secondary", `Keep Current Moves (Skip ${newMove.name})`);
+    keepBtn.type = "button";
+    keepBtn.style.width = "100%";
+    keepBtn.style.marginTop = "12px";
+    keepBtn.setAttribute("data-keep-old-moves", "true");
+    keepBtn.onclick = () => {
+      this.modalLayer.classList.add("iw-hidden");
+      onKeepOld();
+    };
+
+    modal.append(grid, keepBtn);
+    this.modalLayer.appendChild(modal);
+  }
+
   showBestiary(state: MonsterSaveState, selected?: OwnedMonster) {
     this.setModeVisibility("bestiary");
     const active =
@@ -1642,7 +1743,7 @@ export class OverlayManager {
       const stats = monsterStatsForLevel(active.speciesId, active.level);
       const nextXp = monsterXpForNextLevel(active.level);
       const xpPct = Math.min(100, Math.round((active.xp / Math.max(1, nextXp)) * 100));
-      const knownMoves = getMonsterMoves(active.speciesId, active.level);
+      const knownMoves = getActiveMonsterMoves(active);
       const nextMove = getNextLockedMove(active.speciesId, active.level);
       right.innerHTML = `
         <div class="iw-bestiary-head">

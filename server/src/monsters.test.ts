@@ -178,27 +178,37 @@ describe("server monsters persistence & multi-kid profiles", () => {
       speciesId: "emberfox",
     });
     const leadId = picked.state.monsters[0].id;
-    // Lv. 3 starter begins with its Lv. 1 vanilla Normal move and unlocks moves at Lv. 5, 8, and 12.
+    // Lv. 3 starter begins with its Lv. 1 vanilla Normal move and unlocks full 9-move learnset across Lv. 1..54.
     expect(getMonsterMoves("emberfox", 3).map((m) => m.name)).toEqual(["Scratch"]);
 
-    // Battle victory enough XP to grow Emberfox from Lv. 3 -> Lv. 5 and learn Quick Attack (no free orbs!)
+    // Battle victory enough XP to grow Emberfox from Lv. 3 -> Lv. 5 and learn Tail Glow (no free orbs!)
     const orbsBefore = picked.state.orbs;
     const win = applyMonsterAction(db, {
       type: "battle_victory",
       profileId: profile.profileId,
       leadMonsterId: leadId,
-      xpGain: 265,
+      xpGain: 230,
       orbReward: 0,
     });
     expect(win.state.orbs).toBe(orbsBefore);
     expect(win.meta?.leveledUp).toBe(true);
     expect(win.meta?.newLevel).toBe(5);
     expect((win.meta?.learnedMoves as Array<{ name: string }>).map((m) => m.name)).toEqual([
-      "Quick Attack",
+      "Tail Glow",
     ]);
-    expect(getMonsterMoves("emberfox", 5).length).toBe(2);
     expect(getMonsterMoves("emberfox", 8).length).toBe(3);
     expect(getMonsterMoves("emberfox", 12).length).toBe(4);
+    expect(getMonsterMoves("emberfox", 54).map((m) => m.name)).toContain("Solar Nova");
+
+    // Replacing a move via learn_move persists custom knownMoveIds
+    const replaced = applyMonsterAction(db, {
+      type: "learn_move",
+      profileId: profile.profileId,
+      monsterId: leadId,
+      newMoveId: "ember_lob",
+      replaceMoveId: "scratch",
+    });
+    expect(replaced.state.monsters[0].knownMoveIds).toContain("ember_lob");
 
     // Catch 6 more wildlings -> first 5 fill party slots 1..5 (6 total), 7th goes to camp
     for (const sp of ["twigkin", "dewshell", "voltkit", "pebblit", "puffowl", "briarstag"] as const) {

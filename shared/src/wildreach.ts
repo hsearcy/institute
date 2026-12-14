@@ -452,8 +452,8 @@ export const TRAINERS: TrainerDef[] = [
     victoryLine: "Whoa, your Wildling is super sharp! Go right ahead down the valley road.",
     defeatLine: "Good effort! Warm up at the Beacon Town campfire and come right back.",
     postDefeatLine: "Watch out for Bridgekeeper Owen down at Pebblebrook Bridge. He loves a good duel!",
-    team: [{ speciesId: "puffowl", level: 2 }],
-    rewardCoins: 35,
+    team: [{ speciesId: "puffowl", level: 4 }],
+    rewardCoins: 40,
   },
   {
     id: "tr_r1_nia",
@@ -471,8 +471,8 @@ export const TRAINERS: TrainerDef[] = [
     victoryLine: "Nicely done! Help yourself to the treasure chest tucked over by the ferns.",
     defeatLine: "That was fun! Heal up anytime and we can spar again.",
     postDefeatLine: "Have you spotted Pippa's red satchel by the fallen mossy log? She looked everywhere!",
-    team: [{ speciesId: "twigkin", level: 3 }],
-    rewardCoins: 40,
+    team: [{ speciesId: "twigkin", level: 5 }],
+    rewardCoins: 45,
   },
   {
     id: "tr_r1_owen",
@@ -493,10 +493,10 @@ export const TRAINERS: TrainerDef[] = [
     defeatLine: "You almost had me! Train up a bit in Birchlight Meadow and give it another go.",
     postDefeatLine: "Your rival just sprinted across the bridge a minute ago, talking about the Old Windmill.",
     team: [
-      { speciesId: "dewshell", level: 4 },
-      { speciesId: "twigkin", level: 4 },
+      { speciesId: "dewshell", level: 6 },
+      { speciesId: "twigkin", level: 7 },
     ],
-    rewardCoins: 55,
+    rewardCoins: 65,
   },
   {
     id: "tr_r1_rival1",
@@ -518,10 +518,10 @@ export const TRAINERS: TrainerDef[] = [
     defeatLine: "Haha, told you I am faster! Heal up and try keeping up next time.",
     postDefeatLine: "Go check out the Old Windmill to the east. Those Stray Crown clowns jammed something loud up there.",
     team: [
-      { speciesId: "voltkit", level: 4 },
-      { speciesId: "puffowl", level: 5 },
+      { speciesId: "voltkit", level: 7 },
+      { speciesId: "puffowl", level: 8 },
     ],
-    rewardCoins: 75,
+    rewardCoins: 85,
   },
   {
     id: "tr_r1_grunt1",
@@ -542,8 +542,8 @@ export const TRAINERS: TrainerDef[] = [
     victoryLine: "Gah! Boss Bram and Trix are going to hear about this!",
     defeatLine: "Heheh, nobody messes with the Stray Crown!",
     postDefeatLine: "Okay, okay, I am staying out of your way! Bram and Trix are right up by the windmill door.",
-    team: [{ speciesId: "pebblit", level: 4 }],
-    rewardCoins: 45,
+    team: [{ speciesId: "pebblit", level: 8 }],
+    rewardCoins: 55,
   },
   {
     id: "tr_r1_bram_trix",
@@ -564,10 +564,10 @@ export const TRAINERS: TrainerDef[] = [
     defeatLine: "Aha! Victory for the Stray Crown! Come back once your Wildlings catch their breath.",
     postDefeatLine: "We are packing up! Good luck with Warden Rowan up on Sunstone Ridge.",
     team: [
-      { speciesId: "voltkit", level: 5 },
-      { speciesId: "pebblit", level: 5 },
+      { speciesId: "voltkit", level: 9 },
+      { speciesId: "pebblit", level: 9 },
     ],
-    rewardCoins: 95,
+    rewardCoins: 110,
   },
   {
     id: "tr_r1_tessa",
@@ -585,8 +585,8 @@ export const TRAINERS: TrainerDef[] = [
     victoryLine: "Awesome battle! Watch for the three glowing Sunberries growing around this plateau.",
     defeatLine: "Great match! The fresh mountain breeze will get your team right back in shape.",
     postDefeatLine: "Ranger Cole guards the stairs to the Moss Courtyard just north of here.",
-    team: [{ speciesId: "puffowl", level: 5 }],
-    rewardCoins: 50,
+    team: [{ speciesId: "puffowl", level: 9 }],
+    rewardCoins: 60,
   },
   {
     id: "tr_r1_cole",
@@ -607,10 +607,10 @@ export const TRAINERS: TrainerDef[] = [
     defeatLine: "Close battle! Level up your team on the ridge and challenge me again.",
     postDefeatLine: "Remember, step on both mossy rune plates inside the courtyard to reach Warden Rowan!",
     team: [
-      { speciesId: "twigkin", level: 6 },
-      { speciesId: "emberfox", level: 6 },
+      { speciesId: "twigkin", level: 10 },
+      { speciesId: "emberfox", level: 11 },
     ],
-    rewardCoins: 65,
+    rewardCoins: 80,
   },
   {
     id: "tr_r1_fern",
@@ -628,8 +628,8 @@ export const TRAINERS: TrainerDef[] = [
     victoryLine: "Your Wildlings shine bright! Activate both mossy rune plates to open the dais.",
     defeatLine: "The courtyard welcomes you back anytime you are ready!",
     postDefeatLine: "Fire and Flying moves really shine against Grass Wildlings here!",
-    team: [{ speciesId: "twigkin", level: 6 }],
-    rewardCoins: 55,
+    team: [{ speciesId: "twigkin", level: 11 }],
+    rewardCoins: 70,
   },
   {
     id: "tr_r1_jasper",
@@ -648,10 +648,10 @@ export const TRAINERS: TrainerDef[] = [
     defeatLine: "Keep practicing, explorer! You are getting stronger every turn.",
     postDefeatLine: "Warden Rowan's Grass team is steady and resilient. Good luck!",
     team: [
-      { speciesId: "twigkin", level: 6 },
-      { speciesId: "puffowl", level: 6 },
+      { speciesId: "twigkin", level: 11 },
+      { speciesId: "puffowl", level: 12 },
     ],
-    rewardCoins: 60,
+    rewardCoins: 75,
   },
   {
     id: "tr_r1_rowan",
@@ -673,10 +673,10 @@ export const TRAINERS: TrainerDef[] = [
     defeatLine: "A noble try! Rest by the campfire, grow your Wildlings, and return to the courtyard.",
     postDefeatLine: "Your Sunleaf Badge gleams brightly! The Coastline Way Arch just east of here will take you straight to Driftglass Coast.",
     team: [
-      { speciesId: "twigkin", level: 7 },
-      { speciesId: "briarstag", level: 8 },
+      { speciesId: "twigkin", level: 13 },
+      { speciesId: "briarstag", level: 14 },
     ],
-    rewardCoins: 180,
+    rewardCoins: 200,
     rewardBadgeId: "badge_sunleaf",
   },
 
@@ -700,10 +700,10 @@ export const TRAINERS: TrainerDef[] = [
     defeatLine: "Whoa, caught you like a big fish! Heal at Saltpray Post and try again.",
     postDefeatLine: "Watch the sea stacks out ahead. Sailor Scout Juno guards the middle bridge!",
     team: [
-      { speciesId: "dewshell", level: 5 },
-      { speciesId: "puffowl", level: 5 },
+      { speciesId: "dewshell", level: 14 },
+      { speciesId: "puffowl", level: 15 },
     ],
-    rewardCoins: 70,
+    rewardCoins: 95,
   },
   {
     id: "tr_r2_leo",
@@ -721,8 +721,8 @@ export const TRAINERS: TrainerDef[] = [
     victoryLine: "Awesome! Check the tidepools around Shellwind Cove for gleaming driftglass shards.",
     defeatLine: "Good waves! Stop by Saltpray Post campfire anytime.",
     postDefeatLine: "Electric and Grass moves make a huge splash against Water Wildlings!",
-    team: [{ speciesId: "dewshell", level: 5 }],
-    rewardCoins: 65,
+    team: [{ speciesId: "dewshell", level: 15 }],
+    rewardCoins: 85,
   },
   {
     id: "tr_r2_juno",
@@ -743,10 +743,10 @@ export const TRAINERS: TrainerDef[] = [
     defeatLine: "The sea breeze won that round! Rest up at Saltpray Post and sail back.",
     postDefeatLine: "Smuggler's Tidecave is just south of the overlook. Weird purple scarves were spotted down there!",
     team: [
-      { speciesId: "dewshell", level: 5 },
-      { speciesId: "voltkit", level: 5 },
+      { speciesId: "dewshell", level: 16 },
+      { speciesId: "voltkit", level: 17 },
     ],
-    rewardCoins: 80,
+    rewardCoins: 105,
   },
   {
     id: "tr_r2_eli",
@@ -764,8 +764,8 @@ export const TRAINERS: TrainerDef[] = [
     victoryLine: "Great match! Grab the treasure chest over by the sea rock.",
     defeatLine: "Nice hustle! Come back anytime for a rematch.",
     postDefeatLine: "The lighthouse beacon went dark earlier today. I bet the Stray Crown is behind it!",
-    team: [{ speciesId: "pebblit", level: 6 }],
-    rewardCoins: 75,
+    team: [{ speciesId: "pebblit", level: 17 }],
+    rewardCoins: 95,
   },
   {
     id: "tr_r2_rival2",
@@ -787,10 +787,10 @@ export const TRAINERS: TrainerDef[] = [
     defeatLine: "Aha! Still ahead of you! Heal up and meet me back on the causeway.",
     postDefeatLine: "Smuggler's Tidecave is right down the southern path. Go show Lieutenant Trix who runs this coast!",
     team: [
-      { speciesId: "voltkit", level: 6 },
-      { speciesId: "emberfox", level: 6 },
+      { speciesId: "voltkit", level: 18 },
+      { speciesId: "emberfox", level: 18 },
     ],
-    rewardCoins: 110,
+    rewardCoins: 135,
   },
   {
     id: "tr_r2_grunt2",
@@ -812,10 +812,10 @@ export const TRAINERS: TrainerDef[] = [
     defeatLine: "Back to the boardwalk with you, landlubber!",
     postDefeatLine: "Trix is right inside the cave with the Lighthouse Prism.",
     team: [
-      { speciesId: "pebblit", level: 5 },
-      { speciesId: "puffowl", level: 5 },
+      { speciesId: "pebblit", level: 18 },
+      { speciesId: "puffowl", level: 19 },
     ],
-    rewardCoins: 70,
+    rewardCoins: 95,
   },
   {
     id: "tr_r2_trix",
@@ -836,10 +836,10 @@ export const TRAINERS: TrainerDef[] = [
     defeatLine: "Everything is totally going according to plan! Catch your breath and try again.",
     postDefeatLine: "Take the Lighthouse Prism north to Captain Mara's Leaning Lighthouse!",
     team: [
-      { speciesId: "voltkit", level: 6 },
-      { speciesId: "dewshell", level: 6 },
+      { speciesId: "voltkit", level: 19 },
+      { speciesId: "dewshell", level: 20 },
     ],
-    rewardCoins: 130,
+    rewardCoins: 165,
   },
   {
     id: "tr_r2_nadia",
@@ -861,10 +861,10 @@ export const TRAINERS: TrainerDef[] = [
     defeatLine: "Keep at it! Your team is almost ready for Captain Mara.",
     postDefeatLine: "Activate both crystal mirrors around the Leaning Lighthouse plaza to awaken the beacon!",
     team: [
-      { speciesId: "dewshell", level: 6 },
-      { speciesId: "puffowl", level: 6 },
+      { speciesId: "dewshell", level: 20 },
+      { speciesId: "puffowl", level: 20 },
     ],
-    rewardCoins: 90,
+    rewardCoins: 115,
   },
   {
     id: "tr_r2_penn",
@@ -882,8 +882,8 @@ export const TRAINERS: TrainerDef[] = [
     victoryLine: "Aye, sharp battling! Align both crystal mirrors to light Captain Mara's beacon.",
     defeatLine: "Rough seas! Patch up at Saltpray Post and climb back up.",
     postDefeatLine: "Captain Mara hits fast with Tide Surge. Stay nimble!",
-    team: [{ speciesId: "dewshell", level: 6 }],
-    rewardCoins: 80,
+    team: [{ speciesId: "dewshell", level: 21 }],
+    rewardCoins: 105,
   },
   {
     id: "tr_r2_cora",
@@ -902,10 +902,10 @@ export const TRAINERS: TrainerDef[] = [
     defeatLine: "Chart a new course and come right back!",
     postDefeatLine: "Captain Mara is going to love battling your team!",
     team: [
-      { speciesId: "dewshell", level: 6 },
-      { speciesId: "voltkit", level: 6 },
+      { speciesId: "dewshell", level: 21 },
+      { speciesId: "voltkit", level: 21 },
     ],
-    rewardCoins: 85,
+    rewardCoins: 115,
   },
   {
     id: "tr_r2_mara",
@@ -927,11 +927,11 @@ export const TRAINERS: TrainerDef[] = [
     defeatLine: "Hahaha, great spirit! Dry off at Saltpray Post and challenge my deck again!",
     postDefeatLine: "With two Badges shining, the Canopy Way Arch is lit and waiting for the next chapter of your journey!",
     team: [
-      { speciesId: "dewshell", level: 7 },
-      { speciesId: "puffowl", level: 7 },
-      { speciesId: "voltkit", level: 7 },
+      { speciesId: "dewshell", level: 22 },
+      { speciesId: "puffowl", level: 23 },
+      { speciesId: "voltkit", level: 24 },
     ],
-    rewardCoins: 260,
+    rewardCoins: 300,
     rewardBadgeId: "badge_tidecrest",
   },
 ];

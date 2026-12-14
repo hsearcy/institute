@@ -78,13 +78,30 @@ export const CLOAK_COLOR_IDS = CLOAK_COLORS.map((c) => c.id) as [
   ...CloakColorId[],
 ];
 
+export type MonsterMoveCategory = "damage" | "buff" | "heal" | "status";
+export type MonsterStatusKind = "burn" | "paralyze";
+
+export interface MonsterMoveEffect {
+  atkStageDelta?: number;
+  defStageDelta?: number;
+  target?: "self" | "enemy";
+  healRatio?: number;
+  drainRatio?: number;
+  status?: MonsterStatusKind;
+  statusChance?: number;
+  priority?: number;
+}
+
 export interface MonsterMove {
   id: string;
   name: string;
   element: MonsterElement;
   slot: "quick" | "power";
+  category?: MonsterMoveCategory;
   power: number;
   learnLevel?: number;
+  badgeTag?: string;
+  effect?: MonsterMoveEffect;
   vfx:
     | "tackle"
     | "scratch"
@@ -158,34 +175,102 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         description: "Leaps in and swipes with sharp little claws.",
       },
       {
-        id: "quick_dash",
-        name: "Quick Attack",
-        element: "normal",
+        id: "tail_glow",
+        name: "Tail Glow",
+        element: "fire",
         slot: "quick",
-        power: 13,
+        category: "buff",
+        power: 0,
         learnLevel: 5,
-        vfx: "quick_dash",
-        description: "Darts forward in a blazing meadow rush.",
+        badgeTag: "ATK+",
+        effect: { atkStageDelta: 1, target: "self" },
+        vfx: "fireburst",
+        description: "Flares its blazing tail to boost attack power.",
       },
       {
         id: "ember_lob",
         name: "Ember Lob",
         element: "fire",
         slot: "quick",
-        power: 16,
+        power: 15,
         learnLevel: 8,
+        badgeTag: "BURN",
+        effect: { status: "burn", statusChance: 0.25 },
         vfx: "fireball",
-        description: "Hurls an arcing fireball across the grass.",
+        description: "Hurls an arcing fireball that can scorch the foe.",
+      },
+      {
+        id: "quick_dash",
+        name: "Quick Attack",
+        element: "normal",
+        slot: "quick",
+        power: 14,
+        learnLevel: 12,
+        badgeTag: "FAST",
+        effect: { priority: 1 },
+        vfx: "quick_dash",
+        description: "Darts forward in a blazing meadow rush.",
       },
       {
         id: "flame_dash",
         name: "Flame Burst",
         element: "fire",
         slot: "power",
-        power: 22,
-        learnLevel: 12,
+        power: 21,
+        learnLevel: 16,
+        badgeTag: "BURN",
+        effect: { status: "burn", statusChance: 0.3 },
         vfx: "fireburst",
         description: "Erupts a blazing ring of meadow embers.",
+      },
+      {
+        id: "kindle_surge",
+        name: "Kindle Surge",
+        element: "fire",
+        slot: "quick",
+        category: "buff",
+        power: 0,
+        learnLevel: 22,
+        badgeTag: "ATK++",
+        effect: { atkStageDelta: 2, target: "self" },
+        vfx: "fireburst",
+        description: "Stokes a fierce inner flame that sharply raises attack.",
+      },
+      {
+        id: "cinder_fang",
+        name: "Cinder Fang",
+        element: "fire",
+        slot: "quick",
+        power: 25,
+        learnLevel: 30,
+        badgeTag: "BURN",
+        effect: { status: "burn", statusChance: 0.35 },
+        vfx: "fireball",
+        description: "Pounces with fiery fangs that leave glowing sparks.",
+      },
+      {
+        id: "blaze_vortex",
+        name: "Blaze Vortex",
+        element: "fire",
+        slot: "power",
+        power: 31,
+        learnLevel: 42,
+        badgeTag: "BURN",
+        effect: { status: "burn", statusChance: 0.4 },
+        vfx: "fireburst",
+        description: "Whips a roaring spiral of wildfire across the field.",
+      },
+      {
+        id: "solar_nova",
+        name: "Solar Nova",
+        element: "fire",
+        slot: "power",
+        power: 38,
+        learnLevel: 54,
+        badgeTag: "ULT",
+        effect: { status: "burn", statusChance: 0.5 },
+        vfx: "fireburst",
+        description: "Unleashes a dazzling sunfire nova of supreme heat.",
       },
     ],
   },
@@ -219,34 +304,95 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         description: "Charges straight in with a sturdy bark bump.",
       },
       {
-        id: "branch_bonk",
-        name: "Branch Bonk",
-        element: "normal",
+        id: "bark_guard",
+        name: "Bark Guard",
+        element: "grass",
         slot: "quick",
-        power: 13,
+        category: "buff",
+        power: 0,
         learnLevel: 5,
-        vfx: "tackle",
-        description: "Rushes up and bonks with a springy mossy bough.",
+        badgeTag: "DEF+",
+        effect: { defStageDelta: 1, target: "self" },
+        vfx: "vines",
+        description: "Hardens its mossy bark to boost defense.",
       },
       {
         id: "root_snap",
         name: "Root Snap",
         element: "grass",
         slot: "quick",
-        power: 16,
+        power: 15,
         learnLevel: 8,
         vfx: "vines",
         description: "Sends mossy meadow roots surging forward.",
+      },
+      {
+        id: "branch_bonk",
+        name: "Branch Bonk",
+        element: "normal",
+        slot: "quick",
+        power: 14,
+        learnLevel: 12,
+        vfx: "tackle",
+        description: "Rushes up and bonks with a springy mossy bough.",
       },
       {
         id: "twig_barrage",
         name: "Twig Flurry",
         element: "grass",
         slot: "power",
-        power: 22,
-        learnLevel: 12,
+        power: 21,
+        learnLevel: 16,
         vfx: "leafstorm",
         description: "Shakes a glowing storm of leaves and twigs.",
+      },
+      {
+        id: "leech_roots",
+        name: "Leech Roots",
+        element: "grass",
+        slot: "quick",
+        power: 18,
+        learnLevel: 22,
+        badgeTag: "DRAIN",
+        effect: { drainRatio: 0.45 },
+        vfx: "vines",
+        description: "Tangles the target and drinks back meadow energy.",
+      },
+      {
+        id: "briar_lash",
+        name: "Briar Lash",
+        element: "grass",
+        slot: "quick",
+        power: 25,
+        learnLevel: 30,
+        badgeTag: "DRAIN",
+        effect: { drainRatio: 0.35 },
+        vfx: "vines",
+        description: "Whips vibrant brambles that sap enemy strength.",
+      },
+      {
+        id: "elder_canopy",
+        name: "Elder Canopy",
+        element: "grass",
+        slot: "power",
+        power: 30,
+        learnLevel: 42,
+        badgeTag: "DEF+",
+        effect: { defStageDelta: 1, target: "self" },
+        vfx: "leafstorm",
+        description: "Summons an ancient leafy tempest while fortifying bark.",
+      },
+      {
+        id: "worldtree_wrath",
+        name: "Worldtree Wrath",
+        element: "grass",
+        slot: "power",
+        power: 37,
+        learnLevel: 54,
+        badgeTag: "ULT",
+        effect: { drainRatio: 0.4 },
+        vfx: "leafstorm",
+        description: "Awakens the deep roots of the forest in a radiant surge.",
       },
     ],
   },
@@ -277,37 +423,98 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         power: 11,
         learnLevel: 1,
         vfx: "tackle",
-        description: "Bumps forward with its smooth river-stone shell.",
+        description: "Bumps forward with its smooth river stone shell.",
       },
       {
-        id: "tail_slap",
-        name: "Tail Slap",
-        element: "normal",
+        id: "shell_curl",
+        name: "Shell Guard",
+        element: "water",
         slot: "quick",
-        power: 13,
+        category: "buff",
+        power: 0,
         learnLevel: 5,
-        vfx: "scratch",
-        description: "Dashes in and whips its bubbly tail in a snappy arc.",
+        badgeTag: "DEF+",
+        effect: { defStageDelta: 1, target: "self" },
+        vfx: "bubble",
+        description: "Tucks into its sea glass shell to raise defense.",
       },
       {
         id: "bubble_jet",
         name: "Bubble Jet",
         element: "water",
         slot: "quick",
-        power: 16,
+        power: 15,
         learnLevel: 8,
         vfx: "bubble",
         description: "Launches a glistening orb of pond water.",
+      },
+      {
+        id: "tail_slap",
+        name: "Tail Slap",
+        element: "normal",
+        slot: "quick",
+        power: 14,
+        learnLevel: 12,
+        vfx: "scratch",
+        description: "Dashes in and whips its bubbly tail in a snappy arc.",
       },
       {
         id: "tide_surge",
         name: "Tide Surge",
         element: "water",
         slot: "power",
-        power: 22,
-        learnLevel: 12,
+        power: 21,
+        learnLevel: 16,
         vfx: "wave",
         description: "Splashes a shimmering crescent wave.",
+      },
+      {
+        id: "dew_sip",
+        name: "Dew Sip",
+        element: "water",
+        slot: "quick",
+        category: "heal",
+        power: 0,
+        learnLevel: 22,
+        badgeTag: "HEAL",
+        effect: { healRatio: 0.42, target: "self" },
+        vfx: "bubble",
+        description: "Drinks cool spring dew to restore a chunk of HP.",
+      },
+      {
+        id: "riptide_rush",
+        name: "Riptide Rush",
+        element: "water",
+        slot: "quick",
+        power: 25,
+        learnLevel: 30,
+        badgeTag: "FAST",
+        effect: { priority: 1 },
+        vfx: "bubble",
+        description: "Rides a rapid current straight into the opponent.",
+      },
+      {
+        id: "ocean_crest",
+        name: "Ocean Crest",
+        element: "water",
+        slot: "power",
+        power: 31,
+        learnLevel: 42,
+        badgeTag: "DEF+",
+        effect: { defStageDelta: 1, target: "self" },
+        vfx: "wave",
+        description: "Crashes a towering coastal swell while bracing its shell.",
+      },
+      {
+        id: "tidal_maelstrom",
+        name: "Tidal Maelstrom",
+        element: "water",
+        slot: "power",
+        power: 38,
+        learnLevel: 54,
+        badgeTag: "ULT",
+        vfx: "wave",
+        description: "Summons the full might of the sea in a gleaming vortex.",
       },
     ],
   },
@@ -341,34 +548,102 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         description: "Leaps in and swipes fast with crackling paws.",
       },
       {
-        id: "quick_dash",
-        name: "Quick Attack",
-        element: "normal",
+        id: "static_cheek",
+        name: "Static Pop",
+        element: "electric",
         slot: "quick",
-        power: 13,
+        category: "status",
+        power: 0,
         learnLevel: 5,
-        vfx: "quick_dash",
-        description: "Zips forward faster than the eye can follow.",
+        badgeTag: "PARA",
+        effect: { status: "paralyze", statusChance: 1.0, target: "enemy" },
+        vfx: "sparkburst",
+        description: "Sends a tingly spark wave that can paralyze the foe.",
       },
       {
         id: "spark_bolt",
         name: "Spark Bolt",
         element: "electric",
         slot: "quick",
-        power: 16,
+        power: 15,
         learnLevel: 8,
+        badgeTag: "PARA",
+        effect: { status: "paralyze", statusChance: 0.25 },
         vfx: "lightning",
         description: "Zaps an arcing bolt of golden static.",
+      },
+      {
+        id: "quick_dash",
+        name: "Quick Attack",
+        element: "normal",
+        slot: "quick",
+        power: 14,
+        learnLevel: 12,
+        badgeTag: "FAST",
+        effect: { priority: 1 },
+        vfx: "quick_dash",
+        description: "Zips forward faster than the eye can follow.",
       },
       {
         id: "static_leap",
         name: "Thunder Pop",
         element: "electric",
         slot: "power",
-        power: 22,
-        learnLevel: 12,
+        power: 21,
+        learnLevel: 16,
+        badgeTag: "PARA",
+        effect: { status: "paralyze", statusChance: 0.3 },
         vfx: "sparkburst",
         description: "Unleashes a bright crackle of storm sparks.",
+      },
+      {
+        id: "charge_focus",
+        name: "Storm Charge",
+        element: "electric",
+        slot: "quick",
+        category: "buff",
+        power: 0,
+        learnLevel: 22,
+        badgeTag: "ATK++",
+        effect: { atkStageDelta: 2, target: "self" },
+        vfx: "sparkburst",
+        description: "Builds crackling voltage to sharply boost attack.",
+      },
+      {
+        id: "arc_tempest",
+        name: "Arc Tempest",
+        element: "electric",
+        slot: "quick",
+        power: 25,
+        learnLevel: 30,
+        badgeTag: "PARA",
+        effect: { status: "paralyze", statusChance: 0.35 },
+        vfx: "lightning",
+        description: "Calls twin golden lightning arcs from clear skies.",
+      },
+      {
+        id: "storm_sovereign",
+        name: "Thunder Crown",
+        element: "electric",
+        slot: "power",
+        power: 31,
+        learnLevel: 42,
+        badgeTag: "PARA",
+        effect: { status: "paralyze", statusChance: 0.4 },
+        vfx: "sparkburst",
+        description: "Ignites a dazzling storm ring of roaring thunder.",
+      },
+      {
+        id: "skybolt_cataclysm",
+        name: "Skybolt Nova",
+        element: "electric",
+        slot: "power",
+        power: 38,
+        learnLevel: 54,
+        badgeTag: "ULT",
+        effect: { status: "paralyze", statusChance: 0.5 },
+        vfx: "lightning",
+        description: "Drops a colossal starlight thunderbolt from the clouds.",
       },
     ],
   },
@@ -399,37 +674,96 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         power: 11,
         learnLevel: 1,
         vfx: "tackle",
-        description: "Rams ahead with solid slate-stone weight.",
+        description: "Rams ahead with solid slate stone weight.",
       },
       {
-        id: "rock_roll",
-        name: "Rock Roll",
+        id: "pebble_polish",
+        name: "Stone Brace",
         element: "rock",
         slot: "quick",
-        power: 13,
+        category: "buff",
+        power: 0,
         learnLevel: 5,
-        vfx: "tackle",
-        description: "Charges forward like a mossy rolling boulder.",
+        badgeTag: "DEF+",
+        effect: { defStageDelta: 1, target: "self" },
+        vfx: "crystalburst",
+        description: "Locks its amethyst armor plates to raise defense.",
       },
       {
         id: "shard_toss",
         name: "Rock Throw",
         element: "rock",
         slot: "quick",
-        power: 16,
+        power: 15,
         learnLevel: 8,
         vfx: "shards",
         description: "Flings spinning amethyst rock shards.",
+      },
+      {
+        id: "rock_roll",
+        name: "Rock Roll",
+        element: "rock",
+        slot: "quick",
+        power: 14,
+        learnLevel: 12,
+        vfx: "tackle",
+        description: "Charges forward like a mossy rolling boulder.",
       },
       {
         id: "crystal_shell",
         name: "Prism Pulse",
         element: "rock",
         slot: "power",
-        power: 21,
-        learnLevel: 12,
+        power: 20,
+        learnLevel: 16,
         vfx: "crystalburst",
-        description: "Radiates a dazzling ring of gem-stone shards.",
+        description: "Radiates a dazzling ring of gemstone shards.",
+      },
+      {
+        id: "crystal_barrier",
+        name: "Crystal Ward",
+        element: "rock",
+        slot: "quick",
+        category: "buff",
+        power: 0,
+        learnLevel: 22,
+        badgeTag: "DEF++",
+        effect: { defStageDelta: 2, target: "self" },
+        vfx: "crystalburst",
+        description: "Forms a shimmering quartz shield that sharply raises defense.",
+      },
+      {
+        id: "amethyst_slam",
+        name: "Amethyst Slam",
+        element: "rock",
+        slot: "quick",
+        power: 25,
+        learnLevel: 30,
+        badgeTag: "DEF+",
+        effect: { defStageDelta: 1, target: "self" },
+        vfx: "shards",
+        description: "Crashes down with crystalline weight while bracing firm.",
+      },
+      {
+        id: "gemstone_quake",
+        name: "Gemstone Quake",
+        element: "rock",
+        slot: "power",
+        power: 31,
+        learnLevel: 42,
+        vfx: "crystalburst",
+        description: "Shatters the earth with resonant amethyst spires.",
+      },
+      {
+        id: "starstone_meteor",
+        name: "Starstone Meteor",
+        element: "rock",
+        slot: "power",
+        power: 37,
+        learnLevel: 54,
+        badgeTag: "ULT",
+        vfx: "shards",
+        description: "Calls down a radiant shower of frontier starstones.",
       },
     ],
   },
@@ -463,34 +797,95 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         description: "Swoops in for a snappy beak tap.",
       },
       {
-        id: "quick_dash",
-        name: "Quick Attack",
-        element: "normal",
+        id: "tailwind_focus",
+        name: "Tailwind",
+        element: "flying",
         slot: "quick",
-        power: 13,
+        category: "buff",
+        power: 0,
         learnLevel: 5,
-        vfx: "quick_dash",
-        description: "Glides fast across the grass in a darting strike.",
+        badgeTag: "ATK+",
+        effect: { atkStageDelta: 1, target: "self" },
+        vfx: "gust",
+        description: "Rides a crisp updraft to boost strike power.",
       },
       {
         id: "gust_wing",
         name: "Gust Wing",
         element: "flying",
         slot: "quick",
-        power: 16,
+        power: 15,
         learnLevel: 8,
         vfx: "gust",
         description: "Sends a swirling ribbon of meadow wind.",
+      },
+      {
+        id: "quick_dash",
+        name: "Quick Attack",
+        element: "normal",
+        slot: "quick",
+        power: 14,
+        learnLevel: 12,
+        badgeTag: "FAST",
+        effect: { priority: 1 },
+        vfx: "quick_dash",
+        description: "Glides fast across the grass in a darting strike.",
       },
       {
         id: "feather_swirl",
         name: "Feather Swirl",
         element: "flying",
         slot: "power",
-        power: 22,
-        learnLevel: 12,
+        power: 21,
+        learnLevel: 16,
         vfx: "windburst",
         description: "Whips up a glittering vortex of breeze.",
+      },
+      {
+        id: "roost_breeze",
+        name: "Meadow Roost",
+        element: "flying",
+        slot: "quick",
+        category: "heal",
+        power: 0,
+        learnLevel: 22,
+        badgeTag: "HEAL",
+        effect: { healRatio: 0.42, target: "self" },
+        vfx: "gust",
+        description: "Fluffs its warm feathers and recovers HP on the breeze.",
+      },
+      {
+        id: "gale_talon",
+        name: "Gale Talon",
+        element: "flying",
+        slot: "quick",
+        power: 25,
+        learnLevel: 30,
+        badgeTag: "FAST",
+        effect: { priority: 1 },
+        vfx: "gust",
+        description: "Dives with swift golden gusts before foes can blink.",
+      },
+      {
+        id: "skyburst_dive",
+        name: "Skyburst Dive",
+        element: "flying",
+        slot: "power",
+        power: 31,
+        learnLevel: 42,
+        vfx: "windburst",
+        description: "Spirals down from high above in a whistling cyclone.",
+      },
+      {
+        id: "zephyr_supernova",
+        name: "Zephyr Tempest",
+        element: "flying",
+        slot: "power",
+        power: 37,
+        learnLevel: 54,
+        badgeTag: "ULT",
+        vfx: "windburst",
+        description: "Commands the high sky winds in a sweeping gale.",
       },
     ],
   },
@@ -524,34 +919,96 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         description: "Lunges forward with proud woodland strength.",
       },
       {
-        id: "quick_dash",
-        name: "Quick Attack",
-        element: "normal",
+        id: "forest_stance",
+        name: "Forest Poise",
+        element: "grass",
         slot: "quick",
-        power: 14,
+        category: "buff",
+        power: 0,
         learnLevel: 5,
-        vfx: "quick_dash",
-        description: "Bounds gracefully in a swift strike.",
+        badgeTag: "ATK+DEF+",
+        effect: { atkStageDelta: 1, defStageDelta: 1, target: "self" },
+        vfx: "starlight",
+        description: "Stands tall beneath the canopy to boost attack and defense.",
       },
       {
         id: "starlight_horn",
         name: "Starlight Horn",
         element: "grass",
         slot: "quick",
-        power: 18,
+        power: 17,
         learnLevel: 8,
         vfx: "starlight_horn",
-        description: "Launches a twin-ribbon starlight lance from its glowing antlers.",
+        description: "Launches a twin ribbon starlight lance from its glowing antlers.",
+      },
+      {
+        id: "quick_dash",
+        name: "Quick Attack",
+        element: "normal",
+        slot: "quick",
+        power: 15,
+        learnLevel: 12,
+        badgeTag: "FAST",
+        effect: { priority: 1 },
+        vfx: "quick_dash",
+        description: "Bounds gracefully in a swift strike.",
       },
       {
         id: "arcane_bloom",
         name: "Arcane Bloom",
         element: "grass",
         slot: "power",
-        power: 25,
-        learnLevel: 12,
+        power: 23,
+        learnLevel: 16,
         vfx: "starlight",
         description: "Showers the meadow with twilight starlight.",
+      },
+      {
+        id: "moonlit_mend",
+        name: "Moonlit Mend",
+        element: "grass",
+        slot: "quick",
+        category: "heal",
+        power: 0,
+        learnLevel: 22,
+        badgeTag: "HEAL",
+        effect: { healRatio: 0.45, target: "self" },
+        vfx: "starlight",
+        description: "Calls gentle starlight down to mend its wounds.",
+      },
+      {
+        id: "verdant_lance",
+        name: "Verdant Lance",
+        element: "grass",
+        slot: "quick",
+        power: 27,
+        learnLevel: 30,
+        vfx: "starlight_horn",
+        description: "Pierces ahead with a luminous antler beam.",
+      },
+      {
+        id: "twilight_crown",
+        name: "Twilight Crown",
+        element: "grass",
+        slot: "power",
+        power: 32,
+        learnLevel: 42,
+        badgeTag: "ATK+",
+        effect: { atkStageDelta: 1, target: "self" },
+        vfx: "starlight",
+        description: "Crowns the arena in emerald stars while empowering its horn.",
+      },
+      {
+        id: "astral_sanctuary",
+        name: "Astral Sanctuary",
+        element: "grass",
+        slot: "power",
+        power: 39,
+        learnLevel: 54,
+        badgeTag: "ULT",
+        effect: { drainRatio: 0.35 },
+        vfx: "starlight",
+        description: "Summons the ancient guardian constellation of the Wildreach.",
       },
     ],
   },
@@ -608,6 +1065,51 @@ export function getMonsterMoves(
   return unlocked.slice(-MAX_MONSTER_MOVES);
 }
 
+export function getActiveMonsterMoves(
+  monster: Pick<OwnedMonster, "speciesId" | "level" | "knownMoveIds">,
+): MonsterMove[] {
+  const sp = MONSTER_SPECIES[monster.speciesId];
+  if (Array.isArray(monster.knownMoveIds) && monster.knownMoveIds.length > 0) {
+    const resolved: MonsterMove[] = [];
+    for (const id of monster.knownMoveIds) {
+      const found = sp.moves.find((m) => m.id === id);
+      if (found && !resolved.some((r) => r.id === found.id)) {
+        resolved.push(found);
+      }
+      if (resolved.length >= MAX_MONSTER_MOVES) break;
+    }
+    if (resolved.length > 0) return resolved;
+  }
+  return getMonsterMoves(monster.speciesId, monster.level);
+}
+
+export function replaceMonsterMove(
+  monster: OwnedMonster,
+  newMoveId: string,
+  replaceMoveId?: string,
+): OwnedMonster {
+  const sp = MONSTER_SPECIES[monster.speciesId];
+  const targetMove = sp.moves.find((m) => m.id === newMoveId);
+  if (!targetMove) return monster;
+  const currentIds = getActiveMonsterMoves(monster).map((m) => m.id);
+  if (currentIds.includes(newMoveId)) {
+    return { ...monster, knownMoveIds: currentIds };
+  }
+  if (currentIds.length < MAX_MONSTER_MOVES) {
+    return { ...monster, knownMoveIds: [...currentIds, newMoveId] };
+  }
+  const idx = replaceMoveId ? currentIds.indexOf(replaceMoveId) : -1;
+  if (idx < 0) return { ...monster, knownMoveIds: currentIds };
+  const nextIds = [...currentIds];
+  nextIds[idx] = newMoveId;
+  return { ...monster, knownMoveIds: nextIds };
+}
+
+export function statStageMultiplier(stage: number): number {
+  const clamped = Math.max(-3, Math.min(4, Math.round(stage)));
+  return clamped >= 0 ? (2 + clamped) / 2 : 2 / (2 - clamped);
+}
+
 export function getNewlyLearnedMoves(
   speciesId: MonsterSpeciesId,
   oldLevel: number,
@@ -641,6 +1143,7 @@ export const OwnedMonsterSchema = z.object({
   caughtAt: z.number().int(),
   inParty: z.boolean(),
   partySlot: z.number().int().min(0).max(MAX_PARTY_SIZE - 1).nullable(),
+  knownMoveIds: z.array(z.string()).max(MAX_MONSTER_MOVES).optional(),
 });
 export type OwnedMonster = z.infer<typeof OwnedMonsterSchema>;
 
@@ -734,7 +1237,7 @@ export function monsterStatsForLevel(
 
 export function monsterXpForNextLevel(level: number): number {
   const step = Math.max(0, Math.floor(level) - 1);
-  return 40 + step * 28 + Math.floor(step * step * 3);
+  return 35 + step * 24 + Math.floor(step * step * 2.2);
 }
 
 export function createOwnedMonster(
@@ -743,18 +1246,21 @@ export function createOwnedMonster(
   id: string,
   options?: { nickname?: string; inParty?: boolean; partySlot?: number | null },
 ): OwnedMonster {
-  const stats = monsterStatsForLevel(speciesId, level);
+  const lv = Math.max(1, Math.floor(level));
+  const stats = monsterStatsForLevel(speciesId, lv);
+  const initialMoves = getMonsterMoves(speciesId, lv).map((m) => m.id);
   return {
     id,
     speciesId,
     nickname: options?.nickname?.trim() || undefined,
-    level: Math.max(1, Math.floor(level)),
+    level: lv,
     xp: 0,
     hp: stats.maxHp,
     maxHp: stats.maxHp,
     caughtAt: Date.now(),
     inParty: options?.inParty ?? false,
     partySlot: options?.partySlot ?? null,
+    knownMoveIds: initialMoves,
   };
 }
 
@@ -769,6 +1275,7 @@ export function applyMonsterXp(
   levelsGained: number;
   statGains: { maxHp: number; attack: number; defense: number; speed: number };
   learnedMoves: MonsterMove[];
+  pendingMovesToLearn: MonsterMove[];
 } {
   const oldLevel = monster.level;
   const oldStats = monsterStatsForLevel(monster.speciesId, oldLevel);
@@ -789,10 +1296,23 @@ export function applyMonsterXp(
   }
 
   const finalStats = monsterStatsForLevel(monster.speciesId, level);
-  const learnedMoves = getNewlyLearnedMoves(monster.speciesId, oldLevel, level);
+  const unlockedNow = getNewlyLearnedMoves(monster.speciesId, oldLevel, level);
+  const knownIds = getActiveMonsterMoves(monster).map((m) => m.id);
+  const autoLearned: MonsterMove[] = [];
+  const pendingMovesToLearn: MonsterMove[] = [];
+
+  for (const mv of unlockedNow) {
+    if (knownIds.includes(mv.id)) continue;
+    if (knownIds.length < MAX_MONSTER_MOVES) {
+      knownIds.push(mv.id);
+      autoLearned.push(mv);
+    } else {
+      pendingMovesToLearn.push(mv);
+    }
+  }
 
   return {
-    monster: { ...monster, level, xp, hp, maxHp },
+    monster: { ...monster, level, xp, hp, maxHp, knownMoveIds: knownIds },
     leveledUp,
     oldLevel,
     newLevel: level,
@@ -803,7 +1323,8 @@ export function applyMonsterXp(
       defense: Math.max(0, finalStats.defense - oldStats.defense),
       speed: Math.max(0, finalStats.speed - oldStats.speed),
     },
-    learnedMoves,
+    learnedMoves: autoLearned,
+    pendingMovesToLearn,
   };
 }
 
@@ -815,7 +1336,13 @@ export function calculateMoveDamage(input: {
   move: MonsterMove;
   streak?: number;
   isWild?: boolean;
+  attackerAtkStage?: number;
+  defenderDefStage?: number;
+  attackerBurned?: boolean;
 }): { damage: number; effectiveness: "super" | "resist" | "normal"; isCrit: boolean } {
+  if (input.move.power <= 0 || (input.move.category && input.move.category !== "damage")) {
+    return { damage: 0, effectiveness: "normal", isCrit: false };
+  }
   const atk = monsterStatsForLevel(input.attackerSpeciesId, input.attackerLevel);
   const def = monsterStatsForLevel(input.defenderSpeciesId, input.defenderLevel);
   const defSp = MONSTER_SPECIES[input.defenderSpeciesId];
@@ -825,10 +1352,13 @@ export function calculateMoveDamage(input: {
   const streakBonus = input.isWild ? 1.0 : 1 + Math.min(streak, 5) * 0.04;
   const critBonus = isCrit ? 1.25 : 1.0;
   const wildTuning = input.isWild ? 0.56 : 0.72;
+  const atkMult =
+    statStageMultiplier(input.attackerAtkStage ?? 0) * (input.attackerBurned ? 0.78 : 1.0);
+  const defMult = statStageMultiplier(input.defenderDefStage ?? 0);
 
   const raw =
     input.move.power *
-    (atk.attack / Math.max(8, def.defense * 0.85)) *
+    ((atk.attack * atkMult) / Math.max(8, def.defense * defMult * 0.85)) *
     mult *
     streakBonus *
     critBonus *

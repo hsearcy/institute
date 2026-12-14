@@ -371,3 +371,4 @@ export * from "./rpgGear";
 export * from "./rpgWard";
 export * from "./monsters";
 export * from "./wildreach";
+export * from "./wildreachStory";

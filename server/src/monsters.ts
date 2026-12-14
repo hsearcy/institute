@@ -15,6 +15,7 @@ import {
   createOwnedMonster,
   getPartyMonsters,
   normalizeMonsterSave,
+  replaceMonsterMove,
   type CloakColorId,
   type GradeBand,
   type MonsterMove,
@@ -347,7 +348,7 @@ const ActionSchema = z.discriminatedUnion("type", [
     type: z.literal("catch"),
     profileId: z.string().min(1),
     speciesId: z.enum(MONSTER_SPECIES_IDS),
-    level: z.number().int().min(1).max(50).default(2),
+    level: z.number().int().min(1).max(99).default(2),
     nickname: z.string().max(24).optional(),
     usedOrb: z.boolean().optional(),
   }),
@@ -376,7 +377,7 @@ const ActionSchema = z.discriminatedUnion("type", [
     type: z.literal("battle_victory"),
     profileId: z.string().min(1),
     leadMonsterId: z.string().min(1),
-    xpGain: z.number().int().min(1).max(200),
+    xpGain: z.number().int().min(1).max(1500),
     orbReward: z.number().int().min(0).max(10).default(0),
     partyHp: z.record(z.string(), z.number().int().min(0)).optional(),
   }),
@@ -409,7 +410,7 @@ const ActionSchema = z.discriminatedUnion("type", [
     profileId: z.string().min(1),
     trainerId: z.string().min(1),
     leadMonsterId: z.string().min(1),
-    xpGain: z.number().int().min(1).max(400),
+    xpGain: z.number().int().min(1).max(2500),
     coinReward: z.number().int().min(0).max(500).default(40),
     badgeId: z.string().optional(),
     setsFlag: z.string().optional(),
@@ -439,6 +440,13 @@ const ActionSchema = z.discriminatedUnion("type", [
     type: z.literal("set_zone"),
     profileId: z.string().min(1),
     zoneId: z.enum(["r1_sunmeadow", "r2_driftglass"]),
+  }),
+  z.object({
+    type: z.literal("learn_move"),
+    profileId: z.string().min(1),
+    monsterId: z.string().min(1),
+    newMoveId: z.string().min(1),
+    replaceMoveId: z.string().min(1).optional(),
   }),
   z.object({
     type: z.literal("update_profile"),
@@ -606,6 +614,7 @@ export function applyMonsterAction(
       let newLevel = 1;
       let statGains = { maxHp: 0, attack: 0, defense: 0, speed: 0 };
       let learnedMoves: MonsterMove[] = [];
+      let pendingMovesToLearn: MonsterMove[] = [];
       const monsters = state.monsters.map((m) => {
         const syncedHp =
           action.partyHp && action.partyHp[m.id] !== undefined
@@ -619,6 +628,7 @@ export function applyMonsterAction(
           newLevel = r.newLevel;
           statGains = r.statGains;
           learnedMoves = r.learnedMoves;
+          pendingMovesToLearn = r.pendingMovesToLearn;
           return r.monster;
         }
         return base;
@@ -631,7 +641,14 @@ export function applyMonsterAction(
       });
       return {
         state: next,
-        meta: { leveledUp, oldLevel, newLevel, statGains, learnedMoves },
+        meta: {
+          leveledUp,
+          oldLevel,
+          newLevel,
+          statGains,
+          learnedMoves,
+          pendingMovesToLearn,
+        },
       };
     }
 
@@ -673,12 +690,14 @@ export function applyMonsterAction(
       let leveledUp = false;
       let newLevel = 1;
       let learnedMoves: MonsterMove[] = [];
+      let pendingMovesToLearn: MonsterMove[] = [];
       const monsters = state.monsters.map((m) => {
         if (m.id !== action.monsterId) return m;
-        const r = applyMonsterXp(m, 22);
+        const r = applyMonsterXp(m, 35);
         leveledUp = r.leveledUp;
         newLevel = r.newLevel;
         learnedMoves = r.learnedMoves;
+        pendingMovesToLearn = r.pendingMovesToLearn;
         return r.monster;
       });
       const next = saveMonsterState(db, {
@@ -686,7 +705,10 @@ export function applyMonsterAction(
         xpBerries: state.xpBerries - 1,
         monsters,
       });
-      return { state: next, meta: { leveledUp, newLevel, learnedMoves } };
+      return {
+        state: next,
+        meta: { leveledUp, newLevel, learnedMoves, pendingMovesToLearn },
+      };
     }
 
     case "use_tonic": {
@@ -716,6 +738,7 @@ export function applyMonsterAction(
       let newLevel = 1;
       let statGains = { maxHp: 0, attack: 0, defense: 0, speed: 0 };
       let learnedMoves: MonsterMove[] = [];
+      let pendingMovesToLearn: MonsterMove[] = [];
       const monsters = state.monsters.map((m) => {
         const syncedHp =
           action.partyHp && action.partyHp[m.id] !== undefined
@@ -729,6 +752,7 @@ export function applyMonsterAction(
           newLevel = r.newLevel;
           statGains = r.statGains;
           learnedMoves = r.learnedMoves;
+          pendingMovesToLearn = r.pendingMovesToLearn;
           return r.monster;
         }
         return base;
@@ -766,6 +790,7 @@ export function applyMonsterAction(
           newLevel,
           statGains,
           learnedMoves,
+          pendingMovesToLearn,
           coinReward: coinsEarned,
           earnedBadge,
           alreadyDefeated,
@@ -847,6 +872,18 @@ export function applyMonsterAction(
           ...state,
           currentZoneId: action.zoneId,
         }),
+      };
+    }
+
+    case "learn_move": {
+      const monsters = state.monsters.map((m) =>
+        m.id === action.monsterId
+          ? replaceMonsterMove(m, action.newMoveId, action.replaceMoveId)
+          : m,
+      );
+      return {
+        state: saveMonsterState(db, { ...state, monsters }),
+        meta: { learnedMoveId: action.newMoveId },
       };
     }
 

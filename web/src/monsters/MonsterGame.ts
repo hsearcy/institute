@@ -11,9 +11,16 @@ import {
   WORLD_COLLECTIBLES,
   calculateCatchChance,
   calculateMoveDamage,
+  findNextStoryDiscoveryBeat,
+  getActiveMonsterMoves,
   getActiveObjectiveSummary,
+  getArrivalIntroDialogue,
+  getFriendlyNpcDialogue,
+  getMilestoneDialogue,
   getMonsterMoves,
   getPartyMonsters,
+  getStarterCeremonyDialogue,
+  getTrainerStoryScript,
   guardianUnlocked,
   isRegionUnlocked,
   monsterDisplayName,
@@ -26,6 +33,7 @@ import {
   type MonsterMove,
   type MonsterSaveState,
   type MonsterSpeciesId,
+  type MonsterStatusKind,
   type OwnedMonster,
   type PlayableZoneId,
   type PlayerGender,
@@ -146,38 +154,44 @@ interface BattleState {
   savedPartnerPos: THREE.Vector3;
   center: THREE.Vector3;
   axisYaw: number;
+  playerAtkStage: number;
+  playerDefStage: number;
+  wildAtkStage: number;
+  wildDefStage: number;
+  playerStatus?: MonsterStatusKind;
+  wildStatus?: MonsterStatusKind;
   pendingCounterTimer?: number;
   trainer?: TrainerBattleContext;
 }
 
 const WILD_SPAWN_SPECS_BY_ZONE: Record<PlayableZoneId, WildSpawnSpec[]> = {
   r1_sunmeadow: [
-    // Birchlight Meadow (Route 1, Lv 2-3): ONLY Puffowl & Twigkin right outside Beacon Town!
+    // Birchlight Meadow (Route 1, Lv 2-4): ONLY Puffowl & Twigkin right outside Beacon Town!
     { id: "r1-puffowl-1", speciesId: "puffowl", level: 2, homeX: -22, homeZ: 6, roamRadius: 8.5 },
-    { id: "r1-twigkin-1", speciesId: "twigkin", level: 2, homeX: 24, homeZ: 14, roamRadius: 8.5 },
+    { id: "r1-twigkin-1", speciesId: "twigkin", level: 3, homeX: 24, homeZ: 14, roamRadius: 8.5 },
     { id: "r1-puffowl-2", speciesId: "puffowl", level: 3, homeX: 18, homeZ: 54, roamRadius: 9.0 },
-    { id: "r1-twigkin-2", speciesId: "twigkin", level: 3, homeX: -62, homeZ: 68, roamRadius: 9.0 },
-    { id: "r1-puffowl-3", speciesId: "puffowl", level: 3, homeX: -94, homeZ: 18, roamRadius: 9.5 },
-    // Pebble Pond & Pebblebrook Crossing (Lv 3-5): introduces Dewshell by the water + Twigkin & Puffowl
-    { id: "r1-dewshell-1", speciesId: "dewshell", level: 3, homeX: -34, homeZ: 38, roamRadius: 5.5 },
-    { id: "r1-dewshell-2", speciesId: "dewshell", level: 4, homeX: 44, homeZ: 118, roamRadius: 6.5 },
-    { id: "r1-dewshell-3", speciesId: "dewshell", level: 4, homeX: 46, homeZ: 176, roamRadius: 6.5 },
-    { id: "r1-twigkin-3", speciesId: "twigkin", level: 4, homeX: 14, homeZ: 152, roamRadius: 9.0 },
-    { id: "r1-puffowl-4", speciesId: "puffowl", level: 5, homeX: 98, homeZ: 168, roamRadius: 9.0 },
-    // Old Windmill Hill (Lv 5-6): introduces Voltkit in the breezy golden hills!
-    { id: "r1-voltkit-1", speciesId: "voltkit", level: 5, homeX: 124, homeZ: 126, roamRadius: 8.5 },
-    { id: "r1-voltkit-2", speciesId: "voltkit", level: 6, homeX: 186, homeZ: 114, roamRadius: 8.5 },
-    { id: "r1-puffowl-5", speciesId: "puffowl", level: 5, homeX: 142, homeZ: 72, roamRadius: 8.5 },
-    // Sunstone Ridge (Lv 6-8): introduces Pebblit + rare Emberfox deep on the ridge!
-    { id: "r1-pebblit-1", speciesId: "pebblit", level: 6, homeX: 136, homeZ: 20, roamRadius: 8.0 },
-    { id: "r1-pebblit-2", speciesId: "pebblit", level: 7, homeX: 166, homeZ: 6, roamRadius: 8.0 },
-    { id: "r1-emberfox-1", speciesId: "emberfox", level: 7, homeX: 176, homeZ: -12, roamRadius: 7.5 },
-    { id: "r1-twigkin-4", speciesId: "twigkin", level: 7, homeX: 134, homeZ: -24, roamRadius: 7.5 },
+    { id: "r1-twigkin-2", speciesId: "twigkin", level: 4, homeX: -62, homeZ: 68, roamRadius: 9.0 },
+    { id: "r1-puffowl-3", speciesId: "puffowl", level: 4, homeX: -94, homeZ: 18, roamRadius: 9.5 },
+    // Pebble Pond & Pebblebrook Crossing (Lv 5-7): introduces Dewshell by the water + Twigkin & Puffowl
+    { id: "r1-dewshell-1", speciesId: "dewshell", level: 5, homeX: -34, homeZ: 38, roamRadius: 5.5 },
+    { id: "r1-dewshell-2", speciesId: "dewshell", level: 6, homeX: 44, homeZ: 118, roamRadius: 6.5 },
+    { id: "r1-dewshell-3", speciesId: "dewshell", level: 6, homeX: 46, homeZ: 176, roamRadius: 6.5 },
+    { id: "r1-twigkin-3", speciesId: "twigkin", level: 6, homeX: 14, homeZ: 152, roamRadius: 9.0 },
+    { id: "r1-puffowl-4", speciesId: "puffowl", level: 7, homeX: 98, homeZ: 168, roamRadius: 9.0 },
+    // Old Windmill Hill (Lv 7-9): introduces Voltkit in the breezy golden hills!
+    { id: "r1-voltkit-1", speciesId: "voltkit", level: 7, homeX: 124, homeZ: 126, roamRadius: 8.5 },
+    { id: "r1-voltkit-2", speciesId: "voltkit", level: 9, homeX: 186, homeZ: 114, roamRadius: 8.5 },
+    { id: "r1-puffowl-5", speciesId: "puffowl", level: 8, homeX: 142, homeZ: 72, roamRadius: 8.5 },
+    // Sunstone Ridge (Lv 9-11): introduces Pebblit + rare Emberfox deep on the ridge!
+    { id: "r1-pebblit-1", speciesId: "pebblit", level: 9, homeX: 136, homeZ: 20, roamRadius: 8.0 },
+    { id: "r1-pebblit-2", speciesId: "pebblit", level: 10, homeX: 166, homeZ: 6, roamRadius: 8.0 },
+    { id: "r1-emberfox-1", speciesId: "emberfox", level: 11, homeX: 176, homeZ: -12, roamRadius: 7.5 },
+    { id: "r1-twigkin-4", speciesId: "twigkin", level: 10, homeX: 134, homeZ: -24, roamRadius: 7.5 },
     // Guardian Briarstag in the hidden northern sanctum glade (unlocks once 3+ Wildlings befriended!)
     {
       id: "r1-briarstag",
       speciesId: "briarstag",
-      level: 10,
+      level: 15,
       homeX: 116,
       homeZ: -66,
       roamRadius: 5.5,
@@ -185,19 +199,19 @@ const WILD_SPAWN_SPECS_BY_ZONE: Record<PlayableZoneId, WildSpawnSpec[]> = {
     },
   ],
   r2_driftglass: [
-    // Shellwind Cove (Lv 5-6)
-    { id: "r2-dewshell-1", speciesId: "dewshell", level: 5, homeX: -24, homeZ: 16, roamRadius: 4.2 },
-    { id: "r2-puffowl-1", speciesId: "puffowl", level: 5, homeX: -20, homeZ: -14, roamRadius: 4.5 },
-    { id: "r2-voltkit-1", speciesId: "voltkit", level: 6, homeX: -14, homeZ: -18, roamRadius: 4.0 },
-    { id: "r2-pebblit-1", speciesId: "pebblit", level: 6, homeX: -36, homeZ: -18, roamRadius: 3.8 },
-    // Sea Stack Causeway (Lv 6-7)
-    { id: "r2-dewshell-2", speciesId: "dewshell", level: 6, homeX: 2, homeZ: 14, roamRadius: 3.5 },
-    { id: "r2-puffowl-2", speciesId: "puffowl", level: 6, homeX: 22, homeZ: -4, roamRadius: 3.8 },
-    { id: "r2-voltkit-2", speciesId: "voltkit", level: 7, homeX: 30, homeZ: 16, roamRadius: 3.6 },
-    // Tidecave & Lighthouse Cliffs (Lv 7-8)
-    { id: "r2-pebblit-2", speciesId: "pebblit", level: 7, homeX: 34, homeZ: 28, roamRadius: 3.6 },
-    { id: "r2-emberfox-1", speciesId: "emberfox", level: 7, homeX: 40, homeZ: -20, roamRadius: 3.8 },
-    { id: "r2-briarstag-2", speciesId: "briarstag", level: 8, homeX: 60, homeZ: -22, roamRadius: 3.2 },
+    // Shellwind Cove (Lv 13-15)
+    { id: "r2-dewshell-1", speciesId: "dewshell", level: 13, homeX: -24, homeZ: 16, roamRadius: 4.2 },
+    { id: "r2-puffowl-1", speciesId: "puffowl", level: 13, homeX: -20, homeZ: -14, roamRadius: 4.5 },
+    { id: "r2-voltkit-1", speciesId: "voltkit", level: 14, homeX: -14, homeZ: -18, roamRadius: 4.0 },
+    { id: "r2-pebblit-1", speciesId: "pebblit", level: 15, homeX: -36, homeZ: -18, roamRadius: 3.8 },
+    // Sea Stack Causeway (Lv 16-18)
+    { id: "r2-dewshell-2", speciesId: "dewshell", level: 16, homeX: 2, homeZ: 14, roamRadius: 3.5 },
+    { id: "r2-puffowl-2", speciesId: "puffowl", level: 16, homeX: 22, homeZ: -4, roamRadius: 3.8 },
+    { id: "r2-voltkit-2", speciesId: "voltkit", level: 18, homeX: 30, homeZ: 16, roamRadius: 3.6 },
+    // Tidecave & Lighthouse Cliffs (Lv 19-22)
+    { id: "r2-pebblit-2", speciesId: "pebblit", level: 19, homeX: 34, homeZ: 28, roamRadius: 3.6 },
+    { id: "r2-emberfox-1", speciesId: "emberfox", level: 20, homeX: 40, homeZ: -20, roamRadius: 3.8 },
+    { id: "r2-briarstag-2", speciesId: "briarstag", level: 22, homeX: 60, homeZ: -22, roamRadius: 3.2 },
   ],
 };
 
@@ -316,6 +330,7 @@ export class MonsterGame {
   private sneakAiming = false;
   private sneakTarget: WildInstance | null = null;
   private sneakBusy = false;
+  private storyBeatCheckTimer = 0;
 
   // Camera orbit state
   private camYaw = 0;
@@ -1205,14 +1220,12 @@ export class MonsterGame {
       this.camPitch = 0.28;
       this.camDist = 9.0;
       await this.enterExploreMode();
+      const arrival = getArrivalIntroDialogue(st);
       this.ui.showDialogue({
-        speaker: "Professor Ares",
-        role: "Lead Field Researcher",
-        portraitId: "prof_ares",
-        lines: [
-          `Welcome to Beacon Town, ${st.name}! Your frontier journey in The Wildreach starts right here.`,
-          "Come find me outside Survey Hall to the northwest of the plaza so you can meet and choose your very first Wildling partner!",
-        ],
+        speaker: arrival.speaker,
+        role: arrival.role ?? "Head of the Institute Frontier Survey",
+        portraitId: arrival.portraitId ?? "prof_ares",
+        lines: arrival.lines,
       });
     } else {
       await this.enterExploreMode();
@@ -1300,15 +1313,12 @@ export class MonsterGame {
     await this.enterExploreMode();
 
     const pName = nickname || MONSTER_SPECIES[speciesId].name;
+    const afterPick = getStarterCeremonyDialogue(this.state, "after_pick", pName, speciesId);
     this.ui.showDialogue({
-      speaker: "Professor Ares",
-      role: "Head of the Institute Frontier Survey",
-      portraitId: "prof_ares",
-      lines: [
-        `Welcome to Beacon Town, ${this.state.name}! ${pName} already trusts you completely.`,
-        "Behind me stands the Grand Compass. Earn Frontier Badges from the Sanctum Wardens across The Wildreach to ignite its five pillars and part the Starfall Veil!",
-        "Head south into Sunmeadow Valley, meet Merchant Pippa at her supply cart, or press [M] anytime to check your Wildreach World Map!",
-      ],
+      speaker: afterPick.speaker,
+      role: afterPick.role ?? "Head of the Institute Frontier Survey",
+      portraitId: afterPick.portraitId ?? "prof_ares",
+      lines: afterPick.lines,
     });
   }
 
@@ -1500,6 +1510,8 @@ export class MonsterGame {
     this.state = res.state;
     const updated = this.state.monsters.find((m) => m.id === monsterId);
     const learned = (res.meta?.learnedMoves as MonsterMove[] | undefined) ?? [];
+    const pendingMoves =
+      (res.meta?.pendingMovesToLearn as MonsterMove[] | undefined) ?? [];
     if (res.meta?.leveledUp) {
       this.sound.playLevelUp();
       const moveNote =
@@ -1510,11 +1522,43 @@ export class MonsterGame {
       );
     } else {
       this.sound.playMathCorrect(2);
-      this.ui.toast(`Yum! +22 XP!`);
+      this.ui.toast(`Yum! +35 XP!`);
     }
     this.syncExploreHud();
-    if (this.ui.isPartyOpen()) {
+    if (pendingMoves.length > 0 && updated) {
+      await this.promptPendingMovesToLearn(updated.id, pendingMoves);
+    }
+    if (this.ui.isPartyOpen() && this.state) {
       this.ui.showPartyMenu(this.state, { mode: "explore" });
+    }
+  }
+
+  private async promptPendingMovesToLearn(monsterId: string, pendingMoves: MonsterMove[]) {
+    for (const newMove of pendingMoves) {
+      if (!this.state) return;
+      const mon = this.state.monsters.find((m) => m.id === monsterId);
+      if (!mon) return;
+      const replaceMoveId = await new Promise<string | null>((resolve) => {
+        this.ui.showMoveLearnModal({
+          monster: mon,
+          newMove,
+          onChooseReplace: (oldId) => resolve(oldId),
+          onKeepOld: () => resolve(null),
+        });
+      });
+      if (replaceMoveId && this.state) {
+        const res = await this.client.sendAction(this.state, {
+          type: "learn_move",
+          monsterId,
+          newMoveId: newMove.id,
+          replaceMoveId,
+        });
+        this.state = res.state;
+        this.sound.playMathCorrect(4);
+        this.ui.toast(`${monsterDisplayName(mon)} learned ${newMove.name}!`, 3000);
+      } else {
+        this.ui.toast(`${monsterDisplayName(mon)} kept its current moves.`, 2400);
+      }
     }
   }
 
@@ -1687,86 +1731,31 @@ export class MonsterGame {
       return p.complete && !p.claimed;
     });
 
-    const lines: string[] = [];
-    if (def.id === "prof_ares") {
-      if (!this.state.starterChosen || this.state.monsters.length === 0) {
-        lines.push(
-          `There you are, ${this.state.name}! Welcome to Survey Hall here in Beacon Town.`,
-          "Beyond our South Town Gate lies Sunmeadow Valley, filled with curious wild Wildlings. Before you venture into the tall grass, let us introduce you to your very first partner!",
-        );
-        this.ui.showDialogue({
-          speaker: def.name,
-          role: def.title,
-          portraitId: def.portraitId,
-          lines,
-          actions: [
-            {
-              label: "Choose My First Wildling!",
-              variant: "emerald",
-              onClick: () => void this.enterStarterShrine(),
-            },
-            {
-              label: "Explore Town First",
-              variant: "secondary",
-              onClick: () => {},
-            },
-          ],
-        });
-        return;
-      }
-      if (this.state.badges.includes("badge_tidecrest")) {
-        lines.push(
-          `Incredible work, ${this.state.name}! Two Frontier Badges already gleam in the Grand Compass!`,
-          "Both Sunmeadow Valley and Driftglass Coast are open to explore anytime. Check your Field Atlas and side quests whenever you like!",
-        );
-      } else if (this.state.badges.includes("badge_sunleaf")) {
-        lines.push(
-          `You earned the Sunleaf Badge, ${this.state.name}! Look at that emerald pillar shining in the Grand Compass!`,
-          "The Coastline Way Arch east of the Moss Courtyard is wide open now. Adventure awaits along Driftglass Coast!",
-        );
-      } else {
-        lines.push(
-          `Good to see you, ${this.state.name}! Welcome to Beacon Town, our cozy frontier base.`,
-          "Cross Pebblebrook Bridge, chase the Stray Crown out of the Old Windmill, and light both mossy rune plates in the Moss Courtyard to face Warden Rowan!",
-        );
-      }
-    } else if (def.id === "merchant_pippa_town") {
-      lines.push(
-        "Welcome to my supply cart! Stock up on Capture Orbs, Meadow Tonics, and XP Berries anytime.",
-        "If you spot my red satchel by the fallen mossy log in Birchlight Meadow, bring it back for a shiny reward!",
-      );
-    } else if (def.id === "merchant_pippa_coast") {
-      lines.push(
-        "Salt air and fresh supplies! Browse my coastal cart whenever your team needs Orbs or Tonics.",
-        "I am also gathering four glowing driftglass shards around Shellwind Cove to brighten up Saltpray Post!",
-      );
-    } else if (def.id === "camp_cook") {
-      lines.push(
-        "Nothing warms up a Wildling team like campfire stew! If you find three glowing Sunberries up on Sunstone Ridge, I will trade you Coins and XP Berries!",
-      );
-    } else if (def.id === "miller_hale") {
-      if (this.state.storyFlags.includes("r1_mill_cleared")) {
-        lines.push(
-          "The Old Windmill sails are turning in the breeze again! Thank you for sending Bram and Trix packing!",
-        );
-      } else {
-        lines.push(
-          "Those rascals from the Stray Crown jammed my windmill sails! Please chase Bram and Trix out of the yard!",
-        );
-      }
-    } else if (def.id === "old_sal") {
-      if (this.state.storyFlags.includes("r2_prism_recovered")) {
-        lines.push(
-          "You recovered the Lighthouse Prism from Smuggler's Tidecave! Take it north to Captain Mara at the Leaning Lighthouse!",
-        );
-      } else {
-        lines.push(
-          "Ahoy, young explorer! Lieutenant Trix stashed the Lighthouse Prism inside Smuggler's Tidecave to the east. Also keep an eye out for my lucky blue cap on the southern sea stack!",
-        );
-      }
-    } else {
-      lines.push(`Hello there, ${this.state.name}! Enjoy exploring The Wildreach!`);
+    if (def.id === "prof_ares" && (!this.state.starterChosen || this.state.monsters.length === 0)) {
+      const invite = getStarterCeremonyDialogue(this.state, "invite");
+      this.ui.showDialogue({
+        speaker: invite.speaker,
+        role: invite.role ?? def.title,
+        portraitId: invite.portraitId ?? def.portraitId,
+        lines: invite.lines,
+        actions: [
+          {
+            label: "Choose My First Wildling!",
+            variant: "emerald",
+            onClick: () => void this.enterStarterShrine(),
+          },
+          {
+            label: "Explore Town First",
+            variant: "secondary",
+            onClick: () => {},
+          },
+        ],
+      });
+      return;
     }
+
+    const story = getFriendlyNpcDialogue(def.id, this.state);
+    const lines = [...story.lines];
 
     const actions: DialogueAction[] = [];
     if (readyQuest) {
@@ -1800,9 +1789,9 @@ export class MonsterGame {
     });
 
     this.ui.showDialogue({
-      speaker: def.name,
-      role: def.title,
-      portraitId: def.portraitId,
+      speaker: story.speaker || def.name,
+      role: story.role ?? def.title,
+      portraitId: story.portraitId ?? def.portraitId,
       lines,
       actions,
     });
@@ -1820,6 +1809,8 @@ export class MonsterGame {
       Math.atan2(this.tamerPos.x - npc.pos.x, this.tamerPos.z - npc.pos.z),
     );
 
+    const trainerScript = getTrainerStoryScript(def.id, this.state);
+
     if (defeated) {
       this.sound.playUiPop(1.05);
       npc.actor.playEmote("wave");
@@ -1827,7 +1818,7 @@ export class MonsterGame {
         speaker: name,
         role: def.title,
         portraitId,
-        lines: [def.postDefeatLine],
+        lines: trainerScript?.postDefeatLines ?? [def.postDefeatLine],
       });
       return;
     }
@@ -1897,7 +1888,7 @@ export class MonsterGame {
       speaker: name,
       role: def.title,
       portraitId,
-      lines: [def.introLine],
+      lines: trainerScript?.introLines ?? [def.introLine],
       actions,
     });
   }
@@ -2273,9 +2264,11 @@ export class MonsterGame {
     this.vfx.hideAimArc();
     this.ui.setAimIndicator(false);
 
-    const leadMoves = getMonsterMoves(lead.speciesId, lead.level);
+    const leadMoves = getActiveMonsterMoves(lead);
     const move =
-      leadMoves.find((m) => m.element !== "normal") ?? leadMoves[0];
+      leadMoves.find((m) => m.power > 0 && m.element !== "normal") ??
+      leadMoves.find((m) => m.power > 0) ??
+      leadMoves[0];
     this.ambushMeleeActive =
       move.vfx === "tackle" || move.vfx === "scratch" || move.vfx === "quick_dash";
     const wildStats = monsterStatsForLevel(target.spec.speciesId, target.spec.level);
@@ -2921,6 +2914,10 @@ export class MonsterGame {
       savedPartnerPos,
       center,
       axisYaw: resolvedAxisYaw,
+      playerAtkStage: 0,
+      playerDefStage: 0,
+      wildAtkStage: 0,
+      wildDefStage: 0,
       trainer,
     };
     if (ambush) {
@@ -2974,6 +2971,17 @@ export class MonsterGame {
           isSneak: false,
           streak: this.battle.streak,
         });
+    const pBadges: string[] = [];
+    if (this.battle.playerAtkStage > 0) pBadges.push(`ATK+${this.battle.playerAtkStage}`);
+    if (this.battle.playerDefStage > 0) pBadges.push(`DEF+${this.battle.playerDefStage}`);
+    if (this.battle.playerStatus === "burn") pBadges.push("BURN");
+    if (this.battle.playerStatus === "paralyze") pBadges.push("PARA");
+    const wBadges: string[] = [];
+    if (this.battle.wildAtkStage > 0) wBadges.push(`ATK+${this.battle.wildAtkStage}`);
+    if (this.battle.wildDefStage > 0) wBadges.push(`DEF+${this.battle.wildDefStage}`);
+    if (this.battle.wildStatus === "burn") wBadges.push("BURN");
+    if (this.battle.wildStatus === "paralyze") wBadges.push("PARA");
+
     this.ui.renderBattleHud({
       player,
       wildSpeciesId: this.battle.wild.spec.speciesId,
@@ -2994,6 +3002,8 @@ export class MonsterGame {
         : undefined,
       canCatch: !isTrainer,
       canRun: !isTrainer,
+      playerStatusBadges: pBadges,
+      wildStatusBadges: wBadges,
     });
   }
 
@@ -3104,9 +3114,68 @@ export class MonsterGame {
   }
 
   private executePlayerAttack(player: OwnedMonster, move: MonsterMove) {
-    if (!this.battle) return;
+    if (!this.battle || !this.state) return;
     const wild = this.battle.wild;
     const heavy = move.slot === "power";
+    const category = move.category ?? "damage";
+    const eff = move.effect;
+
+    // Non-damaging tactical moves: Buff, Heal, or pure Status!
+    if (category !== "damage" || move.power <= 0) {
+      this.battle.statusText = `${monsterDisplayName(player)} used ${move.name}!`;
+      this.renderBattleHud();
+      if (this.partner) {
+        this.sound.playSpellCharge(move.vfx);
+        this.vfx.spawnChargeAura(move.vfx, this.partner.anchor.position, wild.actor.getWorldCenter());
+        this.partner.playAction("cast", {
+          castStyle: "channel",
+          dur: 0.9,
+          onTrigger: () => {
+            if (!this.battle || !this.state) return;
+            const notes: string[] = [];
+            if (eff?.atkStageDelta) {
+              this.battle.playerAtkStage = Math.min(4, Math.max(-2, this.battle.playerAtkStage + eff.atkStageDelta));
+              notes.push(eff.atkStageDelta >= 2 ? "Attack rose sharply!" : "Attack rose!");
+              this.sound.playMathCorrect(3);
+              this.vfx.spawnHealBurst(this.partnerPos);
+            }
+            if (eff?.defStageDelta) {
+              this.battle.playerDefStage = Math.min(4, Math.max(-2, this.battle.playerDefStage + eff.defStageDelta));
+              notes.push(eff.defStageDelta >= 2 ? "Defense rose sharply!" : "Defense rose!");
+              this.sound.playMathCorrect(3);
+              this.vfx.spawnHealBurst(this.partnerPos);
+            }
+            if (eff?.healRatio) {
+              const curP = this.getBattlePlayer() ?? player;
+              const healAmt = Math.max(6, Math.round(curP.maxHp * eff.healRatio));
+              const nextHp = Math.min(curP.maxHp, curP.hp + healAmt);
+              this.state = {
+                ...this.state,
+                monsters: this.state.monsters.map((m) => (m.id === curP.id ? { ...m, hp: nextHp } : m)),
+              };
+              this.sound.playHeal();
+              this.vfx.spawnHealBurst(this.partnerPos);
+              notes.push(`Restored ${nextHp - curP.hp} HP!`);
+            }
+            if (eff?.status && eff.target === "enemy") {
+              this.battle.wildStatus = eff.status;
+              this.sound.playSpellImpact(move.vfx, { heavy: false, effectiveness: "normal", isCrit: false });
+              wild.actor.playAction("hit", { heavy: false, hitStyle: "snap", flashHex: 0xffe484 });
+              notes.push(
+                eff.status === "paralyze"
+                  ? `${MONSTER_SPECIES[wild.spec.speciesId].name} is paralyzed!`
+                  : `${MONSTER_SPECIES[wild.spec.speciesId].name} was burned!`,
+              );
+            }
+            this.battle.statusText = `${monsterDisplayName(player)} used ${move.name}! ${notes.join(" ")}`;
+            this.renderBattleHud();
+            this.battle.pendingCounterTimer = 1.25;
+          },
+        });
+      }
+      return;
+    }
+
     const calc = calculateMoveDamage({
       attackerSpeciesId: player.speciesId,
       attackerLevel: player.level,
@@ -3114,6 +3183,9 @@ export class MonsterGame {
       defenderLevel: wild.spec.level,
       move,
       streak: this.battle.streak,
+      attackerAtkStage: this.battle.playerAtkStage,
+      defenderDefStage: this.battle.wildDefStage,
+      attackerBurned: this.battle.playerStatus === "burn",
     });
 
     const bonusNote = [
@@ -3141,7 +3213,7 @@ export class MonsterGame {
         effectiveness: calc.effectiveness,
         isCrit: calc.isCrit,
       });
-      if (!this.battle) return;
+      if (!this.battle || !this.state) return;
       const isSuperHit = heavy || calc.isCrit || calc.effectiveness === "super";
       wild.actor.playAction("hit", {
         heavy: isSuperHit,
@@ -3159,7 +3231,44 @@ export class MonsterGame {
         side: "wild",
       });
       this.battle.wildHp = Math.max(0, this.battle.wildHp - calc.damage);
-      this.battle.statusText = `Hit for ${calc.damage} damage! ${bonusNote}`;
+      const extraNotes: string[] = [];
+      if (eff?.drainRatio && calc.damage > 0) {
+        const curP = this.getBattlePlayer() ?? player;
+        const drained = Math.max(2, Math.round(calc.damage * eff.drainRatio));
+        const nextHp = Math.min(curP.maxHp, curP.hp + drained);
+        this.state = {
+          ...this.state,
+          monsters: this.state.monsters.map((m) => (m.id === curP.id ? { ...m, hp: nextHp } : m)),
+        };
+        if (nextHp > curP.hp) {
+          this.vfx.spawnHealBurst(this.partnerPos);
+          extraNotes.push(`Drained +${nextHp - curP.hp} HP!`);
+        }
+      }
+      if (eff?.atkStageDelta && eff.target === "self") {
+        this.battle.playerAtkStage = Math.min(4, this.battle.playerAtkStage + eff.atkStageDelta);
+        extraNotes.push("Attack rose!");
+      }
+      if (eff?.defStageDelta && eff.target === "self") {
+        this.battle.playerDefStage = Math.min(4, this.battle.playerDefStage + eff.defStageDelta);
+        extraNotes.push("Defense rose!");
+      }
+      if (
+        eff?.status &&
+        this.battle.wildHp > 0 &&
+        !this.battle.wildStatus &&
+        Math.random() < (eff.statusChance ?? 0.3)
+      ) {
+        this.battle.wildStatus = eff.status;
+        extraNotes.push(eff.status === "burn" ? "Foe was burned!" : "Foe is paralyzed!");
+      }
+      // End-of-turn burn chip on burned wildling
+      if (this.battle.wildHp > 0 && this.battle.wildStatus === "burn") {
+        const burnDmg = Math.max(2, Math.round(this.battle.wildMaxHp * 0.08));
+        this.battle.wildHp = Math.max(0, this.battle.wildHp - burnDmg);
+        extraNotes.push(`Burn dealt ${burnDmg}!`);
+      }
+      this.battle.statusText = `Hit for ${calc.damage} damage! ${[bonusNote, ...extraNotes].filter(Boolean).join(" ")}`;
       this.renderBattleHud();
 
       if (this.battle.wildHp <= 0) {
@@ -3223,10 +3332,74 @@ export class MonsterGame {
 
     const wild = this.battle.wild;
     const wildSp = MONSTER_SPECIES[wild.spec.speciesId];
+
+    // Paralyzed foes have a 30% chance to skip their turn with a static crackle!
+    if (this.battle.wildStatus === "paralyze" && Math.random() < 0.3) {
+      this.battle.statusText = `${wildSp.name} is paralyzed and could not move!`;
+      this.renderBattleHud();
+      window.setTimeout(() => {
+        if (!this.battle) return;
+        this.battle.busy = false;
+        this.battle.statusText = "Your turn! Pick a move or toss a Capture Orb!";
+        this.renderBattleHud();
+      }, 950);
+      return;
+    }
+
     const wildMoves = getMonsterMoves(wild.spec.speciesId, wild.spec.level);
-    const wildMove =
-      wildMoves[Math.floor(Math.random() * wildMoves.length)] ?? wildMoves[0];
+    const dmgMoves = wildMoves.filter((m) => (m.category ?? "damage") === "damage" && m.power > 0);
+    // Prefer attacking moves ~75% of the time so wild fights stay snappy and exciting!
+    const pool = dmgMoves.length > 0 && Math.random() < 0.78 ? dmgMoves : wildMoves;
+    const wildMove = pool[Math.floor(Math.random() * pool.length)] ?? wildMoves[0];
     const heavy = wildMove.slot === "power";
+    const wildCategory = wildMove.category ?? "damage";
+    const wildEff = wildMove.effect;
+
+    if (wildCategory !== "damage" || wildMove.power <= 0) {
+      this.battle.statusText = `Wild ${wildSp.name} used ${wildMove.name}!`;
+      this.renderBattleHud();
+      this.sound.playSpellCharge(wildMove.vfx);
+      wild.actor.playAction("cast", {
+        castStyle: "channel",
+        dur: 0.88,
+        onTrigger: () => {
+          if (!this.battle) return;
+          const notes: string[] = [];
+          if (wildEff?.atkStageDelta) {
+            this.battle.wildAtkStage = Math.min(4, this.battle.wildAtkStage + wildEff.atkStageDelta);
+            notes.push(`${wildSp.name}'s Attack rose!`);
+          }
+          if (wildEff?.defStageDelta) {
+            this.battle.wildDefStage = Math.min(4, this.battle.wildDefStage + wildEff.defStageDelta);
+            notes.push(`${wildSp.name}'s Defense rose!`);
+          }
+          if (wildEff?.healRatio) {
+            const healAmt = Math.max(5, Math.round(this.battle.wildMaxHp * wildEff.healRatio));
+            this.battle.wildHp = Math.min(this.battle.wildMaxHp, this.battle.wildHp + healAmt);
+            this.vfx.spawnHealBurst(wild.pos);
+            notes.push(`${wildSp.name} recovered HP!`);
+          }
+          if (wildEff?.status && wildEff.target === "enemy" && !this.battle.playerStatus) {
+            this.battle.playerStatus = wildEff.status;
+            notes.push(
+              wildEff.status === "paralyze"
+                ? `${monsterDisplayName(player)} is paralyzed!`
+                : `${monsterDisplayName(player)} was burned!`,
+            );
+          }
+          this.battle.statusText = `Wild ${wildSp.name} used ${wildMove.name}! ${notes.join(" ")}`;
+          this.renderBattleHud();
+          window.setTimeout(() => {
+            if (!this.battle) return;
+            this.battle.busy = false;
+            this.battle.statusText = "Your turn! Pick a move or toss a Capture Orb!";
+            this.renderBattleHud();
+          }, 820);
+        },
+      });
+      return;
+    }
+
     const calc = calculateMoveDamage({
       attackerSpeciesId: wild.spec.speciesId,
       attackerLevel: wild.spec.level,
@@ -3234,6 +3407,9 @@ export class MonsterGame {
       defenderLevel: player.level,
       move: wildMove,
       isWild: true,
+      attackerAtkStage: this.battle.wildAtkStage,
+      defenderDefStage: this.battle.playerDefStage,
+      attackerBurned: this.battle.wildStatus === "burn",
     });
 
     this.battle.statusText = `Wild ${wildSp.name} used ${wildMove.name}!`;
@@ -3605,8 +3781,8 @@ export class MonsterGame {
       ? resolveTrainerName(trainerCtx.def, this.state.gender)
       : null;
     const xpGain = trainerCtx
-      ? 28 + trainerCtx.team.reduce((acc, m) => acc + m.level * 9, 0)
-      : 16 + wild.spec.level * 10;
+      ? 32 + trainerCtx.team.reduce((acc, m) => acc + m.level * 11, 0)
+      : 18 + wild.spec.level * 12;
     const partyHp = Object.fromEntries(this.state.monsters.map((m) => [m.id, m.hp]));
 
     this.battle.busy = true;
@@ -3648,6 +3824,8 @@ export class MonsterGame {
       | undefined) ?? { maxHp: 0, attack: 0, defense: 0, speed: 0 };
     const learnedMoves =
       (res.meta?.learnedMoves as MonsterMove[] | undefined) ?? [];
+    const pendingMovesToLearn =
+      (res.meta?.pendingMovesToLearn as MonsterMove[] | undefined) ?? [];
     const coinsWon = Number(res.meta?.coinReward ?? 0);
     const earnedBadgeId = (res.meta?.earnedBadge as string | null | undefined) ?? null;
 
@@ -3816,23 +3994,50 @@ export class MonsterGame {
     const defeatedTrainer = trainerCtx;
     await this.enterExploreMode();
 
+    // If our lead already knew 4 moves and unlocked new moves, show the classic Pokemon move replacement prompt!
+    if (pendingMovesToLearn.length > 0 && this.state) {
+      await this.promptPendingMovesToLearn(leadId, pendingMovesToLearn);
+    }
+
     // Show post-battle dialogue & celebrate unlocked gates / Badges right after returning to the world!
     if (defeatedTrainer && this.state) {
       const tName = resolveTrainerName(defeatedTrainer.def, this.state.gender);
       const tPortrait = resolveTrainerPortrait(defeatedTrainer.def, this.state.gender);
-      const lines = [defeatedTrainer.def.postDefeatLine];
+      const trainerScript = getTrainerStoryScript(defeatedTrainer.def.id, this.state);
+      const lines = [...(trainerScript?.victoryLines ?? [defeatedTrainer.def.victoryLine])];
       if (earnedBadgeId && BADGES[earnedBadgeId as keyof typeof BADGES]) {
         const b = BADGES[earnedBadgeId as keyof typeof BADGES];
         lines.push(
           `You received the ${b.name} and the ${b.wayKeyName}! Check your World Map [M] or walk to the Way Arch to explore further!`,
         );
       }
+      const milestoneId =
+        earnedBadgeId === "badge_sunleaf"
+          ? "sunleaf_badge"
+          : earnedBadgeId === "badge_tidecrest"
+            ? "tidecrest_badge"
+            : defeatedTrainer.def.grantsFlag === "r1_mill_cleared"
+              ? "mill_cleared"
+              : defeatedTrainer.def.grantsFlag === "r2_prism_recovered"
+                ? "prism_recovered"
+                : null;
+      const milestone = milestoneId ? getMilestoneDialogue(milestoneId, this.state) : null;
       defeatedTrainer.npc.actor.playEmote("cheer");
       this.ui.showDialogue({
         speaker: tName,
         role: defeatedTrainer.def.title,
         portraitId: tPortrait,
         lines,
+        onClose: milestone
+          ? () => {
+              this.ui.showDialogue({
+                speaker: milestone.speaker,
+                role: milestone.role ?? "Frontier Field Note",
+                portraitId: milestone.portraitId,
+                lines: milestone.lines,
+              });
+            }
+          : undefined,
       });
     }
   }
@@ -4428,6 +4633,47 @@ export class MonsterGame {
     // Keep Pokémon-style zone music synced smoothly as the player crosses between Beacon Town, Sunmeadow Valley, and Driftglass Coast
     this.syncMusicZone();
     this.lastActualSpeed = actualSpeed;
+
+    // Trigger one-time Wildreach curiosity & exploration story beats as the player discovers landmarks!
+    this.storyBeatCheckTimer -= dt;
+    if (
+      this.storyBeatCheckTimer <= 0 &&
+      this.state &&
+      !this.ui.isDialogueOpen() &&
+      !this.ui.isPartyOpen() &&
+      !this.sneakBusy &&
+      !this.ambushMeleeActive
+    ) {
+      this.storyBeatCheckTimer = 0.45;
+      const areaLabel = this.world.getSubAreaLabel(this.tamerPos.x, this.tamerPos.z);
+      const hit = findNextStoryDiscoveryBeat({
+        state: this.state,
+        zoneId: this.activeZoneId,
+        x: this.tamerPos.x,
+        z: this.tamerPos.z,
+        areaLabel,
+      });
+      if (hit) {
+        // Optimistically mark flag immediately so it never double-fires on the next tick
+        this.state = {
+          ...this.state,
+          storyFlags: [...this.state.storyFlags, hit.beat.flagId],
+        };
+        void this.client
+          .sendAction(this.state, { type: "set_flag", flagId: hit.beat.flagId })
+          .then((res) => {
+            this.state = res.state;
+          });
+        this.keys.clear();
+        this.sound.playUiPop(1.06);
+        this.ui.showDialogue({
+          speaker: hit.payload.speaker,
+          role: hit.payload.role ?? "Frontier Field Note",
+          portraitId: hit.payload.portraitId,
+          lines: hit.payload.lines,
+        });
+      }
+    }
 
     const surface = this.detectSurface(this.tamerPos.x, this.tamerPos.z);
     const puffColor = this.surfacePuffColor(surface);

@@ -59,6 +59,9 @@ const AUDIO_MANIFEST: Record<string, string> = {
 };
 
 const SPELL_CAST_KEY: Record<MonsterMove["vfx"], string> = {
+  tackle: "jump",
+  scratch: "wind-cast",
+  quick_dash: "wind-cast",
   fireball: "fire-cast",
   fireburst: "fire-cast",
   vines: "vines-cast",
@@ -76,6 +79,9 @@ const SPELL_CAST_KEY: Record<MonsterMove["vfx"], string> = {
 };
 
 const SPELL_IMPACT_KEY: Record<MonsterMove["vfx"], string> = {
+  tackle: "gust-impact",
+  scratch: "gust-impact",
+  quick_dash: "gust-impact",
   fireball: "fireball-impact",
   fireburst: "fireburst-impact",
   vines: "vines-impact",
@@ -784,6 +790,16 @@ export class SoundEngine {
   playVictory() {
     this.duckAmbience(1.1, 0.28, 0.75);
     this.playSample("victory", { group: "sfx", vol: 0.85 });
+  }
+
+  playXpTick(progress = 0.5) {
+    const rate = 0.94 + Math.max(0, Math.min(1, progress)) * 0.42;
+    this.playSample("ui-click", { group: "ui", vol: 0.42, rate });
+  }
+
+  playLevelUp() {
+    this.duckAmbience(1.2, 0.25, 0.8);
+    this.playSample("orb-catch", { group: "sfx", vol: 0.88, rate: 1.06 });
   }
 
   dispose() {

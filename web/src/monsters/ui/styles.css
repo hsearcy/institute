@@ -546,16 +546,33 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
+.iw-pill-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1.8px solid var(--iw-outline);
+  overflow: hidden;
+  flex-shrink: 0;
+  background: #fff8e6;
+}
+
+.iw-pill-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
 .iw-controls-hint {
-  position: absolute;
-  right: 0;
-  bottom: 2px;
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 11px;
+  padding: 5px 12px;
   border-radius: 999px;
-  background: rgba(255, 251, 240, 0.84);
+  background: rgba(255, 251, 240, 0.86);
   border: 1.6px solid rgba(75, 59, 49, 0.42);
   box-shadow: 0 3px 10px rgba(24, 17, 12, 0.16);
   backdrop-filter: blur(6px);
@@ -755,6 +772,57 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
+/* Classic Pokémon XP bar tucked right beneath the Player HP bar */
+.iw-battle-xp-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 3px;
+}
+
+.iw-xp-tag {
+  font-family: var(--iw-font-display);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #16738c;
+}
+
+.iw-battle-xp-track {
+  flex: 1;
+  height: 7px;
+  border-radius: 999px;
+  background: #e6ddc9;
+  border: 1.5px solid var(--iw-outline);
+  overflow: hidden;
+}
+
+.iw-battle-xp-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #62e3ff 0%, #1c9fd6 100%);
+  transition: width 0.78s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.iw-battle-xp-fill.is-instant {
+  transition: none !important;
+}
+
+.iw-battle-xp-fill.is-level-flash {
+  background: linear-gradient(180deg, #fff18a 0%, #f5a623 100%);
+  box-shadow: 0 0 12px rgba(255, 206, 68, 0.9);
+}
+
+.iw-card-levelup {
+  animation: iw-levelup-glow 0.72s ease-out both;
+}
+
+@keyframes iw-levelup-glow {
+  0% { transform: scale(1); box-shadow: inset 0 2.5px 0 rgba(255,255,255,0.96), 0 0 0 0 rgba(255, 206, 68, 0.95), var(--iw-card-shadow); }
+  35% { transform: scale(1.045); box-shadow: inset 0 2.5px 0 rgba(255,255,255,0.98), 0 0 0 8px rgba(255, 206, 68, 0.55), var(--iw-card-shadow); }
+  100% { transform: scale(1); box-shadow: inset 0 2.5px 0 rgba(255,255,255,0.96), 0 0 0 0 rgba(255, 206, 68, 0), var(--iw-card-shadow); }
+}
+
 /* Tucked ribbon tags underneath status plaques (Catch 36% / Streak x3) */
 .iw-ribbon-tag {
   margin-top: -3px;
@@ -817,8 +885,28 @@ body,
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 14px;
   flex-wrap: wrap;
+}
+
+.iw-move-grid {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.iw-move-grid.is-quad {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(176px, 198px));
+  gap: 9px;
+}
+
+.iw-battle-utility {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .iw-move-btn {
@@ -826,18 +914,197 @@ body,
   align-items: center;
   gap: 10px;
   min-width: 172px;
-  padding: 10px 16px 11px 13px;
-  border-radius: 17px;
-  border: 2.5px solid var(--iw-outline);
+  padding: 9px 14px 10px 11px;
+  border-radius: 16px;
+  border: 2.4px solid var(--iw-outline);
   background: linear-gradient(180deg, var(--btn-top, #fb923c) 0%, var(--btn-bottom, #ea580c) 100%);
   box-shadow:
     inset 0 2.5px 0 rgba(255, 255, 255, 0.44),
-    0 5px 0 var(--btn-shadow, #b53c08),
-    0 11px 22px rgba(28, 17, 10, 0.34);
+    0 4px 0 var(--btn-shadow, #b53c08),
+    0 10px 20px rgba(28, 17, 10, 0.32);
   color: #fffef9;
   cursor: pointer;
   text-align: left;
   transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.12s ease;
+}
+
+/* ---------- Post-Battle Pokémon Victory & XP Dialogue Box ---------- */
+
+.iw-victory-box {
+  width: min(640px, calc(100vw - 28px));
+  padding: 15px 20px;
+  border-radius: 22px;
+  background: linear-gradient(180deg, var(--iw-ivory-top) 0%, var(--iw-ivory-bot) 100%);
+  border: 2.8px solid var(--iw-outline);
+  box-shadow:
+    inset 0 2.5px 0 rgba(255, 255, 255, 0.96),
+    0 6px 0 rgba(62, 46, 36, 0.28),
+    0 18px 34px rgba(20, 14, 10, 0.34);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: iw-math-pop 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.iw-victory-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.iw-victory-text {
+  font-family: var(--iw-font-display);
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--iw-ink);
+  line-height: 1.25;
+}
+
+.iw-victory-sub {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--iw-ink-soft);
+  margin-top: 2px;
+}
+
+.iw-victory-pills {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.iw-stat-gain-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #fff3c4;
+  border: 1.8px solid #d48a1f;
+  color: #5c3404;
+  font-family: var(--iw-font-display);
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 6-Slot Pokémon Party Menu Modal ---------- */
+
+.iw-party-modal {
+  width: min(780px, 95vw);
+}
+
+.iw-party-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.iw-party-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 11px;
+}
+
+.iw-party-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 20px;
+  background: #ffffff;
+  border: 2.3px solid var(--iw-outline);
+  box-shadow: 0 4px 0 rgba(75, 59, 49, 0.2);
+  text-align: left;
+  transition: transform 0.1s ease, border-color 0.12s ease;
+}
+
+.iw-party-card.is-lead {
+  background: #fff9e8;
+  border-color: #d98216;
+  box-shadow: 0 0 0 2px #ffe69c, 0 4px 0 rgba(140, 82, 14, 0.26);
+}
+
+.iw-party-card.is-empty {
+  background: rgba(239, 229, 207, 0.56);
+  border-style: dashed;
+  border-color: rgba(75, 59, 49, 0.32);
+  box-shadow: none;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  min-height: 112px;
+  color: var(--iw-ink-muted);
+  font-family: var(--iw-font-display);
+  font-size: 13.5px;
+  font-weight: 600;
+  gap: 8px;
+}
+
+.iw-party-card.is-fainted {
+  opacity: 0.62;
+}
+
+.iw-party-card-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.iw-party-card-avatar {
+  width: 52px;
+  height: 52px;
+}
+
+.iw-party-card-moves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.iw-move-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--chip-bg, #f2ede2);
+  border: 1.4px solid var(--chip-border, #c8bba6);
+  color: var(--chip-text, #382b23);
+  font-family: var(--iw-font-display);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.iw-party-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.iw-camp-section {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 2px dashed rgba(75, 59, 49, 0.22);
+}
+
+.iw-camp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 8px;
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.iw-bestiary-moves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
 }
 
 .iw-move-btn.is-power {
@@ -1878,9 +2145,17 @@ body,
     font-size: 15.5px;
   }
 
+  .iw-move-grid.is-quad {
+    grid-template-columns: repeat(2, minmax(140px, 1fr));
+  }
+
+  .iw-party-grid {
+    grid-template-columns: 1fr;
+  }
+
   .iw-move-btn {
-    min-width: 144px;
-    padding: 8px 12px;
+    min-width: 140px;
+    padding: 8px 11px;
   }
 
   .iw-starter-cards {

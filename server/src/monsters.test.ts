@@ -1,3 +1,4 @@
+import { MAX_PARTY_SIZE, getMonsterMoves, getPartyMonsters } from "@institute/shared";
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import {
@@ -161,5 +162,58 @@ describe("server monsters persistence & multi-kid profiles", () => {
     });
     expect(c2.state.orbs).toBe(orbsAfterFirst);
     expect(getMonsterState(db, profile.profileId).chestsOpened).toEqual(["meadow-1"]);
+  });
+
+  test("party holds up to 6 wildlings and battle victory levels up into 4-move learnset", () => {
+    const db = makeTestDb();
+    const { profile } = createMonsterProfile(db, {
+      name: "Maya",
+      cloakColor: "cobalt",
+      gradeBand: "g23",
+    });
+
+    const picked = applyMonsterAction(db, {
+      type: "pick_starter",
+      profileId: profile.profileId,
+      speciesId: "emberfox",
+    });
+    const leadId = picked.state.monsters[0].id;
+    // Lv. 3 starter begins with 3 moves (vanilla Scratch, Quick Dash + Ember Lob)
+    expect(getMonsterMoves("emberfox", 3).map((m) => m.name)).toEqual([
+      "Scratch",
+      "Quick Dash",
+      "Ember Lob",
+    ]);
+
+    // Battle victory enough XP to grow Emberfox from Lv. 3 -> Lv. 4 and learn Flame Burst (4th move!)
+    const win = applyMonsterAction(db, {
+      type: "battle_victory",
+      profileId: profile.profileId,
+      leadMonsterId: leadId,
+      xpGain: 60,
+      orbReward: 1,
+    });
+    expect(win.meta?.leveledUp).toBe(true);
+    expect(win.meta?.newLevel).toBe(4);
+    expect((win.meta?.learnedMoves as Array<{ name: string }>).map((m) => m.name)).toEqual([
+      "Flame Burst",
+    ]);
+    expect(getMonsterMoves("emberfox", 4).length).toBe(4);
+
+    // Catch 6 more wildlings -> first 5 fill party slots 1..5 (6 total), 7th goes to camp
+    for (const sp of ["twigkin", "dewshell", "voltkit", "pebblit", "puffowl", "briarstag"] as const) {
+      applyMonsterAction(db, {
+        type: "catch",
+        profileId: profile.profileId,
+        speciesId: sp,
+        level: 2,
+        usedOrb: false,
+      });
+    }
+    const state = getMonsterState(db, profile.profileId);
+    expect(state.monsters.length).toBe(7);
+    expect(getPartyMonsters(state).length).toBe(MAX_PARTY_SIZE);
+    expect(state.monsters[6].inParty).toBe(false);
+    expect(state.monsters[6].partySlot).toBeNull();
   });
 });

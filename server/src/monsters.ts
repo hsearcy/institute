@@ -5,6 +5,7 @@ import {
   CLOAK_COLOR_IDS,
   GRADE_BANDS,
   GRADE_BAND_META,
+  MAX_PARTY_SIZE,
   MONSTER_SPECIES_IDS,
   STARTER_SPECIES_IDS,
   TOPICS,
@@ -13,6 +14,7 @@ import {
   getPartyMonsters,
   type CloakColorId,
   type GradeBand,
+  type MonsterMove,
   type MonsterProfile,
   type MonsterSaveState,
   type MonsterSpeciesId,
@@ -331,7 +333,7 @@ const ActionSchema = z.discriminatedUnion("type", [
     type: z.literal("swap_party"),
     profileId: z.string().min(1),
     monsterId: z.string().min(1),
-    slot: z.number().int().min(0).max(3).nullable(),
+    slot: z.number().int().min(0).max(MAX_PARTY_SIZE - 1).nullable(),
   }),
   z.object({
     type: z.literal("heal_campfire"),
@@ -403,7 +405,7 @@ export function applyMonsterAction(
       const party = getPartyMonsters(state);
       const usedSlots = new Set(party.map((m) => m.partySlot));
       let freeSlot: number | null = null;
-      for (let s = 0; s < 4; s++) {
+      for (let s = 0; s < MAX_PARTY_SIZE; s++) {
         if (!usedSlots.has(s)) {
           freeSlot = s;
           break;
@@ -463,8 +465,8 @@ export function applyMonsterAction(
           if (target.inParty && oldSlot !== null) {
             return { ...m, inParty: true, partySlot: oldSlot };
           }
-          // Find an open slot or move previous lead to slot 1 pushing down
-          const open = [1, 2, 3].find(
+          // Find an open slot or move previous lead to camp if full
+          const open = Array.from({ length: MAX_PARTY_SIZE - 1 }, (_, i) => i + 1).find(
             (s) => !state.monsters.some((x) => x.inParty && x.partySlot === s),
           );
           if (open !== undefined) return { ...m, inParty: true, partySlot: open };
@@ -524,7 +526,10 @@ export function applyMonsterAction(
 
     case "battle_victory": {
       let leveledUp = false;
+      let oldLevel = 1;
       let newLevel = 1;
+      let statGains = { maxHp: 0, attack: 0, defense: 0, speed: 0 };
+      let learnedMoves: MonsterMove[] = [];
       const monsters = state.monsters.map((m) => {
         const syncedHp =
           action.partyHp && action.partyHp[m.id] !== undefined
@@ -534,7 +539,10 @@ export function applyMonsterAction(
         if (m.id === action.leadMonsterId) {
           const r = applyMonsterXp(base, action.xpGain);
           leveledUp = r.leveledUp;
+          oldLevel = r.oldLevel;
           newLevel = r.newLevel;
+          statGains = r.statGains;
+          learnedMoves = r.learnedMoves;
           return r.monster;
         }
         return base;
@@ -545,7 +553,10 @@ export function applyMonsterAction(
         orbs: state.orbs + action.orbReward,
         monsters,
       });
-      return { state: next, meta: { leveledUp, newLevel } };
+      return {
+        state: next,
+        meta: { leveledUp, oldLevel, newLevel, statGains, learnedMoves },
+      };
     }
 
     case "sync_hp": {
@@ -580,11 +591,13 @@ export function applyMonsterAction(
       if (state.xpBerries <= 0) return { state, meta: { empty: true } };
       let leveledUp = false;
       let newLevel = 1;
+      let learnedMoves: MonsterMove[] = [];
       const monsters = state.monsters.map((m) => {
         if (m.id !== action.monsterId) return m;
         const r = applyMonsterXp(m, 22);
         leveledUp = r.leveledUp;
         newLevel = r.newLevel;
+        learnedMoves = r.learnedMoves;
         return r.monster;
       });
       const next = saveMonsterState(db, {
@@ -592,7 +605,7 @@ export function applyMonsterAction(
         xpBerries: state.xpBerries - 1,
         monsters,
       });
-      return { state: next, meta: { leveledUp, newLevel } };
+      return { state: next, meta: { leveledUp, newLevel, learnedMoves } };
     }
 
     case "update_profile": {

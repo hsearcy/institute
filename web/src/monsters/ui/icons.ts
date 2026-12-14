@@ -21,6 +21,21 @@ export interface ElementTheme {
 }
 
 export const ELEMENT_THEMES: Record<MonsterElement, ElementTheme> = {
+  normal: {
+    label: "NORMAL",
+    pillBg: "#9b8c7d",
+    pillBorder: "#6b5d50",
+    pillText: "#fffdf8",
+    btnTop: "#b8a898",
+    btnBottom: "#8f7e6e",
+    btnShadow: "#5e5044",
+    btnRing: "#f5ede2",
+    powerTop: "#9e8e7e",
+    powerBottom: "#756556",
+    powerShadow: "#4a3e33",
+    portraitRing: "#9b8c7d",
+    portraitTint: "#f7f2ea",
+  },
   fire: {
     label: "FIRE",
     pillBg: "#f26133",
@@ -116,6 +131,8 @@ export const ELEMENT_THEMES: Record<MonsterElement, ElementTheme> = {
 export function elementIconSvg(element: MonsterElement, size = 16): string {
   const s = `width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true"`;
   switch (element) {
+    case "normal":
+      return `<svg ${s}><circle cx="12" cy="14" r="4.5" fill="currentColor"/><circle cx="7.4" cy="9.4" r="2.1" fill="currentColor"/><circle cx="12" cy="7.4" r="2.2" fill="currentColor"/><circle cx="16.6" cy="9.4" r="2.1" fill="currentColor"/></svg>`;
     case "fire":
       return `<svg ${s}><path d="M12.9 2.1c.6 3.1-1.9 5.3-1.9 7.8 0 1.2.8 2 1.8 2 1.3 0 2.1-1.1 2.2-2.6 2.5 1.8 4.1 4.6 4.1 7.6 0 3.7-3.1 6.3-7.1 6.3s-7.1-2.7-7.1-6.6c0-3.4 2.2-6.5 4.8-8.7.1 1.5.9 2.4 1.8 2.4-.2-3 .5-5.9 1.4-8.2Z" fill="currentColor"/><path d="M12 13.6c1.4 1.2 2.4 2.6 2.4 4.3 0 1.6-1.1 2.7-2.4 2.7s-2.4-1.1-2.4-2.5c0-1.6 1-3.1 2.4-4.5Z" fill="#ffb74d"/></svg>`;
     case "nature":
@@ -221,5 +238,11 @@ export const UI_ICONS = {
   mystery: (size = 24) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
     <path d="M9.2 9.2a3.1 3.1 0 1 1 4.8 2.6c-.9.6-1.6 1.2-1.6 2.3v.6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
     <circle cx="12.4" cy="18.2" r="1.4" fill="currentColor"/>
+  </svg>`,
+
+  party: (size = 19) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <circle cx="7.5" cy="8" r="3" fill="#ff944d" stroke="#3c2f27" stroke-width="1.6"/>
+    <circle cx="16.5" cy="8" r="3" fill="#4cc7d4" stroke="#3c2f27" stroke-width="1.6"/>
+    <circle cx="12" cy="15.8" r="3.4" fill="#68cc73" stroke="#3c2f27" stroke-width="1.6"/>
   </svg>`,
 };

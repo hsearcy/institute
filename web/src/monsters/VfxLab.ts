@@ -13,6 +13,9 @@ import {
 import { createElementalVfx, type ElementalVfxSystem } from "./ElementalVfx";
 
 const VFX_CASTERS: Record<MonsterMove["vfx"], { caster: MonsterSpeciesId; target: MonsterSpeciesId }> = {
+  tackle: { caster: "twigkin", target: "voltkit" },
+  scratch: { caster: "emberfox", target: "twigkin" },
+  quick_dash: { caster: "voltkit", target: "dewshell" },
   fireball: { caster: "emberfox", target: "twigkin" },
   fireburst: { caster: "emberfox", target: "pebblit" },
   vines: { caster: "twigkin", target: "voltkit" },

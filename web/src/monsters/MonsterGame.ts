@@ -4,10 +4,12 @@ import {
   MONSTER_SPECIES,
   calculateCatchChance,
   calculateMoveDamage,
+  getMonsterMoves,
   getPartyMonsters,
   guardianUnlocked,
   monsterDisplayName,
   monsterStatsForLevel,
+  monsterXpForNextLevel,
   type MonsterMove,
   type MonsterSaveState,
   type MonsterSpeciesId,
@@ -42,7 +44,10 @@ import {
 } from "./ElementalVfx";
 import { MathGateClient } from "./MathGateClient";
 import { SoundEngine } from "./SoundEngine";
-import { OverlayManager } from "./ui/OverlayManager";
+import {
+  OverlayManager,
+  type BattleVictoryBanner,
+} from "./ui/OverlayManager";
 
 type GameMode = "profile" | "starter" | "explore" | "battle" | "bestiary";
 
@@ -219,6 +224,7 @@ export class MonsterGame {
   private bestiarySpeciesId: MonsterSpeciesId | null = null;
 
   private battle: BattleState | null = null;
+  private battleVictoryContinue: (() => void) | null = null;
   private ambushTarget: WildInstance | null = null;
   private ambushLockTimer = 0;
   private sneakAiming = false;
@@ -360,6 +366,9 @@ export class MonsterGame {
       onInspectStarter: (sp) => this.focusStarter(sp),
       onConfirmStarter: (sp, nick) => void this.confirmStarter(sp, nick),
       onSwapLead: (mid) => void this.swapLead(mid),
+      onOpenParty: () => this.openPartyMenu(),
+      onSwapPartySlot: (mid, slot) => void this.swapPartySlot(mid, slot),
+      onFeedBerryFromParty: (mid) => void this.feedBerryFromParty(mid),
       onOpenBestiary: () => void this.openBestiary(),
       onCloseBestiary: () => this.closeBestiary(),
       onSelectBestiaryMonster: (mon) => void this.showBestiaryActor(mon),
@@ -374,6 +383,7 @@ export class MonsterGame {
       onBattleMove: (mv) => void this.triggerBattleMove(mv),
       onBattleOrb: () => void this.triggerBattleOrb(),
       onBattleSwap: (mid) => void this.triggerBattleSwap(mid),
+      onBattleOpenParty: () => this.openBattlePartyPicker(false),
       onBattleRun: () => void this.fleeBattle(),
       onContextPromptClick: () => this.contextAction?.run(),
       getParentDashboardUrl: () => this.client.getParentDashboardUrl(),
@@ -949,6 +959,8 @@ export class MonsterGame {
     (this.world as ExtendedValleyWorld).setBattlePropVisibility?.([]);
     this.syncStudioBounceLight();
     this.battle = null;
+    this.battleVictoryContinue = null;
+    this.ui.closePartyMenu();
     this.battleCamTransition = null;
     this.exploreCamTransition = null;
     this.sneakAiming = false;
@@ -1017,6 +1029,72 @@ export class MonsterGame {
     const lead = getPartyMonsters(this.state)[0];
     if (lead) this.ui.toast(`${monsterDisplayName(lead)} is now leading the way!`);
     this.syncExploreHud();
+    if (this.ui.isPartyOpen()) {
+      this.ui.showPartyMenu(this.state, { mode: "explore" });
+    }
+  }
+
+  private openPartyMenu() {
+    if (!this.state || this.mode !== "explore") return;
+    this.keys.clear();
+    this.sound.playUiPop(1.08);
+    this.ui.showPartyMenu(this.state, { mode: "explore" });
+  }
+
+  private openBattlePartyPicker(mustChoose: boolean) {
+    if (!this.state || !this.battle) return;
+    if (!mustChoose && this.battle.busy) return;
+    this.sound.playUiPop(1.05);
+    this.ui.showPartyMenu(this.state, {
+      mode: "battle",
+      activeBattleId: this.battle.playerMonsterId,
+      mustChoose,
+      onBattlePick: (monsterId) => {
+        void this.triggerBattleSwap(monsterId, mustChoose);
+      },
+    });
+  }
+
+  private async swapPartySlot(monsterId: string, slot: number | null) {
+    if (!this.state) return;
+    const res = await this.client.sendAction(this.state, {
+      type: "swap_party",
+      monsterId,
+      slot,
+    });
+    this.state = res.state;
+    await this.ensureLeadPartnerActor();
+    this.syncExploreHud();
+    if (this.ui.isPartyOpen()) {
+      this.ui.showPartyMenu(this.state, { mode: "explore" });
+    }
+  }
+
+  private async feedBerryFromParty(monsterId: string) {
+    if (!this.state || this.state.xpBerries <= 0) return;
+    const res = await this.client.sendAction(this.state, {
+      type: "use_berry",
+      monsterId,
+    });
+    this.state = res.state;
+    const updated = this.state.monsters.find((m) => m.id === monsterId);
+    const learned = (res.meta?.learnedMoves as MonsterMove[] | undefined) ?? [];
+    if (res.meta?.leveledUp) {
+      this.sound.playLevelUp();
+      const moveNote =
+        learned.length > 0 ? ` Learned ${learned.map((m) => m.name).join(", ")}!` : "";
+      this.ui.toast(
+        `${updated ? monsterDisplayName(updated) : "Wildling"} grew to Lv. ${res.meta.newLevel}!${moveNote}`,
+        3200,
+      );
+    } else {
+      this.sound.playMathCorrect(2);
+      this.ui.toast(`Yum! +22 XP!`);
+    }
+    this.syncExploreHud();
+    if (this.ui.isPartyOpen()) {
+      this.ui.showPartyMenu(this.state, { mode: "explore" });
+    }
   }
 
   private toggleExploreMood() {
@@ -1264,8 +1342,9 @@ export class MonsterGame {
     this.vfx.hideAimArc();
     this.ui.setAimIndicator(false);
 
-    const leadSp = MONSTER_SPECIES[lead.speciesId];
-    const move = leadSp.moves[0];
+    const leadMoves = getMonsterMoves(lead.speciesId, lead.level);
+    const move =
+      leadMoves.find((m) => m.element !== "normal") ?? leadMoves[0];
     const wildStats = monsterStatsForLevel(target.spec.speciesId, target.spec.level);
     const calc = calculateMoveDamage({
       attackerSpeciesId: lead.speciesId,
@@ -2154,7 +2233,9 @@ export class MonsterGame {
 
     const wild = this.battle.wild;
     const wildSp = MONSTER_SPECIES[wild.spec.speciesId];
-    const wildMove = wildSp.moves[Math.random() > 0.65 ? 1 : 0];
+    const wildMoves = getMonsterMoves(wild.spec.speciesId, wild.spec.level);
+    const wildMove =
+      wildMoves[Math.floor(Math.random() * wildMoves.length)] ?? wildMoves[0];
     const heavy = wildMove.slot === "power";
     const calc = calculateMoveDamage({
       attackerSpeciesId: wild.spec.speciesId,
@@ -2339,8 +2420,9 @@ export class MonsterGame {
     });
   }
 
-  private async triggerBattleSwap(monsterId: string) {
-    if (!this.battle || this.battle.busy || !this.state) return;
+  private async triggerBattleSwap(monsterId: string, afterFaint = false) {
+    if (!this.battle || !this.state) return;
+    if (!afterFaint && this.battle.busy) return;
     this.battle.playerMonsterId = monsterId;
     const res = await this.client.sendAction(this.state, {
       type: "set_lead",
@@ -2354,19 +2436,35 @@ export class MonsterGame {
     }
     this.vfx.spawnHealBurst(this.partnerPos);
     const active = this.getBattlePlayer();
+    this.battle.busy = false;
     this.battle.statusText = `Go, ${active ? monsterDisplayName(active) : "partner"}!`;
     this.renderBattleHud();
+  }
+
+  private waitMs(ms: number): Promise<void> {
+    return new Promise((resolve) => window.setTimeout(resolve, ms));
   }
 
   private async handleBattleVictory() {
     if (!this.battle || !this.state) return;
     const wild = this.battle.wild;
+    const wildSp = MONSTER_SPECIES[wild.spec.speciesId];
     const leadId = this.battle.playerMonsterId;
-    const xpGain = 16 + wild.spec.level * 6;
+    const prePlayer = this.state.monsters.find((m) => m.id === leadId) ?? this.getBattlePlayer();
+    if (!prePlayer) return;
+
+    const preSnapshot: OwnedMonster = { ...prePlayer };
+    const partnerName = monsterDisplayName(preSnapshot);
+    const xpGain = 18 + wild.spec.level * 8;
     const partyHp = Object.fromEntries(this.state.monsters.map((m) => [m.id, m.hp]));
 
+    this.battle.busy = true;
+    this.battle.wildHp = 0;
+
+    // 1. Wild creature faints & vanishes while we stay right in the battle view!
     wild.active = false;
     wild.respawnTimer = 26;
+    this.vfx.spawnDustPuff(wild.pos, 0xeee4cc);
     wild.actor.anchor.visible = false;
 
     const res = await this.client.sendAction(this.state, {
@@ -2377,18 +2475,154 @@ export class MonsterGame {
       partyHp,
     });
     this.state = res.state;
+    const postPlayer =
+      this.state.monsters.find((m) => m.id === leadId) ?? preSnapshot;
 
     const leveledUp = Boolean(res.meta?.leveledUp);
-    const newLevel = Number(res.meta?.newLevel ?? 1);
+    const oldLevel = Number(res.meta?.oldLevel ?? preSnapshot.level);
+    const newLevel = Number(res.meta?.newLevel ?? postPlayer.level);
+    const statGains = (res.meta?.statGains as
+      | { maxHp: number; attack: number; defense: number; speed: number }
+      | undefined) ?? { maxHp: 0, attack: 0, defense: 0, speed: 0 };
+    const learnedMoves =
+      (res.meta?.learnedMoves as MonsterMove[] | undefined) ?? [];
+
     this.tamer?.playAction("cheer");
     this.partner?.playAction("cheer");
     this.sound.playVictory();
-    this.ui.toast(
-      leveledUp
-        ? `Victory! +${xpGain} XP & +1 Orb — LEVEL UP to Lv ${newLevel}!`
-        : `Victory! +${xpGain} XP & +1 Capture Orb!`,
-      3400,
+
+    // Render Battle HUD with pre-XP state so the XP bar starts at the exact old value!
+    this.ui.renderBattleHud({
+      player: preSnapshot,
+      wildSpeciesId: wild.spec.speciesId,
+      wildLevel: wild.spec.level,
+      wildHp: 0,
+      wildMaxHp: this.battle.wildMaxHp,
+      orbs: this.state.orbs,
+      streak: this.battle.streak,
+      catchPercent: 0,
+      busy: true,
+      party: getPartyMonsters(this.state),
+      statusText: "",
+      victoryBanner: {
+        title: `Wild ${wildSp.name} fainted!`,
+        subtitle: "+1 Capture Orb earned",
+      },
+    });
+
+    await this.waitMs(820);
+    if (!this.battle || this.mode !== "battle") return;
+
+    // 2. Classic Pokémon XP bar fill beat!
+    this.ui.setBattleVictoryBanner({
+      title: `${partnerName} gained ${xpGain} XP!`,
+      subtitle: "+1 Capture Orb earned",
+    });
+
+    let displayLevel = oldLevel;
+    let displayHp = preSnapshot.hp;
+    let displayMaxHp = preSnapshot.maxHp;
+
+    // Animate across any level-up boundary (supports multi-level jumps too!)
+    while (displayLevel < newLevel) {
+      this.sound.playXpTick(0.35);
+      this.ui.updateBattleXpBar({ xpPct: 100 });
+      await this.waitMs(360);
+      this.sound.playXpTick(0.85);
+      await this.waitMs(520);
+      if (!this.battle || this.mode !== "battle") return;
+
+      displayLevel += 1;
+      const nextStats = monsterStatsForLevel(preSnapshot.speciesId, displayLevel);
+      const hpDelta = Math.max(4, nextStats.maxHp - displayMaxHp);
+      displayMaxHp = nextStats.maxHp;
+      displayHp = Math.min(displayMaxHp, displayHp + hpDelta);
+
+      this.sound.playLevelUp();
+      this.partner?.playAction("cheer");
+      this.tamer?.playAction("cheer");
+      this.vfx.spawnHealBurst(this.partnerPos);
+
+      this.ui.updateBattleXpBar({
+        xpPct: 100,
+        level: displayLevel,
+        hp: displayHp,
+        maxHp: displayMaxHp,
+        levelFlash: true,
+        pulseCard: true,
+      });
+      this.ui.setBattleVictoryBanner({
+        title: `${partnerName} grew to Lv. ${displayLevel}!`,
+        subtitle: `${partnerName} is getting stronger!`,
+        statGains,
+      });
+
+      await this.waitMs(920);
+      if (!this.battle || this.mode !== "battle") return;
+
+      // Instant reset to 0% before animating overflow XP into the new level
+      this.ui.updateBattleXpBar({ xpPct: 0, instant: true, levelFlash: false });
+      await this.waitMs(50);
+    }
+
+    // Fill remaining/final XP percentage cleanly
+    const finalNextXp = monsterXpForNextLevel(postPlayer.level);
+    const finalXpPct = Math.min(
+      100,
+      Math.round((postPlayer.xp / Math.max(1, finalNextXp)) * 100),
     );
+    this.sound.playXpTick(0.65);
+    this.ui.updateBattleXpBar({
+      xpPct: finalXpPct,
+      level: postPlayer.level,
+      hp: postPlayer.hp,
+      maxHp: postPlayer.maxHp,
+    });
+
+    await this.waitMs(760);
+    if (!this.battle || this.mode !== "battle") return;
+
+    // 3. Final summary beat (with Move Learned announcement if unlocked!) + Continue button!
+    await new Promise<void>((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        this.battleVictoryContinue = null;
+        resolve();
+      };
+      this.battleVictoryContinue = finish;
+
+      const finalBanner: BattleVictoryBanner =
+        learnedMoves.length > 0
+          ? {
+              title: `${partnerName} learned ${learnedMoves.map((m) => m.name).join(" & ")}!`,
+              subtitle: `Lv. ${postPlayer.level} · ${postPlayer.xp}/${finalNextXp} XP`,
+              statGains: leveledUp ? statGains : undefined,
+              learnedMoves,
+              canContinue: true,
+              onContinue: finish,
+            }
+          : leveledUp
+            ? {
+                title: `${partnerName} grew to Lv. ${postPlayer.level}!`,
+                subtitle: `${postPlayer.xp}/${finalNextXp} XP · +1 Capture Orb`,
+                statGains,
+                canContinue: true,
+                onContinue: finish,
+              }
+            : {
+                title: `${partnerName} gained ${xpGain} XP!`,
+                subtitle: `${postPlayer.xp}/${finalNextXp} XP to Lv. ${postPlayer.level + 1} · +1 Capture Orb`,
+                canContinue: true,
+                onContinue: finish,
+              };
+
+      if (learnedMoves.length > 0) {
+        this.sound.playMathCorrect(4);
+      }
+      this.ui.setBattleVictoryBanner(finalBanner);
+    });
 
     await this.enterExploreMode();
   }
@@ -2396,11 +2630,13 @@ export class MonsterGame {
   private async handlePlayerFaint() {
     if (!this.battle || !this.state) return;
     const party = getPartyMonsters(this.state);
-    const nextAlive = party.find((m) => m.hp > 0);
-    if (nextAlive) {
-      await this.triggerBattleSwap(nextAlive.id);
-      this.battle.busy = false;
+    const aliveOthers = party.filter(
+      (m) => m.id !== this.battle?.playerMonsterId && m.hp > 0,
+    );
+    if (aliveOthers.length > 0) {
+      this.battle.statusText = "Choose your next Wildling!";
       this.renderBattleHud();
+      this.openBattlePartyPicker(true);
       return;
     }
 
@@ -2412,7 +2648,7 @@ export class MonsterGame {
     await this.enterExploreMode();
     this.vfx.spawnHealBurst(this.tamerPos);
     this.sound.playHeal();
-    this.ui.toast("You hurried back to the warm Meadow Campfire — everyone is healed!", 3600);
+    this.ui.toast("You hurried back to the warm Meadow Campfire. Everyone is healed!", 3600);
   }
 
   private async fleeBattle() {
@@ -2492,7 +2728,9 @@ export class MonsterGame {
   ) {
     if (!this.state) return;
     if (kind === "cast") {
-      this.sound.playSpellCharge(MONSTER_SPECIES[mon.speciesId].moves[0].vfx);
+      const moves = getMonsterMoves(mon.speciesId, mon.level);
+      const signature = moves.find((m) => m.element !== "normal") ?? moves[moves.length - 1];
+      this.sound.playSpellCharge(signature.vfx);
       this.bestiaryActor?.playAction("cast");
       return;
     }
@@ -2581,6 +2819,21 @@ export class MonsterGame {
     const code = e.code;
     this.keys.add(code);
 
+    if (this.ui.isPartyOpen()) {
+      if (code === "Escape" || (code === "KeyP" && this.mode === "explore")) {
+        this.ui.closePartyMenu();
+      }
+      return;
+    }
+
+    if (this.mode === "battle" && this.battleVictoryContinue) {
+      if (code === "Space" || code === "Enter") {
+        e.preventDefault();
+        this.battleVictoryContinue();
+      }
+      return;
+    }
+
     if (this.mode === "explore") {
       if (code === "Space" && !this.tamerAirborne) {
         this.tamerAirborne = true;
@@ -2598,6 +2851,8 @@ export class MonsterGame {
       } else if (code === "KeyE") {
         // [E] is strictly for world interactables (Campfire, Chest, Shrine) — never hijacked by wilds
         this.worldInteractAction?.run();
+      } else if (code === "KeyP") {
+        this.openPartyMenu();
       } else if (code === "KeyB") {
         void this.openBestiary();
       } else if (code === "KeyQ" && !this.sneakBusy) {

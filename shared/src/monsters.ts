@@ -1,6 +1,10 @@
 import { z } from "zod";
 
+export const MAX_PARTY_SIZE = 6;
+export const MAX_MONSTER_MOVES = 4;
+
 export const MONSTER_ELEMENTS = [
+  "normal",
   "fire",
   "nature",
   "water",
@@ -80,7 +84,11 @@ export interface MonsterMove {
   element: MonsterElement;
   slot: "quick" | "power";
   power: number;
+  learnLevel?: number;
   vfx:
+    | "tackle"
+    | "scratch"
+    | "quick_dash"
     | "fireball"
     | "fireburst"
     | "vines"
@@ -116,7 +124,7 @@ export interface MonsterSpecies {
   baseDef: number;
   baseSpd: number;
   catchEase: number; // higher = easier to catch
-  moves: [MonsterMove, MonsterMove];
+  moves: MonsterMove[];
 }
 
 export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
@@ -140,11 +148,32 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
     catchEase: 0.72,
     moves: [
       {
+        id: "scratch",
+        name: "Scratch",
+        element: "normal",
+        slot: "quick",
+        power: 10,
+        learnLevel: 1,
+        vfx: "scratch",
+        description: "Rakes swiftly with sharp little claws.",
+      },
+      {
+        id: "quick_dash",
+        name: "Quick Dash",
+        element: "normal",
+        slot: "quick",
+        power: 12,
+        learnLevel: 1,
+        vfx: "quick_dash",
+        description: "Darts forward in a nimble meadow rush.",
+      },
+      {
         id: "ember_lob",
         name: "Ember Lob",
         element: "fire",
         slot: "quick",
-        power: 13,
+        power: 14,
+        learnLevel: 3,
         vfx: "fireball",
         description: "Hurls an arcing fireball across the grass.",
       },
@@ -153,7 +182,8 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         name: "Flame Burst",
         element: "fire",
         slot: "power",
-        power: 19,
+        power: 20,
+        learnLevel: 4,
         vfx: "fireburst",
         description: "Erupts a blazing ring of meadow embers.",
       },
@@ -179,11 +209,32 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
     catchEase: 0.72,
     moves: [
       {
+        id: "tackle",
+        name: "Tackle",
+        element: "normal",
+        slot: "quick",
+        power: 10,
+        learnLevel: 1,
+        vfx: "tackle",
+        description: "Charges straight in with a sturdy bark bump.",
+      },
+      {
+        id: "branch_bonk",
+        name: "Branch Bonk",
+        element: "normal",
+        slot: "quick",
+        power: 12,
+        learnLevel: 1,
+        vfx: "tackle",
+        description: "Swings a springy mossy bough forward.",
+      },
+      {
         id: "root_snap",
         name: "Root Snap",
         element: "nature",
         slot: "quick",
-        power: 13,
+        power: 14,
+        learnLevel: 3,
         vfx: "vines",
         description: "Sends mossy meadow roots surging forward.",
       },
@@ -192,7 +243,8 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         name: "Twig Flurry",
         element: "nature",
         slot: "power",
-        power: 19,
+        power: 20,
+        learnLevel: 4,
         vfx: "leafstorm",
         description: "Shakes a glowing storm of leaves and twigs.",
       },
@@ -218,11 +270,32 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
     catchEase: 0.72,
     moves: [
       {
+        id: "tackle",
+        name: "Tackle",
+        element: "normal",
+        slot: "quick",
+        power: 10,
+        learnLevel: 1,
+        vfx: "tackle",
+        description: "Bumps forward with its smooth river-stone shell.",
+      },
+      {
+        id: "tail_slap",
+        name: "Tail Slap",
+        element: "normal",
+        slot: "quick",
+        power: 12,
+        learnLevel: 1,
+        vfx: "scratch",
+        description: "Whips its bubbly tail in a snappy arc.",
+      },
+      {
         id: "bubble_jet",
         name: "Bubble Jet",
         element: "water",
         slot: "quick",
-        power: 13,
+        power: 14,
+        learnLevel: 3,
         vfx: "bubble",
         description: "Launches a glistening orb of pond water.",
       },
@@ -231,7 +304,8 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         name: "Tide Surge",
         element: "water",
         slot: "power",
-        power: 19,
+        power: 20,
+        learnLevel: 4,
         vfx: "wave",
         description: "Splashes a shimmering crescent wave.",
       },
@@ -257,20 +331,42 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
     catchEase: 0.66,
     moves: [
       {
+        id: "scratch",
+        name: "Scratch",
+        element: "normal",
+        slot: "quick",
+        power: 10,
+        learnLevel: 1,
+        vfx: "scratch",
+        description: "Swipes fast with crackling paw claws.",
+      },
+      {
         id: "spark_bolt",
         name: "Spark Bolt",
         element: "electric",
         slot: "quick",
-        power: 13,
+        power: 14,
+        learnLevel: 2,
         vfx: "lightning",
         description: "Zaps an arcing bolt of golden static.",
+      },
+      {
+        id: "quick_dash",
+        name: "Quick Dash",
+        element: "normal",
+        slot: "quick",
+        power: 13,
+        learnLevel: 3,
+        vfx: "quick_dash",
+        description: "Zips forward faster than the eye can follow.",
       },
       {
         id: "static_leap",
         name: "Thunder Pop",
         element: "electric",
         slot: "power",
-        power: 19,
+        power: 20,
+        learnLevel: 5,
         vfx: "sparkburst",
         description: "Unleashes a bright crackle of storm sparks.",
       },
@@ -296,11 +392,32 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
     catchEase: 0.62,
     moves: [
       {
+        id: "tackle",
+        name: "Tackle",
+        element: "normal",
+        slot: "quick",
+        power: 10,
+        learnLevel: 1,
+        vfx: "tackle",
+        description: "Rams ahead with solid slate-stone weight.",
+      },
+      {
+        id: "rock_roll",
+        name: "Rock Roll",
+        element: "normal",
+        slot: "quick",
+        power: 13,
+        learnLevel: 2,
+        vfx: "tackle",
+        description: "Tumbles forward like a mossy boulder.",
+      },
+      {
         id: "shard_toss",
         name: "Shard Toss",
         element: "crystal",
         slot: "quick",
-        power: 13,
+        power: 14,
+        learnLevel: 3,
         vfx: "shards",
         description: "Flings spinning amethyst crystals.",
       },
@@ -309,7 +426,8 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         name: "Prism Pulse",
         element: "crystal",
         slot: "power",
-        power: 18,
+        power: 19,
+        learnLevel: 5,
         vfx: "crystalburst",
         description: "Radiates a dazzling ring of crystal shards.",
       },
@@ -335,20 +453,42 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
     catchEase: 0.68,
     moves: [
       {
+        id: "peck",
+        name: "Peck",
+        element: "normal",
+        slot: "quick",
+        power: 10,
+        learnLevel: 1,
+        vfx: "scratch",
+        description: "Swoops in for a snappy little beak tap.",
+      },
+      {
         id: "gust_wing",
         name: "Gust Wing",
         element: "wind",
         slot: "quick",
-        power: 13,
+        power: 14,
+        learnLevel: 2,
         vfx: "gust",
         description: "Sends a swirling ribbon of meadow wind.",
+      },
+      {
+        id: "quick_dash",
+        name: "Quick Dash",
+        element: "normal",
+        slot: "quick",
+        power: 13,
+        learnLevel: 3,
+        vfx: "quick_dash",
+        description: "Glides fast across the grass in a darting strike.",
       },
       {
         id: "feather_swirl",
         name: "Feather Swirl",
         element: "wind",
         slot: "power",
-        power: 19,
+        power: 20,
+        learnLevel: 5,
         vfx: "windburst",
         description: "Whips up a glittering vortex of breeze.",
       },
@@ -374,11 +514,32 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
     catchEase: 0.48,
     moves: [
       {
+        id: "tackle",
+        name: "Tackle",
+        element: "normal",
+        slot: "quick",
+        power: 11,
+        learnLevel: 1,
+        vfx: "tackle",
+        description: "Lunges forward with proud woodland strength.",
+      },
+      {
+        id: "quick_dash",
+        name: "Quick Dash",
+        element: "normal",
+        slot: "quick",
+        power: 14,
+        learnLevel: 2,
+        vfx: "quick_dash",
+        description: "Bounds gracefully in a swift strike.",
+      },
+      {
         id: "starlight_horn",
         name: "Starlight Horn",
         element: "nature",
         slot: "quick",
-        power: 16,
+        power: 17,
+        learnLevel: 4,
         vfx: "starlight_horn",
         description: "Launches a twin-ribbon starlight lance from its glowing antlers.",
       },
@@ -387,7 +548,8 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         name: "Arcane Bloom",
         element: "nature",
         slot: "power",
-        power: 23,
+        power: 24,
+        learnLevel: 6,
         vfx: "starlight",
         description: "Showers the meadow with twilight starlight.",
       },
@@ -396,6 +558,7 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
 };
 
 export const ELEMENT_LABELS: Record<MonsterElement, string> = {
+  normal: "Normal",
   fire: "Fire",
   nature: "Nature",
   water: "Water",
@@ -405,6 +568,7 @@ export const ELEMENT_LABELS: Record<MonsterElement, string> = {
 };
 
 const SUPER_EFFECTIVE: Record<MonsterElement, MonsterElement[]> = {
+  normal: [],
   fire: ["nature", "wind"],
   nature: ["water", "crystal"],
   water: ["fire", "crystal"],
@@ -412,6 +576,30 @@ const SUPER_EFFECTIVE: Record<MonsterElement, MonsterElement[]> = {
   crystal: ["electric", "fire"],
   wind: ["nature", "electric"],
 };
+
+export function getMonsterMoves(
+  speciesId: MonsterSpeciesId,
+  level: number,
+): MonsterMove[] {
+  const sp = MONSTER_SPECIES[speciesId];
+  const lv = Math.max(1, Math.floor(level));
+  const unlocked = sp.moves.filter((m) => (m.learnLevel ?? 1) <= lv);
+  if (unlocked.length === 0) return sp.moves.slice(0, 1);
+  return unlocked.slice(-MAX_MONSTER_MOVES);
+}
+
+export function getNewlyLearnedMoves(
+  speciesId: MonsterSpeciesId,
+  oldLevel: number,
+  newLevel: number,
+): MonsterMove[] {
+  if (newLevel <= oldLevel) return [];
+  const sp = MONSTER_SPECIES[speciesId];
+  return sp.moves.filter((m) => {
+    const req = m.learnLevel ?? 1;
+    return req > oldLevel && req <= newLevel;
+  });
+}
 
 export function elementMultiplier(
   attackEl: MonsterElement,
@@ -432,7 +620,7 @@ export const OwnedMonsterSchema = z.object({
   maxHp: z.number().int().min(1),
   caughtAt: z.number().int(),
   inParty: z.boolean(),
-  partySlot: z.number().int().min(0).max(3).nullable(),
+  partySlot: z.number().int().min(0).max(MAX_PARTY_SIZE - 1).nullable(),
 });
 export type OwnedMonster = z.infer<typeof OwnedMonsterSchema>;
 
@@ -506,7 +694,17 @@ export function createOwnedMonster(
 export function applyMonsterXp(
   monster: OwnedMonster,
   xpGain: number,
-): { monster: OwnedMonster; leveledUp: boolean; newLevel: number } {
+): {
+  monster: OwnedMonster;
+  leveledUp: boolean;
+  oldLevel: number;
+  newLevel: number;
+  levelsGained: number;
+  statGains: { maxHp: number; attack: number; defense: number; speed: number };
+  learnedMoves: MonsterMove[];
+} {
+  const oldLevel = monster.level;
+  const oldStats = monsterStatsForLevel(monster.speciesId, oldLevel);
   let level = monster.level;
   let xp = monster.xp + Math.max(0, Math.round(xpGain));
   let leveledUp = false;
@@ -523,10 +721,22 @@ export function applyMonsterXp(
     hp = Math.min(maxHp, hp + hpGain);
   }
 
+  const finalStats = monsterStatsForLevel(monster.speciesId, level);
+  const learnedMoves = getNewlyLearnedMoves(monster.speciesId, oldLevel, level);
+
   return {
     monster: { ...monster, level, xp, hp, maxHp },
     leveledUp,
+    oldLevel,
     newLevel: level,
+    levelsGained: level - oldLevel,
+    statGains: {
+      maxHp: Math.max(0, finalStats.maxHp - oldStats.maxHp),
+      attack: Math.max(0, finalStats.attack - oldStats.attack),
+      defense: Math.max(0, finalStats.defense - oldStats.defense),
+      speed: Math.max(0, finalStats.speed - oldStats.speed),
+    },
+    learnedMoves,
   };
 }
 

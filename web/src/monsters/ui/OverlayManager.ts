@@ -3,9 +3,11 @@ import {
   ELEMENT_LABELS,
   GRADE_BANDS,
   GRADE_BAND_META,
+  MAX_PARTY_SIZE,
   MONSTER_SPECIES,
   MONSTER_SPECIES_IDS,
   STARTER_SPECIES_IDS,
+  getMonsterMoves,
   getPartyMonsters,
   monsterDisplayName,
   monsterStatsForLevel,
@@ -37,6 +39,15 @@ export interface MathGatePromptOpts {
   onCancel?: () => void;
 }
 
+export interface BattleVictoryBanner {
+  title: string;
+  subtitle?: string;
+  statGains?: { maxHp: number; attack: number; defense: number; speed: number };
+  learnedMoves?: MonsterMove[];
+  canContinue?: boolean;
+  onContinue?: () => void;
+}
+
 export interface BattleHudState {
   player: OwnedMonster;
   wildSpeciesId: MonsterSpeciesId;
@@ -49,6 +60,7 @@ export interface BattleHudState {
   busy: boolean;
   party: OwnedMonster[];
   statusText: string;
+  victoryBanner?: BattleVictoryBanner | null;
 }
 
 export interface OverlayCallbacks {
@@ -61,6 +73,9 @@ export interface OverlayCallbacks {
   onInspectStarter: (speciesId: MonsterSpeciesId) => void;
   onConfirmStarter: (speciesId: MonsterSpeciesId, nickname: string) => void;
   onSwapLead: (monsterId: string) => void;
+  onOpenParty: () => void;
+  onSwapPartySlot: (monsterId: string, slot: number | null) => void;
+  onFeedBerryFromParty: (monsterId: string) => void;
   onOpenBestiary: () => void;
   onCloseBestiary: () => void;
   onSelectBestiaryMonster: (monster: OwnedMonster) => void;
@@ -75,6 +90,7 @@ export interface OverlayCallbacks {
   onBattleMove: (move: MonsterMove) => void;
   onBattleOrb: () => void;
   onBattleSwap: (monsterId: string) => void;
+  onBattleOpenParty: () => void;
   onBattleRun: () => void;
   onContextPromptClick: () => void;
   getParentDashboardUrl: () => string;
@@ -120,6 +136,11 @@ function portraitHtml(
   return `<div class="iw-portrait ${extraClass}${accentRing ? " iw-portrait-ring-accent" : ""}" style="--portrait-tint:${th.portraitTint};--portrait-ring:${th.portraitRing};"><img src="${portraitUrl(speciesId)}" alt="${escapeHtml(sp.name)}" loading="eager" decoding="async" /></div>`;
 }
 
+function moveChipHtml(mv: MonsterMove): string {
+  const th = ELEMENT_THEMES[mv.element];
+  return `<span class="iw-move-chip" style="--chip-bg:${th.portraitTint};--chip-border:${th.pillBorder};--chip-text:${th.pillBorder};">${elementIconSvg(mv.element, 11)}<span>${escapeHtml(mv.name)}</span></span>`;
+}
+
 function formatContextPromptHtml(prompt: string): string {
   const escaped = escapeHtml(prompt);
   return escaped.replace(
@@ -139,9 +160,9 @@ export class OverlayManager {
   private topLeftPills: HTMLDivElement;
   private topRightPills: HTMLDivElement;
   private promptChip: HTMLButtonElement;
-  private partyStrip: HTMLDivElement;
 
   private modalLayer: HTMLDivElement;
+  private partyLayer: HTMLDivElement;
   private starterLayer: HTMLDivElement;
   private battleLayer: HTMLDivElement;
   private mathLayer: HTMLDivElement;
@@ -180,23 +201,20 @@ export class OverlayManager {
     this.promptChip = el("button", "iw-prompt-chip iw-interactive iw-hidden");
     this.promptChip.type = "button";
     this.promptChip.onclick = () => this.cb.onContextPromptClick();
+    bottomWrap.append(this.promptChip);
 
-    const dockRow = el("div", "iw-explore-dock-row");
-    this.partyStrip = el("div", "iw-party-strip iw-interactive");
     const controls = el("div", "iw-controls-hint");
     controls.innerHTML =
-      "<span><b>WASD</b> Move</span><span><b>Space</b> Jump</span><span><b>F</b> Battle</span><span><b>Q</b> Orb</span><span><b>E</b> Use</span><span><b>B</b> Guide</span>";
-    dockRow.append(this.partyStrip, controls);
+      "<span><b>WASD</b> Move</span><span><b>Space</b> Jump</span><span><b>F</b> Battle</span><span><b>Q</b> Orb</span><span><b>P</b> Party</span><span><b>B</b> Guide</span>";
 
-    bottomWrap.append(this.promptChip, dockRow);
-
-    this.exploreLayer.append(topbar, bottomWrap);
+    this.exploreLayer.append(topbar, bottomWrap, controls);
     this.root.appendChild(this.exploreLayer);
 
     this.starterLayer = el("div", "iw-starter-hud iw-hidden");
     this.battleLayer = el("div", "iw-battle-hud iw-hidden");
     this.bestiaryLayer = el("div", "iw-bestiary-hud iw-hidden");
     this.modalLayer = el("div", "iw-modal-backdrop iw-interactive iw-hidden");
+    this.partyLayer = el("div", "iw-modal-backdrop iw-interactive iw-hidden");
     this.mathLayer = el("div", "iw-math-dock iw-hidden");
 
     this.root.append(
@@ -204,6 +222,7 @@ export class OverlayManager {
       this.battleLayer,
       this.bestiaryLayer,
       this.modalLayer,
+      this.partyLayer,
       this.mathLayer,
     );
   }
@@ -450,6 +469,15 @@ export class OverlayManager {
     profBtn.innerHTML = `<span class="iw-swatch" style="background:${swatch}"></span><span>${escapeHtml(state.name)}</span><span class="iw-pill-subtag">Switch</span>`;
     profBtn.onclick = () => this.cb.onSwitchProfile();
 
+    const party = getPartyMonsters(state);
+    const lead = party[0];
+    const partyBtn = el("button", "iw-ivory-pill iw-ivory-btn");
+    partyBtn.type = "button";
+    partyBtn.setAttribute("data-open-party", "true");
+    partyBtn.title = "Open Party Menu [P]";
+    partyBtn.innerHTML = `${lead ? `<span class="iw-pill-avatar"><img src="${portraitUrl(lead.speciesId)}" alt="${escapeHtml(MONSTER_SPECIES[lead.speciesId].name)}" /></span>` : UI_ICONS.party(19)}<span class="iw-counter-val">${party.length}/${MAX_PARTY_SIZE}</span><span class="iw-counter-lbl">Party</span>`;
+    partyBtn.onclick = () => this.cb.onOpenParty();
+
     const orbPill = el("div", "iw-ivory-pill");
     orbPill.title = "Capture Orbs";
     orbPill.innerHTML = `${UI_ICONS.orb(22)}<span class="iw-counter-val">×${state.orbs}</span><span class="iw-counter-lbl">Orbs</span>`;
@@ -465,7 +493,7 @@ export class OverlayManager {
     dexBtn.innerHTML = `${UI_ICONS.bestiary(19)}<span class="iw-counter-val">${state.discoveredSpecies.length}/${MONSTER_SPECIES_IDS.length}</span><span class="iw-counter-lbl">Bestiary</span>`;
     dexBtn.onclick = () => this.cb.onOpenBestiary();
 
-    this.topLeftPills.append(profBtn, orbPill, berryPill, dexBtn);
+    this.topLeftPills.append(profBtn, partyBtn, orbPill, berryPill, dexBtn);
 
     this.topRightPills.innerHTML = "";
     const soundBtn = el("button", "iw-ivory-pill iw-ivory-btn iw-icon-pill");
@@ -500,39 +528,191 @@ export class OverlayManager {
     } else {
       this.promptChip.classList.add("iw-hidden");
     }
+  }
 
-    // Party strip with painted creature portraits
-    this.partyStrip.innerHTML = "";
+  isPartyOpen(): boolean {
+    return !this.partyLayer.classList.contains("iw-hidden");
+  }
+
+  closePartyMenu() {
+    this.partyLayer.classList.add("iw-hidden");
+    this.partyLayer.innerHTML = "";
+  }
+
+  showPartyMenu(
+    state: MonsterSaveState,
+    opts?: {
+      mode?: "explore" | "battle";
+      activeBattleId?: string;
+      mustChoose?: boolean;
+      onBattlePick?: (monsterId: string) => void;
+    },
+  ) {
+    const mode = opts?.mode ?? "explore";
     const party = getPartyMonsters(state);
-    for (const mon of party) {
+    const camp = state.monsters.filter((m) => !m.inParty);
+
+    this.partyLayer.innerHTML = "";
+    this.partyLayer.classList.remove("iw-hidden");
+
+    const modal = el("div", "iw-modal iw-party-modal");
+    const head = el("div", "iw-party-head");
+    const headLeft = el("div");
+    headLeft.innerHTML = `
+      <div class="iw-brand-badge">${UI_ICONS.party(16)}<span>${mode === "battle" ? "Choose Your Next Wildling" : `Active Party · ${party.length} / ${MAX_PARTY_SIZE}`}</span></div>
+      <h2 class="iw-title" style="font-size:25px;">${mode === "battle" ? "Switch Wildling" : "Your Wildling Party"}</h2>
+    `;
+    head.appendChild(headLeft);
+
+    if (!opts?.mustChoose) {
+      const closeBtn = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Close");
+      closeBtn.type = "button";
+      closeBtn.setAttribute("data-close-party", "true");
+      closeBtn.onclick = () => this.closePartyMenu();
+      head.appendChild(closeBtn);
+    }
+    modal.appendChild(head);
+
+    const grid = el("div", "iw-party-grid");
+    for (let slot = 0; slot < MAX_PARTY_SIZE; slot++) {
+      const mon = party.find((m) => m.partySlot === slot) ?? party[slot];
+      if (!mon || (mon.partySlot !== null && mon.partySlot !== slot)) {
+        const empty = el("div", "iw-party-card is-empty");
+        empty.innerHTML = `${UI_ICONS.orb(22)}<span>Slot ${slot + 1} · Empty</span>`;
+        grid.appendChild(empty);
+        continue;
+      }
+
+      const sp = MONSTER_SPECIES[mon.speciesId];
       const isLead = mon.partySlot === 0;
+      const isActiveBattle = mode === "battle" && mon.id === opts?.activeBattleId;
+      const fainted = mon.hp <= 0;
       const ratio = mon.hp / Math.max(1, mon.maxHp);
-      const slot = el("button", `iw-party-slot ${isLead ? "is-lead" : ""}`);
-      slot.type = "button";
-      slot.title = isLead
-        ? `${monsterDisplayName(mon)} (Lead Partner)`
-        : `Click to make ${monsterDisplayName(mon)} your Lead Partner`;
-      slot.innerHTML = `
-        ${isLead ? `<span class="iw-lead-crown">${UI_ICONS.crown(15)}</span>` : ""}
-        ${portraitHtml(mon.speciesId, "iw-party-avatar")}
-        <div class="iw-party-info">
-          <div class="iw-slot-top">
-            <span>${escapeHtml(monsterDisplayName(mon))}</span>
-            <span class="iw-slot-lv">Lv.${mon.level}</span>
-          </div>
-          <div class="iw-slot-hp-row">
-            <div class="iw-hp-track">
+      const nextXp = monsterXpForNextLevel(mon.level);
+      const xpPct = Math.min(100, Math.round((mon.xp / Math.max(1, nextXp)) * 100));
+      const moves = getMonsterMoves(mon.speciesId, mon.level);
+
+      const card = el(
+        "div",
+        `iw-party-card${isLead || isActiveBattle ? " is-lead" : ""}${fainted ? " is-fainted" : ""}`,
+      );
+      card.innerHTML = `
+        <div class="iw-party-card-top">
+          ${portraitHtml(mon.speciesId, "iw-party-card-avatar", isLead || isActiveBattle)}
+          <div style="flex:1;min-width:0;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+              <span style="display:inline-flex;align-items:center;gap:5px;font-family:var(--iw-font-display);font-size:17px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                ${isLead ? UI_ICONS.crown(14) : ""}
+                <span>${escapeHtml(monsterDisplayName(mon))}</span>
+              </span>
+              ${elementPillHtml(sp.element, 11)}
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-top:2px;font-family:var(--iw-font-display);font-size:12px;color:var(--iw-ink-soft);">
+              <span>Lv. ${mon.level} · ${escapeHtml(sp.name)}</span>
+              <span class="iw-num">${mon.hp}/${mon.maxHp} HP</span>
+            </div>
+            <div class="iw-hp-track" style="height:9px;margin-top:4px;">
               <div class="iw-hp-fill ${hpClass(ratio)}" style="width:${Math.round(ratio * 100)}%"></div>
             </div>
-            <span class="iw-slot-hp-txt">${mon.hp}/${mon.maxHp}</span>
+            <div class="iw-battle-xp-row">
+              <span class="iw-xp-tag">XP</span>
+              <div class="iw-battle-xp-track">
+                <div class="iw-battle-xp-fill is-instant" style="width:${xpPct}%"></div>
+              </div>
+              <span style="font-size:10.5px;font-weight:800;color:var(--iw-ink-muted);font-variant-numeric:tabular-nums;">${mon.xp}/${nextXp}</span>
+            </div>
           </div>
         </div>
+        <div class="iw-party-card-moves">
+          ${moves.map((mv) => moveChipHtml(mv)).join("")}
+        </div>
       `;
-      slot.onclick = () => {
-        if (!isLead) this.cb.onSwapLead(mon.id);
-      };
-      this.partyStrip.appendChild(slot);
+
+      const actRow = el("div", "iw-party-card-actions");
+      if (mode === "battle") {
+        const sendBtn = el(
+          "button",
+          `iw-btn iw-btn-sm ${isActiveBattle || fainted ? "iw-btn-secondary" : "iw-btn-emerald"}`,
+          isActiveBattle ? "In Battle" : fainted ? "Fainted" : "Send Out!",
+        );
+        sendBtn.type = "button";
+        sendBtn.disabled = isActiveBattle || fainted;
+        sendBtn.onclick = () => {
+          this.closePartyMenu();
+          opts?.onBattlePick?.(mon.id);
+        };
+        actRow.appendChild(sendBtn);
+      } else {
+        if (!isLead) {
+          const leadBtn = el("button", "iw-btn iw-btn-emerald iw-btn-sm", "Make Lead");
+          leadBtn.type = "button";
+          leadBtn.onclick = () => this.cb.onSwapLead(mon.id);
+          actRow.appendChild(leadBtn);
+        } else {
+          actRow.appendChild(
+            el("span", "iw-pill-subtag", "Lead Wildling"),
+          );
+        }
+        if (state.xpBerries > 0) {
+          const berryBtn = el("button", "iw-btn iw-btn-teal iw-btn-sm");
+          berryBtn.type = "button";
+          berryBtn.innerHTML = `${UI_ICONS.berry(14)}<span>+22 XP</span>`;
+          berryBtn.onclick = () => this.cb.onFeedBerryFromParty(mon.id);
+          actRow.appendChild(berryBtn);
+        }
+        if (party.length > 1) {
+          const campBtn = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Move to Camp");
+          campBtn.type = "button";
+          campBtn.onclick = () => this.cb.onSwapPartySlot(mon.id, null);
+          actRow.appendChild(campBtn);
+        }
+      }
+      card.appendChild(actRow);
+      grid.appendChild(card);
     }
+    modal.appendChild(grid);
+
+    if (mode === "explore" && camp.length > 0) {
+      const campBox = el("div", "iw-camp-section");
+      campBox.appendChild(
+        el("h3", "iw-section-heading", `Meadow Camp (${camp.length})`),
+      );
+      const campGrid = el("div", "iw-camp-grid");
+      const usedSlots = new Set(party.map((m) => m.partySlot));
+      const freeSlot =
+        Array.from({ length: MAX_PARTY_SIZE }, (_, i) => i).find(
+          (s) => !usedSlots.has(s),
+        ) ?? null;
+
+      for (const mon of camp) {
+        const sp = MONSTER_SPECIES[mon.speciesId];
+        const row = el("div", "iw-party-card");
+        row.style.padding = "8px 10px";
+        row.innerHTML = `
+          <div class="iw-party-card-top">
+            ${portraitHtml(mon.speciesId, "iw-bestiary-thumb")}
+            <div style="flex:1;min-width:0;">
+              <div style="font-family:var(--iw-font-display);font-size:14.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(monsterDisplayName(mon))}</div>
+              <div style="font-size:11.5px;font-weight:700;color:var(--iw-ink-soft);">Lv.${mon.level} · ${escapeHtml(sp.name)}</div>
+            </div>
+          </div>
+        `;
+        const addBtn = el(
+          "button",
+          "iw-btn iw-btn-emerald iw-btn-sm",
+          freeSlot !== null ? "Add to Party" : "Swap Into Slot 6",
+        );
+        addBtn.type = "button";
+        addBtn.onclick = () =>
+          this.cb.onSwapPartySlot(mon.id, freeSlot !== null ? freeSlot : MAX_PARTY_SIZE - 1);
+        row.appendChild(addBtn);
+        campGrid.appendChild(row);
+      }
+      campBox.appendChild(campGrid);
+      modal.appendChild(campBox);
+    }
+
+    this.partyLayer.appendChild(modal);
   }
 
   spawnDamagePopup(opts: {
@@ -627,6 +807,8 @@ export class OverlayManager {
       "div",
       `iw-status-card iw-status-player iw-interactive${shakePlayer ? " iw-card-hit" : ""}`,
     );
+    const pNextXp = monsterXpForNextLevel(b.player.level);
+    const pXpPct = Math.min(100, Math.round((b.player.xp / Math.max(1, pNextXp)) * 100));
     pCard.innerHTML = `
       ${portraitHtml(b.player.speciesId, "iw-battle-portrait")}
       <div class="iw-status-body">
@@ -634,13 +816,19 @@ export class OverlayManager {
           <span class="iw-status-name">${escapeHtml(monsterDisplayName(b.player))}</span>
           ${elementPillHtml(pSp.element, 12)}
         </div>
-        <div class="iw-status-lv">Lv. ${b.player.level}</div>
+        <div class="iw-status-lv" data-battle-lv="true">Lv. ${b.player.level}</div>
         <div class="iw-battle-hp-row">
           <div class="iw-hp-track iw-battle-hp-track">
             <div class="iw-hp-ghost" data-ghost="player" style="width:${pGhostStart}%"></div>
-            <div class="iw-hp-fill ${hpClass(pRatio)}" style="width:${pPct}%"></div>
+            <div class="iw-hp-fill ${hpClass(pRatio)}" data-battle-hp-fill="true" style="width:${pPct}%"></div>
           </div>
-          <span class="iw-hp-num">${b.player.hp}/${b.player.maxHp}</span>
+          <span class="iw-hp-num" data-battle-hp-num="true">${b.player.hp}/${b.player.maxHp}</span>
+        </div>
+        <div class="iw-battle-xp-row">
+          <span class="iw-xp-tag">EXP</span>
+          <div class="iw-battle-xp-track">
+            <div class="iw-battle-xp-fill" data-battle-xp-fill="true" style="width:${pXpPct}%"></div>
+          </div>
         </div>
       </div>
     `;
@@ -675,9 +863,11 @@ export class OverlayManager {
       </div>
     `;
     wWrap.appendChild(wCard);
-    wWrap.appendChild(
-      el("div", "iw-ribbon-tag iw-ribbon-catch iw-num", `Catch ${b.catchPercent}%`),
-    );
+    if (b.wildHp > 0) {
+      wWrap.appendChild(
+        el("div", "iw-ribbon-tag iw-ribbon-catch iw-num", `Catch ${b.catchPercent}%`),
+      );
+    }
 
     topRow.append(pWrap, wWrap);
     this.lastPlayerHpPct = pPct;
@@ -689,70 +879,177 @@ export class OverlayManager {
       if (wg) wg.style.width = `${wildPct}%`;
     });
 
-    // Bottom combat action dock (floating enamel buttons, zero heavy dark bar)
+    // Bottom combat dock OR Post-Battle Victory/XP Dialogue Box
     const bottomCol = el("div", "iw-battle-bottom");
+    bottomCol.setAttribute("data-battle-bottom", "true");
 
-    if (b.statusText) {
-      const banner = el("div", "iw-battle-banner", b.statusText);
-      bottomCol.appendChild(banner);
+    if (b.victoryBanner) {
+      bottomCol.appendChild(this.buildVictoryBox(b.victoryBanner));
+    } else {
+      if (b.statusText) {
+        const banner = el("div", "iw-battle-banner", b.statusText);
+        bottomCol.appendChild(banner);
+      }
+
+      const actions = el("div", "iw-battle-actions iw-interactive");
+      const knownMoves = getMonsterMoves(b.player.speciesId, b.player.level);
+      const moveGrid = el(
+        "div",
+        `iw-move-grid${knownMoves.length >= 3 ? " is-quad" : ""}`,
+      );
+      for (const mv of knownMoves) {
+        const th = ELEMENT_THEMES[mv.element];
+        const isPower = mv.slot === "power";
+        const btn = el("button", `iw-move-btn${isPower ? " is-power" : ""}`);
+        btn.type = "button";
+        btn.disabled = b.busy;
+        btn.setAttribute("data-move-id", mv.id);
+        btn.style.setProperty("--btn-top", isPower ? th.powerTop : th.btnTop);
+        btn.style.setProperty("--btn-bottom", isPower ? th.powerBottom : th.btnBottom);
+        btn.style.setProperty("--btn-shadow", isPower ? th.powerShadow : th.btnShadow);
+        btn.innerHTML = `
+          <span class="iw-move-icon">${moveBurstIconSvg(mv.element, isPower, 22)}</span>
+          <span class="iw-move-copy">
+            <span class="iw-move-title">${escapeHtml(mv.name)}</span>
+            <span class="iw-move-sub">${ELEMENT_LABELS[mv.element]} · ${mv.power}</span>
+          </span>
+        `;
+        btn.onclick = () => this.cb.onBattleMove(mv);
+        moveGrid.appendChild(btn);
+      }
+      actions.appendChild(moveGrid);
+
+      const utilRow = el("div", "iw-battle-utility");
+
+      // Round glossy Capture Orb button with overlapping ×count badge
+      const orbBtn = el("button", "iw-orb-btn");
+      orbBtn.type = "button";
+      orbBtn.disabled = b.busy || b.orbs <= 0;
+      orbBtn.title = `Throw Capture Orb (${b.orbs} left)`;
+      orbBtn.setAttribute("aria-label", `Capture Orb (${b.orbs})`);
+      orbBtn.setAttribute("data-battle-orb", "true");
+      orbBtn.innerHTML = `${UI_ICONS.orb(44)}<span class="iw-orb-count">×${b.orbs}</span>`;
+      orbBtn.onclick = () => this.cb.onBattleOrb();
+      utilRow.appendChild(orbBtn);
+
+      const aliveAlternates = b.party.filter(
+        (m) => m.id !== b.player.id && m.hp > 0,
+      );
+      if (b.party.length > 1) {
+        const partyBtn = el("button", "iw-run-btn iw-swap-btn");
+        partyBtn.type = "button";
+        partyBtn.disabled = b.busy || aliveAlternates.length === 0;
+        partyBtn.setAttribute("data-battle-party", "true");
+        partyBtn.title = "Switch Wildling from your party";
+        partyBtn.innerHTML = `${UI_ICONS.party(20)}<span>Party</span>`;
+        partyBtn.onclick = () => this.cb.onBattleOpenParty();
+        utilRow.appendChild(partyBtn);
+      }
+
+      const runBtn = el("button", "iw-run-btn");
+      runBtn.type = "button";
+      runBtn.disabled = b.busy;
+      runBtn.innerHTML = `${UI_ICONS.run(18)}<span>Run</span>`;
+      runBtn.onclick = () => this.cb.onBattleRun();
+      utilRow.appendChild(runBtn);
+
+      actions.appendChild(utilRow);
+      bottomCol.appendChild(actions);
     }
-
-    const actions = el("div", "iw-battle-actions iw-interactive");
-    for (const mv of pSp.moves) {
-      const th = ELEMENT_THEMES[mv.element];
-      const isPower = mv.slot === "power";
-      const btn = el("button", `iw-move-btn${isPower ? " is-power" : ""}`);
-      btn.type = "button";
-      btn.disabled = b.busy;
-      btn.setAttribute("data-move-id", mv.id);
-      btn.style.setProperty("--btn-top", isPower ? th.powerTop : th.btnTop);
-      btn.style.setProperty("--btn-bottom", isPower ? th.powerBottom : th.btnBottom);
-      btn.style.setProperty("--btn-shadow", isPower ? th.powerShadow : th.btnShadow);
-      btn.innerHTML = `
-        <span class="iw-move-icon">${moveBurstIconSvg(mv.element, isPower, 22)}</span>
-        <span class="iw-move-copy">
-          <span class="iw-move-title">${escapeHtml(mv.name)}</span>
-          <span class="iw-move-sub">${isPower ? "Power" : "Quick"} · ${mv.power}</span>
-        </span>
-      `;
-      btn.onclick = () => this.cb.onBattleMove(mv);
-      actions.appendChild(btn);
-    }
-
-    // Round glossy Capture Orb button with overlapping ×count badge
-    const orbBtn = el("button", "iw-orb-btn");
-    orbBtn.type = "button";
-    orbBtn.disabled = b.busy || b.orbs <= 0;
-    orbBtn.title = `Throw Capture Orb (${b.orbs} left)`;
-    orbBtn.setAttribute("aria-label", `Capture Orb (${b.orbs})`);
-    orbBtn.setAttribute("data-battle-orb", "true");
-    orbBtn.innerHTML = `${UI_ICONS.orb(44)}<span class="iw-orb-count">×${b.orbs}</span>`;
-    orbBtn.onclick = () => this.cb.onBattleOrb();
-    actions.appendChild(orbBtn);
-
-    const aliveAlternates = b.party.filter(
-      (m) => m.id !== b.player.id && m.hp > 0,
-    );
-    if (aliveAlternates.length > 0) {
-      const nextAlt = aliveAlternates[0];
-      const swapBtn = el("button", "iw-run-btn iw-swap-btn");
-      swapBtn.type = "button";
-      swapBtn.disabled = b.busy;
-      swapBtn.title = `Swap to ${monsterDisplayName(nextAlt)}`;
-      swapBtn.innerHTML = `${portraitHtml(nextAlt.speciesId, "iw-swap-avatar")}${UI_ICONS.swap(16)}<span>${escapeHtml(monsterDisplayName(nextAlt))}</span>`;
-      swapBtn.onclick = () => this.cb.onBattleSwap(nextAlt.id);
-      actions.appendChild(swapBtn);
-    }
-
-    const runBtn = el("button", "iw-run-btn");
-    runBtn.type = "button";
-    runBtn.disabled = b.busy;
-    runBtn.innerHTML = `${UI_ICONS.run(18)}<span>Run</span>`;
-    runBtn.onclick = () => this.cb.onBattleRun();
-    actions.appendChild(runBtn);
-
-    bottomCol.appendChild(actions);
     this.battleLayer.append(topRow, bottomCol);
+  }
+
+  private buildVictoryBox(banner: BattleVictoryBanner): HTMLDivElement {
+    const box = el("div", "iw-victory-box iw-interactive");
+    const row = el("div", "iw-victory-row");
+    const copy = el("div");
+    copy.appendChild(el("div", "iw-victory-text", banner.title));
+    if (banner.subtitle) {
+      copy.appendChild(el("div", "iw-victory-sub", banner.subtitle));
+    }
+    row.appendChild(copy);
+
+    if (banner.canContinue && banner.onContinue) {
+      const contBtn = el("button", "iw-btn iw-btn-emerald", "Continue");
+      contBtn.type = "button";
+      contBtn.setAttribute("data-battle-continue", "true");
+      contBtn.onclick = () => banner.onContinue?.();
+      row.appendChild(contBtn);
+    }
+    box.appendChild(row);
+
+    const pills = el("div", "iw-victory-pills");
+    if (banner.statGains) {
+      const g = banner.statGains;
+      if (g.maxHp > 0) pills.appendChild(el("span", "iw-stat-gain-pill", `HP +${g.maxHp}`));
+      if (g.attack > 0) pills.appendChild(el("span", "iw-stat-gain-pill", `ATK +${g.attack}`));
+      if (g.defense > 0) pills.appendChild(el("span", "iw-stat-gain-pill", `DEF +${g.defense}`));
+      if (g.speed > 0) pills.appendChild(el("span", "iw-stat-gain-pill", `SPD +${g.speed}`));
+    }
+    if (banner.learnedMoves && banner.learnedMoves.length > 0) {
+      for (const mv of banner.learnedMoves) {
+        const th = ELEMENT_THEMES[mv.element];
+        const chip = el("span", "iw-el-pill");
+        chip.style.setProperty("--el-bg", th.pillBg);
+        chip.style.setProperty("--el-border", th.pillBorder);
+        chip.style.setProperty("--el-text", th.pillText);
+        chip.innerHTML = `${elementIconSvg(mv.element, 12)}<span>NEW: ${escapeHtml(mv.name)}</span>`;
+        pills.appendChild(chip);
+      }
+    }
+    if (pills.childElementCount > 0) box.appendChild(pills);
+    return box;
+  }
+
+  /** Smoothly updates the live Player Battle XP bar (and Lv/HP on level-up) without re-rendering the card! */
+  updateBattleXpBar(opts: {
+    xpPct: number;
+    level?: number;
+    hp?: number;
+    maxHp?: number;
+    instant?: boolean;
+    levelFlash?: boolean;
+    pulseCard?: boolean;
+  }) {
+    const fill = this.battleLayer.querySelector<HTMLElement>('[data-battle-xp-fill="true"]');
+    if (fill) {
+      fill.classList.toggle("is-instant", Boolean(opts.instant));
+      fill.classList.toggle("is-level-flash", Boolean(opts.levelFlash));
+      // Force layout flush when doing an instant reset to 0% before animating overflow XP
+      if (opts.instant) void fill.offsetWidth;
+      fill.style.width = `${Math.max(0, Math.min(100, opts.xpPct))}%`;
+      if (opts.instant) void fill.offsetWidth;
+    }
+    if (opts.level !== undefined) {
+      const lvEl = this.battleLayer.querySelector<HTMLElement>('[data-battle-lv="true"]');
+      if (lvEl) lvEl.textContent = `Lv. ${opts.level}`;
+    }
+    if (opts.hp !== undefined && opts.maxHp !== undefined) {
+      const hpNum = this.battleLayer.querySelector<HTMLElement>('[data-battle-hp-num="true"]');
+      if (hpNum) hpNum.textContent = `${opts.hp}/${opts.maxHp}`;
+      const hpFill = this.battleLayer.querySelector<HTMLElement>('[data-battle-hp-fill="true"]');
+      if (hpFill) {
+        const ratio = opts.hp / Math.max(1, opts.maxHp);
+        hpFill.style.width = `${Math.round(ratio * 100)}%`;
+        hpFill.className = `iw-hp-fill ${hpClass(ratio)}`;
+      }
+    }
+    if (opts.pulseCard) {
+      const card = this.battleLayer.querySelector<HTMLElement>(".iw-status-player");
+      if (card) {
+        card.classList.remove("iw-card-levelup");
+        void card.offsetWidth;
+        card.classList.add("iw-card-levelup");
+      }
+    }
+  }
+
+  /** Swaps only the bottom victory dialogue box in-place so the top XP bar keeps animating smoothly. */
+  setBattleVictoryBanner(banner: BattleVictoryBanner) {
+    const bottom = this.battleLayer.querySelector<HTMLElement>('[data-battle-bottom="true"]');
+    if (!bottom) return;
+    bottom.innerHTML = "";
+    bottom.appendChild(this.buildVictoryBox(banner));
   }
 
   showMathGate(opts: MathGatePromptOpts) {
@@ -1055,6 +1352,7 @@ export class OverlayManager {
       const stats = monsterStatsForLevel(active.speciesId, active.level);
       const nextXp = monsterXpForNextLevel(active.level);
       const xpPct = Math.min(100, Math.round((active.xp / Math.max(1, nextXp)) * 100));
+      const knownMoves = getMonsterMoves(active.speciesId, active.level);
       right.innerHTML = `
         <div class="iw-bestiary-head">
           ${portraitHtml(active.speciesId, "iw-bestiary-hero-portrait", true)}
@@ -1067,6 +1365,7 @@ export class OverlayManager {
           </div>
         </div>
         <div class="iw-bestiary-lore">${escapeHtml(sp.lore)}</div>
+        <div class="iw-bestiary-moves">${knownMoves.map((mv) => moveChipHtml(mv)).join("")}</div>
         <div class="iw-stat-grid">
           <div class="iw-stat-cell">
             <span class="iw-stat-label">HP</span>

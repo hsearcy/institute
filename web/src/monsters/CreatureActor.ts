@@ -40,6 +40,9 @@ export function castStyleForVfx(vfx: string): CastStyle {
       return "channel";
     case "starlight_horn":
     case "gust":
+    case "tackle":
+    case "scratch":
+    case "quick_dash":
       return "lunge";
     default:
       return "lob";
@@ -55,6 +58,8 @@ export function hitStyleForVfx(vfx: string): HitStyle {
     case "starlight_horn":
     case "sparkburst":
     case "gust":
+    case "scratch":
+    case "quick_dash":
       return "snap";
     case "fireburst":
     case "lightning":

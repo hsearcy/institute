@@ -1,10 +1,12 @@
 import {
+  MAX_PARTY_SIZE,
   MONSTER_SPECIES,
   applyMonsterXp,
   createOwnedMonster,
   getPartyMonsters,
   type CloakColorId,
   type GradeBand,
+  type MonsterMove,
   type MonsterProfile,
   type MonsterSaveState,
   type MonsterSpeciesId,
@@ -354,7 +356,10 @@ export class MathGateClient {
     if (type === "catch") {
       const sp = action.speciesId as MonsterSpeciesId;
       const used = new Set(getPartyMonsters(state).map((m) => m.partySlot));
-      const freeSlot = [0, 1, 2, 3].find((s) => !used.has(s)) ?? null;
+      const freeSlot =
+        Array.from({ length: MAX_PARTY_SIZE }, (_, i) => i).find(
+          (s) => !used.has(s),
+        ) ?? null;
       const mon = createOwnedMonster(sp, Number(action.level ?? 2), idGen(sp), {
         nickname: action.nickname as string | undefined,
         inParty: freeSlot !== null,
@@ -398,13 +403,55 @@ export class MathGateClient {
           monsters: state.monsters.map((m) => {
             if (m.id === target.id) return { ...m, inParty: true, partySlot: 0 };
             if (prevLead && m.id === prevLead.id && prevLead.id !== target.id) {
-              return { ...m, inParty: oldSlot !== null, partySlot: oldSlot };
+              if (target.inParty && oldSlot !== null) {
+                return { ...m, inParty: true, partySlot: oldSlot };
+              }
+              const open = Array.from({ length: MAX_PARTY_SIZE - 1 }, (_, i) => i + 1).find(
+                (s) => !state.monsters.some((x) => x.inParty && x.partySlot === s),
+              );
+              if (open !== undefined) return { ...m, inParty: true, partySlot: open };
+              return { ...m, inParty: false, partySlot: null };
             }
             return m;
           }),
           updatedAt: Date.now(),
         },
       };
+    }
+
+    if (type === "swap_party") {
+      const target = state.monsters.find((m) => m.id === action.monsterId);
+      if (!target) return { state };
+      const slot = (action.slot ?? null) as number | null;
+      const party = getPartyMonsters(state);
+      if (slot === null) {
+        if (party.length <= 1 && target.inParty) return { state };
+        const monsters = state.monsters.map((m) =>
+          m.id === target.id ? { ...m, inParty: false, partySlot: null } : m,
+        );
+        const remaining = monsters
+          .filter((m) => m.inParty)
+          .sort((a, b) => (a.partySlot ?? 99) - (b.partySlot ?? 99));
+        const slotMap = new Map(remaining.map((m, idx) => [m.id, idx]));
+        const packed = monsters.map((m) =>
+          slotMap.has(m.id) ? { ...m, partySlot: slotMap.get(m.id)! } : m,
+        );
+        return { state: { ...state, monsters: packed, updatedAt: Date.now() } };
+      }
+      const occupant = state.monsters.find(
+        (m) => m.inParty && m.partySlot === slot && m.id !== target.id,
+      );
+      const prevSlot = target.inParty ? target.partySlot : null;
+      const monsters = state.monsters.map((m) => {
+        if (m.id === target.id) return { ...m, inParty: true, partySlot: slot };
+        if (occupant && m.id === occupant.id) {
+          return prevSlot !== null
+            ? { ...m, inParty: true, partySlot: prevSlot }
+            : { ...m, inParty: false, partySlot: null };
+        }
+        return m;
+      });
+      return { state: { ...state, monsters, updatedAt: Date.now() } };
     }
 
     if (type === "heal_campfire") {
@@ -421,14 +468,20 @@ export class MathGateClient {
     if (type === "battle_victory") {
       const partyHp = (action.partyHp ?? {}) as Record<string, number>;
       let leveledUp = false;
+      let oldLevel = 1;
       let newLevel = 1;
+      let statGains = { maxHp: 0, attack: 0, defense: 0, speed: 0 };
+      let learnedMoves: MonsterMove[] = [];
       const monsters = state.monsters.map((m) => {
         const base =
           partyHp[m.id] !== undefined ? { ...m, hp: Math.max(0, partyHp[m.id]) } : m;
         if (m.id === action.leadMonsterId) {
           const r = applyMonsterXp(base, Number(action.xpGain ?? 16));
           leveledUp = r.leveledUp;
+          oldLevel = r.oldLevel;
           newLevel = r.newLevel;
+          statGains = r.statGains;
+          learnedMoves = r.learnedMoves;
           return r.monster;
         }
         return base;
@@ -441,7 +494,7 @@ export class MathGateClient {
           monsters,
           updatedAt: Date.now(),
         },
-        meta: { leveledUp, newLevel },
+        meta: { leveledUp, oldLevel, newLevel, statGains, learnedMoves },
       };
     }
 

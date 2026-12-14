@@ -604,7 +604,15 @@ export function createElementalVfx(
     if (vfx === "bubble" || vfx === "wave") return "water";
     if (vfx === "lightning" || vfx === "sparkburst") return "electric";
     if (vfx === "shards" || vfx === "crystalburst") return "crystal";
-    if (vfx === "gust" || vfx === "windburst") return "wind";
+    if (
+      vfx === "gust" ||
+      vfx === "windburst" ||
+      vfx === "tackle" ||
+      vfx === "scratch" ||
+      vfx === "quick_dash"
+    ) {
+      return "wind";
+    }
     return "starlight";
   }
 
@@ -2349,7 +2357,81 @@ export function createElementalVfx(
       }
       spray("drop", wave ? 37 : 36);
     }
+    function physicalStrike(kind: "tackle" | "scratch" | "quick_dash") {
+      // Fast kinetic dash streak from caster to target
+      const streakCount = kind === "quick_dash" ? 4 : 2;
+      for (let i = 0; i < streakCount; i++) {
+        const ribbon = mesh(
+          "air",
+          surface(18, 4, (u, v) =>
+            new V(
+              (u - 0.5) * (kind === "quick_dash" ? 1.5 : 1.05),
+              (v - 0.5) * 0.24 + sin(u * PI) * 0.08,
+              0,
+            ),
+          ),
+          i + 2,
+        );
+        const sideOff = (i - (streakCount - 1) * 0.5) * 0.26;
+        track((t) => {
+          const u = sat(t / hit);
+          const p = path(u, kind === "quick_dash" ? 0.12 : 0.28);
+          ribbon.position.set(p.x, p.y + sideOff * 0.5, p.z);
+          ribbon.rotation.set(0, yaw, (i - 0.5) * 0.16);
+          show(ribbon, sin(u * PI) * 0.92 * sat(1 - after(t) * 8));
+        });
+      }
+
+      if (kind === "scratch") {
+        // Three crisp diagonal white-gold claw slash arcs right over the target
+        for (let i = 0; i < 3; i++) {
+          const slash = mesh(
+            "air",
+            surface(16, 4, (u, v) => {
+              const a = (u - 0.5) * 1.45;
+              return new V(
+                a * 0.92,
+                -a * 0.68 + sin(u * PI) * 0.14 + (v - 0.5) * 0.11,
+                0.08 * sin(u * PI),
+              );
+            }),
+            i + 7,
+          );
+          const off = (i - 1) * 0.24;
+          const delay = i * 0.045;
+          track((t) => {
+            const u = sat((t - hit + 0.04 - delay) / 0.26);
+            slash.position.set(to.x + off * 0.45, to.y + 0.12 + off * 0.55, to.z + off * 0.25);
+            slash.rotation.set(0, cameraAngle + PI * 0.5, 0.12);
+            slash.scale.setScalar(0.65 + u * 0.55);
+            show(slash, sin(u * PI) * 1.15);
+          });
+        }
+      } else {
+        // Punchy kinetic shockwave ring on impact
+        ring(base, hit - 0.02, kind === "quick_dash" ? 1.55 : 1.85, 0.44);
+      }
+
+      // Crisp impact star flash + ground dust puff
+      for (let i = 0; i < 9; i++) {
+        const spark = mote(starTex, i % 2 ? 0xfff8dc : 0xffd57a, true);
+        const dir = polar(rand(i + 11) * tau, 1.3 + rand(i + 23) * 1.1, 0.4 + rand(i + 31) * 1.2);
+        track((t) => {
+          const u = sat((t - hit + 0.02) / 0.36);
+          spark.position.copy(to).addScaledVector(dir, u * (1 - 0.35 * u));
+          spark.scale.setScalar((0.34 + 0.18 * rand(i)) * sin(u * PI));
+          spark.material.opacity = u > 0 && u < 1 ? sin(u * PI) : 0;
+        });
+      }
+      puff(base, hit, 5, 0xddd0b4, 0.85);
+    }
+
     switch (vfx) {
+      case "tackle":
+      case "scratch":
+      case "quick_dash":
+        physicalStrike(vfx);
+        break;
       case "windburst":
       case "gust":
         current(vfx === "windburst");

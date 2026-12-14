@@ -163,7 +163,7 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         element: "normal",
         slot: "quick",
         power: 13,
-        learnLevel: 2,
+        learnLevel: 5,
         vfx: "quick_dash",
         description: "Darts forward in a blazing meadow rush.",
       },
@@ -172,8 +172,8 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         name: "Ember Lob",
         element: "fire",
         slot: "quick",
-        power: 15,
-        learnLevel: 4,
+        power: 16,
+        learnLevel: 8,
         vfx: "fireball",
         description: "Hurls an arcing fireball across the grass.",
       },
@@ -182,8 +182,8 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         name: "Flame Burst",
         element: "fire",
         slot: "power",
-        power: 21,
-        learnLevel: 6,
+        power: 22,
+        learnLevel: 12,
         vfx: "fireburst",
         description: "Erupts a blazing ring of meadow embers.",
       },
@@ -224,7 +224,7 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         element: "normal",
         slot: "quick",
         power: 13,
-        learnLevel: 2,
+        learnLevel: 5,
         vfx: "tackle",
         description: "Rushes up and bonks with a springy mossy bough.",
       },
@@ -233,8 +233,8 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         name: "Root Snap",
         element: "grass",
         slot: "quick",
-        power: 15,
-        learnLevel: 4,
+        power: 16,
+        learnLevel: 8,
         vfx: "vines",
         description: "Sends mossy meadow roots surging forward.",
       },
@@ -243,8 +243,8 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         name: "Twig Flurry",
         element: "grass",
         slot: "power",
-        power: 21,
-        learnLevel: 6,
+        power: 22,
+        learnLevel: 12,
         vfx: "leafstorm",
         description: "Shakes a glowing storm of leaves and twigs.",
       },
@@ -285,7 +285,7 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         element: "normal",
         slot: "quick",
         power: 13,
-        learnLevel: 2,
+        learnLevel: 5,
         vfx: "scratch",
         description: "Dashes in and whips its bubbly tail in a snappy arc.",
       },
@@ -294,8 +294,8 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         name: "Bubble Jet",
         element: "water",
         slot: "quick",
-        power: 15,
-        learnLevel: 4,
+        power: 16,
+        learnLevel: 8,
         vfx: "bubble",
         description: "Launches a glistening orb of pond water.",
       },
@@ -304,8 +304,8 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         name: "Tide Surge",
         element: "water",
         slot: "power",
-        power: 21,
-        learnLevel: 6,
+        power: 22,
+        learnLevel: 12,
         vfx: "wave",
         description: "Splashes a shimmering crescent wave.",
       },
@@ -346,7 +346,7 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         element: "normal",
         slot: "quick",
         power: 13,
-        learnLevel: 2,
+        learnLevel: 5,
         vfx: "quick_dash",
         description: "Zips forward faster than the eye can follow.",
       },
@@ -355,8 +355,8 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         name: "Spark Bolt",
         element: "electric",
         slot: "quick",
-        power: 15,
-        learnLevel: 4,
+        power: 16,
+        learnLevel: 8,
         vfx: "lightning",
         description: "Zaps an arcing bolt of golden static.",
       },
@@ -365,8 +365,8 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         name: "Thunder Pop",
         element: "electric",
         slot: "power",
-        power: 21,
-        learnLevel: 6,
+        power: 22,
+        learnLevel: 12,
         vfx: "sparkburst",
         description: "Unleashes a bright crackle of storm sparks.",
       },
@@ -407,7 +407,7 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         element: "rock",
         slot: "quick",
         power: 13,
-        learnLevel: 2,
+        learnLevel: 5,
         vfx: "tackle",
         description: "Charges forward like a mossy rolling boulder.",
       },
@@ -416,8 +416,8 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         name: "Rock Throw",
         element: "rock",
         slot: "quick",
-        power: 15,
-        learnLevel: 4,
+        power: 16,
+        learnLevel: 8,
         vfx: "shards",
         description: "Flings spinning amethyst rock shards.",
       },
@@ -426,8 +426,8 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         name: "Prism Pulse",
         element: "rock",
         slot: "power",
-        power: 20,
-        learnLevel: 6,
+        power: 21,
+        learnLevel: 12,
         vfx: "crystalburst",
         description: "Radiates a dazzling ring of gem-stone shards.",
       },
@@ -468,7 +468,7 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         element: "normal",
         slot: "quick",
         power: 13,
-        learnLevel: 2,
+        learnLevel: 5,
         vfx: "quick_dash",
         description: "Glides fast across the grass in a darting strike.",
       },
@@ -477,8 +477,8 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         name: "Gust Wing",
         element: "flying",
         slot: "quick",
-        power: 15,
-        learnLevel: 4,
+        power: 16,
+        learnLevel: 8,
         vfx: "gust",
         description: "Sends a swirling ribbon of meadow wind.",
       },
@@ -487,8 +487,8 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         name: "Feather Swirl",
         element: "flying",
         slot: "power",
-        power: 21,
-        learnLevel: 6,
+        power: 22,
+        learnLevel: 12,
         vfx: "windburst",
         description: "Whips up a glittering vortex of breeze.",
       },
@@ -529,7 +529,7 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         element: "normal",
         slot: "quick",
         power: 14,
-        learnLevel: 2,
+        learnLevel: 5,
         vfx: "quick_dash",
         description: "Bounds gracefully in a swift strike.",
       },
@@ -538,8 +538,8 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         name: "Starlight Horn",
         element: "grass",
         slot: "quick",
-        power: 17,
-        learnLevel: 4,
+        power: 18,
+        learnLevel: 8,
         vfx: "starlight_horn",
         description: "Launches a twin-ribbon starlight lance from its glowing antlers.",
       },
@@ -548,8 +548,8 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
         name: "Arcane Bloom",
         element: "grass",
         slot: "power",
-        power: 24,
-        learnLevel: 6,
+        power: 25,
+        learnLevel: 12,
         vfx: "starlight",
         description: "Showers the meadow with twilight starlight.",
       },
@@ -733,7 +733,8 @@ export function monsterStatsForLevel(
 }
 
 export function monsterXpForNextLevel(level: number): number {
-  return 24 + Math.max(0, level - 1) * 16;
+  const step = Math.max(0, Math.floor(level) - 1);
+  return 40 + step * 28 + Math.floor(step * step * 3);
 }
 
 export function createOwnedMonster(
@@ -821,13 +822,13 @@ export function calculateMoveDamage(input: {
   const mult = elementMultiplier(input.move.element, defSp.element);
   const streak = input.streak ?? 0;
   const isCrit = !input.isWild && streak >= 2 && streak % 2 === 0;
-  const streakBonus = input.isWild ? 1.0 : 1 + Math.min(streak, 5) * 0.06;
-  const critBonus = isCrit ? 1.3 : 1.0;
-  const wildTuning = input.isWild ? 0.68 : 1.05;
+  const streakBonus = input.isWild ? 1.0 : 1 + Math.min(streak, 5) * 0.04;
+  const critBonus = isCrit ? 1.25 : 1.0;
+  const wildTuning = input.isWild ? 0.56 : 0.72;
 
   const raw =
     input.move.power *
-    (atk.attack / Math.max(8, def.defense * 0.82)) *
+    (atk.attack / Math.max(8, def.defense * 0.85)) *
     mult *
     streakBonus *
     critBonus *

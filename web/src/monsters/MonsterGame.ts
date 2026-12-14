@@ -44,6 +44,7 @@ import {
   type WorldChest,
   type WorldMood,
 } from "./WildreachWorld";
+import { enqueueWorldMount } from "./WorldGlbLoader";
 import { createNpcActor, type NpcActor } from "./NpcActor";
 import {
   castStyleForVfx,
@@ -151,28 +152,35 @@ interface BattleState {
 
 const WILD_SPAWN_SPECS_BY_ZONE: Record<PlayableZoneId, WildSpawnSpec[]> = {
   r1_sunmeadow: [
-    // Birchlight Meadow (starter-friendly Lv 2-3, south of Beacon Town's walled gate & pine ridge!)
-    { id: "r1-voltkit-1", speciesId: "voltkit", level: 2, homeX: 10, homeZ: 2, roamRadius: 4.2 },
-    { id: "r1-puffowl-1", speciesId: "puffowl", level: 2, homeX: -10, homeZ: -1, roamRadius: 4.2 },
-    { id: "r1-dewshell-1", speciesId: "dewshell", level: 3, homeX: -14, homeZ: 12, roamRadius: 3.5 },
-    { id: "r1-twigkin-1", speciesId: "twigkin", level: 3, homeX: -24, homeZ: 4, roamRadius: 4.0 },
-    { id: "r1-emberfox-1", speciesId: "emberfox", level: 3, homeX: 12, homeZ: 8, roamRadius: 4.0 },
-    // Pebblebrook Crossing (Lv 3-4)
-    { id: "r1-dewshell-2", speciesId: "dewshell", level: 3, homeX: 4, homeZ: 34, roamRadius: 4.2 },
-    { id: "r1-voltkit-2", speciesId: "voltkit", level: 4, homeX: 28, homeZ: 44, roamRadius: 4.5 },
-    { id: "r1-puffowl-2", speciesId: "puffowl", level: 4, homeX: 34, homeZ: 32, roamRadius: 4.0 },
-    // Windmill Hill & Sunstone Ridge (Lv 4-5)
-    { id: "r1-pebblit-1", speciesId: "pebblit", level: 4, homeX: 36, homeZ: 14, roamRadius: 4.0 },
-    { id: "r1-pebblit-2", speciesId: "pebblit", level: 5, homeX: 40, homeZ: -8, roamRadius: 4.0 },
-    { id: "r1-twigkin-2", speciesId: "twigkin", level: 5, homeX: 52, homeZ: -18, roamRadius: 3.8 },
-    // Guardian Briarstag (unlocks once 3+ Wildlings befriended!)
+    // Birchlight Meadow (Route 1, Lv 2-3): ONLY Puffowl & Twigkin right outside Beacon Town!
+    { id: "r1-puffowl-1", speciesId: "puffowl", level: 2, homeX: -22, homeZ: 6, roamRadius: 8.5 },
+    { id: "r1-twigkin-1", speciesId: "twigkin", level: 2, homeX: 24, homeZ: 14, roamRadius: 8.5 },
+    { id: "r1-puffowl-2", speciesId: "puffowl", level: 3, homeX: 18, homeZ: 54, roamRadius: 9.0 },
+    { id: "r1-twigkin-2", speciesId: "twigkin", level: 3, homeX: -62, homeZ: 68, roamRadius: 9.0 },
+    { id: "r1-puffowl-3", speciesId: "puffowl", level: 3, homeX: -94, homeZ: 18, roamRadius: 9.5 },
+    // Pebble Pond & Pebblebrook Crossing (Lv 3-5): introduces Dewshell by the water + Twigkin & Puffowl
+    { id: "r1-dewshell-1", speciesId: "dewshell", level: 3, homeX: -34, homeZ: 38, roamRadius: 5.5 },
+    { id: "r1-dewshell-2", speciesId: "dewshell", level: 4, homeX: 44, homeZ: 118, roamRadius: 6.5 },
+    { id: "r1-dewshell-3", speciesId: "dewshell", level: 4, homeX: 46, homeZ: 176, roamRadius: 6.5 },
+    { id: "r1-twigkin-3", speciesId: "twigkin", level: 4, homeX: 14, homeZ: 152, roamRadius: 9.0 },
+    { id: "r1-puffowl-4", speciesId: "puffowl", level: 5, homeX: 98, homeZ: 168, roamRadius: 9.0 },
+    // Old Windmill Hill (Lv 5-6): introduces Voltkit in the breezy golden hills!
+    { id: "r1-voltkit-1", speciesId: "voltkit", level: 5, homeX: 124, homeZ: 126, roamRadius: 8.5 },
+    { id: "r1-voltkit-2", speciesId: "voltkit", level: 6, homeX: 186, homeZ: 114, roamRadius: 8.5 },
+    { id: "r1-puffowl-5", speciesId: "puffowl", level: 5, homeX: 142, homeZ: 72, roamRadius: 8.5 },
+    // Sunstone Ridge (Lv 6-8): introduces Pebblit + rare Emberfox deep on the ridge!
+    { id: "r1-pebblit-1", speciesId: "pebblit", level: 6, homeX: 136, homeZ: 20, roamRadius: 8.0 },
+    { id: "r1-pebblit-2", speciesId: "pebblit", level: 7, homeX: 166, homeZ: 6, roamRadius: 8.0 },
+    { id: "r1-emberfox-1", speciesId: "emberfox", level: 7, homeX: 176, homeZ: -12, roamRadius: 7.5 },
+    { id: "r1-twigkin-4", speciesId: "twigkin", level: 7, homeX: 134, homeZ: -24, roamRadius: 7.5 },
+    // Guardian Briarstag in the hidden northern sanctum glade (unlocks once 3+ Wildlings befriended!)
     {
       id: "r1-briarstag",
       speciesId: "briarstag",
-      level: 6,
-      homeX: 36,
-      homeZ: -38,
-      roamRadius: 3.0,
+      level: 10,
+      homeX: 116,
+      homeZ: -66,
+      roamRadius: 5.5,
       guardianOnly: true,
     },
   ],
@@ -403,7 +411,7 @@ export class MonsterGame {
       46,
       window.innerWidth / window.innerHeight,
       0.15,
-      260,
+      520,
     );
 
     this.world = createWildreachWorld(this.scene);
@@ -518,7 +526,7 @@ export class MonsterGame {
 
   private getWaterCenter(): { x: number; z: number; rx: number; rz: number } {
     return this.activeZoneId === "r1_sunmeadow"
-      ? { x: -16, z: 4, rx: 7.5, rz: 6.2 }
+      ? { x: -56, z: 36, rx: 18.0, rz: 14.0 }
       : { x: -24, z: 26, rx: 12.0, rz: 9.0 };
   }
 
@@ -720,54 +728,50 @@ export class MonsterGame {
 
   private async spawnWildEcosystem(zoneId: PlayableZoneId, seq: number) {
     const specs = WILD_SPAWN_SPECS_BY_ZONE[zoneId] ?? [];
-    const results = await Promise.all(
-      specs.map(async (spec) => {
-        const sp = MONSTER_SPECIES[spec.speciesId];
-        const pos = new THREE.Vector3(
-          spec.homeX,
-          terrainHeight(spec.homeX, spec.homeZ),
-          spec.homeZ,
-        );
-        try {
-          const actor = await createCreatureActor(sp.modelPath, {
-            rigKind: sp.rigKind,
-            targetHeight: (spec.speciesId === "briarstag" ? 2.15 : 1.38) * sp.scale,
-            position: pos,
-            yaw: Math.random() * Math.PI * 2,
-            eyeLightHex: sp.accentHex,
-            mass: massForSpecies(spec.speciesId),
-          });
-          return { spec, pos, actor };
-        } catch (err) {
-          console.warn(`[MonsterGame] Failed to spawn ${spec.speciesId}:`, err);
-          return null;
+    for (const spec of specs) {
+      if (seq !== this.zoneLoadSeq) return;
+      const sp = MONSTER_SPECIES[spec.speciesId];
+      const pos = new THREE.Vector3(
+        spec.homeX,
+        terrainHeight(spec.homeX, spec.homeZ),
+        spec.homeZ,
+      );
+      try {
+        const actor = await createCreatureActor(sp.modelPath, {
+          rigKind: sp.rigKind,
+          targetHeight: (spec.speciesId === "briarstag" ? 2.15 : 1.38) * sp.scale,
+          position: pos,
+          yaw: Math.random() * Math.PI * 2,
+          eyeLightHex: sp.accentHex,
+          mass: massForSpecies(spec.speciesId),
+        });
+        if (seq !== this.zoneLoadSeq) {
+          actor.dispose();
+          return;
         }
-      }),
-    );
-    if (seq !== this.zoneLoadSeq) {
-      for (const item of results) item?.actor.dispose();
-      return;
-    }
-    for (const item of results) {
-      if (!item) continue;
-      const { spec, pos, actor } = item;
-      const shouldShow =
-        !spec.guardianOnly || (this.state ? guardianUnlocked(this.state) : false);
-      actor.setMood(this.world.getMood());
-      actor.anchor.visible = shouldShow && this.mode === "explore";
-      this.scene.add(actor.anchor);
-      this.wilds.push({
-        spec,
-        actor,
-        pos,
-        yaw: actor.anchor.rotation.y,
-        target: pos.clone(),
-        waitTimer: 1 + Math.random() * 2.5,
-        active: shouldShow,
-        respawnTimer: 0,
-        reactCooldown: 0,
-        wasNearTamer: false,
-      });
+        const shouldShow =
+          !spec.guardianOnly || (this.state ? guardianUnlocked(this.state) : false);
+        actor.setMood(this.world.getMood());
+        actor.anchor.visible = shouldShow && this.mode === "explore";
+        this.wilds.push({
+          spec,
+          actor,
+          pos,
+          yaw: actor.anchor.rotation.y,
+          target: pos.clone(),
+          waitTimer: 1 + Math.random() * 2.5,
+          active: shouldShow,
+          respawnTimer: 0,
+          reactCooldown: 0,
+          wasNearTamer: false,
+        });
+        enqueueWorldMount(() => {
+          if (seq !== this.zoneLoadSeq) return;
+          this.scene.add(actor.anchor);
+        });
+      } catch (err) {
+        console.warn(`[MonsterGame] Failed to spawn ${spec.speciesId}:`, err);
+      }
     }
   }
 
@@ -1119,6 +1123,7 @@ export class MonsterGame {
 
   private applyBattleStance(actor: CreatureActor | null, pos: THREE.Vector3, yaw: number) {
     if (!actor) return;
+    actor.cancelMelee();
     pos.y = terrainHeight(pos.x, pos.z);
     const slope = terrainSlope(pos.x, pos.z);
     const fwdX = Math.sin(yaw);
@@ -3600,8 +3605,8 @@ export class MonsterGame {
       ? resolveTrainerName(trainerCtx.def, this.state.gender)
       : null;
     const xpGain = trainerCtx
-      ? 24 + trainerCtx.team.reduce((acc, m) => acc + m.level * 6, 0)
-      : 18 + wild.spec.level * 8;
+      ? 28 + trainerCtx.team.reduce((acc, m) => acc + m.level * 9, 0)
+      : 16 + wild.spec.level * 10;
     const partyHp = Object.fromEntries(this.state.monsters.map((m) => [m.id, m.hp]));
 
     this.battle.busy = true;
@@ -5054,6 +5059,17 @@ export class MonsterGame {
   }
 
   private updateBattle(dt: number, rawDt = dt) {
+    // Keep stationary battle actors strictly flush with live Wildreach terrain (zero floating or sinking)
+    if (this.battle) {
+      if (this.partner && !this.partner.isMeleeActive()) {
+        this.partnerPos.y = terrainHeight(this.partnerPos.x, this.partnerPos.z);
+        this.partner.anchor.position.copy(this.partnerPos);
+      }
+      if (!this.battle.wild.actor.isMeleeActive()) {
+        this.battle.wild.pos.y = terrainHeight(this.battle.wild.pos.x, this.battle.wild.pos.z);
+        this.battle.wild.actor.anchor.position.copy(this.battle.wild.pos);
+      }
+    }
     this.tamer?.update(dt, this.elapsed);
     this.partner?.update(dt, this.elapsed);
     this.battle?.wild.actor.update(dt, this.elapsed);

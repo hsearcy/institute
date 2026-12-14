@@ -25,15 +25,15 @@ test("Wildreach story locations have dry, walkable ground", () => {
 });
 
 test("Pebblebrook and the full causeway network carry the player above the water", () => {
-  for (let x = 11; x <= 25; x += 0.25) {
-    for (const z of [31, 34, 37]) {
+  for (let x = 48; x <= 76; x += 0.25) {
+    for (const z of [139, 142, 145]) {
       const y = terrainHeight(x, z, "r1_sunmeadow");
       assert(y >= 0.35);
       assert(Math.abs(y - terrainHeight(x - 0.25, z, "r1_sunmeadow")) < 0.08);
     }
   }
-  assert(terrainHeight(18, 34, "r1_sunmeadow") > 1);
-  assert(terrainHeight(18, 38, "r1_sunmeadow") < 0);
+  assert(terrainHeight(62, 142, "r1_sunmeadow") > 1.5);
+  assert(terrainHeight(62, 149, "r1_sunmeadow") < 0);
   for (const [x0, x1, z0, z1] of [
     [-41, 38, 4, 6],
     [11, 13, 5, 26],

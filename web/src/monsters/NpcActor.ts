@@ -3,6 +3,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import { createContactShadowTexture } from "./PainterlyTextures";
+import { computeFastBindBox, enqueueGlbDecode, enqueueWorldMount } from "./WorldGlbLoader";
 
 const npcGltfLoader = new GLTFLoader();
 interface NpcGlbTemplate {
@@ -36,43 +37,47 @@ function loadNpcGlbTemplate(url: string): Promise<NpcGlbTemplate | null> {
   if (existing) return existing;
   const p = (async () => {
     try {
-      const head = await fetch(url, { method: "HEAD" });
-      if (!head.ok) return null;
-      const gltf = await npcGltfLoader.loadAsync(url);
-      const scene = gltf.scene;
-      scene.updateMatrixWorld(true);
-      const lights: THREE.Object3D[] = [];
-      scene.traverse((obj) => {
-        if ((obj as THREE.Light).isLight) {
-          lights.push(obj);
-          return;
-        }
-        if ((obj as THREE.Mesh).isMesh) {
-          const m = obj as THREE.Mesh;
-          m.castShadow = true;
-          m.receiveShadow = true;
-          const mats = Array.isArray(m.material) ? m.material : [m.material];
-          for (const mat of mats) {
-            if (mat && "envMapIntensity" in mat) {
-              (mat as THREE.MeshStandardMaterial).envMapIntensity = 0.65;
+      const resp = await fetch(url);
+      if (!resp.ok) return null;
+      const buffer = await resp.arrayBuffer();
+      const priority = /prof_ares|merchant_pippa/.test(url) ? 0 : 2;
+      return await enqueueGlbDecode(async () => {
+        const gltf = await npcGltfLoader.parseAsync(buffer, "");
+        const scene = gltf.scene;
+        scene.updateMatrixWorld(true);
+        const lights: THREE.Object3D[] = [];
+        scene.traverse((obj) => {
+          if ((obj as THREE.Light).isLight) {
+            lights.push(obj);
+            return;
+          }
+          if ((obj as THREE.Mesh).isMesh) {
+            const m = obj as THREE.Mesh;
+            m.castShadow = true;
+            m.receiveShadow = true;
+            const mats = Array.isArray(m.material) ? m.material : [m.material];
+            for (const mat of mats) {
+              if (mat && "envMapIntensity" in mat) {
+                (mat as THREE.MeshStandardMaterial).envMapIntensity = 0.65;
+              }
             }
           }
-        }
-      });
-      for (const l of lights) l.parent?.remove(l);
-      const box = new THREE.Box3().setFromObject(scene);
-      const size = new THREE.Vector3();
-      const center = new THREE.Vector3();
-      box.getSize(size);
-      box.getCenter(center);
-      return {
-        scene,
-        animations: gltf.animations ?? [],
-        baseHeight: Math.max(0.2, size.y),
-        minY: box.min.y,
-        centerX: center.x,
-        centerZ: center.z,
-      };
+        });
+        for (const l of lights) l.parent?.remove(l);
+        const box = computeFastBindBox(scene);
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(size);
+        box.getCenter(center);
+        return {
+          scene,
+          animations: gltf.animations ?? [],
+          baseHeight: Math.max(0.2, size.y),
+          minY: box.min.y,
+          centerX: center.x,
+          centerZ: center.z,
+        };
+      }, priority);
     } catch {
       return null;
     }
@@ -706,21 +711,23 @@ export function createNpcActor(opts: {
 }): NpcActor {
   const { kind } = opts;
   const style = styles[kind], targetHeight = style.height;
+  const glbUrl = NPC_GLB_PATHS[kind];
   const accent = opts.accentHex ? new THREE.Color(opts.accentHex).getHex() : style.accent;
   const key = kind + accent;
-  let model = models.get(key);
-  if (!model) {
-    model = buildModel(kind, { ...style, accent });
-    models.set(key, model);
-  }
-  model.users++;
-  const { parts, scale, width, rest } = model;
   const mats = materials ??= makeMaterials();
-  let complexion = faces.get(kind);
-  if (!complexion) {
-    complexion = new THREE.MeshStandardMaterial({ map: faceMap(kind), roughness: 0.78, envMapIntensity: 0.54 });
-    faces.set(kind, complexion);
+
+  let model: ReturnType<typeof buildModel> | null = null;
+  if (!glbUrl) {
+    model = models.get(key) ?? null;
+    if (!model) {
+      model = buildModel(kind, { ...style, accent });
+      models.set(key, model);
+    }
+    model.users++;
   }
+  const width = model ? model.width : 1;
+  const rest = model ? model.rest : { x: 0, z: 0 };
+
   const anchor = new THREE.Group();
   anchor.name = kind;
   anchor.position.copy(opts.position);
@@ -734,46 +741,67 @@ export function createNpcActor(opts: {
   badge.position.y = targetHeight + 0.29;
   badge.visible = false;
   const root = new THREE.Group();
-  root.scale.setScalar(scale);
   anchor.add(shadow, badge, root);
-  const mesh = (parent: THREE.Object3D, geo: THREE.BufferGeometry, mat = mats.cloth) => {
-    const m = new THREE.Mesh(geo, mat);
-    m.castShadow = true;
-    m.receiveShadow = true;
-    parent.add(m);
-    return m;
-  };
-  mesh(root, parts.legs).scale.x = width;
-  const body = mesh(root, parts.coat);
-  body.scale.x = width;
-  const head = mesh(root, parts.head);
-  head.name = "head";
-  mesh(head, face, complexion).scale.set(0.339, 0.318, 0.305);
 
-  const rival = kind.startsWith("rival"), prof = kind === "prof_ares";
-  const rowan = kind === "warden_rowan", pippa = kind === "merchant_pippa";
-  const limbs = sides.map(side => {
-    const upper = mesh(body, parts.upper);
-    upper.position.set(side * 0.235, 1.057, 0);
-    upper.scale.x = side;
-    const elbow = mesh(upper, parts.lower);
-    elbow.rotation.order = "ZXY";
-    elbow.position.y = -0.245;
-    const holding = side === 1 && (prof || pippa || rowan);
-    const akimbo = rival || kind === "stray_trix" && side === 1;
-    const spread = akimbo ? 0.844 : holding ? prof ? 0.209 : 0.49 : kind === "stray_bram" ? 0.51 : 0.237;
-    const bend = akimbo ? -1.655 : holding ? -spread : 0;
-    const pitch = akimbo ? -0.5 : holding ? prof ? -1.95 : -1.51 : kind === "stray_bram" ? -0.91 : -0.244;
-    if (holding && parts.prop) {
-      const prop = mesh(elbow, parts.prop);
-      if (prof) prop.position.set(-0.083, -0.305, 0.043);
-      else prop.position.set(0.031, -0.237, 0);
-      prop.rotation.set(-pitch, 0, prof ? -0.24 : 0);
+  let body: THREE.Mesh | null = null;
+  let head: THREE.Mesh | null = null;
+  let limbs: Array<{
+    upper: THREE.Mesh;
+    elbow: THREE.Mesh;
+    holding: boolean;
+    spread: number;
+    bend: number;
+    pitch: number;
+    side: number;
+  }> = [];
+
+  if (model) {
+    const { parts, scale } = model;
+    root.scale.setScalar(scale);
+    let complexion = faces.get(kind);
+    if (!complexion) {
+      complexion = new THREE.MeshStandardMaterial({ map: faceMap(kind), roughness: 0.78, envMapIntensity: 0.54 });
+      faces.set(kind, complexion);
     }
-    return { upper, elbow, holding, spread, bend, pitch, side };
-  });
+    const mesh = (parent: THREE.Object3D, geo: THREE.BufferGeometry, mat = mats.cloth) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      parent.add(m);
+      return m;
+    };
+    mesh(root, parts.legs).scale.x = width;
+    body = mesh(root, parts.coat);
+    body.scale.x = width;
+    head = mesh(root, parts.head);
+    head.name = "head";
+    mesh(head, face, complexion).scale.set(0.339, 0.318, 0.305);
 
-  if (parts.leaf) mesh(root, parts.leaf, mats.emerald);
+    const rival = kind.startsWith("rival"), prof = kind === "prof_ares";
+    const rowan = kind === "warden_rowan", pippa = kind === "merchant_pippa";
+    limbs = sides.map(side => {
+      const upper = mesh(body!, parts.upper);
+      upper.position.set(side * 0.235, 1.057, 0);
+      upper.scale.x = side;
+      const elbow = mesh(upper, parts.lower);
+      elbow.rotation.order = "ZXY";
+      elbow.position.y = -0.245;
+      const holding = side === 1 && (prof || pippa || rowan);
+      const akimbo = rival || kind === "stray_trix" && side === 1;
+      const spread = akimbo ? 0.844 : holding ? prof ? 0.209 : 0.49 : kind === "stray_bram" ? 0.51 : 0.237;
+      const bend = akimbo ? -1.655 : holding ? -spread : 0;
+      const pitch = akimbo ? -0.5 : holding ? prof ? -1.95 : -1.51 : kind === "stray_bram" ? -0.91 : -0.244;
+      if (holding && parts.prop) {
+        const prop = mesh(elbow, parts.prop);
+        if (prof) prop.position.set(-0.083, -0.305, 0.043);
+        else prop.position.set(0.031, -0.237, 0);
+        prop.rotation.set(-pitch, 0, prof ? -0.24 : 0);
+      }
+      return { upper, elbow, holding, spread, bend, pitch, side };
+    });
+
+    if (parts.leaf) mesh(root, parts.leaf, mats.emerald);
+  }
 
   let action: Emote = "wave", time = 2, disposed = false;
   let glbHolder: THREE.Group | null = null;
@@ -784,7 +812,6 @@ export function createNpcActor(opts: {
   let glbHeadBaseYaw = 0;
 
   // Upgrade seamlessly to the sculpted Ink Studio GLB when available!
-  const glbUrl = NPC_GLB_PATHS[kind];
   if (glbUrl) {
     void loadNpcGlbTemplate(glbUrl).then((tpl) => {
       if (disposed || !tpl) return;
@@ -816,9 +843,12 @@ export function createNpcActor(opts: {
           glbWaveAction.clampWhenFinished = false;
         }
       }
-      glbHolder = holder;
-      anchor.add(holder);
-      root.visible = false;
+      enqueueWorldMount(() => {
+        if (disposed) return;
+        glbHolder = holder;
+        anchor.add(holder);
+        root.visible = false;
+      });
     });
   }
 
@@ -848,6 +878,7 @@ export function createNpcActor(opts: {
       return;
     }
 
+    if (!body || !head) return;
     body.position.y = 0.009 * breath;
     head.position.y = 1.478 + body.position.y;
     head.rotation.y = THREE.MathUtils.damp(head.rotation.y, yaw, 6, dt);
@@ -909,8 +940,8 @@ export function createNpcActor(opts: {
       glbHeadBone = null;
       anchor.removeFromParent();
       anchor.clear();
-      if (--model.users === 0) {
-        for (const geo of Object.values(parts)) geo?.dispose();
+      if (model && --model.users === 0) {
+        for (const geo of Object.values(model.parts)) geo?.dispose();
         models.delete(key);
       }
       if (models.size === 0) {

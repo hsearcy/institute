@@ -37,7 +37,7 @@ describe("monsters catalog & combat math", () => {
 
   test("XP leveling scales HP and levels up cleanly", () => {
     const mon = createOwnedMonster("twigkin", 1, "m1");
-    const r = applyMonsterXp(mon, 30);
+    const r = applyMonsterXp(mon, 45);
     expect(r.leveledUp).toBe(true);
     expect(r.newLevel).toBe(2);
     expect(r.monster.maxHp).toBeGreaterThan(mon.maxHp);

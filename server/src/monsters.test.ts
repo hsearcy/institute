@@ -178,29 +178,27 @@ describe("server monsters persistence & multi-kid profiles", () => {
       speciesId: "emberfox",
     });
     const leadId = picked.state.monsters[0].id;
-    // Lv. 3 starter begins with 2 vanilla Normal moves; levels up to unlock Fire moves!
-    expect(getMonsterMoves("emberfox", 3).map((m) => m.name)).toEqual([
-      "Scratch",
-      "Quick Attack",
-    ]);
+    // Lv. 3 starter begins with its Lv. 1 vanilla Normal move and unlocks moves at Lv. 5, 8, and 12.
+    expect(getMonsterMoves("emberfox", 3).map((m) => m.name)).toEqual(["Scratch"]);
 
-    // Battle victory enough XP to grow Emberfox from Lv. 3 -> Lv. 4 and learn Ember Lob (no free orbs!)
+    // Battle victory enough XP to grow Emberfox from Lv. 3 -> Lv. 5 and learn Quick Attack (no free orbs!)
     const orbsBefore = picked.state.orbs;
     const win = applyMonsterAction(db, {
       type: "battle_victory",
       profileId: profile.profileId,
       leadMonsterId: leadId,
-      xpGain: 60,
+      xpGain: 265,
       orbReward: 0,
     });
     expect(win.state.orbs).toBe(orbsBefore);
     expect(win.meta?.leveledUp).toBe(true);
-    expect(win.meta?.newLevel).toBe(4);
+    expect(win.meta?.newLevel).toBe(5);
     expect((win.meta?.learnedMoves as Array<{ name: string }>).map((m) => m.name)).toEqual([
-      "Ember Lob",
+      "Quick Attack",
     ]);
-    expect(getMonsterMoves("emberfox", 4).length).toBe(3);
-    expect(getMonsterMoves("emberfox", 6).length).toBe(4);
+    expect(getMonsterMoves("emberfox", 5).length).toBe(2);
+    expect(getMonsterMoves("emberfox", 8).length).toBe(3);
+    expect(getMonsterMoves("emberfox", 12).length).toBe(4);
 
     // Catch 6 more wildlings -> first 5 fill party slots 1..5 (6 total), 7th goes to camp
     for (const sp of ["twigkin", "dewshell", "voltkit", "pebblit", "puffowl", "briarstag"] as const) {

@@ -5,6 +5,101 @@ const gltfLoader = new GLTFLoader();
 const templateCache = new Map<string, Promise<THREE.Group | null>>();
 const instancedProtoCache = new Map<string, Promise<InstancedProto | null>>();
 
+// Staggered GPU scene-mount queue: mounts at most 1 newly decoded GLB per frame
+// so 20+ simultaneous GLB loads never cause a multi-second WebGL texImage2D / shader compile stall!
+const mountQueue: Array<() => void> = [];
+let mountScheduled = false;
+
+function pumpMountQueue() {
+  mountScheduled = false;
+  const fn = mountQueue.shift();
+  try {
+    fn?.();
+  } catch {
+    // ignore disposed parent edge cases
+  }
+  if (mountQueue.length > 0) {
+    mountScheduled = true;
+    requestAnimationFrame(pumpMountQueue);
+  }
+}
+
+export function enqueueWorldMount(fn: () => void) {
+  mountQueue.push(fn);
+  if (!mountScheduled) {
+    mountScheduled = true;
+    requestAnimationFrame(pumpMountQueue);
+  }
+}
+
+// Serial priority GLB decode queue: parses at most 1 GLB per animation frame so
+// 35+ simultaneous localhost GLB fetches never collide in a single 2-second main-thread freeze!
+type DecodeTask = { priority: number; run: () => Promise<void> };
+const decodeQueue: DecodeTask[] = [];
+let decodeBusy = false;
+
+function pumpDecodeQueue() {
+  if (decodeBusy || decodeQueue.length === 0) return;
+  decodeBusy = true;
+  // Pick highest priority (lowest number) first while preserving FIFO within same priority
+  let bestIdx = 0;
+  for (let i = 1; i < decodeQueue.length; i++) {
+    if (decodeQueue[i].priority < decodeQueue[bestIdx].priority) bestIdx = i;
+  }
+  const [task] = decodeQueue.splice(bestIdx, 1);
+  void task.run().finally(() => {
+    // Yield real render frames before starting the next GLB decode so frames stay silky smooth
+    const next = () => {
+      decodeBusy = false;
+      pumpDecodeQueue();
+    };
+    if (task.priority >= 2) {
+      requestAnimationFrame(() => requestAnimationFrame(next));
+    } else {
+      requestAnimationFrame(next);
+    }
+  });
+}
+
+export function enqueueGlbDecode<T>(fn: () => Promise<T>, priority = 1): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    decodeQueue.push({
+      priority,
+      run: async () => {
+        try {
+          resolve(await fn());
+        } catch (err) {
+          reject(err);
+        }
+      },
+    });
+    pumpDecodeQueue();
+  });
+}
+
+/**
+ * Fast bind-pose bounding box using each mesh's cached BufferGeometry.boundingBox
+ * instead of Box3.setFromObject (which runs CPU skinning on 15,000+ vertices per SkinnedMesh!).
+ */
+export function computeFastBindBox(root: THREE.Object3D): THREE.Box3 {
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  const tmp = new THREE.Box3();
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry) return;
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    if (mesh.geometry.boundingBox) {
+      tmp.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld);
+      box.union(tmp);
+    }
+  });
+  if (box.isEmpty()) {
+    box.set(new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 1, 0.5));
+  }
+  return box;
+}
+
 interface InstancedProto {
   geometry: THREE.BufferGeometry;
   material: THREE.Material | THREE.Material[];
@@ -42,48 +137,52 @@ export function loadWorldGlbTemplate(url: string): Promise<THREE.Group | null> {
 
   const promise = (async () => {
     try {
-      const head = await fetch(url, { method: "HEAD" });
-      if (!head.ok) return null;
-      const gltf = await gltfLoader.loadAsync(url);
-      const root = new THREE.Group();
-      root.name = `glb_tpl_${url}`;
-      const scene = gltf.scene;
-      scene.updateMatrixWorld(true);
+      const resp = await fetch(url);
+      if (!resp.ok) return null;
+      const buffer = await resp.arrayBuffer();
+      const priority = /survey-hall|town-|pippa-cart|campfire/.test(url) ? 1 : 2;
+      return await enqueueGlbDecode(async () => {
+        const gltf = await gltfLoader.parseAsync(buffer, "");
+        const root = new THREE.Group();
+        root.name = `glb_tpl_${url}`;
+        const scene = gltf.scene;
+        scene.updateMatrixWorld(true);
 
-      // Remove any dynamic PointLights that could trigger GPU shader recompiles
-      const lightsToRemove: THREE.Object3D[] = [];
-      scene.traverse((obj) => {
-        if ((obj as THREE.Light).isLight) {
-          lightsToRemove.push(obj);
-          return;
-        }
-        if ((obj as THREE.Mesh).isMesh) {
-          const mesh = obj as THREE.Mesh;
-          mesh.castShadow = true;
-          mesh.receiveShadow = true;
-          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-          for (const m of mats) {
-            if (m && "envMapIntensity" in m) {
-              (m as THREE.MeshStandardMaterial).envMapIntensity = 0.65;
+        // Remove any dynamic PointLights that could trigger GPU shader recompiles
+        const lightsToRemove: THREE.Object3D[] = [];
+        scene.traverse((obj) => {
+          if ((obj as THREE.Light).isLight) {
+            lightsToRemove.push(obj);
+            return;
+          }
+          if ((obj as THREE.Mesh).isMesh) {
+            const mesh = obj as THREE.Mesh;
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+            for (const m of mats) {
+              if (m && "envMapIntensity" in m) {
+                (m as THREE.MeshStandardMaterial).envMapIntensity = 0.65;
+              }
             }
           }
-        }
-      });
-      for (const l of lightsToRemove) l.parent?.remove(l);
+        });
+        for (const l of lightsToRemove) l.parent?.remove(l);
 
-      const box = new THREE.Box3().setFromObject(scene);
-      const size = new THREE.Vector3();
-      const center = new THREE.Vector3();
-      box.getSize(size);
-      box.getCenter(center);
+        const box = computeFastBindBox(scene);
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(size);
+        box.getCenter(center);
 
-      // Recenter horizontally and place exact bottom on Y = 0
-      scene.position.set(-center.x, -box.min.y, -center.z);
-      root.add(scene);
-      root.userData.baseHeight = Math.max(0.01, size.y);
-      root.userData.baseWidth = Math.max(0.01, size.x);
-      root.userData.baseDepth = Math.max(0.01, size.z);
-      return root;
+        // Recenter horizontally and place exact bottom on Y = 0
+        scene.position.set(-center.x, -box.min.y, -center.z);
+        root.add(scene);
+        root.userData.baseHeight = Math.max(0.01, size.y);
+        root.userData.baseWidth = Math.max(0.01, size.x);
+        root.userData.baseDepth = Math.max(0.01, size.z);
+        return root;
+      }, priority);
     } catch {
       return null;
     }

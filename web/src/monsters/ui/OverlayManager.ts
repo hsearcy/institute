@@ -265,9 +265,8 @@ export class OverlayManager {
     const topbar = el("div", "iw-topbar");
     this.topLeftPills = el("div", "iw-pill-row iw-interactive");
     this.topRightPills = el("div", "iw-pill-row iw-interactive");
-    topbar.append(this.topLeftPills, this.topRightPills);
-
     this.worldStrip = el("div", "iw-world-strip iw-interactive");
+    topbar.append(this.topLeftPills, this.topRightPills, this.worldStrip);
 
     const bottomWrap = el("div", "iw-bottom-wrap");
     this.promptChip = el("button", "iw-prompt-chip iw-interactive iw-hidden");
@@ -279,7 +278,7 @@ export class OverlayManager {
     controls.innerHTML =
       "<span><b>WASD</b> Move</span><span><b>Space</b> Jump</span><span><b>E</b> Talk</span><span><b>F</b> Battle</span><span><b>Q</b> Orb</span><span><b>P</b> Party</span><span><b>M</b> Map</span><span><b>J</b> Quests</span>";
 
-    this.exploreLayer.append(topbar, this.worldStrip, bottomWrap, controls);
+    this.exploreLayer.append(topbar, bottomWrap, controls);
     this.root.appendChild(this.exploreLayer);
 
     this.starterLayer = el("div", "iw-starter-hud iw-hidden");

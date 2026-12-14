@@ -21,7 +21,12 @@ import {
   createStarSparkTexture,
   createStudioFloorTexture,
 } from "./PainterlyTextures";
-import { spawnInstancedWorldGlb, spawnWorldGlbInstance, type WorldGlbInstanceTransform } from "./WorldGlbLoader";
+import {
+  enqueueWorldMount,
+  spawnInstancedWorldGlb,
+  spawnWorldGlbInstance,
+  type WorldGlbInstanceTransform,
+} from "./WorldGlbLoader";
 
 export type WorldMood = "inkwellDusk" | "sunlitMeadow" | "slateStudio";
 
@@ -93,7 +98,7 @@ const TAU = 2 * PI;
 const VALLEY = "r1_sunmeadow";
 const COAST = "r2_driftglass";
 const bounds = {
-  [VALLEY]: [-74, 80, -72, 72],
+  [VALLEY]: [-190, 260, -105, 315],
   [COAST]: [-68, 74, -64, 62],
 };
 let activeZone: PlayableZoneId = VALLEY;
@@ -101,7 +106,8 @@ const stoneLift = [0, 0];
 const camps: Record<PlayableZoneId, WorldCampfire[]> = {
   [VALLEY]: [
     { id: "camp_town", label: "Beacon Town", x: 10, z: -37 },
-    { id: "camp_birchlight", label: "Birchlight Meadow", x: -6, z: 12 },
+    { id: "camp_birchlight", label: "Birchlight Meadow", x: -16, z: 48 },
+    { id: "camp_sunstone", label: "Sunstone Ridge", x: 142, z: 42 },
   ],
   [COAST]: [
     { id: "camp_saltpray", label: "Saltpray Post", x: -32, z: 8 },
@@ -114,10 +120,10 @@ function treasures(zone: PlayableZoneId): WorldChest[] {
     zone === VALLEY
       ? [
           ["Orchard Cache", -34, -54],
-          ["Birch Hollow", -32, 7],
-          ["Brook Bend", 7, 50],
-          ["Windmill Lookout", 62, 16],
-          ["Mossy Steps", 43, -51],
+          ["Birch Hollow", -105, 42],
+          ["Brook Bend", 26, 212],
+          ["Windmill Lookout", 198, 86],
+          ["Mossy Steps", 150, -76],
         ]
       : [
           ["Shellwind Bluffs", -54, -9],
@@ -139,29 +145,39 @@ function treasures(zone: PlayableZoneId): WorldChest[] {
 }
 
 function pond(x: number, z: number) {
-  return hypot((x + 16) / 7.5, (z - 4) / 6.2) + 0.045 * sin(x * 1.2) * cos(z);
+  return hypot((x + 56) / 18, (z - 36) / 14) + 0.045 * sin(x * 0.45) * cos(z * 0.42);
 }
 function creek(z: number) {
-  return 18 + sin((z - 34) * 0.22) * 1.85;
+  return 62 + sin((z - 142) * 0.09) * 5.2;
 }
 function bank(x: number, z: number) {
-  return hypot(x - creek(z), z - clamp(z, 9, 67)) / (2.65 + 0.42 * sin(z * 0.55));
+  return hypot(x - creek(z), z - clamp(z, 40, 275)) / (5.2 + 0.72 * sin(z * 0.22));
 }
 
 function valleyFloor(x: number, z: number) {
-  if (x >= 42 && x <= 70 && z >= -45 && z <= -41) return 1.45;
+  if (x >= 156 && x <= 188 && z >= -64 && z <= -60) return 2.45;
   const town =
     smoothstep(-z, 19, 25) *
+    (1 - smoothstep(-z, 68, 76)) *
     (1 - smoothstep(x, 26, 35)) *
     (1 - smoothstep(-x, 34, 42));
-  const hill = 1 - smoothstep(hypot(x - 52, z - 20), 5, 22);
-  const ridge = smoothstep(-z, -12, 34) * smoothstep(x, 20, 43);
-  const rise = 0.35 + 0.13 * sin(0.16 * x) * cos(0.23 * z) + 0.09 * sin(0.32 * z + x * 0.17);
+  const hill = 1 - smoothstep(hypot(x - 168, z - 96), 14, 52);
+  const ridge = smoothstep(-z, -48, 32) * smoothstep(x, 92, 138);
+  const westKnoll = 1 - smoothstep(hypot(x + 125, z - 110), 18, 65);
+  const southBluff = 1 - smoothstep(hypot(x - 125, z - 235), 20, 68);
+  const rise =
+    0.35 +
+    0.22 * sin(0.065 * x) * cos(0.085 * z) +
+    0.14 * sin(0.12 * z + x * 0.075);
   let y = lerp(rise, 0.35, town);
-  y = lerp(lerp(y, 2.2, hill), 2.4, ridge);
-  if (x > 9 && x < 27 && abs(z - 34) < 6) y = lerp(0.35, y, smoothstep(abs(z - 34), 3, 6));
-  if (x < -6 && abs(z - 4) < 10) y = lerp(-0.52, y, smoothstep(pond(x, z), 0.72, 1.23));
-  if (abs(x - 18) < 8 && z > 2) y = lerp(-0.36, y, smoothstep(bank(x, z), 0.76, 1.38));
+  y = lerp(y, 1.9, westKnoll * 0.75);
+  y = lerp(y, 2.2, southBluff * 0.7);
+  y = lerp(lerp(y, 3.4, hill), 3.4, ridge);
+  const bridgeApproach =
+    (1 - smoothstep(abs(x - 62), 14, 24)) * (1 - smoothstep(abs(z - 142), 4.5, 10));
+  y = lerp(y, 0.35, bridgeApproach);
+  if (x < -28 && x > -84 && abs(z - 36) < 22) y = lerp(-0.62, y, smoothstep(pond(x, z), 0.72, 1.24));
+  if (abs(x - 62) < 16 && z > 28) y = lerp(-0.48, y, smoothstep(bank(x, z), 0.76, 1.38));
   return y;
 }
 
@@ -210,7 +226,7 @@ function coastFloor(x: number, z: number) {
 }
 
 function bridgeY(x: number) {
-  return 0.35 + 1.14 * sin((PI * (x - 11)) / 14) ** 2;
+  return 0.35 + 1.85 * sin((PI * (x - 48)) / 28) ** 2;
 }
 
 export function terrainHeight(x: number, z: number, zoneId: PlayableZoneId = activeZone): number {
@@ -224,10 +240,10 @@ export function terrainHeight(x: number, z: number, zoneId: PlayableZoneId = act
     if (x * x + (z + 40) ** 2 <= 31.9) return 0.42;
     if (x * x + (z + 52) ** 2 <= 31.9) return 0.47;
   }
-  if (z < -45 && (x - 56) ** 2 + (z + 49) ** 2 < 17) return 2.48;
-  if (x >= 11 && x <= 25 && abs(z - 34) <= 3) return bridgeY(x);
-  if (abs(x - 56) <= 2.5 && z >= -45 && z <= -41) {
-    return 1.45 + 0.95 * stoneLift[z < -43 ? 1 : 0];
+  if (z < -64 && (x - 172) ** 2 + (z + 70) ** 2 < 20) return 3.48;
+  if (x >= 48 && x <= 76 && abs(z - 142) <= 3.5) return bridgeY(x);
+  if (abs(x - 172) <= 2.8 && z >= -64 && z <= -60) {
+    return 2.45 + 0.95 * stoneLift[z < -62 ? 1 : 0];
   }
   return valleyFloor(x, z);
 }
@@ -241,21 +257,25 @@ export function terrainSlope(x: number, z: number, zoneId: PlayableZoneId = acti
 
 type Point = [number, number];
 const trails: Point[][] = [
+  // Main Frontier Road: Beacon Town -> Birchlight Meadow -> Scout Milo -> Pebblebrook Bridge -> Old Windmill Hill
   [
     [0, -64],
     [0, -40],
-    [-2, -29],
-    [2, -18],
-    [-2, -6],
-    [2, 9],
-    [2, 20],
-    [5, 31],
-    [11, 34],
-    [26, 34],
-    [34, 28],
-    [41, 24],
-    [51, 24],
+    [-2, -26],
+    [1, -10],
+    [0, 14],
+    [4, 42],
+    [6, 76],
+    [6, 98],
+    [22, 128],
+    [44, 142],
+    [76, 142],
+    [102, 134],
+    [126, 118],
+    [142, 108],
+    [162, 108],
   ],
+  // Beacon Town Inner Lanes
   [
     [-22, -32],
     [-12, -43],
@@ -264,34 +284,53 @@ const trails: Point[][] = [
     [10, -37],
     [0, -34],
   ],
+  // Western Birchlight & Pebble Pond Scenic Loop (Fallen Log -> Birch Hollow -> Forager Nia -> Campfire)
   [
-    [-2, -6],
-    [-10, -9],
-    [-24, -8],
-    [-30, 1],
-    [-26, 14],
-    [-6, 12],
-    [2, 14],
+    [0, -4],
+    [-34, -8],
+    [-72, -1],
+    [-92, 18],
+    [-105, 42],
+    [-82, 62],
+    [-44, 62],
+    [-16, 48],
+    [4, 44],
+  ],
+  // Southern Pebblebrook River Path to Brook Bend
+  [
+    [22, 128],
+    [26, 168],
+    [26, 212],
+  ],
+  // Sunstone Ridge Climb: Bridge East -> Hiker Tessa -> Sunstone Campfire -> Ranger Cole -> Moss Courtyard -> Way Arch
+  [
+    [102, 134],
+    [114, 92],
+    [124, 58],
+    [124, 30],
+    [142, 42],
+    [148, 8],
+    [152, -26],
+    [164, -44],
+    [172, -52],
+  ],
+  // Windmill Spur connecting Old Miller Hale & Windmill Lookout to Sunstone Ridge
+  [
+    [162, 108],
+    [154, 84],
+    [142, 42],
   ],
   [
-    [5, 31],
-    [3, 42],
-    [7, 50],
+    [168, 96],
+    [198, 86],
   ],
+  // Coastline Way Arch Path East of Moss Courtyard
   [
-    [33, 28],
-    [34, 14],
-    [33, 4],
-    [40, -5],
-    [44, -17],
-    [48, -25],
-    [56, -35],
+    [183, -54],
+    [196, -64],
+    [206, -68],
   ],
-  [
-    [51, 24],
-    [45, 15],
-    [34, 14],
-  ],
+  // Beacon Town Orchard Spur
   [
     [-12, -43],
     [-27, -49],
@@ -414,13 +453,13 @@ function createArt() {
         }
         vec3 c=mix(vec3(.12,.85,.7),vec3(.014,.25,.39),smoothstep(.1,1.26,shore+.09*wave));
         c*=1.+wave*.12-dusk*.49;
-        if(reflectionWeight>0. && distance(p,vec2(-16.,4.))<9.){
+        if(reflectionWeight>0. && distance(p,vec2(-56.,36.))<22.){
           vec4 clip=reflectVP*vec4(world,1.);
           vec2 uv=clip.xy/clip.w*.5+.5+vec2(a,b)*.009;
           c=mix(c,texture2D(reflection,uv).rgb,reflectionWeight*.38);
         }
         c+=vec3(.72,1.,.99)*foam+vec3(1.6,1.5,1.)*smoothstep(.83,.97,wave);
-        c=mix(c,haze,smoothstep(35.,140.,distance(cameraPosition,world)));
+        c=mix(c,haze,smoothstep(75.,280.,distance(cameraPosition,world)));
         gl_FragColor=vec4(c,clamp(.64+shore*.3+foam,.6,1.));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -599,7 +638,11 @@ type Art = ReturnType<typeof createArt>;
 
 function landscape(coast: boolean, art: Art, parent: THREE.Group) {
   const floor = coast ? coastFloor : valleyFloor;
-  const land = new THREE.PlaneGeometry(176, 160, 176, 160).rotateX(-PI / 2);
+  const cx = coast ? 0 : 35;
+  const cz = coast ? 0 : 105;
+  const land = coast
+    ? new THREE.PlaneGeometry(176, 160, 176, 160).rotateX(-PI / 2)
+    : new THREE.PlaneGeometry(480, 450, 240, 225).rotateX(-PI / 2).translate(cx, 0, cz);
   const pos = land.attributes.position;
   const colors = new Float32Array(pos.count * 3);
   const depths = new Float32Array(pos.count);
@@ -608,7 +651,7 @@ function landscape(coast: boolean, art: Art, parent: THREE.Group) {
     path = new THREE.Color(0xdfaa67);
   const green = new THREE.Color(0xa9cc54),
     bluegrass = new THREE.Color(0x47956b);
-  const chalk = new THREE.Color(0xffefd4),
+  const chalk = new THREE.Color(0xcabfa8),
     cliff = new THREE.Color(0xcf7949);
   const rng = randomStream(831);
   const sea = land.clone();
@@ -618,20 +661,20 @@ function landscape(coast: boolean, art: Art, parent: THREE.Group) {
       y = floor(x, z);
     const mottling =
       0.5 +
-      0.21 * sin(x * 0.31 + z * 0.16) +
-      0.16 * cos(z * 0.53 - x * 0.28) +
-      0.12 * sin(x * 1.3 + z * 0.65);
+      0.21 * sin(x * 0.19 + z * 0.11) +
+      0.16 * cos(z * 0.34 - x * 0.17) +
+      0.12 * sin(x * 0.85 + z * 0.45);
     color.copy(bluegrass).lerp(green, mottling);
     if (coast) {
       if (x < -9) color.lerp(sand, 1 - smoothstep(y + 0.25 * mottling, 0.75, 1.34));
       else color.lerp(chalk, 1 - smoothstep(y, 0.25, 1.14));
       if (abs(x) === 88 || abs(z) === 80) sea.attributes.position.setXYZ(i, x * 3, 0, z * 3);
     } else {
-      const ridge = smoothstep(x, 26, 36) * (1 - smoothstep(x, 49, 57)) * smoothstep(-z, -12, 2);
+      const ridge = smoothstep(x, 100, 134) * (1 - smoothstep(x, 194, 218)) * smoothstep(-z, -65, 18);
       color.lerp(cliff, ridge * (0.55 + 0.42 * mottling));
-      color.lerp(path, 1 - smoothstep(trailDistance(x, z) + 0.57 * mottling, 1.5, 2.8));
+      color.lerp(path, 1 - smoothstep(trailDistance(x, z) + 0.57 * mottling, 1.8, 3.4));
       color.lerp(sand, 1 - smoothstep(min(pond(x, z), bank(x, z)), 1.04, 1.43));
-      if (x >= 42 && x <= 70 && z >= -57 && z <= -30) color.lerp(chalk, 0.52);
+      if (x >= 146 && x <= 198 && z >= -86 && z <= -36) color.lerp(chalk, 0.52);
     }
     color.multiplyScalar(0.88 + rng() * 0.2).toArray(colors, i * 3);
     pos.setY(i, y);
@@ -656,21 +699,21 @@ function landscape(coast: boolean, art: Art, parent: THREE.Group) {
   const water = new THREE.Mesh(sea, art.water);
   parent.add(ground, water);
   if (!coast) {
-    addRidges(parent, art);
-    const channel = new THREE.PlaneGeometry(28, 4, 28, 4).rotateX(-PI / 2);
+    addRidges(parent, art, cx, cz, 238, 223);
+    const channel = new THREE.PlaneGeometry(32, 4, 32, 4).rotateX(-PI / 2);
     channel.setAttribute(
       "depth",
       new THREE.BufferAttribute(new Float32Array(channel.attributes.position.count).fill(0.48), 1),
     );
     const moat = new THREE.Mesh(channel, art.water);
-    moat.position.set(56, 2.02, -43);
+    moat.position.set(172, 3.02, -62);
     parent.add(moat);
   }
   return { water, ground };
 }
 
 // The foot of every ridge follows the rectangular map edge, including the four corners.
-function addRidges(parent: THREE.Group, art: Art) {
+function addRidges(parent: THREE.Group, art: Art, cx = 0, cz = 0, halfW = 87, halfD = 79) {
   const n = 256,
     rng = randomStream(281);
   const ridge = new THREE.PlaneGeometry(1, 1, n, 12);
@@ -682,16 +725,16 @@ function addRidges(parent: THREE.Group, art: Art) {
     const a = (i * TAU) / n,
       dx = sin(a),
       dz = cos(a);
-    const edge = 1 / max(abs(dx) / 87, abs(dz) / 79);
+    const edge = 1 / max(abs(dx) / halfW, abs(dz) / halfD);
     for (let j = 0; j <= 12; j++) {
       const k = i + (n + 1) * j,
         layer = min(2, Math.floor(j / 4));
       const f = j % 4,
         noise = i === 0 || i === n ? 0.5 : rng();
       const wave = sin(a * 11 + layer) + 0.58 * cos(a * 23 + layer) + 0.34 * sin(a * 45);
-      const r = edge + j * 6 + noise * 2;
-      const h = (5 + layer * 10) * (1 + 0.27 * wave + 0.25 * noise);
-      pos.setXYZ(k, dx * r, f === 0 ? -2 : h * [0, 0.45, 1, 0.52][f], dz * r);
+      const r = edge + j * 11 + noise * 3;
+      const h = (9 + layer * 16) * (1 + 0.27 * wave + 0.25 * noise);
+      pos.setXYZ(k, cx + dx * r, f === 0 ? -3 : h * [0, 0.45, 1, 0.52][f], cz + dz * r);
       new THREE.Color(base[layer])
         .lerp(new THREE.Color(peak[layer]), f === 2 ? 0.48 + noise * 0.51 : noise * 0.31)
         .toArray(colors, k * 3);
@@ -937,11 +980,13 @@ function createKit(root: THREE.Group, art: Art) {
     for (const { parent: targetParent, url, transforms } of glbBatches.values()) {
       void spawnInstancedWorldGlb(url, transforms).then((obj) => {
         if (!obj) return;
-        // Skip attaching if zone was already disposed before async GLB load finished
-        let cur: THREE.Object3D | null = targetParent;
-        while (cur && cur !== root) cur = cur.parent;
-        if (cur !== root && targetParent !== root) return;
-        targetParent.add(obj);
+        enqueueWorldMount(() => {
+          // Skip attaching if zone was already disposed before async GLB load finished
+          let cur: THREE.Object3D | null = targetParent;
+          while (cur && cur !== root) cur = cur.parent;
+          if (cur !== root && targetParent !== root) return;
+          targetParent.add(obj);
+        });
       });
     }
     glbBatches.clear();
@@ -1017,11 +1062,13 @@ function populateWilds(zone: Zone) {
       }
   }
   const [left, right, north, south] = bounds[id];
-  for (let i = 0; i < (coast ? 13000 : 34000); i++) {
+  const totalSamples = coast ? 13000 : 54000;
+  const largeLimit = coast ? 1050 : 2500;
+  for (let i = 0; i < totalSamples; i++) {
     const x = lerp(left, right, rng()),
       z = lerp(north, south, rng()),
       y = height(x, z);
-    const large = i < 1050;
+    const large = i < largeLimit;
     if (coast) {
       if (
         y < 0.12 ||
@@ -1041,29 +1088,29 @@ function populateWilds(zone: Zone) {
     } else {
       if (
         y < 0.14 ||
-        pond(x, z) < 1.26 ||
-        bank(x, z) < 1.36 ||
-        (abs(z - 34) < 3.6 && x > 10 && x < 26) ||
-        (z < -23 && x > -31 && x < 24) ||
-        (x > 39 && z < -26) ||
-        (abs(x - 52) < 10 && abs(z - 20) < 8) ||
-        trailDistance(x, z) < (large ? 3 : 1.65)
+        pond(x, z) < 1.24 ||
+        bank(x, z) < 1.32 ||
+        (abs(z - 142) < 5.2 && x > 45 && x < 79) ||
+        (z < -19 && z > -70 && x > -40 && x < 33) ||
+        (x > 144 && x < 204 && z < -34 && z > -92) ||
+        (abs(x - 168) < 18 && abs(z - 96) < 16) ||
+        trailDistance(x, z) < (large ? 3.8 : 2.1)
       )
         continue;
     }
-    const patch = sin(x * 0.38 + z * 0.26) + cos(z * 0.65 - x * 0.12);
+    const patch = sin(x * 0.19 + z * 0.14) + cos(z * 0.31 - x * 0.09);
     if (large) {
-      if (near(x, z, 1.65, reserved) || near(x, z, 2.3, colliders) || terrainSlope(x, z, id) > 0.28) continue;
-      if (patch > 0.58 && (!coast || x < -14)) tree(x, y, z, 0.68 + rng() * 0.57, coast ? 2 : i % 3);
-      else if (patch < -0.85) {
-        const r = 0.56 + rng() * 0.98;
+      if (near(x, z, 2.2, reserved) || near(x, z, 3.2, colliders) || terrainSlope(x, z, id) > 0.28) continue;
+      if (patch > 0.45 && (!coast || x < -14)) tree(x, y, z, 0.78 + rng() * 0.65, coast ? 2 : i % 3);
+      else if (patch < -0.78) {
+        const r = 0.65 + rng() * 1.15;
         kit.glb("/assets/world/mossy-boulder.glb", {
           x,
           y: y - 0.08,
           z,
           yaw: i * 1.67,
           targetHeight: r * 1.42,
-          color: coast ? 0xf6f0e4 : x > 28 ? 0xf4cfa8 : 0xffffff,
+          color: coast ? 0xf6f0e4 : x > 110 ? 0xf4cfa8 : 0xffffff,
         });
         shadow(x, y, z, r);
         block(x, z, r * 0.9);
@@ -1073,10 +1120,10 @@ function populateWilds(zone: Zone) {
           y: y - 0.04,
           z,
           yaw: i * 2.13,
-          targetHeight: 0.88 + rng() * 0.42,
+          targetHeight: 0.95 + rng() * 0.48,
         });
       }
-    } else if (patch > -0.92) {
+    } else if (patch > -0.88) {
       const s = 0.55 + rng() * 0.8;
       part(
         "grass",
@@ -1173,9 +1220,12 @@ function fire(zone: Zone, camp: WorldCampfire) {
     yaw: 0,
     targetHeight: 1.08,
   }).then((glb) => {
-    if (!glb || !campFallback.parent) return;
-    campFallback.parent.add(glb);
-    campFallback.visible = false;
+    if (!glb) return;
+    enqueueWorldMount(() => {
+      if (!campFallback.parent) return;
+      campFallback.parent.add(glb);
+      campFallback.visible = false;
+    });
   });
   at(x, y, z, 0, () => {
     const flame = moving(camp.id, 0, 0.21, 0, () => {
@@ -1246,9 +1296,12 @@ function cart(zone: Zone, x: number, z: number) {
     yaw: -1.12,
     targetHeight: 3.35,
   }).then((glb) => {
-    if (!glb || !fallback.parent) return;
-    fallback.parent.add(glb);
-    fallback.visible = false;
+    if (!glb) return;
+    enqueueWorldMount(() => {
+      if (!fallback.parent) return;
+      fallback.parent.add(glb);
+      fallback.visible = false;
+    });
   });
 }
 
@@ -1335,9 +1388,12 @@ function lodge(zone: Zone, x: number, z: number, yaw: number, roof: number, hall
     yaw,
     targetHeight: hall ? 8.8 : 6.4,
   }).then((glb) => {
-    if (!glb || !fallback.parent) return;
-    fallback.parent.add(glb);
-    fallback.visible = false;
+    if (!glb) return;
+    enqueueWorldMount(() => {
+      if (!fallback.parent) return;
+      fallback.parent.add(glb);
+      fallback.visible = false;
+    });
   });
 }
 
@@ -1508,9 +1564,12 @@ function beaconTown(zone: Zone) {
     yaw: 0,
     targetHeight: 8.6,
   }).then((glb) => {
-    if (!glb || !gateFallback.parent) return;
-    gateFallback.parent.add(glb);
-    gateFallback.visible = false;
+    if (!glb) return;
+    enqueueWorldMount(() => {
+      if (!gateFallback.parent) return;
+      gateFallback.parent.add(glb);
+      gateFallback.visible = false;
+    });
   });
 
   // Sightline-blocking lush pine grove & mossy boulders just outside the South Wall (z = -18..-13)
@@ -1652,67 +1711,96 @@ function meadow(zone: Zone) {
   const {
     height,
     art,
-    kit: { part, box, round, line, at, moving, ring },
+    kit: { part, box, round, line, at, moving, ring, glb },
     rng,
     ticks,
     story,
     block,
   } = zone;
-  line(timber, [-27, 0.61, -9.48], [-21, 0.61, -9.48], 0.63);
-  for (let i = 0; i < 9; i++)
-    part("rock", art.leaf, moss, -26.8 + i * 0.67, 1.04, -9.5, 0.64, 0.36, 0.64, 0.2, i);
-  for (let x = -27; x <= -21; x++) block(x, -9.48, 0.56);
-  for (let i = 0; i < 230; i++) {
+  // Sculpted mossy downed logs (Pippa's satchel landmark + scenic valley logs!)
+  const fallenLogs: Array<[number, number, number, number]> = [
+    [-72, -4.4, 0.08, 6.2],
+    [-102, 26, -0.52, 5.4],
+    [38, 162, 0.72, 5.8],
+    [118, 148, -0.35, 5.2],
+  ];
+  for (const [lx, lz, lyaw, lwidth] of fallenLogs) {
+    const ly = height(lx, lz);
+    glb("/assets/world/downed-log.glb", {
+      x: lx,
+      y: ly - 0.08,
+      z: lz,
+      yaw: lyaw,
+      targetWidth: lwidth,
+      targetHeight: lwidth * 0.34,
+    });
+    const dx = cos(lyaw),
+      dz = -sin(lyaw);
+    for (let s = -2; s <= 2; s++) block(lx + dx * s * 1.1, lz + dz * s * 1.1, 0.72);
+  }
+  // Pebble Pond & Pebblebrook Creek shorelines: river stones + Ink Studio marsh reeds & lily pads!
+  for (let i = 0; i < 340; i++) {
     const a = i * 2.4,
-      pondSide = i < 90;
-    const z = pondSide ? 4 + sin(a) * 6.34 : 9 + rng() * 58;
-    const x = pondSide ? -16 + cos(a) * 7.61 : creek(z) + (i % 2 ? 1 : -1) * (2.87 + 0.39 * sin(0.55 * z));
-    if (abs(z - 34) < 4) continue;
+      pondSide = i < 130;
+    const z = pondSide ? 36 + sin(a) * 14.4 : 42 + rng() * 228;
+    const x = pondSide
+      ? -56 + cos(a) * 18.3
+      : creek(z) + (i % 2 ? 1 : -1) * (5.3 + 0.65 * sin(0.22 * z));
+    if (abs(z - 142) < 6.5) continue;
     const y = height(x, z),
-      r = 0.14 + rng() * 0.34;
+      r = 0.18 + rng() * 0.36;
     part("rock", art.stone, i % 3 ? stone : ivory, x, y, z, r, r * 0.68, r * 0.85, 0.24, a);
-    if (i % 4 === 0)
-      for (let j = 0; j < 4; j++) {
-        const h = 0.55 + rng() * 0.71,
-          dx = x + j * 0.11;
-        line(0x92ac3f, [dx, y - 0.17, z], [dx + 0.13, h + y, z], 0.047, art.paint);
-        if (j === 2) round(0x9e4e29, dx + 0.13, h + y, z, 0.068, 0.32, art.paint);
-      }
+    if (i % 4 === 0) {
+      glb("/assets/world/water-reeds.glb", {
+        x,
+        y: y - 0.12,
+        z,
+        yaw: a * 1.7,
+        targetHeight: 1.35 + rng() * 0.55,
+      });
+    }
     if (pondSide && i % 4 === 0) {
-      const u = -16 + (x + 16) * 0.76,
-        v = 4 + (z - 4) * 0.76;
-      round(0x62a948, u, 0.056, v, r, 0.04, art.leaf);
-      if (i % 3 === 0) part("gem", art.paint, 0xffb8bd, u, 0.16, v, 0.17, 0.2, 0.17);
+      const frac = 0.52 + rng() * 0.3;
+      const u = -56 + (x + 56) * frac,
+        v = 36 + (z - 36) * frac;
+      glb("/assets/world/lily-pad.glb", {
+        x: u,
+        y: 0.02,
+        z: v,
+        yaw: a * 2.1,
+        targetHeight: 0.42 + rng() * 0.22,
+      });
     }
   }
-  for (let i = 0; i < 28; i++) {
-    const x = 11.25 + i * 0.5,
+  // Grand Pebblebrook Stone Arch Bridge (x in [48, 76], z = 142)
+  for (let i = 0; i < 56; i++) {
+    const x = 48.25 + i * 0.5,
       y = bridgeY(x);
     box(
       i % 3 ? stone : ivory,
       x,
       y - 0.17,
-      34,
-      0.51,
+      142,
+      0.52,
       0.34,
-      6,
+      7.0,
       art.stone,
       bridgeY(x + 0.5) - bridgeY(x - 0.5),
     );
     for (const s of [-1, 1]) {
-      const z = 34 + s * 2.86;
+      const z = 142 + s * 3.35;
       box(stone, x, y + 0.27, z, 0.52, 0.55, 0.42, art.stone);
       box(0xe2d2ae, x, y + 0.58, z, 0.53, 0.13, 0.53, art.stone);
-      if (i % 2 === 0) block(x, z, 0.4);
+      if (i % 3 === 0) block(x, z, 0.42);
     }
   }
-  for (const x of [11, 25])
-    for (const z of [31.2, 36.8]) {
-      round(stone, x, 0.54, z, 0.52, 2.2);
+  for (const x of [48, 76])
+    for (const z of [138.6, 145.4]) {
+      round(stone, x, 0.54, z, 0.56, 2.2);
       lantern(zone, x, 1.64, z);
     }
-  const millY = height(52, 20);
-  const millTowerFallback = moving("old_windmill_tower", 52, millY, 20, () => {
+  const millY = height(168, 96);
+  const millTowerFallback = moving("old_windmill_tower", 168, millY, 96, () => {
     round(ivory, 0, 4, 0, 3.18, 8, art.stone, "taper");
     for (let j = 0; j < 4; j++) round(timber, 0, j * 2.4 + 0.45, 0, 3.25 - j * 0.32, 0.24, art.wood);
     round(ruby, 0, 9.52, 0, 3.1, 3.5, art.stone, "cone");
@@ -1729,17 +1817,20 @@ function meadow(zone: Zone) {
   });
   millTowerFallback.rotation.y = -0.28;
   void spawnWorldGlbInstance("/assets/world/old-windmill.glb", {
-    x: 52,
+    x: 168,
     y: millY,
-    z: 20,
+    z: 96,
     yaw: -0.28,
     targetHeight: 11.8,
-  }).then((glb) => {
-    if (!glb || !millTowerFallback.parent) return;
-    millTowerFallback.parent.add(glb);
-    millTowerFallback.visible = false;
+  }).then((glbObj) => {
+    if (!glbObj) return;
+    enqueueWorldMount(() => {
+      if (!millTowerFallback.parent) return;
+      millTowerFallback.parent.add(glbObj);
+      millTowerFallback.visible = false;
+    });
   });
-  at(52, millY, 20, -0.28, () => {
+  at(168, millY, 96, -0.28, () => {
     const rotor = moving("Mill sails", 0, 7, 3.72, () => {
       for (let j = 0; j < 4; j++)
         at(
@@ -1766,32 +1857,33 @@ function meadow(zone: Zone) {
       if (!flags.visible) rotor.rotation.z += dt * 0.34;
     });
   });
-  block(52, 20, 3.2);
-  fence(zone, 46, 27, 2, 0, 7);
-  fence(zone, 47, 12, 2, 0, 6);
-  for (let i = 0; i < 120; i++) {
-    const x = 55 + rng() * 5,
-      z = 13 + rng() * 12,
+  block(168, 96, 3.2);
+  fence(zone, 158, 105, 2, 0, 9);
+  fence(zone, 159, 86, 2, 0, 8);
+  for (let i = 0; i < 180; i++) {
+    const x = 172 + rng() * 14,
+      z = 84 + rng() * 20,
       y = height(x, z);
     round(0xd39d37, x, y + 0.44, z, 0.048, 0.9, art.paint);
     part("gem", art.paint, gold, x, y + 0.96, z, 0.13, 0.38, 0.13, 0, 0, 0.28);
   }
-  for (let i = 0; i < 16; i++) {
-    const z = 6 - i * 2,
-      x = 36 + i * 0.78;
-    box(0xd8864f, x, height(x, z) - 0.14, z, 3.48, 0.36, 0.81, art.stone, 0, -0.35);
+  // Sunstone Ridge stepping stones & terracotta boulders ascending north toward Moss Courtyard
+  for (let i = 0; i < 24; i++) {
+    const z = 44 - i * 3.1,
+      x = 140 + i * 0.85;
+    box(0xd8864f, x, height(x, z) - 0.14, z, 3.6, 0.36, 0.9, art.stone, 0, -0.3);
     for (const s of [-1, 1]) {
-      const a = x + s * (5.6 + rng() * 3);
-      if (zone.reserved.some((p) => hypot(p.x - a, p.z - z) < 3.7)) continue;
-      zone.kit.glb("/assets/world/mossy-boulder.glb", {
+      const a = x + s * (7.2 + rng() * 5.5);
+      if (zone.reserved.some((p) => hypot(p.x - a, p.z - z) < 4.5)) continue;
+      glb("/assets/world/mossy-boulder.glb", {
         x: a,
         y: height(a, z) - 0.12,
         z,
         yaw: i * 1.9,
-        targetHeight: 1.55 + rng() * 0.85,
+        targetHeight: 1.75 + rng() * 1.05,
         color: i % 2 ? 0xf2c596 : 0xe8a97b,
       });
-      block(a, z, 1.65);
+      block(a, z, 1.85);
     }
   }
 }
@@ -1923,9 +2015,12 @@ function saltpray(zone: Zone) {
     yaw: PI / 2,
     targetHeight: 5.4,
   }).then((glb) => {
-    if (!glb || !skiff.parent) return;
-    skiff.add(glb);
-    skiffFallback.visible = false;
+    if (!glb) return;
+    enqueueWorldMount(() => {
+      if (!skiff.parent) return;
+      skiff.add(glb);
+      skiffFallback.visible = false;
+    });
   });
   line(ivory, [48, 1, 39], [48, 0.85, 43], 0.055);
   ticks.push((_, t) => {
@@ -1991,9 +2086,12 @@ function lighthouse(zone: Zone) {
     yaw: 0,
     targetHeight: 16.6,
   }).then((glb) => {
-    if (!glb || !lhFallback.parent) return;
-    lhFallback.parent.add(glb);
-    lhFallback.visible = false;
+    if (!glb) return;
+    enqueueWorldMount(() => {
+      if (!lhFallback.parent) return;
+      lhFallback.parent.add(glb);
+      lhFallback.visible = false;
+    });
   });
   const sweep = moving("Lighthouse beacon", ...dome, () => {
     halo(gold, 0, 0, 0, 10);
@@ -2033,28 +2131,31 @@ function lighthouse(zone: Zone) {
 function courtyard(zone: Zone) {
   const {
     art,
-    kit: { round, ring, box, moving, halo, part },
+    kit: { round, ring, box, moving, halo, glb },
     height,
     block,
     story,
     ticks,
   } = zone;
-  round(stone, 56, 2.32, -49, 4.15, 0.32, art.stone, "disc");
-  ring(gold, 56, 2.49, -49, 3.8);
+  round(stone, 172, 3.32, -70, 4.4, 0.32, art.stone, "disc");
+  ring(gold, 172, 3.49, -70, 4.05);
   for (let i = 0; i < 24; i++) {
     const a = (i * PI) / 12,
-      x = 56 + 13.5 * sin(a),
-      z = -43 + 13 * cos(a);
-    if (i < 2 || i > 22 || abs(z + 43) < 3 || i === 8) continue;
-    const h = 3.14 + 1.6 * cos(i * 4);
-    round(stone, x, 2.54, z, 0.92, 0.43);
-    round(0xd1ceaf, x, 2.55 + h * 0.5, z, 0.59, h);
-    round(stone, x, 2.55 + h, z, 0.85, 0.37);
-    part("rock", art.leaf, moss, x, 2.75 + h, z, 0.9, 0.4, 0.88);
-    block(x, z, 0.76);
+      x = 172 + 15.2 * sin(a),
+      z = -62 + 14.5 * cos(a);
+    if (i < 2 || i > 22 || abs(z + 62) < 3.4 || i === 8) continue;
+    const h = 3.95 + 1.45 * cos(i * 4);
+    glb("/assets/world/ruin-pillar.glb", {
+      x,
+      y: height(x, z) - 0.08,
+      z,
+      yaw: a,
+      targetHeight: h,
+    });
+    block(x, z, 0.95);
     for (let j = 1; j <= 3; j++) {
-      const r = 13.4 + j;
-      box(stone, 56 + r * sin(a), 2.21 + j * 0.25, -43 + r * cos(a), r * 0.265, 0.52, 1.14, art.stone, 0, a);
+      const r = 15.1 + j;
+      box(stone, 172 + r * sin(a), 3.21 + j * 0.25, -62 + r * cos(a), r * 0.265, 0.52, 1.14, art.stone, 0, a);
     }
   }
   SANCTUM_SWITCHES.filter((s) => s.zoneId === VALLEY).forEach(({ x, z, id, flagId }, i) => {
@@ -2067,15 +2168,15 @@ function courtyard(zone: Zone) {
       for (let j = 0; j < 4; j++) box(0x79ff95, 0, 0.04, 0, 1.95, 0.05, 0.16, art.jewel, 0, (j * PI) / 4);
       halo(0x6bffa5, 0, 0.4, 0, 3.7);
     });
-    const step = moving(flagId, 56, 1.45, -42 - i * 2, () => {
-      box(stone, 0, -0.47, 0, 5, 0.94, 1.99, art.stone);
-      for (const d of [-1, 1]) box(gold, d * 2.18, 0, 0, 0.09, 0.06, 1.96, art.jewel);
+    const step = moving(flagId, 172, 2.45, -61 - i * 2, () => {
+      box(stone, 0, -0.47, 0, 5.6, 0.94, 1.99, art.stone);
+      for (const d of [-1, 1]) box(gold, d * 2.45, 0, 0, 0.09, 0.06, 1.96, art.jewel);
       ring(0x93ffb2, 0, 0.015, 0, 0.67, art.jewel);
     });
     story.push((p) => (rune.visible = p.storyFlags.includes(flagId)));
     ticks.push((dt) => {
       stoneLift[i] = clamp(stoneLift[i] + dt * (rune.visible ? 1.1 : -1.1), 0, 1);
-      step.position.y = 1.45 + 0.95 * stoneLift[i];
+      step.position.y = 2.45 + 0.95 * stoneLift[i];
     });
   });
 }
@@ -2145,9 +2246,12 @@ function ways(zone: Zone) {
       yaw,
       targetHeight: grand ? 10.6 : 7.8,
     }).then((glb) => {
-      if (!glb || !archFallback.parent) return;
-      archFallback.parent.add(glb);
-      archFallback.visible = false;
+      if (!glb) return;
+      enqueueWorldMount(() => {
+        if (!archFallback.parent) return;
+        archFallback.parent.add(glb);
+        archFallback.visible = false;
+      });
     });
     at(x, archY, z, yaw, () => {
       const curtain = grand ? art.silver : arch.targetZoneId ? art.veil : art.amber;
@@ -2230,8 +2334,11 @@ function pickups(zone: Zone, chests: WorldChest[]) {
       yaw: 0,
       targetHeight: glbSpec.h,
     }).then((glb) => {
-      if (!glb || !model.parent) return;
-      model.add(glb);
+      if (!glb) return;
+      enqueueWorldMount(() => {
+        if (!model.parent) return;
+        model.add(glb);
+      });
     });
     story.push((p) => (model.visible = !p.collectedItems.includes(item.id)));
     ticks.push((_, t) => {
@@ -2270,9 +2377,12 @@ function pickups(zone: Zone, chests: WorldChest[]) {
       yaw: 0,
       targetHeight: 1.12,
     }).then((glb) => {
-      if (!glb || !chest.mesh || !chest.mesh.parent) return;
-      chest.mesh.add(glb);
-      chestFallback.visible = false;
+      if (!glb) return;
+      enqueueWorldMount(() => {
+        if (!chest.mesh || !chest.mesh.parent) return;
+        chest.mesh.add(glb);
+        chestFallback.visible = false;
+      });
     });
   }
 }
@@ -2356,11 +2466,11 @@ function buildZone(
 
 function areaName(x: number, z: number, id: PlayableZoneId) {
   if (id === VALLEY) {
-    if (z <= -24 && x < 28) return REGION_PODS.beacon_town.name;
-    if (x >= 28 && z <= -25) return "The Moss Courtyard";
-    if (x >= 30 && z < 10) return "Sunstone Ridge";
-    if (hypot(x - 52, z - 20) < 17) return "Old Windmill Hill";
-    return z >= 18 ? "Pebblebrook Crossing" : "Birchlight Meadow";
+    if (z <= -22 && z >= -68 && x >= -39 && x <= 31) return REGION_PODS.beacon_town.name;
+    if (x >= 142 && z <= -34) return "The Moss Courtyard";
+    if (x >= 106 && z < 60) return "Sunstone Ridge";
+    if (hypot(x - 168, z - 96) < 42) return "Old Windmill Hill";
+    return z >= 96 ? "Pebblebrook Crossing" : "Birchlight Meadow";
   }
   if (x < -10) return hypot(x + 36, z - 4) < 14 ? "Saltpray Post" : "Shellwind Cove";
   if (x > 32 && z < -13) return "The Leaning Lighthouse";
@@ -2477,7 +2587,7 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
     art.haze.value.setHex(dusk ? 0xf7a27d : 0xb3ddf6);
     art.dusk.value = +dusk;
     fog.color.setHex(studio ? 0x293f43 : dusk ? 0xad849a : 0xb4dcf0);
-    fog.density = dusk ? 0.013 : 0.0095;
+    fog.density = dusk ? 0.0058 : 0.0042;
     scene.background = fog.color;
     offset.set(-28, dusk ? 21 : 36, 22);
     sun.color.setHex(dusk ? 0xffb16c : 0xffedcc);
@@ -2516,13 +2626,13 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
       pos.z = clamp(pos.z, north, south);
       if (current === COAST) keepOnCoast(pos);
       else if (
-        pos.x >= 42 &&
-        pos.x <= 70 &&
-        pos.z >= -45 &&
-        pos.z <= -41 &&
-        terrainHeight(pos.x, pos.z, current) < 2.35
+        pos.x >= 156 &&
+        pos.x <= 188 &&
+        pos.z >= -64 &&
+        pos.z <= -60 &&
+        terrainHeight(pos.x, pos.z, current) < 3.35
       ) {
-        pos.z = pos.z < -43 ? -45.01 : -40.99;
+        pos.z = pos.z < -62 ? -64.01 : -59.99;
       }
       let hit = false;
       for (const c of zone.colliders) {
@@ -2558,12 +2668,12 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
     nextRipple = (nextRipple + 1) % art.ripples.length;
   }
   function renderPondReflection(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) {
-    const dist = hypot(camera.position.x + 16, camera.position.z - 4);
+    const dist = hypot(camera.position.x + 56, camera.position.z - 36);
     art.reflectionWeight.value = 0;
-    if (current !== VALLEY || !envPropsGroup.visible || dist >= 27) return;
+    if (current !== VALLEY || !envPropsGroup.visible || dist >= 44) return;
     camera.getWorldDirection(look);
-    if (dist > 9 && look.x * (-16 - camera.position.x) + look.z * (4 - camera.position.z) < 0) return;
-    art.reflectionWeight.value = 1 - smoothstep(dist, 18, 27);
+    if (dist > 18 && look.x * (-56 - camera.position.x) + look.z * (36 - camera.position.z) < 0) return;
+    art.reflectionWeight.value = 1 - smoothstep(dist, 30, 44);
     if (art.time.value - lastReflection < 1 / 24) return;
     lastReflection = art.time.value;
     mirror.copy(camera, false);

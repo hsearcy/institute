@@ -339,21 +339,26 @@ body,
 
 .iw-topbar {
   position: absolute;
-  top: max(14px, env(safe-area-inset-top));
-  left: max(16px, env(safe-area-inset-left));
-  right: max(16px, env(safe-area-inset-right));
+  top: max(12px, env(safe-area-inset-top));
+  left: max(14px, env(safe-area-inset-left));
+  right: max(14px, env(safe-area-inset-right));
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
 .iw-pill-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
+}
+
+.iw-topbar .iw-pill {
+  padding: 5px 10px;
+  font-size: 13px;
 }
 
 .iw-swatch {
@@ -2360,15 +2365,17 @@ body,
 
 /* Sub-Area + Active Objective Strip */
 .iw-world-strip {
-  position: absolute;
-  top: 64px;
-  left: 16px;
+  flex: 1 0 100%;
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  max-width: min(560px, calc(100vw - 32px));
+  margin-top: 2px;
+  pointer-events: none;
   z-index: 6;
+}
+.iw-world-strip > * {
+  pointer-events: auto;
 }
 
 .iw-area-chip {

@@ -6,7 +6,8 @@ import {
   createSoftGlowTexture,
   createStarSparkTexture,
 } from "./PainterlyTextures";
-import { terrainHeight, type GrassBlastOptions } from "./ValleyWorld";
+import { terrainHeight } from "./WildreachWorld";
+import type { GrassBlastOptions } from "./ValleyWorld";
 
 const loader = new GLTFLoader();
 

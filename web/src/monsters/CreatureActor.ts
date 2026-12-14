@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import type { MonsterRigKind } from "@institute/shared";
-import { terrainHeight } from "./ValleyWorld";
+import { terrainHeight } from "./WildreachWorld";
+import { computeFastBindBox, enqueueGlbDecode } from "./WorldGlbLoader";
 
 const loader = new GLTFLoader();
 const qTmp = new THREE.Quaternion();
@@ -166,16 +167,23 @@ function getContactShadowPenumbraTexture(): THREE.CanvasTexture {
 function loadTemplate(url: string): Promise<CachedTemplate> {
   let cached = templateCache.get(url);
   if (!cached) {
-    cached = loader.loadAsync(url).then((gltf) => {
-      const root = gltf.scene;
-      root.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(root);
-      const size = new THREE.Vector3();
-      const center = new THREE.Vector3();
-      box.getSize(size);
-      box.getCenter(center);
-      return { scene: root, size, center, minY: box.min.y };
-    });
+    const priority = /player_|tamer/.test(url) ? 0 : 1;
+    cached = (async () => {
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error(`Failed to fetch ${url}: ${resp.status}`);
+      const buffer = await resp.arrayBuffer();
+      return enqueueGlbDecode(async () => {
+        const gltf = await loader.parseAsync(buffer, "");
+        const root = gltf.scene;
+        root.updateMatrixWorld(true);
+        const box = computeFastBindBox(root);
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(size);
+        box.getCenter(center);
+        return { scene: root, size, center, minY: box.min.y };
+      }, priority);
+    })();
     templateCache.set(url, cached);
   }
   return cached;
@@ -355,6 +363,8 @@ export interface CreatureActor {
   setMood: (mood: "inkwellDusk" | "sunlitMeadow" | "slateStudio") => void;
   playAction: (type: ActorActionType, opts?: ActorActionOptions) => void;
   playMeleeStrike: (opts: MeleeStrikeOptions) => void;
+  cancelMelee: () => void;
+  isMeleeActive: () => boolean;
   setCaptured: (captured: boolean) => void;
   setCloakAccent: (hex: string) => void;
   setHighlight: (active: boolean) => void;
@@ -1008,6 +1018,19 @@ export async function createCreatureActor(
     stepPending = false;
   }
 
+  function cancelMelee() {
+    chargedStrikes.delete(anchor.position);
+    if (melee) {
+      melee = null;
+      motionRoot.position.set(0, 0, 0);
+      motionRoot.scale.set(1, 1, 1);
+    }
+  }
+
+  function isMeleeActive(): boolean {
+    return melee !== null;
+  }
+
   function poseMelee(strike: Strike, age: number) {
     const { kind, impact, distance } = strike;
     const dash = kind === "quick_dash";
@@ -1212,6 +1235,13 @@ export async function createCreatureActor(
       updateAppearance(dt, elapsed, lift, true, 0, 0, 0);
       if (strike.age >= 0.88 && melee === strike) {
         melee = null;
+        anchor.position.set(
+          strike.homePos.x,
+          terrainHeight(strike.homePos.x, strike.homePos.z),
+          strike.homePos.z,
+        );
+        motionRoot.position.set(0, 0, 0);
+        motionRoot.scale.set(1, 1, 1);
         strike.onComplete?.();
       }
       return;
@@ -2040,6 +2070,8 @@ export async function createCreatureActor(
     setMood,
     playAction,
     playMeleeStrike,
+    cancelMelee,
+    isMeleeActive,
     setCaptured,
     setCloakAccent,
     setHighlight,

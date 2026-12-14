@@ -87,6 +87,9 @@ export interface WildreachWorldHandle {
   updateShadowFocus(x: number, z: number): void;
   setMood(mood: WorldMood): void;
   getMood(): WorldMood;
+  setTimeOfDay(t: number): void;
+  getTimeOfDay(): number;
+  getDayNightState(): { timeOfDay: number; nightFactor: number; sunsetFactor: number };
   setEnvironmentMap(tex: THREE.Texture): void;
   update(dt: number, elapsed: number): void;
   getRenderStats(): { groveTriangles: number; treeSpecies: number };
@@ -358,8 +361,12 @@ function randomStream(seed: number) {
 function createArt() {
   const time = { value: 0 };
   const zenith = { value: new THREE.Color() },
-    haze = { value: new THREE.Color() };
+    haze = { value: new THREE.Color() },
+    cloudTint = { value: new THREE.Color(0xfff3dd) };
   const dusk = { value: 0 };
+  const starAlpha = { value: 0 };
+  const sunDir = { value: new THREE.Vector3(-0.62, 0.72, 0.34).normalize() };
+  const moonDir = { value: new THREE.Vector3(0.62, -0.72, 0.34).normalize() };
   const actors = Array.from({ length: 8 }, () => new THREE.Vector3());
   const blast = new THREE.Vector4();
   const blastTime = { value: -10 };
@@ -370,7 +377,7 @@ function createArt() {
   const sky = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
-    uniforms: { time, zenith, haze, dusk },
+    uniforms: { time, zenith, haze, cloudTint, dusk, starAlpha, sunDir, moonDir },
     vertexShader: `
       varying vec3 ray;
       void main(){
@@ -380,8 +387,8 @@ function createArt() {
       }`,
     fragmentShader: `
       varying vec3 ray;
-      uniform vec3 zenith,haze;
-      uniform float time,dusk;
+      uniform vec3 zenith,haze,cloudTint,sunDir,moonDir;
+      uniform float time,dusk,starAlpha;
       float hash(vec2 p){ return fract(sin(dot(p,vec2(39.34,87.13)))*4318.4); }
       float noise(vec2 p){
         vec2 i=floor(p), f=fract(p);
@@ -395,11 +402,24 @@ function createArt() {
         vec3 sky=mix(haze,zenith,smoothstep(0.,.83,pow(h,.65)));
         vec2 p=d.xz*3./(.12+h)+time*.014;
         float n=noise(p)+.36*noise(p*2.5)+.15*noise(p*6.);
-        vec3 clouds=mix(mix(zenith,haze,.68),mix(vec3(1.38,1.29,1.1),vec3(1.,.43,.25),dusk),smoothstep(.76,1.13,n));
+        vec3 clouds=mix(mix(zenith,haze,.68),cloudTint,smoothstep(.76,1.13,n));
         sky=mix(sky,clouds,smoothstep(.73,.82,n)*smoothstep(.01,.18,h));
-        float sun=max(dot(d,normalize(vec3(-.8,.64,.55))),0.);
-        sky+=vec3(1.,.74,.35)*(.5*pow(sun,16.)+2.*smoothstep(.998,.999,sun));
-        sky+=dusk*step(.998,hash(floor(d.xy*340.)))*smoothstep(.12,.5,h);
+        float sunVis=smoothstep(-.14,.10,sunDir.y);
+        float sunDot=max(dot(d,normalize(sunDir)),0.);
+        vec3 sunCol=mix(vec3(1.,.90,.66),vec3(1.,.58,.28),dusk);
+        sky+=sunVis*sunCol*(.46*pow(sunDot,14.)+2.1*smoothstep(.9972,.9988,sunDot));
+        float moonVis=smoothstep(-.12,.14,moonDir.y);
+        float moonDot=max(dot(d,normalize(moonDir)),0.);
+        sky+=moonVis*vec3(.86,.92,1.)*(.22*pow(moonDot,18.)+1.65*smoothstep(.9982,.9992,moonDot));
+        if(starAlpha>0.01){
+          vec2 su=vec2(atan(d.x,d.z)*95.,asin(clamp(d.y,-1.,1.))*95.);
+          vec2 si=floor(su), sf=fract(su)-.5;
+          float sh=hash(si);
+          vec2 j=vec2(hash(si+11.7)-.5,hash(si+27.3)-.5)*.45;
+          float dotStar=smoothstep(.16,.02,length(sf-j));
+          float twinkle=0.62+0.38*sin(time*2.8+sh*90.);
+          sky+=starAlpha*twinkle*step(.975,sh)*dotStar*smoothstep(.08,.42,h)*vec3(.92,.96,1.);
+        }
         gl_FragColor=vec4(sky,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -556,6 +576,13 @@ function createArt() {
       );
     return sprites.get(key)!;
   }
+  function setNightGlow(glowLevel: number) {
+    const softOp = lerp(0.42, 0.98, clamp(glowLevel, 0, 1));
+    const starOp = lerp(0.86, 1.0, clamp(glowLevel, 0, 1));
+    for (const [key, mat] of sprites) {
+      mat.opacity = key.endsWith("/true") ? starOp : softOp;
+    }
+  }
   const micro = createGroundMicroDetailTexture();
   const ground = new THREE.MeshLambertMaterial({ vertexColors: true, map: micro });
   ground.onBeforeCompile = (shader) => {
@@ -588,7 +615,12 @@ function createArt() {
     time,
     zenith,
     haze,
+    cloudTint,
     dusk,
+    starAlpha,
+    sunDir,
+    moonDir,
+    setNightGlow,
     water,
     grass,
     actors,
@@ -2571,6 +2603,220 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
     nextStamp = 0,
     lastWake = -1,
     lastReflection = -1;
+
+  // Smooth real-time Day-Night Cycle (6 minutes = 360s per full 24-hour cycle; starts at 10:30 AM sunlit morning)
+  const DAY_CYCLE_SECONDS = 360;
+  let timeOfDay = 0.44;
+  let curNightFactor = 0;
+  let curSunsetFactor = 0;
+
+  interface DayKeyframe {
+    t: number;
+    zenith: THREE.Color;
+    haze: THREE.Color;
+    fog: THREE.Color;
+    fogDensity: number;
+    keyColor: THREE.Color;
+    keyInt: number;
+    hemiSky: THREE.Color;
+    hemiGround: THREE.Color;
+    hemiInt: number;
+    ambColor: THREE.Color;
+    ambInt: number;
+    fillColor: THREE.Color;
+    fillInt: number;
+    cloud: THREE.Color;
+    star: number;
+    night: number;
+    sunset: number;
+  }
+
+  const DAY_KEYS: DayKeyframe[] = [
+    {
+      t: 0.0,
+      zenith: new THREE.Color(0x0c1433),
+      haze: new THREE.Color(0x1f305c),
+      fog: new THREE.Color(0x1b284d),
+      fogDensity: 0.0054,
+      keyColor: new THREE.Color(0x8fb2ff),
+      keyInt: 1.08,
+      hemiSky: new THREE.Color(0x415b9e),
+      hemiGround: new THREE.Color(0x1d233d),
+      hemiInt: 0.64,
+      ambColor: new THREE.Color(0x5a73b0),
+      ambInt: 0.34,
+      fillColor: new THREE.Color(0x4b68ad),
+      fillInt: 0.36,
+      cloud: new THREE.Color(0x4b5f90),
+      star: 1.0,
+      night: 1.0,
+      sunset: 0.0,
+    },
+    {
+      t: 0.22,
+      zenith: new THREE.Color(0x233368),
+      haze: new THREE.Color(0x966e8b),
+      fog: new THREE.Color(0x725f84),
+      fogDensity: 0.0052,
+      keyColor: new THREE.Color(0xd2addc),
+      keyInt: 1.65,
+      hemiSky: new THREE.Color(0x7e87bd),
+      hemiGround: new THREE.Color(0x4c444c),
+      hemiInt: 1.04,
+      ambColor: new THREE.Color(0xa695b8),
+      ambInt: 0.48,
+      fillColor: new THREE.Color(0x8e98cc),
+      fillInt: 0.58,
+      cloud: new THREE.Color(0xd99284),
+      star: 0.52,
+      night: 0.52,
+      sunset: 0.55,
+    },
+    {
+      t: 0.28,
+      zenith: new THREE.Color(0x3669bf),
+      haze: new THREE.Color(0xffc096),
+      fog: new THREE.Color(0xebbca6),
+      fogDensity: 0.0048,
+      keyColor: new THREE.Color(0xffc288),
+      keyInt: 2.52,
+      hemiSky: new THREE.Color(0xb6cdf5),
+      hemiGround: new THREE.Color(0x7c644c),
+      hemiInt: 1.18,
+      ambColor: new THREE.Color(0xffe2c9),
+      ambInt: 0.42,
+      fillColor: new THREE.Color(0xb8d6ff),
+      fillInt: 0.7,
+      cloud: new THREE.Color(0xffd2a0),
+      star: 0.0,
+      night: 0.06,
+      sunset: 0.85,
+    },
+    {
+      t: 0.5,
+      zenith: new THREE.Color(0x2573d6),
+      haze: new THREE.Color(0xb3ddf6),
+      fog: new THREE.Color(0xb4dcf0),
+      fogDensity: 0.0042,
+      keyColor: new THREE.Color(0xffedcc),
+      keyInt: 3.1,
+      hemiSky: new THREE.Color(0xc2e2ff),
+      hemiGround: new THREE.Color(0x746141),
+      hemiInt: 1.24,
+      ambColor: new THREE.Color(0xffead6),
+      ambInt: 0.37,
+      fillColor: new THREE.Color(0xbde9ff),
+      fillInt: 0.8,
+      cloud: new THREE.Color(0xfff4df),
+      star: 0.0,
+      night: 0.0,
+      sunset: 0.0,
+    },
+    {
+      t: 0.73,
+      zenith: new THREE.Color(0x2b4085),
+      haze: new THREE.Color(0xff9c6e),
+      fog: new THREE.Color(0xc98e90),
+      fogDensity: 0.0054,
+      keyColor: new THREE.Color(0xffa759),
+      keyInt: 2.42,
+      hemiSky: new THREE.Color(0x9ca4d8),
+      hemiGround: new THREE.Color(0x6e533e),
+      hemiInt: 1.1,
+      ambColor: new THREE.Color(0xffd2b3),
+      ambInt: 0.44,
+      fillColor: new THREE.Color(0x9eb5e8),
+      fillInt: 0.56,
+      cloud: new THREE.Color(0xff8954),
+      star: 0.25,
+      night: 0.22,
+      sunset: 1.0,
+    },
+    {
+      t: 0.82,
+      zenith: new THREE.Color(0x131d47),
+      haze: new THREE.Color(0x4b4170),
+      fog: new THREE.Color(0x2d325c),
+      fogDensity: 0.0054,
+      keyColor: new THREE.Color(0x9d9ae0),
+      keyInt: 1.22,
+      hemiSky: new THREE.Color(0x5264a3),
+      hemiGround: new THREE.Color(0x282b47),
+      hemiInt: 0.72,
+      ambColor: new THREE.Color(0x6877b0),
+      ambInt: 0.38,
+      fillColor: new THREE.Color(0x566eb0),
+      fillInt: 0.4,
+      cloud: new THREE.Color(0x7a6a94),
+      star: 0.85,
+      night: 0.85,
+      sunset: 0.35,
+    },
+  ];
+
+  function applyDayNight() {
+    if (mood === "slateStudio") return;
+    const tod = ((timeOfDay % 1) + 1) % 1;
+    let i0 = DAY_KEYS.length - 1;
+    let i1 = 0;
+    for (let i = 0; i < DAY_KEYS.length; i++) {
+      const next = (i + 1) % DAY_KEYS.length;
+      const t0 = DAY_KEYS[i].t;
+      const t1 = next === 0 ? 1.0 : DAY_KEYS[next].t;
+      if (tod >= t0 && tod < t1) {
+        i0 = i;
+        i1 = next;
+        break;
+      }
+    }
+    const k0 = DAY_KEYS[i0];
+    const k1 = DAY_KEYS[i1];
+    const span = (i1 === 0 ? 1.0 : k1.t) - k0.t;
+    const rawU = span > 0 ? clamp((tod - k0.t) / span, 0, 1) : 0;
+    const u = rawU * rawU * (3 - 2 * rawU);
+
+    art.zenith.value.copy(k0.zenith).lerp(k1.zenith, u);
+    art.haze.value.copy(k0.haze).lerp(k1.haze, u);
+    art.cloudTint.value.copy(k0.cloud).lerp(k1.cloud, u);
+    fog.color.copy(k0.fog).lerp(k1.fog, u);
+    fog.density = lerp(k0.fogDensity, k1.fogDensity, u);
+    scene.background = fog.color;
+
+    curNightFactor = lerp(k0.night, k1.night, u);
+    curSunsetFactor = lerp(k0.sunset, k1.sunset, u);
+    art.starAlpha.value = lerp(k0.star, k1.star, u);
+    art.dusk.value = clamp(curSunsetFactor * 0.72 + curNightFactor * 0.82, 0, 1);
+    art.setNightGlow(clamp(curNightFactor * 0.95 + curSunsetFactor * 0.58, 0, 1));
+
+    // Smooth celestial arc: sun rises East (0.25), peaks Noon (0.50), sets West (0.75); moon rises opposite!
+    const sunAngle = (tod - 0.25) * TAU;
+    art.sunDir.value.set(cos(sunAngle) * 0.92, sin(sunAngle), 0.36).normalize();
+    art.moonDir.value.set(-cos(sunAngle) * 0.92, -sin(sunAngle), 0.34).normalize();
+
+    const useMoon = art.sunDir.value.y < 0.04;
+    const activeDir = useMoon ? art.moonDir.value : art.sunDir.value;
+    offset.set(activeDir.x * 42, max(16, abs(activeDir.y) * 42), activeDir.z * 42);
+
+    sun.color.copy(k0.keyColor).lerp(k1.keyColor, u);
+    sun.intensity = lerp(k0.keyInt, k1.keyInt, u);
+    hemi.color.copy(k0.hemiSky).lerp(k1.hemiSky, u);
+    hemi.groundColor.copy(k0.hemiGround).lerp(k1.hemiGround, u);
+    hemi.intensity = lerp(k0.hemiInt, k1.hemiInt, u);
+    ambient.color.copy(k0.ambColor).lerp(k1.ambColor, u);
+    ambient.intensity = lerp(k0.ambInt, k1.ambInt, u);
+    fill.color.copy(k0.fillColor).lerp(k1.fillColor, u);
+    fill.intensity = lerp(k0.fillInt, k1.fillInt, u);
+    scene.environmentIntensity = lerp(1.0, 0.28, curNightFactor);
+
+    updateShadowFocus(focus.x, focus.z);
+  }
+
+  function setTimeOfDay(t: number) {
+    timeOfDay = ((t % 1) + 1) % 1;
+    lastReflection = -1;
+    applyDayNight();
+  }
+
   function updateShadowFocus(x: number, z: number) {
     focus.set(x, terrainHeight(x, z, current), z);
     sun.target.position.copy(mood === "slateStudio" ? new THREE.Vector3() : focus);
@@ -2579,23 +2825,29 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
   }
   function setMood(value: WorldMood) {
     mood = value;
-    const studio = mood === "slateStudio",
-      dusk = mood === "inkwellDusk";
+    const studio = mood === "slateStudio";
     studioStageGroup.visible = studio;
     sky.visible = envPropsGroup.visible = stamps.visible = !studio;
-    art.zenith.value.setHex(dusk ? 0x243064 : 0x2573d6);
-    art.haze.value.setHex(dusk ? 0xf7a27d : 0xb3ddf6);
-    art.dusk.value = +dusk;
-    fog.color.setHex(studio ? 0x293f43 : dusk ? 0xad849a : 0xb4dcf0);
-    fog.density = dusk ? 0.0058 : 0.0042;
-    scene.background = fog.color;
-    offset.set(-28, dusk ? 21 : 36, 22);
-    sun.color.setHex(dusk ? 0xffb16c : 0xffedcc);
-    sun.intensity = dusk ? 2.21 : 3.1;
-    hemi.color.setHex(dusk ? 0x8693cc : 0xc2e2ff);
-    fill.intensity = studio ? 1.5 : dusk ? 0.51 : 0.8;
-    lastReflection = -1;
-    updateShadowFocus(focus.x, focus.z);
+    if (studio) {
+      fog.color.setHex(0x293f43);
+      fog.density = 0.0042;
+      scene.background = fog.color;
+      offset.set(-28, 36, 22);
+      sun.color.setHex(0xffedcc);
+      sun.intensity = 2.8;
+      hemi.color.setHex(0xc2e2ff);
+      hemi.groundColor.setHex(0x746141);
+      hemi.intensity = 1.24;
+      ambient.color.setHex(0xffead6);
+      ambient.intensity = 0.42;
+      fill.color.setHex(0xbde9ff);
+      fill.intensity = 1.5;
+      scene.environmentIntensity = 1.0;
+      updateShadowFocus(focus.x, focus.z);
+    } else {
+      lastReflection = -1;
+      applyDayNight();
+    }
   }
   function getZoneSpawn(id: PlayableZoneId) {
     const pod = REGION_PODS[id === VALLEY ? "beacon_town" : id];
@@ -2766,11 +3018,22 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
     updateShadowFocus,
     setMood,
     getMood: () => mood,
+    setTimeOfDay,
+    getTimeOfDay: () => timeOfDay,
+    getDayNightState: () => ({
+      timeOfDay,
+      nightFactor: curNightFactor,
+      sunsetFactor: curSunsetFactor,
+    }),
     setEnvironmentMap(tex) {
       scene.environment = tex;
     },
     update(dt, elapsed) {
       art.time.value = elapsed;
+      if (mood !== "slateStudio") {
+        timeOfDay = (timeOfDay + dt / DAY_CYCLE_SECONDS) % 1;
+        applyDayNight();
+      }
       if (envPropsGroup.visible) for (const tick of zone.ticks) tick(dt, elapsed);
     },
     getRenderStats: () => zone.stats,

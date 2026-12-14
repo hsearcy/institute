@@ -500,7 +500,6 @@ export class MonsterGame {
       onSelectBestiaryMonster: (mon) => void this.showBestiaryActor(mon),
       onBestiaryAction: (kind, mon, val) => void this.handleBestiaryAction(kind, mon, val),
       onSwitchProfile: () => void this.openProfilePicker(),
-      onToggleMood: () => this.toggleExploreMood(),
       onToggleSound: () => {
         const muted = this.sound.toggleMute();
         if (!muted) this.sound.playUiPop(1.15);
@@ -925,9 +924,13 @@ export class MonsterGame {
 
   private getBaseExposure(): number {
     const mood = this.world.getMood();
-    if (mood === "sunlitMeadow") return 0.98;
     if (mood === "slateStudio") return 1.04;
-    return 1.06;
+    const dn = this.world.getDayNightState();
+    return THREE.MathUtils.lerp(
+      THREE.MathUtils.lerp(0.98, 1.04, dn.sunsetFactor),
+      0.95,
+      dn.nightFactor,
+    );
   }
 
   private syncActorMoods(mood: WorldMood) {
@@ -1814,21 +1817,8 @@ export class MonsterGame {
     this.syncExploreHud();
   }
 
-  private toggleExploreMood() {
-    this.sound.unlock();
-    this.sound.playUiPop(1.05);
-    this.savedExploreMood =
-      this.savedExploreMood === "inkwellDusk" ? "sunlitMeadow" : "inkwellDusk";
-    if (this.mode === "explore" || this.mode === "battle") {
-      this.applyMood(this.savedExploreMood);
-    }
-    this.syncExploreHud();
-  }
-
   private syncExploreHud() {
     if (!this.state || this.mode !== "explore") return;
-    const moodLabel =
-      this.savedExploreMood === "inkwellDusk" ? "Golden Dusk" : "Sunlit Meadow";
     const obj = getActiveObjectiveSummary({
       starterChosen: this.state.starterChosen && this.state.monsters.length > 0,
       badges: this.state.badges,
@@ -1838,7 +1828,6 @@ export class MonsterGame {
     });
     this.ui.updateExploreHud(
       this.state,
-      moodLabel,
       this.contextAction?.label ?? null,
       this.sound.isMuted(),
       {
@@ -4622,6 +4611,10 @@ export class MonsterGame {
     this.post.setImpactPulse(this.impactPulse);
 
     this.world.update(dt, this.elapsed);
+    if (this.mode !== "bestiary" && this.world.getMood() !== "slateStudio") {
+      const dn = this.world.getDayNightState();
+      this.post.setDayNight(dn.nightFactor, dn.sunsetFactor);
+    }
     this.vfx.update(dt);
 
     if (this.mode === "explore") {

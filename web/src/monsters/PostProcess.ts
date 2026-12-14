@@ -8,6 +8,7 @@ import type { WorldMood } from "./ValleyWorld";
 
 export interface PostProcessHandle {
   setMood: (mood: WorldMood) => void;
+  setDayNight: (nightFactor: number, sunsetFactor: number) => void;
   setImpactPulse: (amount: number) => void;
   resize: (width: number, height: number) => void;
   /**
@@ -98,6 +99,22 @@ const POST_MOOD_PRESETS: Record<WorldMood, MoodPostPreset> = {
     highlightRolloff: 0.22,
     coolSatBoost: 0.04,
   },
+};
+
+const STARLIT_NIGHT_POST: MoodPostPreset = {
+  bloomThreshold: 0.84,
+  bloomStrength: 0.32,
+  bloomRadius: 0.56,
+  shadowTint: [0.74, 0.84, 1.22],
+  highlightTint: [1.06, 0.99, 0.92],
+  splitStrength: 0.44,
+  vignette: 0.26,
+  vignetteColor: [0.11, 0.15, 0.30],
+  vibrance: 0.13,
+  contrast: 0.11,
+  toeDepth: 0.14,
+  highlightRolloff: 0.24,
+  coolSatBoost: 0.12,
 };
 
 const PainterlyGradeShader = {
@@ -364,7 +381,7 @@ export function createPostProcess(
   };
   composer.addPass(renderPass);
 
-  let activePreset = POST_MOOD_PRESETS.inkwellDusk;
+  let activePreset: MoodPostPreset = { ...POST_MOOD_PRESETS.sunlitMeadow };
   let impactPulse = 0;
 
   const bloomPass = new UnrealBloomPass(
@@ -393,34 +410,81 @@ export function createPostProcess(
     bloomPass.strength = activePreset.bloomStrength + impactPulse * 0.16;
   }
 
-  function setMood(mood: WorldMood) {
-    activePreset = POST_MOOD_PRESETS[mood] ?? POST_MOOD_PRESETS.inkwellDusk;
-    bloomPass.threshold = activePreset.bloomThreshold;
-    bloomPass.radius = activePreset.bloomRadius;
+  function applyPreset(preset: MoodPostPreset) {
+    activePreset = preset;
+    bloomPass.threshold = preset.bloomThreshold;
+    bloomPass.radius = preset.bloomRadius;
     syncBloomStrength();
 
     gradePass.uniforms.uShadowTint.value.set(
-      activePreset.shadowTint[0],
-      activePreset.shadowTint[1],
-      activePreset.shadowTint[2],
+      preset.shadowTint[0],
+      preset.shadowTint[1],
+      preset.shadowTint[2],
     );
     gradePass.uniforms.uHighlightTint.value.set(
-      activePreset.highlightTint[0],
-      activePreset.highlightTint[1],
-      activePreset.highlightTint[2],
+      preset.highlightTint[0],
+      preset.highlightTint[1],
+      preset.highlightTint[2],
     );
-    gradePass.uniforms.uSplitStrength.value = activePreset.splitStrength;
-    gradePass.uniforms.uVignette.value = activePreset.vignette;
+    gradePass.uniforms.uSplitStrength.value = preset.splitStrength;
+    gradePass.uniforms.uVignette.value = preset.vignette;
     gradePass.uniforms.uVignetteColor.value.set(
-      activePreset.vignetteColor[0],
-      activePreset.vignetteColor[1],
-      activePreset.vignetteColor[2],
+      preset.vignetteColor[0],
+      preset.vignetteColor[1],
+      preset.vignetteColor[2],
     );
-    gradePass.uniforms.uVibrance.value = activePreset.vibrance;
-    gradePass.uniforms.uContrast.value = activePreset.contrast;
-    gradePass.uniforms.uToeDepth.value = activePreset.toeDepth;
-    gradePass.uniforms.uHighlightRolloff.value = activePreset.highlightRolloff;
-    gradePass.uniforms.uCoolSatBoost.value = activePreset.coolSatBoost;
+    gradePass.uniforms.uVibrance.value = preset.vibrance;
+    gradePass.uniforms.uContrast.value = preset.contrast;
+    gradePass.uniforms.uToeDepth.value = preset.toeDepth;
+    gradePass.uniforms.uHighlightRolloff.value = preset.highlightRolloff;
+    gradePass.uniforms.uCoolSatBoost.value = preset.coolSatBoost;
+  }
+
+  function setMood(mood: WorldMood) {
+    applyPreset(POST_MOOD_PRESETS[mood] ?? POST_MOOD_PRESETS.inkwellDusk);
+  }
+
+  const blendedPreset: MoodPostPreset = {
+    bloomThreshold: 1.12,
+    bloomStrength: 0.11,
+    bloomRadius: 0.38,
+    shadowTint: [0.75, 0.96, 1.03],
+    highlightTint: [1.03, 1.005, 0.955],
+    splitStrength: 0.36,
+    vignette: 0.15,
+    vignetteColor: [0.23, 0.35, 0.33],
+    vibrance: 0.13,
+    contrast: 0.15,
+    toeDepth: 0.27,
+    highlightRolloff: 0.54,
+    coolSatBoost: 0.16,
+  };
+
+  function setDayNight(nightFactor: number, sunsetFactor: number) {
+    const n = THREE.MathUtils.clamp(nightFactor, 0, 1);
+    const s = THREE.MathUtils.clamp(sunsetFactor, 0, 1);
+    const day = POST_MOOD_PRESETS.sunlitMeadow;
+    const dusk = POST_MOOD_PRESETS.inkwellDusk;
+    const night = STARLIT_NIGHT_POST;
+    const mix3 = (a: number, b: number, c: number) =>
+      THREE.MathUtils.lerp(THREE.MathUtils.lerp(a, b, s), c, n);
+
+    blendedPreset.bloomThreshold = mix3(day.bloomThreshold, dusk.bloomThreshold, night.bloomThreshold);
+    blendedPreset.bloomStrength = mix3(day.bloomStrength, dusk.bloomStrength, night.bloomStrength);
+    blendedPreset.bloomRadius = mix3(day.bloomRadius, dusk.bloomRadius, night.bloomRadius);
+    for (let i = 0; i < 3; i++) {
+      blendedPreset.shadowTint[i] = mix3(day.shadowTint[i], dusk.shadowTint[i], night.shadowTint[i]);
+      blendedPreset.highlightTint[i] = mix3(day.highlightTint[i], dusk.highlightTint[i], night.highlightTint[i]);
+      blendedPreset.vignetteColor[i] = mix3(day.vignetteColor[i], dusk.vignetteColor[i], night.vignetteColor[i]);
+    }
+    blendedPreset.splitStrength = mix3(day.splitStrength, dusk.splitStrength, night.splitStrength);
+    blendedPreset.vignette = mix3(day.vignette, dusk.vignette, night.vignette);
+    blendedPreset.vibrance = mix3(day.vibrance, dusk.vibrance, night.vibrance);
+    blendedPreset.contrast = mix3(day.contrast, dusk.contrast, night.contrast);
+    blendedPreset.toeDepth = mix3(day.toeDepth, dusk.toeDepth, night.toeDepth);
+    blendedPreset.highlightRolloff = mix3(day.highlightRolloff, dusk.highlightRolloff, night.highlightRolloff);
+    blendedPreset.coolSatBoost = mix3(day.coolSatBoost, dusk.coolSatBoost, night.coolSatBoost);
+    applyPreset(blendedPreset);
   }
 
   function setImpactPulse(amount: number) {
@@ -501,6 +565,7 @@ export function createPostProcess(
 
   return {
     setMood,
+    setDayNight,
     setImpactPulse,
     resize,
     withRenderTarget,

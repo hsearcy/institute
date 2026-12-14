@@ -144,7 +144,6 @@ export interface OverlayCallbacks {
     value?: string,
   ) => void;
   onSwitchProfile: () => void;
-  onToggleMood: () => void;
   onToggleSound: () => boolean;
   onToggleMusic: () => boolean;
   onBattleMove: (move: MonsterMove) => void;
@@ -568,7 +567,6 @@ export class OverlayManager {
 
   updateExploreHud(
     state: MonsterSaveState,
-    moodLabel: string,
     contextPrompt: string | null,
     soundMuted = false,
     worldInfo?: ExploreWorldHudInfo,
@@ -637,13 +635,7 @@ export class OverlayManager {
       renderSound(nextMuted);
     };
 
-    const moodBtn = el("button", "iw-ivory-pill iw-ivory-btn iw-icon-pill");
-    moodBtn.type = "button";
-    const isDusk = moodLabel.toLowerCase().includes("dusk");
-    moodBtn.innerHTML = `${isDusk ? UI_ICONS.dusk(18) : UI_ICONS.sun(18)}<span>${escapeHtml(moodLabel)}</span>`;
-    moodBtn.onclick = () => this.cb.onToggleMood();
-
-    this.topRightPills.append(musicBtn, soundBtn, moodBtn);
+    this.topRightPills.append(musicBtn, soundBtn);
 
     // Compact Sub-Area & Active Objective Strip
     this.worldStrip.innerHTML = "";

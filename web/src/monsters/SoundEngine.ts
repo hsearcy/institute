@@ -11,6 +11,18 @@ const AUDIO_MANIFEST: Record<string, string> = {
   "campfire-crackle-loop": "/assets/audio/ambience/campfire-crackle-loop.mp3",
   "pond-water-loop": "/assets/audio/ambience/pond-water-loop.mp3",
 
+  // Physical & Starting Skill SFX
+  "tackle-cast": "/assets/audio/sfx/tackle-cast.mp3",
+  "tackle-impact": "/assets/audio/sfx/tackle-impact.mp3",
+  "scratch-cast": "/assets/audio/sfx/scratch-cast.mp3",
+  "scratch-impact": "/assets/audio/sfx/scratch-impact.mp3",
+  "quick-dash-cast": "/assets/audio/sfx/quick-dash-cast.mp3",
+  "quick-dash-impact": "/assets/audio/sfx/quick-dash-impact.mp3",
+  "buff-atk": "/assets/audio/sfx/buff-atk.mp3",
+  "buff-def": "/assets/audio/sfx/buff-def.mp3",
+  "status-burn": "/assets/audio/sfx/status-burn.mp3",
+  "status-para": "/assets/audio/sfx/status-para.mp3",
+
   // Bespoke Elemental Casts
   "fire-cast": "/assets/audio/sfx/fire-cast.mp3",
   "vines-cast": "/assets/audio/sfx/vines-cast.mp3",
@@ -62,9 +74,9 @@ const AUDIO_MANIFEST: Record<string, string> = {
 };
 
 const SPELL_CAST_KEY: Record<MonsterMove["vfx"], string> = {
-  tackle: "jump",
-  scratch: "wind-cast",
-  quick_dash: "wind-cast",
+  tackle: "tackle-cast",
+  scratch: "scratch-cast",
+  quick_dash: "quick-dash-cast",
   fireball: "fire-cast",
   fireburst: "fire-cast",
   vines: "vines-cast",
@@ -82,9 +94,9 @@ const SPELL_CAST_KEY: Record<MonsterMove["vfx"], string> = {
 };
 
 const SPELL_IMPACT_KEY: Record<MonsterMove["vfx"], string> = {
-  tackle: "gust-impact",
-  scratch: "gust-impact",
-  quick_dash: "gust-impact",
+  tackle: "tackle-impact",
+  scratch: "scratch-impact",
+  quick_dash: "quick-dash-impact",
   fireball: "fireball-impact",
   fireburst: "fireburst-impact",
   vines: "vines-impact",
@@ -826,6 +838,22 @@ export class SoundEngine {
 
   playHeal() {
     this.playSample("heal-campfire", { group: "sfx", vol: 0.78 });
+  }
+
+  playBuff(kind: "atk" | "def") {
+    this.playSample(kind === "atk" ? "buff-atk" : "buff-def", {
+      group: "sfx",
+      vol: 0.82,
+      rateJitter: 0.03,
+    });
+  }
+
+  playStatus(status: "burn" | "paralyze") {
+    this.playSample(status === "burn" ? "status-burn" : "status-para", {
+      group: "sfx",
+      vol: 0.84,
+      rateJitter: 0.04,
+    });
   }
 
   playVictory() {

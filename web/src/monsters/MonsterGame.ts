@@ -872,11 +872,10 @@ export class MonsterGame {
 
   private async spawnMeadowPasture(seq: number) {
     if (!this.state || this.activeZoneId !== "r1_sunmeadow") return;
-    // Show up to 4 caught Wildlings (camp first, then non-lead party) wandering inside Beacon Town's Meadow Pasture!
-    const pastureList = [
-      ...this.state.monsters.filter((m) => !m.inParty),
-      ...this.state.monsters.filter((m) => m.inParty && m.partySlot !== 0),
-    ].slice(0, 4);
+    // Only show boxed/camp Wildlings (!m.inParty) in Beacon Town's pen — never active party members!
+    const pastureList = this.state.monsters
+      .filter((m) => !m.inParty)
+      .slice(0, 4);
     const spots: Array<[number, number]> = [
       [-24.5, -34],
       [-19.5, -33.5],
@@ -1620,6 +1619,17 @@ export class MonsterGame {
     });
   }
 
+  private async refreshMeadowPasture() {
+    for (const p of this.pastureActors) {
+      this.scene.remove(p.actor.anchor);
+      p.actor.dispose();
+    }
+    this.pastureActors = [];
+    if (this.activeZoneId === "r1_sunmeadow") {
+      await this.spawnMeadowPasture(this.zoneLoadSeq);
+    }
+  }
+
   private async swapPartySlot(monsterId: string, slot: number | null) {
     if (!this.state) return;
     const res = await this.client.sendAction(this.state, {
@@ -1629,6 +1639,7 @@ export class MonsterGame {
     });
     this.state = res.state;
     await this.ensureLeadPartnerActor();
+    await this.refreshMeadowPasture();
     this.syncExploreHud();
     if (this.ui.isPartyOpen()) {
       this.ui.showPartyMenu(this.state, { mode: "explore" });
@@ -2334,6 +2345,7 @@ export class MonsterGame {
         this.state = renamed.state;
       }
       await this.enterExploreMode();
+      await this.refreshMeadowPasture();
       this.ui.toast(
         `${nickname || MONSTER_SPECIES[newMon.speciesId].name} was added to your Bestiary!`,
         3000,
@@ -3263,13 +3275,13 @@ export class MonsterGame {
             if (eff?.atkStageDelta) {
               this.battle.playerAtkStage = Math.min(4, Math.max(-2, this.battle.playerAtkStage + eff.atkStageDelta));
               notes.push(eff.atkStageDelta >= 2 ? "Attack rose sharply!" : "Attack rose!");
-              this.sound.playMathCorrect(3);
+              this.sound.playBuff("atk");
               this.vfx.spawnHealBurst(this.partnerPos);
             }
             if (eff?.defStageDelta) {
               this.battle.playerDefStage = Math.min(4, Math.max(-2, this.battle.playerDefStage + eff.defStageDelta));
               notes.push(eff.defStageDelta >= 2 ? "Defense rose sharply!" : "Defense rose!");
-              this.sound.playMathCorrect(3);
+              this.sound.playBuff("def");
               this.vfx.spawnHealBurst(this.partnerPos);
             }
             if (eff?.healRatio) {
@@ -3286,7 +3298,7 @@ export class MonsterGame {
             }
             if (eff?.status && eff.target === "enemy") {
               this.battle.wildStatus = eff.status;
-              this.sound.playSpellImpact(move.vfx, { heavy: false, effectiveness: "normal", isCrit: false });
+              this.sound.playStatus(eff.status);
               wild.actor.playAction("hit", { heavy: false, hitStyle: "snap", flashHex: 0xffe484 });
               notes.push(
                 eff.status === "paralyze"

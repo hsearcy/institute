@@ -620,7 +620,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "sanctum_apprentice",
     displayName: "Apprentice Fern",
     title: "Sanctum Apprentice",
-    visualKind: "villager",
+    visualKind: "scout_rookie",
     x: 50,
     z: -39,
     yaw: 0.3,
@@ -639,7 +639,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "sanctum_apprentice",
     displayName: "Apprentice Jasper",
     title: "Sanctum Apprentice",
-    visualKind: "villager",
+    visualKind: "scout_rookie",
     x: 62,
     z: -39,
     yaw: -0.3,
@@ -1462,11 +1462,18 @@ export function isRegionUnlocked(
 }
 
 export function getActiveObjectiveSummary(state: {
+  starterChosen?: boolean;
   badges: string[];
   defeatedTrainers: string[];
   storyFlags: string[];
   currentZoneId: PlayableZoneId;
 }): { title: string; detail: string } {
+  if (state.starterChosen === false) {
+    return {
+      title: "Meet Professor Ares",
+      detail: "Walk to Survey Hall in Beacon Town to receive your first Wildling",
+    };
+  }
   const has = (id: string) => state.defeatedTrainers.includes(id);
   const flag = (id: string) => state.storyFlags.includes(id);
   const badge = (id: BadgeId) => state.badges.includes(id);

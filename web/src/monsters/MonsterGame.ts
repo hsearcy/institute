@@ -151,12 +151,12 @@ interface BattleState {
 
 const WILD_SPAWN_SPECS_BY_ZONE: Record<PlayableZoneId, WildSpawnSpec[]> = {
   r1_sunmeadow: [
-    // Birchlight Meadow (starter-friendly Lv 2-3)
-    { id: "r1-voltkit-1", speciesId: "voltkit", level: 2, homeX: 8, homeZ: -12, roamRadius: 4.5 },
-    { id: "r1-puffowl-1", speciesId: "puffowl", level: 2, homeX: -8, homeZ: -14, roamRadius: 4.5 },
+    // Birchlight Meadow (starter-friendly Lv 2-3, south of Beacon Town's walled gate & pine ridge!)
+    { id: "r1-voltkit-1", speciesId: "voltkit", level: 2, homeX: 10, homeZ: 2, roamRadius: 4.2 },
+    { id: "r1-puffowl-1", speciesId: "puffowl", level: 2, homeX: -10, homeZ: -1, roamRadius: 4.2 },
     { id: "r1-dewshell-1", speciesId: "dewshell", level: 3, homeX: -14, homeZ: 12, roamRadius: 3.5 },
-    { id: "r1-twigkin-1", speciesId: "twigkin", level: 3, homeX: -24, homeZ: 2, roamRadius: 4.0 },
-    { id: "r1-emberfox-1", speciesId: "emberfox", level: 3, homeX: 12, homeZ: 4, roamRadius: 4.0 },
+    { id: "r1-twigkin-1", speciesId: "twigkin", level: 3, homeX: -24, homeZ: 4, roamRadius: 4.0 },
+    { id: "r1-emberfox-1", speciesId: "emberfox", level: 3, homeX: 12, homeZ: 8, roamRadius: 4.0 },
     // Pebblebrook Crossing (Lv 3-4)
     { id: "r1-dewshell-2", speciesId: "dewshell", level: 3, homeX: 4, homeZ: 34, roamRadius: 4.2 },
     { id: "r1-voltkit-2", speciesId: "voltkit", level: 4, homeX: 28, homeZ: 44, roamRadius: 4.5 },
@@ -170,7 +170,7 @@ const WILD_SPAWN_SPECS_BY_ZONE: Record<PlayableZoneId, WildSpawnSpec[]> = {
       id: "r1-briarstag",
       speciesId: "briarstag",
       level: 6,
-      homeX: 26,
+      homeX: 36,
       homeZ: -38,
       roamRadius: 3.0,
       guardianOnly: true,
@@ -272,8 +272,10 @@ export class MonsterGame {
   private zoneLoadSeq = 0;
 
   private tamer: CreatureActor | null = null;
+  private tamerModelKey: string | null = null;
   private tamerPos = new THREE.Vector3(0, 0, -35);
   private tamerYaw = 0;
+  private gateGuardCooldown = 0;
   private tamerVel = new THREE.Vector3();
   private tamerJumpY = 0;
   private tamerJumpVel = 0;
@@ -514,19 +516,61 @@ export class MonsterGame {
       : { x: -24, z: 26, rx: 12.0, rz: 9.0 };
   }
 
-  private async loadTamer() {
+  private async loadTamer(gender: PlayerGender = "boy") {
     const spawn = this.world.getZoneSpawn("r1_sunmeadow");
-    this.tamerPos.set(spawn.x, terrainHeight(spawn.x, spawn.z), spawn.z);
-    this.tamerYaw = spawn.yaw;
-    this.tamer = await createCreatureActor("/assets/monsters/tamer.glb", {
+    if (!this.tamer) {
+      this.tamerPos.set(spawn.x, terrainHeight(spawn.x, spawn.z), spawn.z);
+      this.tamerYaw = spawn.yaw;
+    }
+    const preferred =
+      gender === "girl"
+        ? "/assets/monsters/player_girl.glb"
+        : "/assets/monsters/player_boy.glb";
+    if (this.tamer && this.tamerModelKey === preferred) return;
+
+    let chosenUrl = "/assets/monsters/tamer.glb";
+    try {
+      const head = await fetch(preferred, { method: "HEAD" });
+      if (head.ok) chosenUrl = preferred;
+    } catch {
+      // Fallback gracefully to tamer.glb
+    }
+    if (this.tamer && this.tamerModelKey === chosenUrl) return;
+
+    if (this.tamer) {
+      this.scene.remove(this.tamer.anchor);
+      this.tamer.dispose();
+      this.tamer = null;
+    }
+
+    this.tamer = await createCreatureActor(chosenUrl, {
       rigKind: "tamer",
       targetHeight: 1.68,
       position: this.tamerPos,
       yaw: this.tamerYaw,
       eyeLightHex: "#ffe09a",
     });
+    this.tamerModelKey = chosenUrl;
     this.tamer.setMood(this.world.getMood());
     this.scene.add(this.tamer.anchor);
+  }
+
+  private syncMusicZone() {
+    if (this.mode === "battle") {
+      this.sound.setMusicZone("battle");
+      return;
+    }
+    if (this.mode === "profile") {
+      this.sound.setMusicZone("town");
+      return;
+    }
+    if (this.activeZoneId === "r2_driftglass") {
+      this.sound.setMusicZone("coast");
+      return;
+    }
+    const inTown =
+      this.tamerPos.z < -21.5 && Math.abs(this.tamerPos.x) < 33;
+    this.sound.setMusicZone(inTown ? "town" : "valley");
   }
 
   private disposeZoneEntities() {
@@ -577,12 +621,15 @@ export class MonsterGame {
         const defeated = defeatedTrainers.includes(n.trainer.id);
         n.actor.setAlert(defeated ? "none" : "battle");
       } else if (n.kind === "friendly" && n.friendly && st) {
+        const needsStarter =
+          n.friendly.id === "prof_ares" &&
+          (!st.starterChosen || st.monsters.length === 0);
         const hasReadyQuest = WILDREACH_QUESTS.some((q) => {
           if (q.giverNpcId !== n.friendly!.id) return false;
           const p = this.ui.getQuestProgress(q, st);
           return p.complete && !p.claimed;
         });
-        n.actor.setAlert(hasReadyQuest ? "quest" : "talk");
+        n.actor.setAlert(needsStarter || hasReadyQuest ? "quest" : "talk");
       }
     }
   }
@@ -1118,18 +1165,44 @@ export class MonsterGame {
   private async enterProfile(st: MonsterSaveState) {
     this.state = st;
     this.client.setProfile(st.profileId, st.gradeBand);
+    await this.loadTamer(st.gender);
     const cloakHex =
       CLOAK_COLORS.find((c) => c.id === st.cloakColor)?.hex ?? "#4d7c5d";
     this.tamer?.setCloakAccent(cloakHex);
 
-    const targetZone: PlayableZoneId =
-      st.starterChosen && st.monsters.length > 0
-        ? st.currentZoneId
-        : "r1_sunmeadow";
-    await this.loadZone(targetZone);
+    const hasStarter = st.starterChosen && st.monsters.length > 0;
+    const targetZone: PlayableZoneId = hasStarter
+      ? st.currentZoneId
+      : "r1_sunmeadow";
 
-    if (!st.starterChosen || st.monsters.length === 0) {
-      await this.enterStarterShrine();
+    if (!hasStarter && this.partner) {
+      this.scene.remove(this.partner.anchor);
+      this.partner.dispose();
+      this.partner = null;
+      this.partnerSpeciesId = null;
+    }
+
+    // Classic Pokemon opening: new explorers spawn inside walled Beacon Town with 0 Wildlings
+    // facing north toward Professor Ares at Survey Hall!
+    await this.loadZone(
+      targetZone,
+      hasStarter ? undefined : { x: 0, z: -33, yaw: Math.PI },
+    );
+
+    if (!hasStarter) {
+      this.camYaw = 0;
+      this.camPitch = 0.28;
+      this.camDist = 9.0;
+      await this.enterExploreMode();
+      this.ui.showDialogue({
+        speaker: "Professor Ares",
+        role: "Lead Field Researcher",
+        portraitId: "prof_ares",
+        lines: [
+          `Welcome to Beacon Town, ${st.name}! Your frontier journey in The Wildreach starts right here.`,
+          "Come find me outside Survey Hall to the northwest of the plaza so you can meet and choose your very first Wildling partner!",
+        ],
+      });
     } else {
       await this.enterExploreMode();
     }
@@ -1309,6 +1382,7 @@ export class MonsterGame {
     this.vfx.hideAimArc();
     this.ui.setAimIndicator(false);
     this.sound.setBattleDuck(false);
+    this.syncMusicZone();
     this.applyMood(this.savedExploreMood);
 
     await this.ensureLeadPartnerActor();
@@ -1553,6 +1627,7 @@ export class MonsterGame {
     const moodLabel =
       this.savedExploreMood === "inkwellDusk" ? "Golden Dusk" : "Sunlit Meadow";
     const obj = getActiveObjectiveSummary({
+      starterChosen: this.state.starterChosen && this.state.monsters.length > 0,
       badges: this.state.badges,
       defeatedTrainers: this.state.defeatedTrainers,
       storyFlags: this.state.storyFlags,
@@ -1592,6 +1667,31 @@ export class MonsterGame {
 
     const lines: string[] = [];
     if (def.id === "prof_ares") {
+      if (!this.state.starterChosen || this.state.monsters.length === 0) {
+        lines.push(
+          `There you are, ${this.state.name}! Welcome to Survey Hall here in Beacon Town.`,
+          "Beyond our South Town Gate lies Sunmeadow Valley, filled with curious wild Wildlings. Before you venture into the tall grass, let us introduce you to your very first partner!",
+        );
+        this.ui.showDialogue({
+          speaker: def.name,
+          role: def.title,
+          portraitId: def.portraitId,
+          lines,
+          actions: [
+            {
+              label: "Choose My First Wildling!",
+              variant: "emerald",
+              onClick: () => void this.enterStarterShrine(),
+            },
+            {
+              label: "Explore Town First",
+              variant: "secondary",
+              onClick: () => {},
+            },
+          ],
+        });
+        return;
+      }
       if (this.state.badges.includes("badge_tidecrest")) {
         lines.push(
           `Incredible work, ${this.state.name}! Two Frontier Badges already gleam in the Grand Compass!`,
@@ -2286,6 +2386,7 @@ export class MonsterGame {
     this.prevTamerSpeed = 0;
     this.sound.unlock();
     this.sound.setBattleDuck(true);
+    this.sound.setMusicZone("battle");
     this.sound.playBattleStart();
     this.sneakAiming = false;
     this.vfx.hideAimArc();
@@ -4273,6 +4374,37 @@ export class MonsterGame {
       0.55,
     );
     const actualSpeed = loco.actualSpeed;
+    // Classic Pokemon hometown gate guard: cannot step past Beacon Town's South Gatehouse before choosing a starter from Prof. Ares!
+    this.gateGuardCooldown = Math.max(0, this.gateGuardCooldown - dt);
+    const hasStarter = Boolean(
+      this.state && this.state.starterChosen && this.state.monsters.length > 0,
+    );
+    if (
+      !hasStarter &&
+      this.activeZoneId === "r1_sunmeadow" &&
+      this.tamerPos.z > -24.0
+    ) {
+      this.tamerPos.z = -24.1;
+      this.tamerPos.y = terrainHeight(this.tamerPos.x, this.tamerPos.z);
+      this.tamerVel.set(0, 0, 0);
+      if (this.gateGuardCooldown <= 0 && !this.ui.isDialogueOpen()) {
+        this.gateGuardCooldown = 2.8;
+        this.keys.clear();
+        this.sound.playUiPop(0.95);
+        this.ui.showDialogue({
+          speaker: "South Gate Scout",
+          role: "Beacon Town Watch",
+          portraitId: "prof_ares",
+          lines: [
+            "Hold on, young explorer! Wild Wildlings roam the tall grass outside Beacon Town.",
+            "Walk back into town and speak with Professor Ares outside Survey Hall to receive your first Wildling partner!",
+          ],
+        });
+      }
+    }
+
+    // Keep Pokémon-style zone music synced smoothly as the player crosses between Beacon Town, Sunmeadow Valley, and Driftglass Coast
+    this.syncMusicZone();
     this.lastActualSpeed = actualSpeed;
 
     const surface = this.detectSurface(this.tamerPos.x, this.tamerPos.z);

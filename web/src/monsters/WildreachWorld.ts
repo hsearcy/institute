@@ -21,6 +21,7 @@ import {
   createStarSparkTexture,
   createStudioFloorTexture,
 } from "./PainterlyTextures";
+import { spawnWorldGlbInstance } from "./WorldGlbLoader";
 
 export type WorldMood = "inkwellDusk" | "sunlitMeadow" | "slateStudio";
 
@@ -149,7 +150,10 @@ function bank(x: number, z: number) {
 
 function valleyFloor(x: number, z: number) {
   if (x >= 42 && x <= 70 && z >= -45 && z <= -41) return 1.45;
-  const town = smoothstep(-z, 18, 24) * (1 - smoothstep(abs(x), 25, 38));
+  const town =
+    smoothstep(-z, 19, 25) *
+    (1 - smoothstep(x, 26, 35)) *
+    (1 - smoothstep(-x, 34, 42));
   const hill = 1 - smoothstep(hypot(x - 52, z - 20), 5, 22);
   const ridge = smoothstep(-z, -12, 34) * smoothstep(x, 20, 43);
   const rise = 0.35 + 0.13 * sin(0.16 * x) * cos(0.23 * z) + 0.09 * sin(0.32 * z + x * 0.17);
@@ -1146,7 +1150,8 @@ function fire(zone: Zone, camp: WorldCampfire) {
     ticks,
   } = zone;
   const { x, z } = camp;
-  at(x, height(x, z), z, 0, () => {
+  const y = height(x, z);
+  const campFallback = moving(`camp_stones_${camp.id}`, x, y, z, () => {
     shadow(0, 0, 0, 1.5);
     for (let i = 0; i < 11; i++)
       part(
@@ -1166,6 +1171,19 @@ function fire(zone: Zone, camp: WorldCampfire) {
       line(dark, [-0.64, 0.2, d * 0.42], [0.64, 0.2, -d * 0.42], 0.15);
       line(timber, [-1.25, 0.34, d * 2.48], [1.25, 0.34, d * 2.48], 0.31);
     }
+  });
+  void spawnWorldGlbInstance("/assets/world/campfire.glb", {
+    x,
+    y,
+    z,
+    yaw: 0,
+    targetHeight: 1.08,
+  }).then((glb) => {
+    if (!glb || !campFallback.parent) return;
+    campFallback.parent.add(glb);
+    campFallback.visible = false;
+  });
+  at(x, y, z, 0, () => {
     const flame = moving(camp.id, 0, 0.21, 0, () => {
       for (let i = 0; i < 5; i++)
         part(
@@ -1195,12 +1213,13 @@ function fire(zone: Zone, camp: WorldCampfire) {
 }
 function cart(zone: Zone, x: number, z: number) {
   const {
-    kit: { at, part, box, round, ring, halo },
+    kit: { moving, part, box, round, ring, halo },
     art,
     height,
     block,
   } = zone;
-  at(x, height(x, z), z, -1.12, () => {
+  const y = height(x, z);
+  const fallback = moving(`cart_${x}_${z}`, x, y, z, () => {
     box(timber, 0, 0.71, 0, 3.6, 0.42, 1.55);
     for (const d of [-1, 1]) {
       for (const s of [-1, 1]) {
@@ -1224,19 +1243,32 @@ function cart(zone: Zone, x: number, z: number) {
       halo(c, i * 0.38, 1.23, 0.48, 0.65);
     }
   });
+  fallback.rotation.y = -1.12;
   block(x, z, 1.5);
+  void spawnWorldGlbInstance("/assets/world/pippa-cart.glb", {
+    x,
+    y,
+    z,
+    yaw: -1.12,
+    targetHeight: 3.35,
+  }).then((glb) => {
+    if (!glb || !fallback.parent) return;
+    fallback.parent.add(glb);
+    fallback.visible = false;
+  });
 }
 
 function lodge(zone: Zone, x: number, z: number, yaw: number, roof: number, hall = false) {
   const {
-    kit: { at, box, round, ring, shadow, part, line },
+    kit: { moving, box, round, ring, shadow, part, line },
     height,
     art,
     block,
   } = zone;
   const w = hall ? 4.5 : 2.55,
     d = hall ? 3.5 : 2.15;
-  at(x, height(x, z), z, yaw, () => {
+  const y = height(x, z);
+  const fallback = moving(hall ? "survey_hall" : `lodge_${x}_${z}`, x, y, z, () => {
     shadow(0, 0, 0, w * 1.6);
     box(stone, 0, 0.36, 0, w * 2 + 0.3, 1, d * 2 + 0.3, art.stone);
     box(hall ? ivory : 0xffce83, 0, 2.24, 0, w * 2, 3.1, d * 2, art.stone);
@@ -1294,8 +1326,25 @@ function lodge(zone: Zone, x: number, z: number, yaw: number, roof: number, hall
     box(dark, 0, 3.99 + w * 0.66, 0, 0.39, 0.31, 2 * d + 1.27);
     lantern(zone, 1.23, 2.14, d + 0.42);
   });
+  fallback.rotation.y = yaw;
   for (const s of [-1, 1])
     block(x + s * (w - d * 0.65) * cos(yaw), z - s * (w - d * 0.65) * sin(yaw), d + 0.24);
+  const glbUrl = hall
+    ? "/assets/world/survey-hall.glb"
+    : zone.id === COAST
+      ? "/assets/world/dock-shack.glb"
+      : "/assets/world/town-cottage.glb";
+  void spawnWorldGlbInstance(glbUrl, {
+    x,
+    y,
+    z,
+    yaw,
+    targetHeight: hall ? 8.8 : 6.4,
+  }).then((glb) => {
+    if (!glb || !fallback.parent) return;
+    fallback.parent.add(glb);
+    fallback.visible = false;
+  });
 }
 
 function banner(zone: Zone, x: number, y: number, z: number) {
@@ -1338,12 +1387,151 @@ function beaconTown(zone: Zone) {
   const {
     kit: { at, box, part, round, ring, line, halo, moving },
     art,
+    height,
     story,
     ticks,
     block,
   } = zone;
   lodge(zone, -18, -50, 0.71, 0xe85835, true);
+  // Extra village cottages so Beacon Town feels like a real, grand Pokemon hometown!
+  lodge(zone, 21, -54, -2.42, 0xd45b3a, false);
+  lodge(zone, 21, -30, -0.82, 0x3b7c86, false);
   cart(zone, 15.5, -43);
+
+  // =========================================================================
+  // WALLED BEACON TOWN PERIMETER + 4 CORNER WATCHTOWERS + SOUTH GATEHOUSE
+  // Encloses x in [-37, 29], z in [-66, -22] with wide South Gate at (0, -22)
+  // =========================================================================
+  const wallMinX = -37,
+    wallMaxX = 29,
+    wallNorthZ = -66,
+    wallSouthZ = -22;
+
+  const addWallSpan = (x0: number, z0: number, x1: number, z1: number) => {
+    const dx = x1 - x0,
+      dz = z1 - z0;
+    const len = hypot(dx, dz);
+    if (len < 1.2) return;
+    const yaw = Math.atan2(dx, dz) - PI / 2;
+    const steps = Math.max(1, Math.round(len / 4.2));
+    const segLen = len / steps;
+    for (let i = 0; i < steps; i++) {
+      const t = (i + 0.5) / steps;
+      const wx = x0 + dx * t,
+        wz = z0 + dz * t,
+        wy = height(wx, wz);
+      at(wx, wy, wz, yaw, () => {
+        // Carved mossy stone curtain wall + bevelled coping + battlements
+        box(stone, 0, 1.85, 0, segLen + 0.14, 3.7, 1.35, art.stone);
+        box(0xd9ccb2, 0, 3.78, 0, segLen + 0.18, 0.24, 1.56, art.stone);
+        for (let m = -1; m <= 1; m++) {
+          box(m === 0 ? 0xd9ccb2 : stone, m * (segLen * 0.33), 4.28, 0, segLen * 0.22, 0.78, 1.48, art.stone);
+        }
+        // Interior timber sentry walkway
+        box(timber, 0, 2.72, -0.92, segLen, 0.22, 0.85, art.wood);
+      });
+      // Solid wall colliders spaced smoothly along segment
+      const cCount = Math.max(2, Math.ceil(segLen / 1.45));
+      for (let c = 0; c < cCount; c++) {
+        const ct = (i + (c + 0.5) / cCount) / steps;
+        block(x0 + dx * ct, z0 + dz * ct, 0.92);
+      }
+    }
+  };
+
+  // South Wall flanking the arched South Town Gatehouse opening [-4.6, 4.6]
+  addWallSpan(wallMinX, wallSouthZ, -4.6, wallSouthZ);
+  addWallSpan(4.6, wallSouthZ, wallMaxX, wallSouthZ);
+  // North Wall flanking the Grand Citadel Archway [-5.0, 5.0]
+  addWallSpan(wallMinX, wallNorthZ, -5.0, wallNorthZ);
+  addWallSpan(5.0, wallNorthZ, wallMaxX, wallNorthZ);
+  // West & East Perimeter Walls
+  addWallSpan(wallMinX, wallNorthZ, wallMinX, wallSouthZ);
+  addWallSpan(wallMaxX, wallNorthZ, wallMaxX, wallSouthZ);
+
+  // 4 Round Corner Watchtowers with terracotta conical roofs & timber lookouts
+  for (const [tx, tz] of [
+    [wallMinX, wallSouthZ],
+    [wallMaxX, wallSouthZ],
+    [wallMinX, wallNorthZ],
+    [wallMaxX, wallNorthZ],
+  ]) {
+    const ty = height(tx, tz);
+    at(tx, ty, tz, 0, () => {
+      round(stone, 0, 2.6, 0, 2.35, 5.2, art.stone, "taper");
+      round(0xd9ccb2, 0, 5.25, 0, 2.55, 0.36, art.stone);
+      round(timber, 0, 5.95, 0, 2.32, 0.26, art.wood);
+      for (let p = 0; p < 6; p++) {
+        const a = (p * TAU) / 6;
+        round(timber, cos(a) * 1.95, 6.7, sin(a) * 1.95, 0.14, 1.55, art.wood);
+      }
+      round(0xd45b3a, 0, 8.65, 0, 2.85, 2.75, art.stone, "cone");
+      round(gold, 0, 10.1, 0, 0.2, 0.55, art.lit);
+      lantern(zone, 0, 6.95, 0);
+    });
+    block(tx, tz, 2.45);
+  }
+
+  // Grand Arched South Town Gatehouse at (0, -22) — auto-upgrades to town-gatehouse.glb!
+  const gateY = height(0, wallSouthZ);
+  const gateFallback = moving("town_south_gatehouse", 0, gateY, wallSouthZ, () => {
+    for (const s of [-1, 1]) {
+      box(stone, s * 4.55, 2.65, 0, 2.25, 5.3, 2.6, art.stone);
+      box(0xd9ccb2, s * 4.55, 5.42, 0, 2.52, 0.32, 2.82, art.stone);
+      // Swung-open oak double gate doors welcoming explorers
+      box(timber, s * 3.25, 1.85, -0.95, 0.24, 3.55, 1.9, art.wood);
+      box(dark, s * 3.25, 1.05, -0.95, 0.3, 0.16, 1.94);
+      box(dark, s * 3.25, 2.55, -0.95, 0.3, 0.16, 1.94);
+      lantern(zone, s * 3.55, 3.55, 1.48);
+      lantern(zone, s * 3.55, 3.55, -1.48);
+      // Emerald-and-gold Institute pennant poles atop the gatehouse
+      round(timber, s * 4.55, 6.8, 0, 0.1, 2.8, art.wood);
+      box(0x2d7b54, s * 4.55 + s * 0.72, 7.6, 0, 1.4, 0.62, 0.08, art.paint);
+      box(gold, s * 4.55 + s * 0.72, 7.6, 0.06, 0.34, 0.34, 0.04, art.paint);
+    }
+    // Overhead masonry arch lintel & crenellations
+    box(stone, 0, 4.95, 0, 8.9, 1.65, 2.45, art.stone);
+    box(0xd9ccb2, 0, 5.88, 0, 9.2, 0.28, 2.68, art.stone);
+    for (let m = -3; m <= 3; m++) {
+      box(m % 2 === 0 ? 0xd9ccb2 : stone, m * 1.25, 6.38, 0.95, 0.72, 0.78, 0.56, art.stone);
+      box(m % 2 === 0 ? 0xd9ccb2 : stone, m * 1.25, 6.38, -0.95, 0.72, 0.78, 0.56, art.stone);
+    }
+    // Brass Institute compass emblem on the gate keystone
+    ring(gold, 0, 4.95, 1.32, 0.62, art.paint, true);
+    ring(gold, 0, 4.95, -1.32, 0.62, art.paint, true);
+  });
+  block(-4.6, wallSouthZ, 1.35);
+  block(4.6, wallSouthZ, 1.35);
+  void spawnWorldGlbInstance("/assets/world/town-gatehouse.glb", {
+    x: 0,
+    y: gateY,
+    z: wallSouthZ,
+    yaw: 0,
+    targetHeight: 8.6,
+  }).then((glb) => {
+    if (!glb || !gateFallback.parent) return;
+    gateFallback.parent.add(glb);
+    gateFallback.visible = false;
+  });
+
+  // Sightline-blocking lush pine grove & mossy boulders just outside the South Wall (z = -18..-13)
+  // so players standing inside Beacon Town look through the South Gate into a scenic wooded lane
+  // and CANNOT see wild Wildlings right outside town!
+  const southScreen: Array<[number, number, number]> = [
+    [-26, -16, 1.25], [-19, -15, 1.35], [-13, -17, 1.2], [-8.5, -16, 1.15],
+    [8.5, -16, 1.15], [13.5, -17, 1.25], [19.5, -15, 1.3], [25.5, -16, 1.2],
+    [-11, -13, 1.1], [11.5, -13, 1.15], [-6.8, -11.5, 1.05], [7.2, -11.5, 1.05],
+  ];
+  for (const [px, pz, sc] of southScreen) {
+    const py = height(px, pz);
+    at(px, py, pz, px * 0.7, () => {
+      round(timber, 0, 1.8 * sc, 0, 0.42 * sc, 3.6 * sc, art.wood);
+      round(0x2f6b47, 0, 4.2 * sc, 0, 2.35 * sc, 3.6 * sc, art.leaf, "cone");
+      round(0x3b8052, 0, 6.2 * sc, 0, 1.85 * sc, 3.1 * sc, art.leaf, "cone");
+      round(0x4f945d, 0, 7.9 * sc, 0, 1.25 * sc, 2.4 * sc, art.leaf, "cone");
+    });
+    block(px, pz, 0.9 * sc);
+  }
   for (const z of [-52, -40]) {
     round(stone, 0, 0.31, z, 5.65, 0.16, art.stone, "disc");
     for (let j = 1; j <= 5; j++)
@@ -1531,7 +1719,8 @@ function meadow(zone: Zone) {
       round(stone, x, 0.54, z, 0.52, 2.2);
       lantern(zone, x, 1.64, z);
     }
-  at(52, height(52, 20), 20, -0.28, () => {
+  const millY = height(52, 20);
+  const millTowerFallback = moving("old_windmill_tower", 52, millY, 20, () => {
     round(ivory, 0, 4, 0, 3.18, 8, art.stone, "taper");
     for (let j = 0; j < 4; j++) round(timber, 0, j * 2.4 + 0.45, 0, 3.25 - j * 0.32, 0.24, art.wood);
     round(ruby, 0, 9.52, 0, 3.1, 3.5, art.stone, "cone");
@@ -1545,6 +1734,20 @@ function meadow(zone: Zone) {
       box(dark, s * 1.29, 4.25, 2.33, 0.09, 1, 0.09);
     }
     line(dark, [0, 7, 1.6], [0, 7, 3.82], 0.44);
+  });
+  millTowerFallback.rotation.y = -0.28;
+  void spawnWorldGlbInstance("/assets/world/old-windmill.glb", {
+    x: 52,
+    y: millY,
+    z: 20,
+    yaw: -0.28,
+    targetHeight: 11.8,
+  }).then((glb) => {
+    if (!glb || !millTowerFallback.parent) return;
+    millTowerFallback.parent.add(glb);
+    millTowerFallback.visible = false;
+  });
+  at(52, millY, 20, -0.28, () => {
     const rotor = moving("Mill sails", 0, 7, 3.72, () => {
       for (let j = 0; j < 4; j++)
         at(
@@ -1717,12 +1920,25 @@ function saltpray(zone: Zone) {
   });
   round(stone, 48, 1.65, 32, 0.79, 1.34, art.stone, "taper");
   story.push((p) => (loot.visible = !p.storyFlags.includes("r2_prism_recovered")));
-  const skiff = moving("Stray Crown skiff", 48, 0, 44, () => {
+  const skiffFallback = moving("skiff_body", 0, 0, 0, () => {
     part("rock", art.wood, timber, 0, 0.25, 0, 3.45, 0.93, 1.53);
     part("rock", art.wood, dark, 0, 0.69, 0, 3.08, 0.49, 1.35);
     round(timber, 0, 2.48, 0, 0.11, 3.94, art.wood);
     banner(zone, 0, 3.31, 0.13);
     for (const s of [-1, 1]) box(0xffcd77, 1.27 * s, 1.08, 0, 0.44, 0.09, 2.1);
+  });
+  const skiff = moving("Stray Crown skiff", 48, 0, 44, () => {});
+  skiff.add(skiffFallback);
+  void spawnWorldGlbInstance("/assets/world/coastal-skiff.glb", {
+    x: 0,
+    y: -0.1,
+    z: 0,
+    yaw: PI / 2,
+    targetHeight: 5.4,
+  }).then((glb) => {
+    if (!glb || !skiff.parent) return;
+    skiff.add(glb);
+    skiffFallback.visible = false;
   });
   line(ivory, [48, 1, 39], [48, 0.85, 43], 0.055);
   ticks.push((_, t) => {
@@ -1738,7 +1954,7 @@ function saltpray(zone: Zone) {
 
 function lighthouse(zone: Zone) {
   const {
-    kit: { at, round, part, ring, box, line, halo, moving },
+    kit: { round, part, ring, box, line, halo, moving },
     art,
     block,
     ticks,
@@ -1755,38 +1971,43 @@ function lighthouse(zone: Zone) {
     const a = i * 0.208;
     box(stone, 54 + 3.29 * sin(a), base + i * 0.05, -55 + 3.29 * cos(a), 0.89, 0.22, 1.6, art.stone, 0, a);
   }
-  at(
-    54,
-    base,
-    -55,
-    0,
-    () => {
-      round(stone, 0, 0.42, 0, 3.14, 1.68);
-      for (let i = 0; i < 6; i++) {
-        round(i % 2 ? ruby : ivory, 0, 2 + i * 2, 0, 2.79 - i * 0.19, 2.04, art.stone, "disc");
-        if (i % 2 === 0) box(0x4e5a60, 0, 2 + i * 2, 2.76 - i * 0.19, 0.62, 1.23, 0.2, art.paint);
-      }
-      box(ivory, 0, 1.65, 2.88, 1.82, 3.3, 0.63, art.stone);
-      box(teal, 0, 1.58, 3.21, 1.42, 2.98, 0.15);
-      box(ruby, 0, 3.3, 3.08, 2.14, 0.2, 1.23, art.paint);
-      ring(gold, 0, 2.26, 3.31, 0.41, art.paint, true);
-      box(gold, 0.42, 1.28, 3.37, 0.18, 0.18, 0.16, art.paint);
-      for (const s of [-1, 1]) lantern(zone, s * 1.16, 1.92, 2.78);
-      round(dark, 0, 13, 0, 2.72, 0.46, art.wood, "disc");
-      ring(gold, 0, 14, 0, 2.55);
-      for (let i = 0; i < 16; i++) {
-        const a = (i * PI) / 8;
-        round(gold, 2.56 * sin(a), 13.51, 2.56 * cos(a), 0.064, 1.13, art.paint);
-        if (i % 2 === 0) round(gold, 1.6 * sin(a), 14.38, 1.6 * cos(a), 0.092, 2.74, art.paint);
-      }
-      round(0x86fcff, 0, 14.4, 0, 1.58, 2.42, art.beam);
-      part("gem", art.lit, gold, 0, 14.4, 0, 0.82, 1.15, 0.82);
-      part("rock", art.beam, 0xa5efff, 0, 15.68, 0, 1.86, 1.23, 1.86);
-      ring(gold, 0, 15.62, 0, 1.84);
-      round(gold, 0, 17.23, 0, 0.22, 0.91, art.paint, "cone");
-    },
-    angle,
-  );
+  const lhFallback = moving("leaning_lighthouse_body", 54, base, -55, () => {
+    round(stone, 0, 0.42, 0, 3.14, 1.68);
+    for (let i = 0; i < 6; i++) {
+      round(i % 2 ? ruby : ivory, 0, 2 + i * 2, 0, 2.79 - i * 0.19, 2.04, art.stone, "disc");
+      if (i % 2 === 0) box(0x4e5a60, 0, 2 + i * 2, 2.76 - i * 0.19, 0.62, 1.23, 0.2, art.paint);
+    }
+    box(ivory, 0, 1.65, 2.88, 1.82, 3.3, 0.63, art.stone);
+    box(teal, 0, 1.58, 3.21, 1.42, 2.98, 0.15);
+    box(ruby, 0, 3.3, 3.08, 2.14, 0.2, 1.23, art.paint);
+    ring(gold, 0, 2.26, 3.31, 0.41, art.paint, true);
+    box(gold, 0.42, 1.28, 3.37, 0.18, 0.18, 0.16, art.paint);
+    for (const s of [-1, 1]) lantern(zone, s * 1.16, 1.92, 2.78);
+    round(dark, 0, 13, 0, 2.72, 0.46, art.wood, "disc");
+    ring(gold, 0, 14, 0, 2.55);
+    for (let i = 0; i < 16; i++) {
+      const a = (i * PI) / 8;
+      round(gold, 2.56 * sin(a), 13.51, 2.56 * cos(a), 0.064, 1.13, art.paint);
+      if (i % 2 === 0) round(gold, 1.6 * sin(a), 14.38, 1.6 * cos(a), 0.092, 2.74, art.paint);
+    }
+    round(0x86fcff, 0, 14.4, 0, 1.58, 2.42, art.beam);
+    part("gem", art.lit, gold, 0, 14.4, 0, 0.82, 1.15, 0.82);
+    part("rock", art.beam, 0xa5efff, 0, 15.68, 0, 1.86, 1.23, 1.86);
+    ring(gold, 0, 15.62, 0, 1.84);
+    round(gold, 0, 17.23, 0, 0.22, 0.91, art.paint, "cone");
+  });
+  lhFallback.rotation.z = angle;
+  void spawnWorldGlbInstance("/assets/world/leaning-lighthouse.glb", {
+    x: 54,
+    y: base,
+    z: -55,
+    yaw: 0,
+    targetHeight: 16.6,
+  }).then((glb) => {
+    if (!glb || !lhFallback.parent) return;
+    lhFallback.parent.add(glb);
+    lhFallback.visible = false;
+  });
   const sweep = moving("Lighthouse beacon", ...dome, () => {
     halo(gold, 0, 0, 0, 10);
     line(gold, [0, 0, 84], [0, 0, 0], 5, art.beam, "cone");
@@ -1886,7 +2107,8 @@ function ways(zone: Zone) {
     const grand = arch.id === "arch_grand_citadel",
       r = grand ? 4 : 2.85,
       h = grand ? 6 : 4.4;
-    at(x, height(x, z), z, yaw, () => {
+    const archY = height(x, z);
+    const archFallback = moving(`arch_stone_${arch.id}`, x, archY, z, () => {
       for (const d of [-1, 1]) {
         const u = r * d;
         block(x + u * cos(yaw), z - u * sin(yaw), 0.92);
@@ -1927,6 +2149,20 @@ function ways(zone: Zone) {
       ring(gold, 0, h + r, 0.91, 0.64, art.paint, true);
       part("gem", art.jewel, 0xb8ffff, 0, h + r, 1, 0.39, 0.68, 0.27);
       halo(0x81fff4, 0, h + r, 1.21, 2.6);
+    });
+    archFallback.rotation.y = yaw;
+    void spawnWorldGlbInstance("/assets/world/archway.glb", {
+      x,
+      y: archY,
+      z,
+      yaw,
+      targetHeight: grand ? 10.6 : 7.8,
+    }).then((glb) => {
+      if (!glb || !archFallback.parent) return;
+      archFallback.parent.add(glb);
+      archFallback.visible = false;
+    });
+    at(x, archY, z, yaw, () => {
       const curtain = grand ? art.silver : arch.targetZoneId ? art.veil : art.amber;
       const veil = moving(arch.id, 0, 0, 0, () => {
         part("plane", curtain, ivory, 0, (h + r - 0.5) / 2, 0, 2 * r - 1, h + r - 0.5, 1);
@@ -2029,7 +2265,8 @@ function pickups(zone: Zone, chests: WorldChest[]) {
   }
   for (const chest of chests) {
     const { x, z } = chest;
-    chest.mesh = moving(chest.id, x, height(x, z), z, () => {
+    const y = height(x, z);
+    const chestFallback = moving("ChestBody", 0, 0, 0, () => {
       shadow(0, 0, 0, 1.08);
       box(0x994129, 0, 0.42, 0, 1.53, 0.75, 0.94);
       const lid = moving("Lid", 0, 0.74, -0.48, () => {
@@ -2038,12 +2275,28 @@ function pickups(zone: Zone, chests: WorldChest[]) {
         box(gold, 0, -0.036, 1.04, 0.31, 0.33, 0.1, art.paint);
       });
       for (const d of [-1, 1]) box(gold, d * 0.57, 0.41, 0, 0.13, 0.73, 1, art.paint);
-      chest.beacon = halo(gold, 0, 1.6, 0, 1.54, true);
-      ticks.push((dt, t) => {
+      ticks.push((dt) => {
         lid.rotation.x = THREE.MathUtils.damp(lid.rotation.x, chest.opened ? -1.91 : 0, 10, dt);
+      });
+    });
+    chest.mesh = moving(chest.id, x, y, z, () => {
+      chest.beacon = halo(gold, 0, 1.6, 0, 1.54, true);
+      ticks.push((_, t) => {
         chest.beacon!.position.y = 1.55 + 0.16 * sin(t * 2 + x);
         chest.beacon!.visible = !chest.opened && chest.mesh!.visible;
       });
+    });
+    chest.mesh.add(chestFallback);
+    void spawnWorldGlbInstance("/assets/world/chest.glb", {
+      x: 0,
+      y: 0,
+      z: 0,
+      yaw: 0,
+      targetHeight: 1.12,
+    }).then((glb) => {
+      if (!glb || !chest.mesh || !chest.mesh.parent) return;
+      chest.mesh.add(glb);
+      chestFallback.visible = false;
     });
   }
 }

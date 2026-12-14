@@ -1,4 +1,7 @@
 import type { MonsterMove } from "@institute/shared";
+import { ZoneMusicSynth, type MusicZone } from "./ZoneMusicSynth";
+
+export type { MusicZone };
 
 type AudioGroup = "sfx" | "ui" | "ambience";
 
@@ -113,6 +116,8 @@ export class SoundEngine {
     ambience: null,
   };
   private ambienceDuckGain: GainNode | null = null;
+  private musicGain: GainNode | null = null;
+  private music = new ZoneMusicSynth();
   private duckTarget = 1.0;
   private battleDuckActive = false;
   private duckHoldUntilMs = 0;
@@ -179,14 +184,20 @@ export class SoundEngine {
       const ui = this.ctx.createGain();
       ui.gain.value = 0.72;
       const ambience = this.ctx.createGain();
-      ambience.gain.value = 0.44;
+      ambience.gain.value = 0.22;
+      this.musicGain = this.ctx.createGain();
+      this.musicGain.gain.value = 0.28;
       this.ambienceDuckGain = this.ctx.createGain();
       this.ambienceDuckGain.gain.value = this.duckTarget;
 
       sfx.connect(this.compressor);
       ui.connect(this.compressor);
-      ambience.connect(this.ambienceDuckGain).connect(this.compressor);
+      ambience.connect(this.ambienceDuckGain);
+      this.musicGain.connect(this.ambienceDuckGain);
+      this.ambienceDuckGain.connect(this.compressor);
       this.compressor.connect(this.master).connect(this.ctx.destination);
+
+      this.music.attach(this.ctx, this.musicGain);
 
       this.groups = { sfx, ui, ambience };
     }
@@ -205,8 +216,20 @@ export class SoundEngine {
     }
     if (!this.ambienceRequested) {
       this.ambienceRequested = true;
-      void this.startAmbience();
+      // Replaced continuous wind/water hiss bed with crisp Pokémon-style zone music!
+      if (this.music.getZone() === "none") {
+        this.music.setZone("town");
+      }
     }
+  }
+
+  setMusicZone(zone: MusicZone) {
+    if (this.disposed) return;
+    this.music.setZone(zone);
+  }
+
+  getMusicZone(): MusicZone {
+    return this.music.getZone();
   }
 
   async preloadAll(): Promise<number> {
@@ -317,6 +340,7 @@ export class SoundEngine {
     pondPan: number;
     activeOneShots: number;
     meadowActive: boolean;
+    musicZone: MusicZone;
     muted: boolean;
   } {
     return {
@@ -328,7 +352,8 @@ export class SoundEngine {
       campfirePan: Number(this.campfirePan.toFixed(3)),
       pondPan: Number(this.pondPan.toFixed(3)),
       activeOneShots: this.activeOneShots,
-      meadowActive: Boolean(this.ambienceSource),
+      meadowActive: Boolean(this.ambienceSource) || this.music.getZone() !== "none",
+      musicZone: this.music.getZone(),
       muted: this.muted,
     };
   }
@@ -385,23 +410,6 @@ export class SoundEngine {
 
     this.loading.set(key, p);
     return p;
-  }
-
-  private async startAmbience() {
-    const buf = await this.loadBuffer("meadow-loop");
-    if (this.disposed || !buf || !this.ctx || !this.groups.ambience || this.ambienceSource) return;
-    const src = this.ctx.createBufferSource();
-    src.buffer = buf;
-    src.loop = true;
-
-    const fade = this.ctx.createGain();
-    const now = this.ctx.currentTime;
-    fade.gain.setValueAtTime(0.001, now);
-    fade.gain.linearRampToValueAtTime(1.0, now + 1.4);
-
-    src.connect(fade).connect(this.groups.ambience);
-    src.start(now);
-    this.ambienceSource = src;
   }
 
   private async startSpatialAmbienceLoops() {
@@ -485,21 +493,20 @@ export class SoundEngine {
     x: number,
     z: number,
     campfire: { x: number; z: number },
-    pond: { x: number; z: number },
+    _pond: { x: number; z: number },
     camRightX?: number,
     camRightZ?: number,
   ) {
     if (this.disposed) return;
 
+    // Keep subtle crackling warmth right beside campfires only; silence continuous pond/wind hiss
     const campfireDist = Math.hypot(x - campfire.x, z - campfire.z);
-    const cfT = Math.max(0, Math.min(1, (10.0 - campfireDist) / (10.0 - 2.8)));
-    this.campfireTargetGain = cfT * cfT * (3 - 2 * cfT) * 0.95;
+    const cfT = Math.max(0, Math.min(1, (7.0 - campfireDist) / (7.0 - 2.2)));
+    this.campfireTargetGain = cfT * cfT * (3 - 2 * cfT) * 0.24;
     this.campfirePan = this.computeSpatialPan(x, z, campfire.x, campfire.z, camRightX, camRightZ);
 
-    const pondDist = Math.hypot(x - pond.x, z - pond.z);
-    const pondT = Math.max(0, Math.min(1, (11.0 - pondDist) / (11.0 - 4.5)));
-    this.pondTargetGain = pondT * pondT * (3 - 2 * pondT) * 0.85;
-    this.pondPan = this.computeSpatialPan(x, z, pond.x, pond.z, camRightX, camRightZ);
+    this.pondTargetGain = 0;
+    this.pondPan = 0;
 
     if (!this.ctx || !this.groups.ambience) return;
 
@@ -826,6 +833,8 @@ export class SoundEngine {
     this.pondSource = null;
     this.pondGain = null;
     this.pondPanner = null;
+    this.music.dispose();
+    this.musicGain = null;
     this.activeOneShots = 0;
     if (this.ctx) void this.ctx.close();
   }

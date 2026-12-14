@@ -1,6 +1,85 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import { createContactShadowTexture } from "./PainterlyTextures";
+
+const npcGltfLoader = new GLTFLoader();
+interface NpcGlbTemplate {
+  scene: THREE.Group;
+  animations: THREE.AnimationClip[];
+  baseHeight: number;
+  minY: number;
+  centerX: number;
+  centerZ: number;
+}
+const npcGlbCache = new Map<string, Promise<NpcGlbTemplate | null>>();
+
+const NPC_GLB_PATHS: Record<NpcVisualKind, string> = {
+  prof_ares: "/assets/npcs/prof_ares.glb",
+  rival_flint: "/assets/npcs/rival_flint.glb",
+  rival_briar: "/assets/npcs/rival_briar.glb",
+  warden_rowan: "/assets/npcs/warden_rowan.glb",
+  warden_mara: "/assets/npcs/warden_mara.glb",
+  merchant_pippa: "/assets/npcs/merchant_pippa.glb",
+  stray_bram: "/assets/npcs/stray_bram.glb",
+  stray_trix: "/assets/npcs/stray_trix.glb",
+  stray_grunt: "/assets/npcs/stray_grunt.glb",
+  scout_rookie: "/assets/npcs/trail_scout.glb",
+  hiker: "/assets/npcs/trail_scout.glb",
+  sailor: "/assets/npcs/harbor_sailor.glb",
+  villager: "/assets/npcs/harbor_sailor.glb",
+};
+
+function loadNpcGlbTemplate(url: string): Promise<NpcGlbTemplate | null> {
+  const existing = npcGlbCache.get(url);
+  if (existing) return existing;
+  const p = (async () => {
+    try {
+      const head = await fetch(url, { method: "HEAD" });
+      if (!head.ok) return null;
+      const gltf = await npcGltfLoader.loadAsync(url);
+      const scene = gltf.scene;
+      scene.updateMatrixWorld(true);
+      const lights: THREE.Object3D[] = [];
+      scene.traverse((obj) => {
+        if ((obj as THREE.Light).isLight) {
+          lights.push(obj);
+          return;
+        }
+        if ((obj as THREE.Mesh).isMesh) {
+          const m = obj as THREE.Mesh;
+          m.castShadow = true;
+          m.receiveShadow = true;
+          const mats = Array.isArray(m.material) ? m.material : [m.material];
+          for (const mat of mats) {
+            if (mat && "envMapIntensity" in mat) {
+              (mat as THREE.MeshStandardMaterial).envMapIntensity = 0.65;
+            }
+          }
+        }
+      });
+      for (const l of lights) l.parent?.remove(l);
+      const box = new THREE.Box3().setFromObject(scene);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+      return {
+        scene,
+        animations: gltf.animations ?? [],
+        baseHeight: Math.max(0.2, size.y),
+        minY: box.min.y,
+        centerX: center.x,
+        centerZ: center.z,
+      };
+    } catch {
+      return null;
+    }
+  })();
+  npcGlbCache.set(url, p);
+  return p;
+}
 
 export type NpcVisualKind =
   | "prof_ares"
@@ -697,23 +776,81 @@ export function createNpcActor(opts: {
   if (parts.leaf) mesh(root, parts.leaf, mats.emerald);
 
   let action: Emote = "wave", time = 2, disposed = false;
+  let glbHolder: THREE.Group | null = null;
+  let glbMixer: THREE.AnimationMixer | null = null;
+  let glbIdleAction: THREE.AnimationAction | null = null;
+  let glbWaveAction: THREE.AnimationAction | null = null;
+  let glbHeadBone: THREE.Object3D | null = null;
+  let glbHeadBaseYaw = 0;
+
+  // Upgrade seamlessly to the sculpted Ink Studio GLB when available!
+  const glbUrl = NPC_GLB_PATHS[kind];
+  if (glbUrl) {
+    void loadNpcGlbTemplate(glbUrl).then((tpl) => {
+      if (disposed || !tpl) return;
+      const cloned = SkeletonUtils.clone(tpl.scene) as THREE.Group;
+      const holder = new THREE.Group();
+      const s = targetHeight / tpl.baseHeight;
+      cloned.position.set(-tpl.centerX, -tpl.minY, -tpl.centerZ);
+      holder.scale.setScalar(s);
+      holder.add(cloned);
+      cloned.traverse((o) => {
+        if ((o as THREE.Bone).isBone && o.name.toLowerCase().includes("head") && !glbHeadBone) {
+          glbHeadBone = o;
+          glbHeadBaseYaw = o.rotation.y;
+        }
+      });
+      if (tpl.animations.length > 0) {
+        glbMixer = new THREE.AnimationMixer(cloned);
+        const idle =
+          tpl.animations.find((a) => a.name.toLowerCase().includes("idle")) ??
+          tpl.animations[0];
+        const wave = tpl.animations.find((a) => a.name.toLowerCase().includes("wave"));
+        if (idle) {
+          glbIdleAction = glbMixer.clipAction(idle);
+          glbIdleAction.play();
+        }
+        if (wave) {
+          glbWaveAction = glbMixer.clipAction(wave);
+          glbWaveAction.setLoop(THREE.LoopOnce, 1);
+          glbWaveAction.clampWhenFinished = false;
+        }
+      }
+      glbHolder = holder;
+      anchor.add(holder);
+      root.visible = false;
+    });
+  }
+
   const phase = opts.position.x * 1.73 + opts.position.z * 0.63;
   const local = new THREE.Vector3();
   function update(dt: number, elapsed: number, lookAtPos?: THREE.Vector3) {
     const breath = Math.sin(2.47 * elapsed + phase);
-    body.position.y = 0.009 * breath;
-    head.position.y = 1.478 + body.position.y;
     if (badge.visible) badge.position.y = targetHeight + 0.292 + 0.036 * Math.sin(elapsed * 3.25 + phase);
     let yaw = 0;
     if (lookAtPos) {
       anchor.worldToLocal(local.copy(lookAtPos));
       if (local.lengthSq() < 64) yaw = THREE.MathUtils.clamp(Math.atan2(local.x, local.z), -0.55, 0.55);
     }
-    head.rotation.y = THREE.MathUtils.damp(head.rotation.y, yaw, 6, dt);
     time += dt;
     const t = Math.min(1, time / (action === "shock" ? 0.87 : 1.47));
     const amount = THREE.MathUtils.smoothstep(t, 0, 0.2) * (1 - THREE.MathUtils.smoothstep(t, 0.71, 1));
     const beat = Math.sin(t * pi * 6);
+
+    if (glbHolder) {
+      glbMixer?.update(dt);
+      const emoteHop = action === "cheer" ? Math.abs(beat) * 0.14 * amount : action === "wave" ? Math.sin(t * pi) * 0.04 * amount : 0;
+      glbHolder.position.y = emoteHop + 0.006 * breath;
+      glbHolder.rotation.z = amount * (action === "wave" ? 0.06 * beat : action === "taunt" ? 0.04 * beat : 0);
+      if (glbHeadBone) {
+        glbHeadBone.rotation.y = THREE.MathUtils.damp(glbHeadBone.rotation.y, glbHeadBaseYaw + yaw * 0.75, 6, dt);
+      }
+      return;
+    }
+
+    body.position.y = 0.009 * breath;
+    head.position.y = 1.478 + body.position.y;
+    head.rotation.y = THREE.MathUtils.damp(head.rotation.y, yaw, 6, dt);
     head.rotation.z = rest.z + breath * 0.018 + amount * (action === "wave" ? 0.105 : -0.047);
     head.rotation.x = rest.x + breath * 0.019 - amount * (action === "shock" ? 0.247 : action === "taunt" ? 0.144 : beat * 0.044);
     let lift = 1.187, curl = 1.394 + 0.43 * beat, reach = -0.231;
@@ -749,10 +886,27 @@ export function createNpcActor(opts: {
         badge.visible = true;
       }
     },
-    playEmote(emote) { action = emote; time = 0; },
+    playEmote(emote) {
+      action = emote;
+      time = 0;
+      if (emote === "wave" && glbWaveAction && glbIdleAction) {
+        glbWaveAction.reset().setEffectiveWeight(1).play();
+        glbIdleAction.crossFadeTo(glbWaveAction, 0.16, false);
+        setTimeout(() => {
+          if (!disposed && glbIdleAction && glbWaveAction) {
+            glbIdleAction.reset().setEffectiveWeight(1).play();
+            glbWaveAction.crossFadeTo(glbIdleAction, 0.25, false);
+          }
+        }, Math.max(800, glbWaveAction.getClip().duration * 850));
+      }
+    },
     dispose() {
       if (disposed) return;
       disposed = true;
+      glbMixer?.stopAllAction();
+      glbMixer = null;
+      glbHolder = null;
+      glbHeadBone = null;
       anchor.removeFromParent();
       anchor.clear();
       if (--model.users === 0) {

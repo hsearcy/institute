@@ -34,6 +34,7 @@ import {
   type PlayerGender,
   type Problem,
   type QuestDef,
+  type RegionId,
 } from "@institute/shared";
 import {
   ELEMENT_THEMES,
@@ -1865,8 +1866,8 @@ export class OverlayManager {
     const head = el("div", "iw-party-head");
     const headLeft = el("div");
     headLeft.innerHTML = `
-      <div class="iw-brand-badge">${UI_ICONS.map(16)}<span>The Wildreach Atlas · Chapter 1</span></div>
-      <h2 class="iw-title" style="font-size:25px;">World Map and Fast Travel</h2>
+      <div class="iw-brand-badge">${UI_ICONS.map(16)}<span>The Wildreach Atlas · Surrounded by The Veil</span></div>
+      <h2 class="iw-title" style="font-size:24px;">World Map and Fast Travel</h2>
     `;
     const closeBtn = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Close");
     closeBtn.type = "button";
@@ -1876,24 +1877,90 @@ export class OverlayManager {
     modal.appendChild(head);
 
     const board = el("div", "iw-map-board");
-    // Stylized painted archipelago SVG beneath the interactive region cards
-    board.innerHTML = `
-      <svg class="iw-map-land" viewBox="0 0 840 410" preserveAspectRatio="none" aria-hidden="true">
-        <path d="M55,260 C90,150 225,118 355,142 C465,162 560,108 665,135 C760,160 795,245 735,318 C655,368 475,350 360,342 C220,332 105,346 55,260 Z" fill="#a8d88a" stroke="#4b3b31" stroke-width="3.5" opacity="0.92"/>
-        <path d="M185,295 C240,260 365,255 430,296 C460,318 415,365 320,362 C230,360 165,335 185,295 Z" fill="#f3d69a" stroke="#6c5234" stroke-width="2.5" opacity="0.95"/>
-        <path d="M480,150 C540,122 650,125 715,172 C750,208 710,275 620,276 C535,278 465,202 480,150 Z" fill="#9a88c4" stroke="#5a4878" stroke-width="2.5" stroke-dasharray="7 5" opacity="0.45"/>
-        <path d="M168,200 L295,222 L392,292 L505,235 L605,180 L672,118 L515,78" fill="none" stroke="#fff7df" stroke-width="4" stroke-dasharray="9 7" stroke-linecap="round"/>
-      </svg>
-    `;
+    const mapImg = document.createElement("img");
+    mapImg.className = "iw-map-art";
+    mapImg.src = "/assets/ui/wildreach-world-map.webp";
+    mapImg.alt = "Illustrated map of The Wildreach framed by the luminous mist of The Veil";
+    board.appendChild(mapImg);
 
+    // Coordinates aligned directly to landmarks on wildreach-world-map.webp:
+    // - Beacon Town walled city: upper center
+    // - Sunmeadow Valley (Windmill / Waystation / Moss Sanctum): center valley
+    // - Driftglass Coast (Saltpray Dock & Leaning Lighthouse): southern bay
+    // - West / North / East Veil frontiers: Whispering Canopy, Starfall Citadel, Frostspire, Cindersteppe
     const nodePositions: Record<string, { x: string; y: string }> = {
-      beacon_town: { x: "14%", y: "32%" },
-      r1_sunmeadow: { x: "23%", y: "60%" },
-      r2_driftglass: { x: "37%", y: "83%" },
-      r3_canopy: { x: "55%", y: "58%" },
-      r4_cindersteppe: { x: "83%", y: "58%" },
-      r5_frostspire: { x: "83%", y: "26%" },
-      c1_starfall_citadel: { x: "48%", y: "20%" },
+      beacon_town: { x: "48%", y: "33%" },
+      r1_sunmeadow: { x: "51%", y: "58%" },
+      r2_driftglass: { x: "71%", y: "77%" },
+      r3_canopy: { x: "19%", y: "56%" },
+      r4_cindersteppe: { x: "83%", y: "34%" },
+      r5_frostspire: { x: "64%", y: "16%" },
+      c1_starfall_citadel: { x: "26%", y: "17%" },
+    };
+
+    let selectedId: RegionId =
+      state.currentZoneId === "r2_driftglass" ? "r2_driftglass" : "beacon_town";
+
+    const detailBar = el("div", "iw-map-detail");
+    const pinEls = new Map<string, HTMLButtonElement>();
+
+    const renderDetail = () => {
+      const pod = REGION_PODS[selectedId];
+      const unlocked = isRegionUnlocked(pod.id, state.badges);
+      const isPlayablePod = pod.playableZoneId !== null;
+      const isPlayable = isPlayablePod && unlocked;
+      const isHere =
+        (pod.id === "beacon_town" && state.currentZoneId === "r1_sunmeadow") ||
+        pod.id === state.currentZoneId;
+      const badgeEarned = pod.badgeId ? state.badges.includes(pod.badgeId) : false;
+
+      for (const [id, btn] of pinEls) {
+        btn.classList.toggle("is-selected", id === selectedId);
+      }
+
+      let statusLabel = "Veiled Beyond the Mist";
+      if (isHere) statusLabel = "Current Frontier";
+      else if (isPlayable) statusLabel = "Open for Fast Travel";
+      else if (pod.unlockRequiresBadgeId && isPlayablePod) {
+        statusLabel = `Requires ${BADGES[pod.unlockRequiresBadgeId].name}`;
+      }
+
+      const badgeChip = pod.badgeId
+        ? `<span class="iw-map-badge-chip${badgeEarned ? " is-earned" : ""}">${UI_ICONS.badge(14, badgeEarned ? pod.accentHex : "#a89d8a")}<span>${escapeHtml(BADGES[pod.badgeId].name)}${badgeEarned ? " Earned" : ""}</span></span>`
+        : "";
+
+      detailBar.innerHTML = `
+        <div class="iw-map-detail-info">
+          <div class="iw-map-detail-title">
+            <span class="iw-swatch" style="background:${pod.accentHex};width:13px;height:13px;"></span>
+            <span>${escapeHtml(pod.name)}</span>
+            ${badgeChip}
+          </div>
+          <div class="iw-map-detail-sub">${escapeHtml(pod.subtitle)} · ${escapeHtml(statusLabel)}</div>
+        </div>
+      `;
+
+      const actionWrap = el("div", "iw-map-detail-actions");
+      if (isPlayable) {
+        const targetZone: PlayableZoneId =
+          pod.id === "r2_driftglass" ? "r2_driftglass" : "r1_sunmeadow";
+        const travelBtn = el(
+          "button",
+          "iw-btn iw-btn-emerald iw-btn-sm",
+          isHere ? "Return to Spawn" : `Travel to ${pod.name}`,
+        );
+        travelBtn.type = "button";
+        travelBtn.setAttribute("data-map-travel", pod.id);
+        travelBtn.onclick = () => {
+          this.closeWorldMap();
+          this.cb.onFastTravel(targetZone);
+        };
+        actionWrap.appendChild(travelBtn);
+      } else {
+        const pill = el("span", "iw-map-locked-pill", statusLabel);
+        actionWrap.appendChild(pill);
+      }
+      detailBar.appendChild(actionWrap);
     };
 
     for (const pod of Object.values(REGION_PODS)) {
@@ -1907,51 +1974,52 @@ export class OverlayManager {
         pod.id === state.currentZoneId;
       const badgeEarned = pod.badgeId ? state.badges.includes(pod.badgeId) : false;
 
-      const node = el(
+      const pin = el(
         "button",
-        `iw-map-node${isHere ? " is-here" : ""}${!isPlayable ? " is-veiled" : ""}`,
-      );
-      node.type = "button";
-      node.style.left = pos.x;
-      node.style.top = pos.y;
-      node.disabled = !isPlayable;
-      node.setAttribute("data-map-region", pod.id);
+        `iw-map-pin${isHere ? " is-here" : ""}${!isPlayable ? " is-veiled" : ""}`,
+      ) as HTMLButtonElement;
+      pin.type = "button";
+      pin.style.left = pos.x;
+      pin.style.top = pos.y;
+      pin.setAttribute("data-map-region", pod.id);
 
-      let tagText = "Veiled Ahead";
-      if (isHere) tagText = "You Are Here";
-      else if (isPlayable) tagText = "Click to Travel";
-      else if (!isPlayablePod) tagText = "Beyond the Veil";
-      else if (pod.unlockRequiresBadgeId) {
-        tagText = `Needs ${BADGES[pod.unlockRequiresBadgeId].name}`;
-      }
-
-      const iconHtml =
+      const dotHtml =
         pod.badgeId && badgeEarned
-          ? UI_ICONS.badge(15, pod.accentHex)
-          : `<span class="iw-swatch" style="background:${pod.accentHex};width:11px;height:11px;"></span>`;
+          ? UI_ICONS.badge(16, pod.accentHex)
+          : `<span class="iw-map-pin-core" style="background:${pod.accentHex};"></span>`;
 
-      node.innerHTML = `
-        <div class="iw-map-node-name">${iconHtml}<span>${escapeHtml(pod.name)}</span></div>
-        <div class="iw-map-node-sub">${escapeHtml(pod.subtitle)}</div>
-        <span class="iw-map-node-tag">${escapeHtml(tagText)}</span>
+      pin.innerHTML = `
+        <span class="iw-map-pin-orb">${dotHtml}</span>
+        <span class="iw-map-pin-label">${escapeHtml(pod.name)}</span>
       `;
 
-      if (isPlayable) {
-        const targetZone: PlayableZoneId =
-          pod.id === "r2_driftglass" ? "r2_driftglass" : "r1_sunmeadow";
-        node.onclick = () => {
+      pin.onmouseenter = () => {
+        selectedId = pod.id;
+        renderDetail();
+      };
+      pin.onclick = () => {
+        if (selectedId === pod.id && isPlayable) {
+          const targetZone: PlayableZoneId =
+            pod.id === "r2_driftglass" ? "r2_driftglass" : "r1_sunmeadow";
           this.closeWorldMap();
           this.cb.onFastTravel(targetZone);
-        };
-      }
-      board.appendChild(node);
+          return;
+        }
+        selectedId = pod.id;
+        renderDetail();
+      };
+
+      pinEls.set(pod.id, pin);
+      board.appendChild(pin);
     }
 
     modal.appendChild(board);
+    renderDetail();
+    modal.appendChild(detailBar);
 
     const seams = el("div", "iw-map-seams");
     seams.innerHTML = `
-      <span><strong>Future Frontiers Beyond the Veil:</strong> ${CHAPTER_2_SEAMS.map((s) => escapeHtml(s.name)).join(" · ")}</span>
+      <span><strong>Endless Frontiers Beyond the Veil:</strong> ${CHAPTER_2_SEAMS.map((s) => escapeHtml(s.name)).join(" · ")}</span>
     `;
     modal.appendChild(seams);
 

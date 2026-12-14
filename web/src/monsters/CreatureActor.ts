@@ -314,7 +314,10 @@ const FACIAL_EYE_SPECS: Record<string, FacialEyeSpec> = {
 
 function speciesKeyFromUrl(url: string): string | null {
   const m = /\/([a-z0-9_-]+)\.glb(?:$|\?)/i.exec(url);
-  return m ? m[1].toLowerCase() : null;
+  if (!m) return null;
+  const k = m[1].toLowerCase();
+  if (k === "player_boy" || k === "player_girl") return "tamer";
+  return k;
 }
 
 export interface BlinkDebugState {

@@ -963,17 +963,17 @@ export function createNpcActor(opts: {
       let legRPitch = -0.035 * Math.max(0, -stanceBias), kneeR = 0.08 * Math.max(0, -stanceBias);
 
       if (kind === "prof_ares") {
-        // Warm poised researcher: left hand resting neatly near waist/belt, right arm hanging relaxed
+        // Warm poised researcher: both arms clear her flared trenchcoat pockets & satchel cleanly!
         bodyYawIdle = 0.10 + 0.03 * breathSlow;
         bodyRollIdle = 0.022 + 0.012 * breathSlow;
-        armLPitch = -0.03;
-        armLRoll = -glbRestArmOut * 0.62;
-        elbowL = 0.34;
-        forearmLRoll = -0.56; // tucks left hand naturally inward near belt/satchel!
-        armRPitch = 0.03 + 0.02 * breathSlow;
-        armRRoll = drop;
-        elbowR = 0.13;
-        forearmRRoll = 0.06;
+        armLPitch = -0.06;
+        armLRoll = -glbRestArmOut * 0.44; // clears satchel & coat flap cleanly
+        elbowL = 0.22;
+        forearmLRoll = -0.08;
+        armRPitch = 0.02 + 0.02 * breathSlow;
+        armRRoll = glbRestArmOut * 0.48; // clears flared trenchcoat pocket cleanly!
+        elbowR = 0.14;
+        forearmRRoll = 0.0;
         legLPitch = -0.04;
         kneeL = 0.08;
       } else if (kind === "merchant_pippa") {
@@ -1007,18 +1007,18 @@ export function createNpcActor(opts: {
         legLPitch = -0.05;
         kneeL = 0.09;
       } else if (kind === "warden_rowan" || kind === "warden_mara") {
-        // Grounded proud Frontier Warden: calm dignified posture, right hand near belt, left arm relaxed
+        // Grounded proud Frontier Warden: calm dignified posture clearing long coats cleanly
         bodyYawIdle = 0.11 * stanceBias;
         bodyRollIdle = 0.022 * stanceBias;
         bodyPitchIdle = -0.018 + 0.015 * breath;
-        armRPitch = -0.02;
-        armRRoll = glbRestArmOut * 0.62;
-        elbowR = 0.30;
-        forearmRRoll = 0.52;
+        armRPitch = -0.04;
+        armRRoll = glbRestArmOut * 0.54;
+        elbowR = 0.20;
+        forearmRRoll = 0.12;
         armLPitch = 0.03;
-        armLRoll = -drop;
-        elbowL = 0.12;
-        forearmLRoll = -0.06;
+        armLRoll = -glbRestArmOut * 0.58;
+        elbowL = 0.14;
+        forearmLRoll = 0.0;
         legLPitch = -0.045;
         kneeL = 0.07;
       } else if (kind === "stray_bram" || kind === "stray_trix" || kind === "stray_grunt") {

@@ -3083,8 +3083,8 @@ body,
 
 .iw-badge-case {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 9px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
   margin: 12px 0 16px;
 }
 
@@ -3099,6 +3099,12 @@ body,
   background: rgba(239, 229, 207, 0.65);
   border: 2px dashed rgba(75, 59, 49, 0.3);
   color: var(--iw-ink-muted);
+}
+
+.iw-badge-slot.is-veiled {
+  background: rgba(236, 229, 248, 0.72);
+  border: 2px dashed rgba(114, 88, 160, 0.45);
+  color: #5b4582;
 }
 
 .iw-badge-slot.is-earned {

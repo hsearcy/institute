@@ -415,11 +415,11 @@ export class OverlayManager {
     const boyBtn = el("button", "iw-gender-btn is-selected");
     boyBtn.type = "button";
     boyBtn.setAttribute("data-gender-choice", "boy");
-    boyBtn.innerHTML = `<span class="iw-gender-title">Boy Explorer</span>`;
+    boyBtn.innerHTML = `<span class="iw-gender-title">Boy</span>`;
     const girlBtn = el("button", "iw-gender-btn");
     girlBtn.type = "button";
     girlBtn.setAttribute("data-gender-choice", "girl");
-    girlBtn.innerHTML = `<span class="iw-gender-title">Girl Explorer</span>`;
+    girlBtn.innerHTML = `<span class="iw-gender-title">Girl</span>`;
     boyBtn.onclick = () => {
       chosenGender = "boy";
       boyBtn.classList.add("is-selected");
@@ -1975,7 +1975,7 @@ export class OverlayManager {
       makeTile({
         icon: UI_ICONS.badge(26, state.badges.length > 0 ? "#44b85e" : "#c7b99e"),
         title: "Badges and Quests",
-        sub: `${state.badges.length}/5 Frontier Badges · Active Tasks`,
+        sub: `${state.badges.length} Frontier Badge${state.badges.length === 1 ? "" : "s"} · Active Tasks`,
         attr: "data-open-quests",
         badge: readyQuestsCount > 0 ? `${readyQuestsCount} Ready!` : undefined,
         onClick: () => this.cb.onOpenQuestJournal(),
@@ -2347,6 +2347,7 @@ export class OverlayManager {
 
   countReadyQuests(state: MonsterSaveState): number {
     return WILDREACH_QUESTS.filter((q) => {
+      if (!isRegionUnlocked(q.regionId, state.badges)) return false;
       const p = this.getQuestProgress(q, state);
       return p.complete && !p.claimed;
     }).length;
@@ -2354,6 +2355,7 @@ export class OverlayManager {
 
   showQuestJournal(state: MonsterSaveState) {
     this.closeDialogue();
+    this.closeExplorerMenu();
     this.closeWorldMap();
     this.closeShopModal();
     this.journalLayer.innerHTML = "";
@@ -2364,7 +2366,7 @@ export class OverlayManager {
     const head = el("div", "iw-party-head");
     const headLeft = el("div");
     headLeft.innerHTML = `
-      <div class="iw-brand-badge">${UI_ICONS.quest(16)}<span>Explorer Case · ${state.badges.length} of 5 Frontier Badges</span></div>
+      <div class="iw-brand-badge">${UI_ICONS.quest(16)}<span>Explorer Case · ${state.badges.length} Frontier Badge${state.badges.length === 1 ? "" : "s"} Earned</span></div>
       <h2 class="iw-title" style="font-size:25px;">Badge Case and Quests</h2>
     `;
     const closeBtn = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Close");
@@ -2374,25 +2376,47 @@ export class OverlayManager {
     head.append(headLeft, closeBtn);
     modal.appendChild(head);
 
-    // 5-Badge Frontier Case
+    // Reveal only earned badges and badges belonging to discovered/unlocked regions!
     const caseGrid = el("div", "iw-badge-case");
+    let hiddenCount = 0;
     for (const badgeId of BADGE_ORDER) {
       const def = BADGES[badgeId];
       const earned = state.badges.includes(badgeId);
+      const revealed = earned || isRegionUnlocked(def.regionId, state.badges);
+      if (!revealed) {
+        hiddenCount += 1;
+        continue;
+      }
       const slot = el("div", `iw-badge-slot${earned ? " is-earned" : ""}`);
+      slot.setAttribute("data-badge-slot", badgeId);
       slot.innerHTML = `
         ${UI_ICONS.badge(32, earned ? def.accentHex : "#d4c8b0")}
         <div class="iw-badge-name">${escapeHtml(def.name)}</div>
-        <div class="iw-badge-sub">${earned ? escapeHtml(def.wardenName) : "Unearned"}</div>
+        <div class="iw-badge-sub">${earned ? escapeHtml(def.wardenName) : "Active Frontier"}</div>
       `;
       caseGrid.appendChild(slot);
+    }
+    if (hiddenCount > 0) {
+      const mysterySlot = el("div", "iw-badge-slot is-veiled");
+      mysterySlot.setAttribute("data-badge-slot", "veiled");
+      mysterySlot.innerHTML = `
+        ${UI_ICONS.veil(30)}
+        <div class="iw-badge-name">???</div>
+        <div class="iw-badge-sub">More Beyond The Veil</div>
+      `;
+      caseGrid.appendChild(mysterySlot);
     }
     modal.appendChild(caseGrid);
 
     modal.appendChild(el("h3", "iw-section-heading", "Active and Completed Quests"));
     const list = el("div", "iw-quest-list");
 
-    const sorted = [...WILDREACH_QUESTS].sort((a, b) => {
+    const visibleQuests = WILDREACH_QUESTS.filter(
+      (q) =>
+        isRegionUnlocked(q.regionId, state.badges) ||
+        state.claimedQuests.includes(q.id),
+    );
+    const sorted = [...visibleQuests].sort((a, b) => {
       const pa = this.getQuestProgress(a, state);
       const pb = this.getQuestProgress(b, state);
       const score = (p: typeof pa) => (p.complete && !p.claimed ? 0 : !p.claimed ? 1 : 2);

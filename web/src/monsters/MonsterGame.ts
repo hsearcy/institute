@@ -318,6 +318,23 @@ export class MonsterGame {
   private pastureActors: PastureCreature[] = [];
   private trainerBattleActor: CreatureActor | null = null;
   private starterShowcase: { speciesId: MonsterSpeciesId; actor: CreatureActor }[] = [];
+  private starterCeremony: {
+    phase: "walking" | "picking";
+    elapsed: number;
+    duration: number;
+    aresNpc: WorldNpcInstance | null;
+    aresStart: THREE.Vector3;
+    aresTarget: THREE.Vector3;
+    tamerStart: THREE.Vector3;
+    tamerTarget: THREE.Vector3;
+    camStartYaw: number;
+    camStartPitch: number;
+    camStartDist: number;
+    camTargetYaw: number;
+    camTargetPitch: number;
+    camTargetDist: number;
+    focusSpeciesId: MonsterSpeciesId;
+  } | null = null;
 
   private bestiaryActor: CreatureActor | null = null;
   private bestiarySpeciesId: MonsterSpeciesId | null = null;
@@ -602,7 +619,24 @@ export class MonsterGame {
     this.sound.setMusicZone(inTown ? "town" : "valley");
   }
 
+  private wildlingTargetHeight(
+    speciesId: MonsterSpeciesId,
+    context: "world" | "pasture" | "bestiary" = "world",
+  ): number {
+    const sp = MONSTER_SPECIES[speciesId];
+    if (context === "bestiary") {
+      return (speciesId === "briarstag" ? 1.95 : 1.38) * sp.scale;
+    }
+    if (context === "pasture") {
+      return (speciesId === "briarstag" ? 1.52 : 0.86) * sp.scale;
+    }
+    // Authentic Pokemon-style companion scale relative to the 1.68m kid explorer & 1.92m Prof. Ares
+    return (speciesId === "briarstag" ? 1.68 : 0.94) * sp.scale;
+  }
+
   private disposeZoneEntities() {
+    this.starterCeremony = null;
+    this.clearStarterShowcase();
     for (const w of this.wilds) {
       this.scene.remove(w.actor.anchor);
       w.actor.dispose();
@@ -738,6 +772,52 @@ export class MonsterGame {
     void this.spawnWildEcosystem(zoneId, seq);
     if (zoneId === "r1_sunmeadow") {
       void this.spawnMeadowPasture(seq);
+      if (!this.state || !this.state.starterChosen || this.state.monsters.length === 0) {
+        void this.ensurePlazaStarters(seq);
+      }
+    }
+  }
+
+  private async ensurePlazaStarters(seq = this.zoneLoadSeq) {
+    if (this.activeZoneId !== "r1_sunmeadow") return;
+    if (this.starterShowcase.length === 3) {
+      for (const s of this.starterShowcase) s.actor.anchor.visible = true;
+      return;
+    }
+    this.clearStarterShowcase();
+    const sh = this.world.shrinePos;
+    // Stand the 3 starters right on Beacon Town's sunlit Welcome Plaza beside Survey Hall!
+    const offsets: [MonsterSpeciesId, number, number, number][] = [
+      ["emberfox", sh.x - 1.95, sh.z - 0.1, 0.28],
+      ["twigkin", sh.x, sh.z - 1.35, 0.0],
+      ["dewshell", sh.x + 1.95, sh.z - 0.1, -0.28],
+    ];
+    for (const [id, x, z, yaw] of offsets) {
+      if (seq !== this.zoneLoadSeq) return;
+      const sp = MONSTER_SPECIES[id];
+      const pos = new THREE.Vector3(x, terrainHeight(x, z), z);
+      try {
+        const actor = await createCreatureActor(sp.modelPath, {
+          rigKind: sp.rigKind,
+          targetHeight: this.wildlingTargetHeight(id, "world"),
+          position: pos,
+          yaw,
+          eyeLightHex: sp.accentHex,
+        });
+        if (seq !== this.zoneLoadSeq) {
+          actor.dispose();
+          return;
+        }
+        actor.setMood(this.world.getMood());
+        actor.anchor.visible = this.mode === "explore" || this.mode === "starter";
+        this.starterShowcase.push({ speciesId: id, actor });
+        enqueueWorldMount(() => {
+          if (seq !== this.zoneLoadSeq) return;
+          this.scene.add(actor.anchor);
+        });
+      } catch (err) {
+        console.warn(`[MonsterGame] Failed to spawn plaza starter ${id}:`, err);
+      }
     }
   }
 
@@ -754,7 +834,7 @@ export class MonsterGame {
       try {
         const actor = await createCreatureActor(sp.modelPath, {
           rigKind: sp.rigKind,
-          targetHeight: (spec.speciesId === "briarstag" ? 2.15 : 1.38) * sp.scale,
+          targetHeight: this.wildlingTargetHeight(spec.speciesId, "world"),
           position: pos,
           yaw: Math.random() * Math.PI * 2,
           eyeLightHex: sp.accentHex,
@@ -811,7 +891,7 @@ export class MonsterGame {
         try {
           const actor = await createCreatureActor(sp.modelPath, {
             rigKind: sp.rigKind,
-            targetHeight: 1.25 * sp.scale,
+            targetHeight: this.wildlingTargetHeight(mon.speciesId, "pasture"),
             position: pos,
             yaw: Math.random() * Math.PI * 2,
             eyeLightHex: sp.accentHex,
@@ -1233,51 +1313,73 @@ export class MonsterGame {
   }
 
   private async enterStarterShrine() {
+    this.keys.clear();
     this.mode = "starter";
     this.syncStudioBounceLight();
     this.applyMood("sunlitMeadow");
-    this.clearStarterShowcase();
-    this.setOverworldActorsVisible(false);
-
-    // Place all 3 original starters cleanly on the sunlit flat center of Beacon Town Welcome Plaza (clear of pedestals)!
-    const sh = this.world.shrinePos;
-    const offsets: [MonsterSpeciesId, number, number, number][] = [
-      ["emberfox", sh.x + 2.3, sh.z + 0.25, Math.PI + 0.24],
-      ["twigkin", sh.x, sh.z - 0.15, Math.PI],
-      ["dewshell", sh.x - 2.3, sh.z + 0.25, Math.PI - 0.24],
-    ];
-
-    const loadedStarters = await Promise.all(
-      offsets.map(async ([id, x, z, yaw]) => {
-        const sp = MONSTER_SPECIES[id];
-        const pos = new THREE.Vector3(x, terrainHeight(x, z), z);
-        const actor = await createCreatureActor(sp.modelPath, {
-          rigKind: sp.rigKind,
-          targetHeight: 1.55 * sp.scale,
-          position: pos,
-          yaw,
-          eyeLightHex: sp.accentHex,
-        });
-        return { id, actor };
-      }),
-    );
-    for (const { id, actor } of loadedStarters) {
-      actor.setMood(this.world.getMood());
-      this.scene.add(actor.anchor);
-      this.starterShowcase.push({ speciesId: id, actor });
+    // Keep Beacon Town, your explorer, Professor Ares, and the live plaza starters ALL visible!
+    this.setOverworldActorsVisible(true);
+    await this.ensurePlazaStarters(this.zoneLoadSeq);
+    for (const s of this.starterShowcase) {
+      s.actor.anchor.visible = true;
+      s.actor.setHighlight(false);
     }
 
-    this.camYaw = Math.PI;
-    this.camPitch = 0.15;
-    this.camDist = 7.0;
-    this.camLookTarget.set(sh.x, terrainHeight(sh.x, sh.z) + 0.56, sh.z);
-    this.focusStarter("emberfox");
-    this.ui.showStarterShrine(this.state?.name ?? "Explorer", "emberfox");
+    const sh = this.world.shrinePos;
+    const aresNpc = this.npcs.find((n) => n.id === "prof_ares") ?? null;
+    const aresStart = aresNpc
+      ? aresNpc.actor.anchor.position.clone()
+      : new THREE.Vector3(-12, terrainHeight(-12, -43), -43);
+    const aresTarget = new THREE.Vector3(
+      sh.x - 3.65,
+      terrainHeight(sh.x - 3.65, sh.z + 0.65),
+      sh.z + 0.65,
+    );
+    const tamerStart = this.tamerPos.clone();
+    const tamerTarget = new THREE.Vector3(
+      sh.x - 2.35,
+      terrainHeight(sh.x - 2.35, sh.z + 2.85),
+      sh.z + 2.85,
+    );
+
+    const walkDist = Math.max(aresStart.distanceTo(aresTarget), tamerStart.distanceTo(tamerTarget));
+    const walkDur = THREE.MathUtils.clamp(walkDist / 4.2, 0.85, 2.35);
+
+    this.starterCeremony = {
+      phase: "walking",
+      elapsed: 0,
+      duration: walkDur,
+      aresNpc,
+      aresStart,
+      aresTarget,
+      tamerStart,
+      tamerTarget,
+      camStartYaw: this.camYaw,
+      camStartPitch: this.camPitch,
+      camStartDist: this.camDist,
+      camTargetYaw: 0.14,
+      camTargetPitch: 0.22,
+      camTargetDist: 7.5,
+      focusSpeciesId: "emberfox",
+    };
+
+    // Hide explore HUD cleanly while Professor Ares walks us over to the 3 starters!
+    this.ui.closeDialogue();
+    this.ui.setModeVisibility("starter");
+    if (aresNpc) {
+      aresNpc.actor.setAlert("none");
+      aresNpc.actor.setWalking(true);
+      aresNpc.actor.playEmote("wave");
+    }
+    this.ui.toast("Professor Ares leads you over to the three starters...", 2200);
   }
 
   private focusStarter(speciesId: MonsterSpeciesId) {
     this.sound.unlock();
     this.sound.playUiPop(1.18);
+    if (this.starterCeremony) {
+      this.starterCeremony.focusSpeciesId = speciesId;
+    }
     for (const entry of this.starterShowcase) {
       const sel = entry.speciesId === speciesId;
       entry.actor.setHighlight(sel);
@@ -1295,6 +1397,18 @@ export class MonsterGame {
 
   private async confirmStarter(speciesId: MonsterSpeciesId, nickname: string) {
     if (!this.state) return;
+    const chosenEntry = this.starterShowcase.find((s) => s.speciesId === speciesId);
+    const chosenSpot = chosenEntry
+      ? chosenEntry.actor.anchor.position.clone()
+      : new THREE.Vector3(1.5, terrainHeight(1.5, -35.4), -35.4);
+    for (const s of this.starterShowcase) {
+      if (s.speciesId === speciesId) {
+        this.vfx.spawnHealBurst(s.actor.anchor.position);
+      } else {
+        this.vfx.spawnDustPuff(s.actor.anchor.position, 0xf2ead5);
+      }
+    }
+
     const res = await this.client.sendAction(this.state, {
       type: "pick_starter",
       speciesId,
@@ -1303,14 +1417,23 @@ export class MonsterGame {
     this.state = res.state;
     this.sound.unlock();
     this.sound.playVictory();
+    const aresNpc = this.starterCeremony?.aresNpc ?? this.npcs.find((n) => n.id === "prof_ares") ?? null;
+    if (aresNpc) aresNpc.actor.setWalking(false);
+    this.starterCeremony = null;
     this.clearStarterShowcase();
-    // Place explorer cleanly in Beacon Town Welcome Plaza facing south toward Sunmeadow Valley!
-    this.tamerPos.set(0, terrainHeight(0, -35), -35);
-    this.tamerYaw = 0;
-    this.partnerPos.set(1.5, terrainHeight(1.5, -34.2), -34.2);
-    this.partnerYaw = 0;
-    this.camYaw = Math.PI;
+
+    // Keep the explorer right in Welcome Plaza with their brand-new partner beside them!
+    this.tamerPos.set(0.25, terrainHeight(0.25, -36.1), -36.1);
+    this.tamerYaw = Math.PI;
+    this.partnerPos.set(chosenSpot.x, terrainHeight(chosenSpot.x, chosenSpot.z), chosenSpot.z);
+    this.partnerYaw = Math.atan2(this.tamerPos.x - chosenSpot.x, this.tamerPos.z - chosenSpot.z);
+    this.camYaw = 0.18;
+    this.camPitch = 0.24;
+    this.camDist = 8.4;
     await this.enterExploreMode();
+    this.partner?.playAction("cheer");
+    this.tamer?.playAction("cheer");
+    aresNpc?.actor.playEmote("cheer");
 
     const pName = nickname || MONSTER_SPECIES[speciesId].name;
     const afterPick = getStarterCeremonyDialogue(this.state, "after_pick", pName, speciesId);
@@ -1319,6 +1442,13 @@ export class MonsterGame {
       role: afterPick.role ?? "Head of the Institute Frontier Survey",
       portraitId: afterPick.portraitId ?? "prof_ares",
       lines: afterPick.lines,
+      onClose: () => {
+        // Return Professor Ares cleanly to her Survey Hall research post once the ceremony wraps!
+        if (aresNpc) {
+          aresNpc.actor.anchor.position.copy(aresNpc.pos);
+          aresNpc.actor.setFacing(aresNpc.baseYaw);
+        }
+      },
     });
   }
 
@@ -1358,7 +1488,7 @@ export class MonsterGame {
     );
     this.partner = await createCreatureActor(sp.modelPath, {
       rigKind: sp.rigKind,
-      targetHeight: (lead.speciesId === "briarstag" ? 2.0 : 1.38) * sp.scale,
+      targetHeight: this.wildlingTargetHeight(lead.speciesId, "world"),
       position: this.partnerPos,
       yaw: this.tamerYaw,
       eyeLightHex: sp.accentHex,
@@ -1914,7 +2044,7 @@ export class MonsterGame {
 
     const actor = await createCreatureActor(sp.modelPath, {
       rigKind: sp.rigKind,
-      targetHeight: (firstMember.speciesId === "briarstag" ? 2.15 : 1.38) * sp.scale,
+      targetHeight: this.wildlingTargetHeight(firstMember.speciesId, "world"),
       position: oppPos,
       yaw: Math.atan2(toPlayerX, toPlayerZ),
       eyeLightHex: sp.accentHex,
@@ -3731,7 +3861,7 @@ export class MonsterGame {
         }
         const nextActor = await createCreatureActor(nextSp.modelPath, {
           rigKind: nextSp.rigKind,
-          targetHeight: (nextMember.speciesId === "briarstag" ? 2.15 : 1.38) * nextSp.scale,
+          targetHeight: this.wildlingTargetHeight(nextMember.speciesId, "world"),
           position: spawnPos,
           yaw: spawnYaw,
           eyeLightHex: nextSp.accentHex,
@@ -4118,7 +4248,7 @@ export class MonsterGame {
     const sp = MONSTER_SPECIES[mon.speciesId];
     this.bestiaryActor = await createCreatureActor(sp.modelPath, {
       rigKind: sp.rigKind,
-      targetHeight: (mon.speciesId === "briarstag" ? 2.15 : 1.6) * sp.scale,
+      targetHeight: this.wildlingTargetHeight(mon.speciesId, "bestiary"),
       position: new THREE.Vector3(0, 0, 0),
       yaw: 0,
       eyeLightHex: sp.accentHex,
@@ -4975,7 +5105,12 @@ export class MonsterGame {
       nearestPondWilds.push({ x: w.pos.x, z: w.pos.z, speed: actualWSpeed, pondDist });
     }
 
-    // 3b. Update 3D NPCs (breathing, head-tracking player) + Gatekeeper/Villain sightline aggro
+    // 3b. Update 3D NPCs (breathing, head-tracking player) + live Plaza Starters before choosing!
+    for (const entry of this.starterShowcase) {
+      if (entry.actor.anchor.visible) {
+        entry.actor.update(dt, this.elapsed);
+      }
+    }
     let sightAggroNpc: WorldNpcInstance | null = null;
     for (const n of this.npcs) {
       if (n.aggroCooldown > 0) n.aggroCooldown = Math.max(0, n.aggroCooldown - dt);
@@ -5290,10 +5425,112 @@ export class MonsterGame {
   }
 
   private updateStarterCamera(dt: number) {
+    const sh = this.world.shrinePos;
+    const cer = this.starterCeremony;
+
     for (const entry of this.starterShowcase) {
       entry.actor.update(dt, this.elapsed);
     }
-    const sh = this.world.shrinePos;
+
+    if (cer) {
+      if (cer.phase === "walking") {
+        cer.elapsed += dt;
+        const u = THREE.MathUtils.clamp(cer.elapsed / Math.max(0.2, cer.duration), 0, 1);
+        const s = u * u * (3 - 2 * u); // smoothstep ease-in-out
+
+        // Smoothly walk Professor Ares right over beside the 3 starters!
+        if (cer.aresNpc) {
+          const prevA = cer.aresNpc.actor.anchor.position.clone();
+          const nextA = cer.aresStart.clone().lerp(cer.aresTarget, s);
+          nextA.y = terrainHeight(nextA.x, nextA.z);
+          cer.aresNpc.actor.anchor.position.copy(nextA);
+          const adx = nextA.x - prevA.x;
+          const adz = nextA.z - prevA.z;
+          if (Math.hypot(adx, adz) > 0.002) {
+            cer.aresNpc.actor.setFacing(Math.atan2(adx, adz));
+          }
+          cer.aresNpc.actor.setWalking(u < 0.96);
+          cer.aresNpc.actor.update(dt, this.elapsed, this.tamerPos);
+        }
+
+        // Smoothly walk the player explorer right alongside Professor Ares to Welcome Plaza!
+        const prevT = this.tamerPos.clone();
+        this.tamerPos.copy(cer.tamerStart).lerp(cer.tamerTarget, s);
+        this.tamerPos.y = terrainHeight(this.tamerPos.x, this.tamerPos.z);
+        const tdx = this.tamerPos.x - prevT.x;
+        const tdz = this.tamerPos.z - prevT.z;
+        const moveSpeed = Math.hypot(tdx, tdz) / Math.max(dt, 0.008);
+        if (Math.hypot(tdx, tdz) > 0.002) {
+          this.tamerYaw = Math.atan2(tdx, tdz);
+        }
+        if (this.tamer) {
+          this.tamer.anchor.position.copy(this.tamerPos);
+          this.tamer.anchor.rotation.y = this.tamerYaw;
+          this.tamer.setLocomotion({ speed: u < 0.96 ? Math.min(4.8, moveSpeed) : 0, maxSpeed: 6.5 });
+          this.tamer.update(dt, this.elapsed);
+        }
+
+        // Smoothly glide camera into the sunny 3/4 ceremony view!
+        const yawDiff = Math.atan2(
+          Math.sin(cer.camTargetYaw - cer.camStartYaw),
+          Math.cos(cer.camTargetYaw - cer.camStartYaw),
+        );
+        this.camYaw = cer.camStartYaw + yawDiff * s;
+        this.camPitch = THREE.MathUtils.lerp(cer.camStartPitch, cer.camTargetPitch, s);
+        this.camDist = THREE.MathUtils.lerp(cer.camStartDist, cer.camTargetDist, s);
+
+        if (u >= 1) {
+          cer.phase = "picking";
+          if (cer.aresNpc) {
+            cer.aresNpc.actor.setWalking(false);
+            cer.aresNpc.actor.setFacing(Math.atan2(sh.x - cer.aresTarget.x, sh.z - cer.aresTarget.z));
+            cer.aresNpc.actor.playEmote("wave");
+          }
+          this.tamerYaw = Math.atan2(sh.x - this.tamerPos.x, sh.z - this.tamerPos.z);
+          if (this.tamer) {
+            this.tamer.anchor.rotation.y = this.tamerYaw;
+            this.tamer.setLocomotion({ speed: 0, maxSpeed: 6.5 });
+          }
+          for (const entry of this.starterShowcase) {
+            entry.actor.playAction("cheer");
+            this.vfx.spawnDustPuff(entry.actor.anchor.position, 0xfff3c8);
+          }
+          this.focusStarter("emberfox");
+          this.ui.showStarterShrine(this.state?.name ?? "Explorer", "emberfox");
+        }
+      } else {
+        // Picking phase: keep Tamer, Professor Ares, and all town NPCs alive & looking at the selected starter!
+        const focusEntry = this.starterShowcase.find((e) => e.speciesId === cer.focusSpeciesId);
+        const focusPos = focusEntry ? focusEntry.actor.anchor.position : sh;
+        if (this.tamer) {
+          const desiredYaw = Math.atan2(focusPos.x - this.tamerPos.x, focusPos.z - this.tamerPos.z);
+          const diff = Math.atan2(Math.sin(desiredYaw - this.tamerYaw), Math.cos(desiredYaw - this.tamerYaw));
+          this.tamerYaw += diff * Math.min(1, dt * 6);
+          this.tamer.anchor.rotation.y = this.tamerYaw;
+          this.tamer.setLocomotion({ speed: 0, maxSpeed: 6.5 });
+          this.tamer.update(dt, this.elapsed);
+        }
+        if (cer.aresNpc) {
+          cer.aresNpc.actor.update(dt, this.elapsed, focusPos);
+        }
+      }
+      for (const n of this.npcs) {
+        if (n !== cer.aresNpc) n.actor.update(dt, this.elapsed, this.tamerPos);
+      }
+
+      const focusEntry =
+        cer.phase === "picking"
+          ? this.starterShowcase.find((e) => e.speciesId === cer.focusSpeciesId)
+          : null;
+      const lookX = focusEntry ? THREE.MathUtils.lerp(sh.x - 0.5, focusEntry.actor.anchor.position.x, 0.28) : sh.x - 0.55;
+      const lookZ = focusEntry ? THREE.MathUtils.lerp(sh.z + 0.1, focusEntry.actor.anchor.position.z, 0.28) : sh.z + 0.25;
+      this.world.updateShadowFocus(sh.x, sh.z);
+      const target = new THREE.Vector3(lookX, terrainHeight(lookX, lookZ) + 0.72, lookZ);
+      this.camLookTarget.lerp(target, Math.min(1, dt * 6));
+      this.positionOrbitCamera(this.camLookTarget, this.camDist, this.camPitch);
+      return;
+    }
+
     this.world.updateShadowFocus(sh.x, sh.z);
     const target = new THREE.Vector3(
       sh.x,

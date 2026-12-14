@@ -412,11 +412,11 @@ export class OverlayManager {
     const boyBtn = el("button", "iw-gender-btn is-selected");
     boyBtn.type = "button";
     boyBtn.setAttribute("data-gender-choice", "boy");
-    boyBtn.innerHTML = `<span class="iw-gender-title">Boy Explorer</span><span class="iw-gender-sub">Friendly Rival: Flint</span>`;
+    boyBtn.innerHTML = `<span class="iw-gender-title">Boy Explorer</span>`;
     const girlBtn = el("button", "iw-gender-btn");
     girlBtn.type = "button";
     girlBtn.setAttribute("data-gender-choice", "girl");
-    girlBtn.innerHTML = `<span class="iw-gender-title">Girl Explorer</span><span class="iw-gender-sub">Friendly Rival: Briar</span>`;
+    girlBtn.innerHTML = `<span class="iw-gender-title">Girl Explorer</span>`;
     boyBtn.onclick = () => {
       chosenGender = "boy";
       boyBtn.classList.add("is-selected");
@@ -509,7 +509,7 @@ export class OverlayManager {
     const header = el("div", "iw-starter-header iw-interactive");
     header.innerHTML = `
       <div class="iw-starter-title">Welcome, ${escapeHtml(profileName)}! Choose Your First Partner</div>
-      <div class="iw-starter-sub">Click a creature in the meadow or pick a card below. Drag to look around!</div>
+      <div class="iw-starter-sub">Professor Ares brought you to meet the three starters! Click a Wildling in the plaza or pick a card below.</div>
     `;
 
     const bottomCol = el("div", "iw-starter-bottom");

@@ -110,6 +110,7 @@ export interface NpcActor {
   readonly targetHeight: number;
   setAlert: (kind: Alert) => void;
   setFacing: (yaw: number) => void;
+  setWalking: (walking: boolean) => void;
   playEmote: (emote: Emote) => void;
   update: (dt: number, elapsed: number, lookAtPos?: THREE.Vector3) => void;
   dispose: () => void;
@@ -804,12 +805,18 @@ export function createNpcActor(opts: {
   }
 
   let action: Emote = "wave", time = 2, disposed = false;
+  let walking = false;
+  let walkBlend = 0;
   let glbHolder: THREE.Group | null = null;
   let glbMixer: THREE.AnimationMixer | null = null;
   let glbIdleAction: THREE.AnimationAction | null = null;
   let glbWaveAction: THREE.AnimationAction | null = null;
   let glbHeadBone: THREE.Object3D | null = null;
   let glbHeadBaseYaw = 0;
+  let glbLegL: { bone: THREE.Object3D; baseX: number } | null = null;
+  let glbLegR: { bone: THREE.Object3D; baseX: number } | null = null;
+  let glbArmL: { bone: THREE.Object3D; baseX: number } | null = null;
+  let glbArmR: { bone: THREE.Object3D; baseX: number } | null = null;
 
   // Upgrade seamlessly to the sculpted Ink Studio GLB when available!
   if (glbUrl) {
@@ -822,9 +829,19 @@ export function createNpcActor(opts: {
       holder.scale.setScalar(s);
       holder.add(cloned);
       cloned.traverse((o) => {
-        if ((o as THREE.Bone).isBone && o.name.toLowerCase().includes("head") && !glbHeadBone) {
+        if (!(o as THREE.Bone).isBone) return;
+        const n = o.name.toLowerCase();
+        if (n.includes("head") && !glbHeadBone) {
           glbHeadBone = o;
           glbHeadBaseYaw = o.rotation.y;
+        } else if ((n === "legl" || n === "thighl") && !glbLegL) {
+          glbLegL = { bone: o, baseX: o.rotation.x };
+        } else if ((n === "legr" || n === "thighr") && !glbLegR) {
+          glbLegR = { bone: o, baseX: o.rotation.x };
+        } else if ((n === "arml" || n === "upperarml") && !glbArmL) {
+          glbArmL = { bone: o, baseX: o.rotation.x };
+        } else if ((n === "armr" || n === "upperarmr") && !glbArmR) {
+          glbArmR = { bone: o, baseX: o.rotation.x };
         }
       });
       if (tpl.animations.length > 0) {
@@ -867,11 +884,22 @@ export function createNpcActor(opts: {
     const amount = THREE.MathUtils.smoothstep(t, 0, 0.2) * (1 - THREE.MathUtils.smoothstep(t, 0.71, 1));
     const beat = Math.sin(t * pi * 6);
 
+    walkBlend = THREE.MathUtils.damp(walkBlend, walking ? 1 : 0, 10, dt);
+
     if (glbHolder) {
       glbMixer?.update(dt);
+      const stride = Math.sin(elapsed * 8.4);
+      const walkBob = Math.abs(stride) * 0.068 * walkBlend;
       const emoteHop = action === "cheer" ? Math.abs(beat) * 0.14 * amount : action === "wave" ? Math.sin(t * pi) * 0.04 * amount : 0;
-      glbHolder.position.y = emoteHop + 0.006 * breath;
-      glbHolder.rotation.z = amount * (action === "wave" ? 0.06 * beat : action === "taunt" ? 0.04 * beat : 0);
+      glbHolder.position.y = emoteHop + walkBob + 0.006 * breath;
+      glbHolder.rotation.x = 0.065 * walkBlend;
+      glbHolder.rotation.z =
+        0.042 * stride * walkBlend +
+        amount * (action === "wave" ? 0.06 * beat : action === "taunt" ? 0.04 * beat : 0);
+      if (glbLegL) glbLegL.bone.rotation.x = glbLegL.baseX + 0.42 * stride * walkBlend;
+      if (glbLegR) glbLegR.bone.rotation.x = glbLegR.baseX - 0.42 * stride * walkBlend;
+      if (glbArmL) glbArmL.bone.rotation.x = glbArmL.baseX - 0.34 * stride * walkBlend;
+      if (glbArmR) glbArmR.bone.rotation.x = glbArmR.baseX + 0.34 * stride * walkBlend;
       if (glbHeadBone) {
         glbHeadBone.rotation.y = THREE.MathUtils.damp(glbHeadBone.rotation.y, glbHeadBaseYaw + yaw * 0.75, 6, dt);
       }
@@ -909,6 +937,7 @@ export function createNpcActor(opts: {
   return {
     anchor, kind, targetHeight, update,
     setFacing(yaw) { anchor.rotation.y = yaw; },
+    setWalking(w) { walking = w; },
     setAlert(alert) {
       if (alert === "none" || alert === "done") {
         badge.visible = false;

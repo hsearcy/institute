@@ -237,6 +237,17 @@ export class MonsterGame {
     targetDist: number;
     elapsed: number;
   } | null = null;
+  private exploreCamTransition: {
+    targetYaw: number;
+    targetPitch: number;
+    targetDist: number;
+    elapsed: number;
+  } | null = null;
+  private savedExploreCam: {
+    yaw: number;
+    pitch: number;
+    dist: number;
+  } | null = null;
   private camLookTarget = new THREE.Vector3(0, 1.2, 5.5);
   private lastFrameDt = 0.016;
   private shakeTimer = 0;
@@ -932,11 +943,14 @@ export class MonsterGame {
   }
 
   private async enterExploreMode() {
+    const prevMode = this.mode;
+    const wasBattle = prevMode === "battle" || Boolean(this.battle);
     this.mode = "explore";
     (this.world as ExtendedValleyWorld).setBattlePropVisibility?.([]);
     this.syncStudioBounceLight();
     this.battle = null;
     this.battleCamTransition = null;
+    this.exploreCamTransition = null;
     this.sneakAiming = false;
     this.sneakTarget = null;
     this.tamerVel.set(0, 0, 0);
@@ -962,10 +976,29 @@ export class MonsterGame {
     }
 
     this.setOverworldActorsVisible(true);
-    this.camDist = 9.0;
-    this.camClearDist = 9.0;
-    this.camSnapClear = true;
-    this.camPitch = 0.34;
+    if (wasBattle && this.savedExploreCam) {
+      // Smoothly pan & dolly back to how the explore camera was before the battle
+      this.exploreCamTransition = {
+        targetYaw: this.savedExploreCam.yaw,
+        targetPitch: this.savedExploreCam.pitch,
+        targetDist: this.savedExploreCam.dist,
+        elapsed: 0,
+      };
+      this.savedExploreCam = null;
+      this.camSnapClear = false;
+    } else if (prevMode === "bestiary" && this.savedExploreCam) {
+      this.camYaw = this.savedExploreCam.yaw;
+      this.camPitch = this.savedExploreCam.pitch;
+      this.camDist = this.savedExploreCam.dist;
+      this.camClearDist = this.savedExploreCam.dist;
+      this.savedExploreCam = null;
+      this.camSnapClear = true;
+    } else if (prevMode !== "explore") {
+      this.camDist = 9.0;
+      this.camClearDist = 9.0;
+      this.camSnapClear = true;
+      this.camPitch = 0.34;
+    }
     this.ui.setModeVisibility("explore");
     this.syncExploreHud();
   }
@@ -1414,6 +1447,19 @@ export class MonsterGame {
 
     // Heroic 3/4 framing: slightly zoomed-out panoramic side angle picking whichever side (left or right)
     // is closest to the player's current camera yaw, then smoothly panning over instead of hard-cutting!
+    // Save the pre-battle explore camera so we can smoothly pan back to it when the battle ends.
+    this.savedExploreCam = this.exploreCamTransition
+      ? {
+          yaw: this.exploreCamTransition.targetYaw,
+          pitch: this.exploreCamTransition.targetPitch,
+          dist: this.exploreCamTransition.targetDist,
+        }
+      : {
+          yaw: this.camYaw,
+          pitch: this.camPitch,
+          dist: this.camDist,
+        };
+    this.exploreCamTransition = null;
     const prevCamYaw = this.camYaw;
     const baseCamDist = 9.0;
     const baseCamPitch = 0.22;
@@ -2387,6 +2433,20 @@ export class MonsterGame {
 
   private async openBestiary() {
     if (!this.state) return;
+    if (this.mode === "explore") {
+      this.savedExploreCam = this.exploreCamTransition
+        ? {
+            yaw: this.exploreCamTransition.targetYaw,
+            pitch: this.exploreCamTransition.targetPitch,
+            dist: this.exploreCamTransition.targetDist,
+          }
+        : {
+            yaw: this.camYaw,
+            pitch: this.camPitch,
+            dist: this.camDist,
+          };
+      this.exploreCamTransition = null;
+    }
     this.mode = "bestiary";
     this.syncStudioBounceLight();
     this.setOverworldActorsVisible(false);
@@ -2578,6 +2638,7 @@ export class MonsterGame {
     if (Math.hypot(dx, dy) > 4) {
       this.dragMoved = true;
       this.battleCamTransition = null;
+      this.exploreCamTransition = null;
     }
     this.dragStartX = e.clientX;
     this.dragStartY = e.clientY;
@@ -2597,6 +2658,7 @@ export class MonsterGame {
 
   private onWheel = (e: WheelEvent) => {
     this.battleCamTransition = null;
+    this.exploreCamTransition = null;
     const minD = this.mode === "bestiary" ? 2.6 : this.mode === "battle" ? 5.0 : 5.2;
     const maxD = this.mode === "bestiary" ? 6.5 : this.mode === "battle" ? 14.0 : 14.5;
     this.camDist = THREE.MathUtils.clamp(this.camDist + e.deltaY * 0.004, minD, maxD);
@@ -3276,6 +3338,30 @@ export class MonsterGame {
     }
 
     // 6. Smooth Inkwell 3/4 Follow Camera + Tamer-centered crisp shadows
+    if (this.exploreCamTransition) {
+      const tr = this.exploreCamTransition;
+      tr.elapsed += dt;
+      const yawDiff = Math.atan2(
+        Math.sin(tr.targetYaw - this.camYaw),
+        Math.cos(tr.targetYaw - this.camYaw),
+      );
+      const panLambda = 5.0;
+      const factor = 1 - Math.exp(-panLambda * dt);
+      this.camYaw += yawDiff * factor;
+      this.camPitch = THREE.MathUtils.damp(this.camPitch, tr.targetPitch, panLambda, dt);
+      this.camDist = THREE.MathUtils.damp(this.camDist, tr.targetDist, panLambda, dt);
+      if (
+        tr.elapsed > 1.8 ||
+        (Math.abs(yawDiff) < 0.004 &&
+          Math.abs(this.camPitch - tr.targetPitch) < 0.004 &&
+          Math.abs(this.camDist - tr.targetDist) < 0.02)
+      ) {
+        this.camYaw = tr.targetYaw;
+        this.camPitch = tr.targetPitch;
+        this.camDist = tr.targetDist;
+        this.exploreCamTransition = null;
+      }
+    }
     (this.world as ExtendedValleyWorld).updateShadowFocus?.(
       this.tamerPos.x,
       this.tamerPos.z,

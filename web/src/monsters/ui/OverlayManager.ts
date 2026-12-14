@@ -227,6 +227,7 @@ export class OverlayManager {
   private dialogueLayer: HTMLDivElement;
   private mapLayer: HTMLDivElement;
   private journalLayer: HTMLDivElement;
+  private journalCleanup: (() => void) | null = null;
   private shopLayer: HTMLDivElement;
   private starterLayer: HTMLDivElement;
   private battleLayer: HTMLDivElement;
@@ -1834,8 +1835,22 @@ export class OverlayManager {
   }
 
   closeQuestJournal() {
+    this.journalCleanup?.();
+    this.journalCleanup = null;
     this.journalLayer.classList.add("iw-hidden");
     this.journalLayer.innerHTML = "";
+  }
+
+  openParentJournalMount(onMount: (container: HTMLDivElement) => (() => void) | void) {
+    this.closeDialogue();
+    this.closeExplorerMenu();
+    this.closeWorldMap();
+    this.closeShopModal();
+    this.closeQuestJournal();
+    this.journalLayer.innerHTML = "";
+    this.journalLayer.classList.remove("iw-hidden");
+    const cleanup = onMount(this.journalLayer);
+    this.journalCleanup = typeof cleanup === "function" ? cleanup : null;
   }
 
   isShopOpen(): boolean {

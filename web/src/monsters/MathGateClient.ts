@@ -17,7 +17,10 @@ import {
   type PlayerGender,
   type PlayableZoneId,
   type Problem,
+  type State,
+  type TopicTimeline,
 } from "@institute/shared";
+import type { Mastery } from "../rpg/tutor";
 
 const LOCAL_PROFILES_KEY = "institute_wilds_profiles_v1";
 const LOCAL_SAVE_PREFIX = "institute_wilds_save_v1_";
@@ -241,6 +244,55 @@ export class MathGateClient {
 
   getParentDashboardUrl(): string {
     return `${apiBase()}/journal?profileId=${encodeURIComponent(this.profileId)}`;
+  }
+
+  async fetchLegacyParentBundle(
+    profileId: string,
+    name: string,
+  ): Promise<{ mastery: Mastery | null; legacy: State | null }> {
+    const [mastery, legacy] = await Promise.all([
+      fetchJson<Mastery>(
+        `/mastery?profileId=${encodeURIComponent(profileId)}&name=${encodeURIComponent(name)}`,
+      ).catch(() => null),
+      fetchJson<State>(
+        `/state?profileId=${encodeURIComponent(profileId)}`,
+      ).catch(() => null),
+    ]);
+    if (mastery || legacy) this.online = true;
+    return { mastery, legacy };
+  }
+
+  async fetchTopicTimeline(profileId: string): Promise<TopicTimeline | null> {
+    try {
+      const res = await fetchJson<TopicTimeline>(
+        `/mastery/timeline?profileId=${encodeURIComponent(profileId)}`,
+      );
+      this.online = true;
+      return res;
+    } catch {
+      return null;
+    }
+  }
+
+  async redeemParentReward(
+    profileId: string,
+    currency: "coin" | "dime",
+    requestId: string,
+  ): Promise<
+    | { ok: boolean; crazyCoins: number; reason?: string }
+    | { ok: boolean; dimes: number; reason?: string }
+    | null
+  > {
+    const path =
+      currency === "coin" ? "/shop/redeem-crazy-coin" : "/shop/redeem-dime";
+    try {
+      return await fetchJson(path, {
+        method: "POST",
+        body: JSON.stringify({ profileId, requestId }),
+      });
+    } catch {
+      return null;
+    }
   }
 
   async fetchParentJournal(profileId: string, name: string): Promise<ParentJournalData> {

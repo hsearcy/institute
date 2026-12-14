@@ -72,6 +72,7 @@ import {
   type BattleVictoryBanner,
   type DialogueAction,
 } from "./ui/OverlayManager";
+import { ParentDashboardHost } from "./ui/ParentDashboardHost";
 
 type GameMode = "profile" | "starter" | "explore" | "battle" | "bestiary";
 
@@ -1752,10 +1753,16 @@ export class MonsterGame {
     if (!this.state || this.mode !== "explore") return;
     this.keys.clear();
     this.sound.playUiPop(1.06);
-    this.ui.showParentDashboard(this.state, { online: true, loading: true, topics: [] });
-    const data = await this.client.fetchParentJournal(this.state.profileId, this.state.name);
-    if (!this.state || !this.ui.isQuestJournalOpen()) return;
-    this.ui.showParentDashboard(this.state, data);
+    const activeState = this.state;
+    this.ui.openParentJournalMount((container) => {
+      const host = new ParentDashboardHost(
+        container,
+        this.client,
+        activeState,
+        () => this.ui.closeQuestJournal(),
+      );
+      return () => host.dispose();
+    });
   }
 
   private async claimQuest(questId: string) {

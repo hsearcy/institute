@@ -3332,7 +3332,295 @@ body,
   border: 1.4px solid #b86c04;
 }
 
+/* Full Original Institute Parent Learning Journal, Math Records, Topic Timeline & 3D Voyage Map */
+.iw-parent-legacy-shell {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.iw-parent-legacy-dialog {
+  --gold: #e5c37a;
+  width: min(1140px, 95vw);
+  max-height: 91vh;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: 26px 30px 28px;
+  border-radius: 22px;
+  background: radial-gradient(120% 90% at 50% 0%, #162923 0%, #0d1a18 100%);
+  border: 2.5px solid #9e824c;
+  box-shadow: 0 22px 58px rgba(4, 10, 12, 0.72), inset 0 1px 0 rgba(255, 232, 178, 0.2);
+  color: #e6e2cf;
+  font-family: "Nunito", system-ui, sans-serif;
+  scrollbar-width: thin;
+}
+
+.iw-parent-legacy-dialog[data-parent-view="mastery-map"] {
+  width: min(1320px, 96vw);
+  height: calc(100dvh - 52px);
+  overflow: hidden;
+  padding: 20px 24px 18px;
+}
+
+.iw-parent-legacy-dialog h2 {
+  font: 700 28px/1.25 "Cinzel", Georgia, serif;
+  color: #f4e2b8;
+  margin: 0 0 10px;
+}
+
+.iw-parent-legacy-dialog h3 {
+  font: 700 21px/1.3 "Cinzel", Georgia, serif;
+  color: #ebd9b2;
+  margin: 0 0 10px;
+}
+
+.iw-parent-legacy-dialog h4 {
+  color: #efe4c6;
+}
+
+.iw-parent-legacy-dialog .rpg-eyebrow {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 2.4px;
+  text-transform: uppercase;
+  color: #c5b489;
+  margin: 0 0 8px;
+}
+
+.iw-parent-legacy-dialog .rpg-journal-stats {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+  margin: 18px 0;
+}
+
+.iw-parent-legacy-dialog .rpg-journal-stats b {
+  display: block;
+  font-family: "Cinzel", Georgia, serif;
+  margin-bottom: 3px;
+}
+
+.iw-parent-legacy-dialog details {
+  text-align: left;
+  border: 1px solid #4d675c;
+  border-radius: 8px;
+  margin: 10px 0;
+  padding: 13px 16px;
+  background: #13231e;
+}
+
+.iw-parent-legacy-dialog summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: #e8dcb9;
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.iw-parent-legacy-dialog details p {
+  font-size: 13px;
+  margin: 10px 0 6px;
+  color: #c6d0bf;
+}
+
+.iw-parent-legacy-dialog .rpg-quest-list {
+  margin: 10px 0 14px;
+}
+
+.iw-parent-legacy-dialog .rpg-quest-list p {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 6px 0;
+}
+
+:where(.iw-parent-legacy-dialog) button {
+  cursor: pointer;
+  border-radius: 6px;
+  border: 1px solid #7f947c88;
+  background: #1e332a;
+  color: #eee6cf;
+  font: 700 13px/1.3 "Nunito", sans-serif;
+  padding: 8px 14px;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+}
+
+:where(.iw-parent-legacy-dialog) button:hover:not(:disabled) {
+  background: #294538;
+  border-color: #d6b974;
+}
+
+:where(.iw-parent-legacy-dialog) button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.iw-parent-legacy-dialog .rpg-primary {
+  background: linear-gradient(170deg, #b88a40, #775126);
+  color: #fff2d6;
+  border: 1px solid #e3bd72;
+  font-family: "Cinzel", Georgia, serif;
+  font-size: 15px;
+  padding: 11px 22px;
+  letter-spacing: 0.4px;
+}
+
+.iw-parent-legacy-dialog .rpg-primary:hover:not(:disabled) {
+  background: linear-gradient(170deg, #c99848, #885d2c);
+}
+
+.iw-parent-legacy-dialog .rpg-button-row {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 22px;
+}
+
+.iw-parent-legacy-dialog .rpg-journal-rewards button {
+  margin: 8px 8px 4px 0;
+}
+
+.iw-parent-legacy-dialog .rpg-journal-map-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.iw-parent-legacy-dialog .rpg-journal-map-actions > span {
+  font-size: 12px;
+  color: #b8c6b3;
+}
+
+/* Math Records 14-day bar chart & stat tiles */
+.iw-parent-legacy-dialog .rpg-records-summary {
+  color: #edca87;
+  font-weight: 700;
+}
+
+.iw-parent-legacy-dialog .rpg-records h4 {
+  margin: 18px 0 10px;
+  font-size: 14px;
+}
+
+.iw-parent-legacy-dialog .rpg-records-chart {
+  display: flex;
+  gap: 6px;
+  padding: 14px 10px 10px;
+  border: 1px solid #75603c;
+  border-radius: 7px;
+  background: #101b1d;
+}
+
+.iw-parent-legacy-dialog .rpg-records-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  color: #c9c1ae;
+  font-size: 12px;
+}
+
+.iw-parent-legacy-dialog .rpg-records-count {
+  font-weight: 700;
+}
+
+.iw-parent-legacy-dialog .rpg-records-track {
+  width: 100%;
+  height: 124px;
+  display: flex;
+  align-items: flex-end;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.iw-parent-legacy-dialog .rpg-records-fill {
+  width: 100%;
+  background: linear-gradient(#a8e2e2, #428c99);
+  border-radius: 4px;
+}
+
+.iw-parent-legacy-dialog .rpg-records-col.best {
+  color: #ffdf95;
+}
+
+.iw-parent-legacy-dialog .rpg-records-col.best .rpg-records-fill {
+  background: linear-gradient(#ffe6a5, #c18a35);
+}
+
+.iw-parent-legacy-dialog .rpg-records-col.today .rpg-records-track {
+  outline: 1px solid #b79454;
+}
+
+.iw-parent-legacy-dialog .rpg-records-col small {
+  min-height: 15px;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.iw-parent-legacy-dialog .rpg-records-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.iw-parent-legacy-dialog .rpg-records-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid #75603c;
+  border-radius: 7px;
+  background: #152124;
+}
+
+.iw-parent-legacy-dialog .rpg-records-tile strong {
+  font-size: 26px;
+  color: #f6edda;
+  line-height: 1.1;
+}
+
+.iw-parent-legacy-dialog .rpg-records-tile b {
+  color: #e7c78e;
+  font-size: 13px;
+}
+
+.iw-parent-legacy-dialog .rpg-records-tile small {
+  color: #bcb6a7;
+  font-size: 11.5px;
+}
+
+.iw-parent-legacy-dialog .rpg-records-tile.today strong {
+  color: #a4dfbd;
+}
+
+.iw-parent-legacy-dialog .rpg-records-tile.record strong {
+  color: #ffdf95;
+}
+
+.iw-parent-legacy-dialog .rpg-voyage-stage {
+  min-height: 460px;
+}
+
 @media (max-width: 720px) {
+  .iw-parent-legacy-dialog {
+    padding: 18px 14px 20px;
+  }
+  .iw-parent-legacy-dialog .rpg-journal-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .iw-parent-legacy-dialog .rpg-records-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .iw-menu-satchel {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

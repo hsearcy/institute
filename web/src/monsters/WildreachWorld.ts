@@ -21,7 +21,7 @@ import {
   createStarSparkTexture,
   createStudioFloorTexture,
 } from "./PainterlyTextures";
-import { spawnWorldGlbInstance } from "./WorldGlbLoader";
+import { spawnInstancedWorldGlb, spawnWorldGlbInstance, type WorldGlbInstanceTransform } from "./WorldGlbLoader";
 
 export type WorldMood = "inkwellDusk" | "sunlitMeadow" | "slateStudio";
 
@@ -756,7 +756,12 @@ function createKit(root: THREE.Group, art: Art) {
     colors: number[];
   };
   const batches = new Map<string, Batch>();
+  const glbBatches = new Map<string, { parent: THREE.Group; url: string; transforms: WorldGlbInstanceTransform[] }>();
   const scratch = new THREE.Object3D();
+  const tmpPos = new THREE.Vector3();
+  const tmpQuat = new THREE.Quaternion();
+  const tmpScale = new THREE.Vector3();
+  const tmpEuler = new THREE.Euler(0, 0, 0, "YXZ");
   let parent = root,
     frame = new THREE.Matrix4();
   function at(x: number, y: number, z: number, yaw: number, draw: () => void, roll = 0, pitch = 0) {
@@ -869,6 +874,30 @@ function createKit(root: THREE.Group, art: Art) {
       rot.z,
     );
   }
+  function glb(url: string, tr: WorldGlbInstanceTransform) {
+    const key = parent.id + "|" + url;
+    let entry = glbBatches.get(key);
+    if (!entry) {
+      entry = { parent, url, transforms: [] };
+      glbBatches.set(key, entry);
+    }
+    scratch.position.set(tr.x, tr.y, tr.z);
+    scratch.rotation.set(tr.pitch ?? 0, tr.yaw ?? 0, tr.roll ?? 0, "YXZ");
+    scratch.scale.set(1, 1, 1);
+    scratch.updateMatrix();
+    const worldMat = scratch.matrix.clone().premultiply(frame);
+    worldMat.decompose(tmpPos, tmpQuat, tmpScale);
+    tmpEuler.setFromQuaternion(tmpQuat, "YXZ");
+    entry.transforms.push({
+      ...tr,
+      x: tmpPos.x,
+      y: tmpPos.y,
+      z: tmpPos.z,
+      pitch: tmpEuler.x,
+      yaw: tmpEuler.y,
+      roll: tmpEuler.z,
+    });
+  }
   function halo(c: number, x: number, y: number, z: number, size: number, star = false) {
     const s = new THREE.Sprite(art.halo(c, star));
     s.position.set(x, y, z).applyMatrix4(frame);
@@ -905,9 +934,20 @@ function createKit(root: THREE.Group, art: Art) {
       } else parent.add(mesh);
     }
     batches.clear();
+    for (const { parent: targetParent, url, transforms } of glbBatches.values()) {
+      void spawnInstancedWorldGlb(url, transforms).then((obj) => {
+        if (!obj) return;
+        // Skip attaching if zone was already disposed before async GLB load finished
+        let cur: THREE.Object3D | null = targetParent;
+        while (cur && cur !== root) cur = cur.parent;
+        if (cur !== root && targetParent !== root) return;
+        targetParent.add(obj);
+      });
+    }
+    glbBatches.clear();
     return triangles;
   }
-  return { at, moving, part, box, round, ring, line, halo, shadow, finish, shapes };
+  return { at, moving, part, box, round, ring, line, glb, halo, shadow, finish, shapes };
 }
 
 type Kit = ReturnType<typeof createKit>;
@@ -928,7 +968,7 @@ type Zone = {
 
 function populateWilds(zone: Zone) {
   const { id, art, kit, rng, height, reserved, colliders, block } = zone;
-  const { part, round, line, shadow } = kit;
+  const { part, shadow } = kit;
   const coast = id === COAST;
   const near = (x: number, z: number, r: number, list: Circle[]) =>
     list.some((p) => (x - p.x) ** 2 + (z - p.z) ** 2 < (p.r + r) ** 2);
@@ -937,78 +977,23 @@ function populateWilds(zone: Zone) {
     species.add(kind);
     const pine = kind === 2,
       birch = kind === 1;
-    const lean = coast ? -1.5 * s : (rng() - 0.5) * s;
-    const h = (birch ? 4.6 : 3.5) * s,
-      trunk = birch ? 0xfff6d4 : timber;
-    line(
-      trunk,
-      [x, y - 0.25, z],
-      [x + lean, y + h, z],
-      s * (pine ? 0.29 : birch ? 0.19 : 0.42),
-      art.wood,
-      "taper",
-    );
+    const url = pine
+      ? "/assets/world/pine-tree.glb"
+      : birch
+        ? "/assets/world/birch-tree.glb"
+        : "/assets/world/meadow-oak.glb";
+    const targetHeight = (pine ? 6.9 : birch ? 6.5 : 6.2) * s;
+    const yaw = rng() * TAU;
+    const windRoll = coast ? -0.14 : (rng() - 0.5) * 0.06;
+    kit.glb(url, {
+      x,
+      y: y - 0.14,
+      z,
+      yaw,
+      roll: windRoll,
+      targetHeight,
+    });
     shadow(x, y, z, s * 2);
-    if (pine) {
-      for (let i = 0; i < 4; i++) {
-        const r = (2.05 - i * 0.32) * s;
-        part(
-          "cone",
-          art.leaf,
-          [0x246957, 0x308162, 0x58a563, 0x94be5b][i],
-          x + lean * (0.74 + i * 0.2),
-          y + (2.7 + i * 1.1) * s,
-          z,
-          r,
-          3 * s,
-          r,
-          0,
-          0,
-          -lean * 0.1,
-        );
-      }
-    } else {
-      for (let i = 0; i < 5; i++) {
-        const a = i * 2.4,
-          dx = s * cos(a) * (birch ? 0.78 : 1.58),
-          dz = s * sin(a) * (birch ? 0.78 : 1.58);
-        const r = (birch ? 1.18 : 1.92) * s * (0.88 + rng() * 0.21);
-        const top = y + h + s * (0.5 + 0.27 * i);
-        if (i < 3)
-          line(
-            trunk,
-            [x + 0.55 * lean, y + h * 0.49, z],
-            [x + lean + dx, top, z + dz],
-            s * 0.15,
-            art.wood,
-            "taper",
-          );
-        part(
-          "rock",
-          art.leaf,
-          [0x3a9250, 0x71b444, 0x94bf42, 0xb4d750, 0xc9df5d][i],
-          x + lean + dx,
-          top,
-          z + dz,
-          r,
-          1.65 * s,
-          r,
-          0.2,
-          a,
-        );
-      }
-      if (birch)
-        for (let i = 0; i < 4; i++)
-          round(
-            0x64554d,
-            x + lean * (0.18 + i * 0.14),
-            y + h * (0.18 + i * 0.14),
-            z,
-            0.2 * s,
-            0.095 * s,
-            art.wood,
-          );
-    }
     block(x, z, s * (birch ? 0.32 : 0.56));
   }
 
@@ -1072,24 +1057,25 @@ function populateWilds(zone: Zone) {
       if (patch > 0.58 && (!coast || x < -14)) tree(x, y, z, 0.68 + rng() * 0.57, coast ? 2 : i % 3);
       else if (patch < -0.85) {
         const r = 0.56 + rng() * 0.98;
-        part(
-          "rock",
-          art.stone,
-          coast ? ivory : x > 28 ? 0xe89057 : stone,
+        kit.glb("/assets/world/mossy-boulder.glb", {
           x,
-          y + 0.21,
+          y: y - 0.08,
           z,
-          r,
-          r * 0.94,
-          r * 0.92,
-          0.1,
-          i,
-          0.2,
-        );
-        if (i % 2) part("rock", art.leaf, moss, x, y + r * 0.76, z, r * 0.86, r * 0.38, r * 0.8, 0.1, i);
+          yaw: i * 1.67,
+          targetHeight: r * 1.42,
+          color: coast ? 0xf6f0e4 : x > 28 ? 0xf4cfa8 : 0xffffff,
+        });
         shadow(x, y, z, r);
         block(x, z, r * 0.9);
-      } else part("rock", art.leaf, i % 2 ? 0x6caa52 : 0x93c348, x, y + 0.25, z, 0.89, 0.68, 0.71, 0.1, i);
+      } else {
+        kit.glb("/assets/world/meadow-bush.glb", {
+          x,
+          y: y - 0.04,
+          z,
+          yaw: i * 2.13,
+          targetHeight: 0.88 + rng() * 0.42,
+        });
+      }
     } else if (patch > -0.92) {
       const s = 0.55 + rng() * 0.8;
       part(
@@ -1131,16 +1117,24 @@ function populateWilds(zone: Zone) {
 }
 
 function lantern(zone: Zone, x: number, y: number, z: number, color = gold) {
-  const { round, halo } = zone.kit;
-  round(dark, x, y, z, 0.24, 0.12, zone.art.wood);
-  round(color, x, y + 0.3, z, 0.19, 0.5, zone.art.lit);
-  round(dark, x, y + 0.66, z, 0.34, 0.28, zone.art.wood, "cone");
-  halo(color, x, y + 0.31, z, 1.52);
+  const { glb, halo } = zone.kit;
+  glb("/assets/world/hanging-lantern.glb", {
+    x,
+    y: y - 0.06,
+    z,
+    yaw: (x + z) * 0.35,
+    targetHeight: 0.94,
+  });
+  halo(color, x, y + 0.34, z, 1.52);
 }
-function crate({ kit: { box }, art }: Zone, x: number, y: number, z: number) {
-  box(0xda9856, x, y + 0.45, z, 1, 0.9, 1);
-  for (const h of [0.12, 0.77]) box(timber, x, y + h, z, 1.08, 0.13, 1.08);
-  box(ivory, x, y + 0.45, z + 0.52, 1.13, 0.095, 0.065, art.wood, 0.58);
+function crate({ kit: { glb } }: Zone, x: number, y: number, z: number) {
+  glb("/assets/world/supply-crate.glb", {
+    x,
+    y,
+    z,
+    yaw: ((Math.round(x * 7 + z * 13) % 5) - 2) * 0.08,
+    targetHeight: 0.95,
+  });
 }
 function fire(zone: Zone, camp: WorldCampfire) {
   const {
@@ -1348,44 +1342,56 @@ function lodge(zone: Zone, x: number, z: number, yaw: number, roof: number, hall
 }
 
 function banner(zone: Zone, x: number, y: number, z: number) {
-  const {
-    kit: { box, part },
-    art,
-  } = zone;
-  box(gold, x, y + 1.1, z, 1.56, 0.1, 0.14, art.paint);
-  box(0x622277, x, y, z, 1.35, 2.1, 0.09, art.paint);
-  part("gem", art.paint, 0x622277, x, y - 1, z, 0.96, 0.72, 0.065, 0, PI / 4);
-  for (let i = -1; i <= 1; i++)
-    box(gold, x + i * 0.25, y, z + 0.06, 0.18, i ? 0.44 : 0.71, 0.05, art.paint, i * -0.34);
-  box(gold, x, y - 0.29, z + 0.06, 0.89, 0.13, 0.06, art.paint);
+  zone.kit.glb("/assets/world/stray-banner.glb", {
+    x,
+    y: y - 1.15,
+    z,
+    targetHeight: 2.38,
+  });
 }
 
 function fence(zone: Zone, x: number, z: number, dx: number, dz: number, n: number, gate = -1) {
   const {
-    kit: { round, line },
+    kit: { glb },
     height,
-    art,
     block,
   } = zone;
-  for (let i = 0; i <= n; i++) {
+  const segLen = hypot(dx, dz);
+  const segYaw = Math.atan2(-dz, dx);
+  for (let i = 0; i < n; i++) {
     const a = x + dx * i,
-      b = z + dz * i,
-      y = height(a, b);
-    round(timber, a, y + 0.67, b, 0.15, 1.45, art.wood);
-    round(ivory, a, y + 1.38, b, 0.17, 0.15, art.wood);
-    if (i === n) continue;
-    for (const h of [0.52, 1.07]) {
-      const u = i === gate ? a : a + dx,
-        v = i === gate ? b - 1.9 : b + dz;
-      line(timber, [a, y + h, b], [u, height(u, v) + h, v], 0.094);
+      b = z + dz * i;
+    if (i === gate) {
+      // Open swung gate leaf
+      const gy = height(a, b - 0.95);
+      glb("/assets/world/wooden-fence.glb", {
+        x: a,
+        y: gy - 0.04,
+        z: b - 0.95,
+        yaw: PI / 2,
+        targetWidth: 1.9,
+        targetHeight: 1.45,
+      });
+      continue;
     }
-    if (i !== gate) for (const t of [0, 0.5, 1]) block(a + t * dx, b + t * dz, 0.45);
+    const mx = a + dx * 0.5;
+    const mz = b + dz * 0.5;
+    const my = min(height(a, b), height(a + dx, b + dz), height(mx, mz));
+    glb("/assets/world/wooden-fence.glb", {
+      x: mx,
+      y: my - 0.04,
+      z: mz,
+      yaw: segYaw,
+      targetWidth: segLen + 0.22,
+      targetHeight: 1.45,
+    });
+    for (const t of [0, 0.5, 1]) block(a + t * dx, b + t * dz, 0.45);
   }
 }
 
 function beaconTown(zone: Zone) {
   const {
-    kit: { at, box, part, round, ring, line, halo, moving },
+    kit: { at, box, part, round, ring, line, glb, halo, moving },
     art,
     height,
     story,
@@ -1407,28 +1413,25 @@ function beaconTown(zone: Zone) {
     wallNorthZ = -66,
     wallSouthZ = -22;
 
-  const addWallSpan = (x0: number, z0: number, x1: number, z1: number) => {
+  const addWallSpan = (x0: number, z0: number, x1: number, z1: number, outwardYaw: number) => {
     const dx = x1 - x0,
       dz = z1 - z0;
     const len = hypot(dx, dz);
     if (len < 1.2) return;
-    const yaw = Math.atan2(dx, dz) - PI / 2;
-    const steps = Math.max(1, Math.round(len / 4.2));
+    const steps = Math.max(1, Math.round(len / 4.35));
     const segLen = len / steps;
     for (let i = 0; i < steps; i++) {
       const t = (i + 0.5) / steps;
       const wx = x0 + dx * t,
         wz = z0 + dz * t,
         wy = height(wx, wz);
-      at(wx, wy, wz, yaw, () => {
-        // Carved mossy stone curtain wall + bevelled coping + battlements
-        box(stone, 0, 1.85, 0, segLen + 0.14, 3.7, 1.35, art.stone);
-        box(0xd9ccb2, 0, 3.78, 0, segLen + 0.18, 0.24, 1.56, art.stone);
-        for (let m = -1; m <= 1; m++) {
-          box(m === 0 ? 0xd9ccb2 : stone, m * (segLen * 0.33), 4.28, 0, segLen * 0.22, 0.78, 1.48, art.stone);
-        }
-        // Interior timber sentry walkway
-        box(timber, 0, 2.72, -0.92, segLen, 0.22, 0.85, art.wood);
+      glb("/assets/world/town-wall-segment.glb", {
+        x: wx,
+        y: wy - 0.08,
+        z: wz,
+        yaw: outwardYaw,
+        targetWidth: segLen + 0.14,
+        targetHeight: 4.72,
       });
       // Solid wall colliders spaced smoothly along segment
       const cCount = Math.max(2, Math.ceil(segLen / 1.45));
@@ -1439,36 +1442,32 @@ function beaconTown(zone: Zone) {
     }
   };
 
-  // South Wall flanking the arched South Town Gatehouse opening [-4.6, 4.6]
-  addWallSpan(wallMinX, wallSouthZ, -4.6, wallSouthZ);
-  addWallSpan(4.6, wallSouthZ, wallMaxX, wallSouthZ);
-  // North Wall flanking the Grand Citadel Archway [-5.0, 5.0]
-  addWallSpan(wallMinX, wallNorthZ, -5.0, wallNorthZ);
-  addWallSpan(5.0, wallNorthZ, wallMaxX, wallNorthZ);
-  // West & East Perimeter Walls
-  addWallSpan(wallMinX, wallNorthZ, wallMinX, wallSouthZ);
-  addWallSpan(wallMaxX, wallNorthZ, wallMaxX, wallSouthZ);
+  // South Wall flanking the arched South Town Gatehouse opening [-4.6, 4.6] (+Z outward)
+  addWallSpan(wallMinX, wallSouthZ, -4.6, wallSouthZ, 0);
+  addWallSpan(4.6, wallSouthZ, wallMaxX, wallSouthZ, 0);
+  // North Wall flanking the Grand Citadel Archway [-5.0, 5.0] (-Z outward)
+  addWallSpan(wallMinX, wallNorthZ, -5.0, wallNorthZ, PI);
+  addWallSpan(5.0, wallNorthZ, wallMaxX, wallNorthZ, PI);
+  // West & East Perimeter Walls (-X outward / +X outward)
+  addWallSpan(wallMinX, wallNorthZ, wallMinX, wallSouthZ, -PI / 2);
+  addWallSpan(wallMaxX, wallNorthZ, wallMaxX, wallSouthZ, PI / 2);
 
-  // 4 Round Corner Watchtowers with terracotta conical roofs & timber lookouts
-  for (const [tx, tz] of [
-    [wallMinX, wallSouthZ],
-    [wallMaxX, wallSouthZ],
-    [wallMinX, wallNorthZ],
-    [wallMaxX, wallNorthZ],
+  // 4 Sculpted Round Corner Watchtowers with terracotta shingled roofs & glowing lookout lanterns
+  for (const [tx, tz, tyaw] of [
+    [wallMinX, wallSouthZ, PI * 0.25],
+    [wallMaxX, wallSouthZ, -PI * 0.25],
+    [wallMinX, wallNorthZ, PI * 0.75],
+    [wallMaxX, wallNorthZ, -PI * 0.75],
   ]) {
     const ty = height(tx, tz);
-    at(tx, ty, tz, 0, () => {
-      round(stone, 0, 2.6, 0, 2.35, 5.2, art.stone, "taper");
-      round(0xd9ccb2, 0, 5.25, 0, 2.55, 0.36, art.stone);
-      round(timber, 0, 5.95, 0, 2.32, 0.26, art.wood);
-      for (let p = 0; p < 6; p++) {
-        const a = (p * TAU) / 6;
-        round(timber, cos(a) * 1.95, 6.7, sin(a) * 1.95, 0.14, 1.55, art.wood);
-      }
-      round(0xd45b3a, 0, 8.65, 0, 2.85, 2.75, art.stone, "cone");
-      round(gold, 0, 10.1, 0, 0.2, 0.55, art.lit);
-      lantern(zone, 0, 6.95, 0);
+    glb("/assets/world/town-watchtower.glb", {
+      x: tx,
+      y: ty - 0.08,
+      z: tz,
+      yaw: tyaw,
+      targetHeight: 10.2,
     });
+    halo(gold, tx, ty + 7.15, tz, 2.2);
     block(tx, tz, 2.45);
   }
 
@@ -1524,11 +1523,12 @@ function beaconTown(zone: Zone) {
   ];
   for (const [px, pz, sc] of southScreen) {
     const py = height(px, pz);
-    at(px, py, pz, px * 0.7, () => {
-      round(timber, 0, 1.8 * sc, 0, 0.42 * sc, 3.6 * sc, art.wood);
-      round(0x2f6b47, 0, 4.2 * sc, 0, 2.35 * sc, 3.6 * sc, art.leaf, "cone");
-      round(0x3b8052, 0, 6.2 * sc, 0, 1.85 * sc, 3.1 * sc, art.leaf, "cone");
-      round(0x4f945d, 0, 7.9 * sc, 0, 1.25 * sc, 2.4 * sc, art.leaf, "cone");
+    glb("/assets/world/pine-tree.glb", {
+      x: px,
+      y: py - 0.14,
+      z: pz,
+      yaw: px * 0.7,
+      targetHeight: 7.4 * sc,
     });
     block(px, pz, 0.9 * sc);
   }
@@ -1591,24 +1591,16 @@ function beaconTown(zone: Zone) {
   for (const s of [-1, 1])
     for (const z of [-44, -36, -29]) {
       const x = 6 * s;
-      round(timber, x, 2, z, 0.14, 3.42, art.wood);
-      block(x, z, 0.18);
-      lantern(zone, x, 3.65, z);
-      box(timber, x, 0.64, z, 1.92, 0.54, 0.7);
-      for (let j = 0; j < 7; j++) {
-        part("rock", art.leaf, moss, x - 0.74 + j * 0.24, 0.96, z, 0.31, 0.29, 0.35);
-        part(
-          "rock",
-          art.paint,
-          [ruby, ivory, gold][j % 3],
-          x - 0.74 + j * 0.24,
-          1.21,
-          z + 0.1,
-          0.16,
-          0.16,
-          0.15,
-        );
-      }
+      const ly = height(x, z);
+      glb("/assets/world/town-lamppost.glb", {
+        x,
+        y: ly - 0.02,
+        z,
+        yaw: s < 0 ? PI / 2 : -PI / 2,
+        targetHeight: 4.15,
+      });
+      halo(gold, x - s * 0.62, ly + 3.05, z, 1.75);
+      block(x, z, 0.65);
     }
   fence(zone, -29, -37, 2, 0, 7);
   fence(zone, -29, -27, 2, 0, 7, 3);
@@ -1791,19 +1783,14 @@ function meadow(zone: Zone) {
     for (const s of [-1, 1]) {
       const a = x + s * (5.6 + rng() * 3);
       if (zone.reserved.some((p) => hypot(p.x - a, p.z - z) < 3.7)) continue;
-      part(
-        "rock",
-        art.stone,
-        i % 2 ? 0xe09355 : 0xd37845,
-        a,
-        height(a, z),
+      zone.kit.glb("/assets/world/mossy-boulder.glb", {
+        x: a,
+        y: height(a, z) - 0.12,
         z,
-        1.89,
-        0.87 + rng(),
-        1.74,
-        0,
-        i,
-      );
+        yaw: i * 1.9,
+        targetHeight: 1.55 + rng() * 0.85,
+        color: i % 2 ? 0xf2c596 : 0xe8a97b,
+      });
       block(a, z, 1.65);
     }
   }
@@ -2215,7 +2202,7 @@ function pickups(zone: Zone, chests: WorldChest[]) {
   const {
     id,
     height,
-    kit: { moving, part, box, round, ring, halo, shadow },
+    kit: { moving, box, halo, shadow },
     art,
     story,
     ticks,
@@ -2225,37 +2212,26 @@ function pickups(zone: Zone, chests: WorldChest[]) {
       y = height(x, z),
       c = new THREE.Color(item.colorHex).getHex();
     const model = moving(item.id, x, y, z, () => {
-      if (kind === "satchel") {
-        ring(timber, 0, 0.29, 0, 0.35, art.wood, true);
-        box(ruby, 0, 0, 0, 0.98, 0.74, 0.45, art.paint);
-        box(0xff5c43, 0, 0.19, 0.11, 1.03, 0.34, 0.35, art.paint);
-        box(gold, 0, 0, 0.31, 0.21, 0.19, 0.09, art.jewel);
-      } else if (kind === "berry") {
-        for (let i = 0; i < 3; i++)
-          part(
-            "rock",
-            art.jewel,
-            i === 1 ? gold : c,
-            0.23 * sin(i * 2.1),
-            0.23 * cos(i * 2.1),
-            0,
-            0.26,
-            0.26,
-            0.26,
-          );
-        part("gem", art.leaf, moss, 0.14, 0.52, 0, 0.41, 0.16, 0.15, 0, 0, 0.47);
-      } else if (kind === "hat") {
-        round(c, 0, 0.12, 0, 0.51, 0.41, art.paint);
-        round(ivory, 0, -0.04, 0, 0.54, 0.11, art.paint);
-        part("post", art.paint, 0x143e6c, 0, -0.13, 0.3, 0.5, 0.12, 0.45);
-        ring(gold, 0, 0.14, 0.54, 0.14, art.paint, true);
-      } else {
-        part("gem", art.jewel, c, 0, 0, 0, 0.33, 0.74, 0.27, 0.18, 0, -0.34);
-        part("gem", art.jewel, 0xffbbef, -0.22, -0.16, 0.03, 0.17, 0.47, 0.18, 0, 0, 0.46);
-        part("gem", art.jewel, ivory, 0.13, 0.33, 0.15, 0.11, 0.28, 0.08);
-      }
-      halo(c, 0, 0, 0, 2.46);
-      halo(ivory, 0.49, 0.49, 0.18, 0.62, true);
+      halo(c, 0, 0, 0, 2.35);
+      halo(ivory, 0.45, 0.45, 0.16, 0.58, true);
+    });
+    const glbSpec =
+      kind === "satchel"
+        ? { url: "/assets/world/collectible-satchel.glb", h: 1.02, dy: -0.46 }
+        : kind === "berry"
+          ? { url: "/assets/world/collectible-berry.glb", h: 0.92, dy: -0.42 }
+          : kind === "hat"
+            ? { url: "/assets/world/collectible-hat.glb", h: 0.78, dy: -0.34 }
+            : { url: "/assets/world/crystals.glb", h: 1.04, dy: -0.48 };
+    void spawnWorldGlbInstance(glbSpec.url, {
+      x: 0,
+      y: glbSpec.dy,
+      z: 0,
+      yaw: 0,
+      targetHeight: glbSpec.h,
+    }).then((glb) => {
+      if (!glb || !model.parent) return;
+      model.add(glb);
     });
     story.push((p) => (model.visible = !p.collectedItems.includes(item.id)));
     ticks.push((_, t) => {
@@ -2364,7 +2340,9 @@ function buildZone(
       const geometries = new Set<THREE.BufferGeometry>(Object.values(kit.shapes));
       root.traverse((obj) => {
         if (obj instanceof THREE.InstancedMesh) obj.dispose();
-        if (obj instanceof THREE.Mesh) geometries.add(obj.geometry);
+        if (obj instanceof THREE.Mesh && !obj.userData.sharedGlbGeometry) {
+          geometries.add(obj.geometry);
+        }
       });
       for (const geo of geometries) geo.dispose();
       root.clear();

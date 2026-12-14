@@ -1,4 +1,7 @@
 import {
+  BADGES,
+  BADGE_ORDER,
+  CHAPTER_2_SEAMS,
   CLOAK_COLORS,
   ELEMENT_LABELS,
   GRADE_BANDS,
@@ -6,10 +9,15 @@ import {
   MAX_PARTY_SIZE,
   MONSTER_SPECIES,
   MONSTER_SPECIES_IDS,
+  PIPPA_SHOP_ITEMS,
+  REGION_PODS,
   STARTER_SPECIES_IDS,
+  WILDREACH_QUESTS,
+  WORLD_COLLECTIBLES,
   getMonsterMoves,
   getNextLockedMove,
   getPartyMonsters,
+  isRegionUnlocked,
   monsterDisplayName,
   monsterStatsForLevel,
   monsterXpForNextLevel,
@@ -20,14 +28,19 @@ import {
   type MonsterProfile,
   type MonsterSaveState,
   type MonsterSpeciesId,
+  type NpcPortraitId,
   type OwnedMonster,
+  type PlayableZoneId,
+  type PlayerGender,
   type Problem,
+  type QuestDef,
 } from "@institute/shared";
 import {
   ELEMENT_THEMES,
   UI_ICONS,
   elementIconSvg,
   moveBurstIconSvg,
+  npcPortraitUrl,
   portraitUrl,
 } from "./icons";
 
@@ -67,6 +80,34 @@ export interface BattleHudState {
   party: OwnedMonster[];
   statusText: string;
   victoryBanner?: BattleVictoryBanner | null;
+  trainerName?: string;
+  trainerPortraitId?: NpcPortraitId;
+  trainerTeamTotal?: number;
+  trainerTeamRemaining?: number;
+  canCatch?: boolean;
+  canRun?: boolean;
+}
+
+export interface DialogueAction {
+  label: string;
+  variant?: "emerald" | "teal" | "secondary";
+  onClick: () => void;
+}
+
+export interface DialogueBoxOpts {
+  speaker: string;
+  role: string;
+  portraitId?: NpcPortraitId;
+  lines: string[];
+  actions?: DialogueAction[];
+  onClose?: () => void;
+}
+
+export interface ExploreWorldHudInfo {
+  areaLabel: string;
+  objectiveTitle: string;
+  objectiveDetail: string;
+  readyQuestsCount: number;
 }
 
 export interface OverlayCallbacks {
@@ -75,6 +116,7 @@ export interface OverlayCallbacks {
     name: string;
     cloakColor: CloakColorId;
     gradeBand: GradeBand;
+    gender: PlayerGender;
   }) => void;
   onInspectStarter: (speciesId: MonsterSpeciesId) => void;
   onConfirmStarter: (speciesId: MonsterSpeciesId, nickname: string) => void;
@@ -82,8 +124,14 @@ export interface OverlayCallbacks {
   onOpenParty: () => void;
   onSwapPartySlot: (monsterId: string, slot: number | null) => void;
   onFeedBerryFromParty: (monsterId: string) => void;
+  onUseTonicFromParty: (monsterId: string) => void;
   onOpenBestiary: () => void;
   onCloseBestiary: () => void;
+  onOpenMap: () => void;
+  onOpenQuestJournal: () => void;
+  onFastTravel: (zoneId: PlayableZoneId) => void;
+  onClaimQuest: (questId: string) => void;
+  onBuyShopItem: (itemId: "orb_pack" | "tonic" | "xp_berry") => void;
   onSelectBestiaryMonster: (monster: OwnedMonster) => void;
   onBestiaryAction: (
     kind: "cast" | "cheer" | "rename" | "makeLead" | "feedBerry",
@@ -165,10 +213,15 @@ export class OverlayManager {
   private exploreLayer: HTMLDivElement;
   private topLeftPills: HTMLDivElement;
   private topRightPills: HTMLDivElement;
+  private worldStrip: HTMLDivElement;
   private promptChip: HTMLButtonElement;
 
   private modalLayer: HTMLDivElement;
   private partyLayer: HTMLDivElement;
+  private dialogueLayer: HTMLDivElement;
+  private mapLayer: HTMLDivElement;
+  private journalLayer: HTMLDivElement;
+  private shopLayer: HTMLDivElement;
   private starterLayer: HTMLDivElement;
   private battleLayer: HTMLDivElement;
   private mathLayer: HTMLDivElement;
@@ -210,6 +263,8 @@ export class OverlayManager {
     this.topRightPills = el("div", "iw-pill-row iw-interactive");
     topbar.append(this.topLeftPills, this.topRightPills);
 
+    this.worldStrip = el("div", "iw-world-strip iw-interactive");
+
     const bottomWrap = el("div", "iw-bottom-wrap");
     this.promptChip = el("button", "iw-prompt-chip iw-interactive iw-hidden");
     this.promptChip.type = "button";
@@ -218,9 +273,9 @@ export class OverlayManager {
 
     const controls = el("div", "iw-controls-hint");
     controls.innerHTML =
-      "<span><b>WASD</b> Move</span><span><b>Space</b> Jump</span><span><b>F</b> Battle</span><span><b>Q</b> Orb</span><span><b>P</b> Party</span><span><b>B</b> Guide</span>";
+      "<span><b>WASD</b> Move</span><span><b>Space</b> Jump</span><span><b>E</b> Talk</span><span><b>F</b> Battle</span><span><b>Q</b> Orb</span><span><b>P</b> Party</span><span><b>M</b> Map</span><span><b>J</b> Quests</span>";
 
-    this.exploreLayer.append(topbar, bottomWrap, controls);
+    this.exploreLayer.append(topbar, this.worldStrip, bottomWrap, controls);
     this.root.appendChild(this.exploreLayer);
 
     this.starterLayer = el("div", "iw-starter-hud iw-hidden");
@@ -228,14 +283,22 @@ export class OverlayManager {
     this.bestiaryLayer = el("div", "iw-bestiary-hud iw-hidden");
     this.modalLayer = el("div", "iw-modal-backdrop iw-interactive iw-hidden");
     this.partyLayer = el("div", "iw-modal-backdrop iw-interactive iw-hidden");
+    this.dialogueLayer = el("div", "iw-dialogue-dock iw-interactive iw-hidden");
+    this.mapLayer = el("div", "iw-modal-backdrop iw-interactive iw-hidden");
+    this.journalLayer = el("div", "iw-modal-backdrop iw-interactive iw-hidden");
+    this.shopLayer = el("div", "iw-modal-backdrop iw-interactive iw-hidden");
     this.mathLayer = el("div", "iw-math-dock iw-hidden");
 
     this.root.append(
       this.starterLayer,
       this.battleLayer,
       this.bestiaryLayer,
+      this.dialogueLayer,
       this.modalLayer,
       this.partyLayer,
+      this.mapLayer,
+      this.journalLayer,
+      this.shopLayer,
       this.mathLayer,
     );
   }
@@ -275,14 +338,14 @@ export class OverlayManager {
 
     const modal = el("div", "iw-modal");
     const brand = el("div", "iw-brand-badge");
-    brand.innerHTML = `${UI_ICONS.orb(18)}<span>3D Creature-Taming Math Adventure</span>`;
+    brand.innerHTML = `${UI_ICONS.orb(18)}<span>3D Wildling Math Adventure</span>`;
     modal.append(
       brand,
-      el("h1", "iw-title", "Institute Wilds"),
+      el("h1", "iw-title", "The Wildreach"),
       el(
         "p",
         "iw-subtitle",
-        "Pick your tamer profile or make a new one. Every player keeps their own creatures and math level!",
+        "Pick your explorer profile or make a new one. Every player keeps their own Wildlings, badges, and math progress!",
       ),
     );
 
@@ -300,6 +363,7 @@ export class OverlayManager {
         const avatarHtml = p.leadSpeciesId
           ? portraitHtml(p.leadSpeciesId, "iw-profile-avatar")
           : `<div class="iw-bestiary-locked-thumb" style="width:46px;height:46px;background:${swatch}28;border-color:${swatch};color:${swatch};">${UI_ICONS.orb(24)}</div>`;
+        const badgesStr = (p.badgesCount ?? 0) > 0 ? ` · ${p.badgesCount} Badge${p.badgesCount === 1 ? "" : "s"}` : "";
         card.innerHTML = `
           ${avatarHtml}
           <div style="min-width:0;flex:1;">
@@ -311,7 +375,7 @@ export class OverlayManager {
               ${escapeHtml(GRADE_BAND_META[p.gradeBand].label)}
             </div>
             <div style="font-size:11.5px;color:#c95218;margin-top:2px;font-weight:800;">
-              ${p.monsterCount > 0 ? `${p.monsterCount} Caught · ${escapeHtml(leadName)}` : "New Adventure"}
+              ${p.monsterCount > 0 ? `${p.monsterCount} Wildlings · ${escapeHtml(leadName)}${badgesStr}` : "New Adventure"}
             </div>
           </div>
         `;
@@ -326,15 +390,41 @@ export class OverlayManager {
 
     // New Tamer creation form
     const formBox = el("div", "iw-form-divider");
-    formBox.appendChild(el("h3", "iw-section-heading", "Create New Tamer"));
+    formBox.appendChild(el("h3", "iw-section-heading", "Create New Explorer"));
 
     const nameField = el("div", "iw-field");
-    nameField.appendChild(el("label", "", "Tamer Name"));
+    nameField.appendChild(el("label", "", "Explorer Name"));
     const nameInput = el("input", "iw-input") as HTMLInputElement;
-    nameInput.placeholder = "e.g. Leo or Maya";
+    nameInput.placeholder = "e.g. Pax or Virginia";
     nameInput.maxLength = 24;
     nameField.appendChild(nameInput);
     formBox.appendChild(nameField);
+
+    let chosenGender: PlayerGender = "boy";
+    const genderField = el("div", "iw-field");
+    genderField.appendChild(el("label", "", "Explorer Style"));
+    const genderRow = el("div", "iw-gender-row");
+    const boyBtn = el("button", "iw-gender-btn is-selected");
+    boyBtn.type = "button";
+    boyBtn.setAttribute("data-gender-choice", "boy");
+    boyBtn.innerHTML = `<span class="iw-gender-title">Boy Explorer</span><span class="iw-gender-sub">Friendly Rival: Flint</span>`;
+    const girlBtn = el("button", "iw-gender-btn");
+    girlBtn.type = "button";
+    girlBtn.setAttribute("data-gender-choice", "girl");
+    girlBtn.innerHTML = `<span class="iw-gender-title">Girl Explorer</span><span class="iw-gender-sub">Friendly Rival: Briar</span>`;
+    boyBtn.onclick = () => {
+      chosenGender = "boy";
+      boyBtn.classList.add("is-selected");
+      girlBtn.classList.remove("is-selected");
+    };
+    girlBtn.onclick = () => {
+      chosenGender = "girl";
+      girlBtn.classList.add("is-selected");
+      boyBtn.classList.remove("is-selected");
+    };
+    genderRow.append(boyBtn, girlBtn);
+    genderField.appendChild(genderRow);
+    formBox.appendChild(genderField);
 
     let chosenColor: CloakColorId = "sage";
     const colorField = el("div", "iw-field");
@@ -388,12 +478,13 @@ export class OverlayManager {
     createBtn.type = "button";
     createBtn.style.width = "100%";
     createBtn.onclick = () => {
-      const name = nameInput.value.trim() || "Tamer";
+      const name = nameInput.value.trim() || "Explorer";
       this.modalLayer.classList.add("iw-hidden");
       this.cb.onCreateProfile({
         name,
         cloakColor: chosenColor,
         gradeBand: chosenGrade,
+        gender: chosenGender,
       });
     };
     formBox.appendChild(createBtn);
@@ -472,6 +563,7 @@ export class OverlayManager {
     moodLabel: string,
     contextPrompt: string | null,
     soundMuted = false,
+    worldInfo?: ExploreWorldHudInfo,
   ) {
     const swatch =
       CLOAK_COLORS.find((c) => c.id === state.cloakColor)?.hex ?? "#4d7c5d";
@@ -491,22 +583,48 @@ export class OverlayManager {
     partyBtn.innerHTML = `${lead ? `<span class="iw-pill-avatar"><img src="${portraitUrl(lead.speciesId)}" alt="${escapeHtml(MONSTER_SPECIES[lead.speciesId].name)}" /></span>` : UI_ICONS.party(19)}<span class="iw-counter-val">${party.length}/${MAX_PARTY_SIZE}</span><span class="iw-counter-lbl">Party</span>`;
     partyBtn.onclick = () => this.cb.onOpenParty();
 
+    const coinPill = el("div", "iw-ivory-pill");
+    coinPill.title = "Frontier Coins";
+    coinPill.innerHTML = `${UI_ICONS.coin(19)}<span class="iw-counter-val">${state.coins}</span><span class="iw-counter-lbl">Coins</span>`;
+
     const orbPill = el("div", "iw-ivory-pill");
     orbPill.title = "Capture Orbs";
-    orbPill.innerHTML = `${UI_ICONS.orb(22)}<span class="iw-counter-val">×${state.orbs}</span><span class="iw-counter-lbl">Orbs</span>`;
-
-    const berryPill = el("div", "iw-ivory-pill");
-    berryPill.title = "XP Berries";
-    berryPill.innerHTML = `${UI_ICONS.berry(19)}<span class="iw-counter-val">×${state.xpBerries}</span><span class="iw-counter-lbl">Berries</span>`;
+    orbPill.innerHTML = `${UI_ICONS.orb(21)}<span class="iw-counter-val">×${state.orbs}</span>`;
 
     const dexBtn = el("button", "iw-ivory-pill iw-ivory-btn");
     dexBtn.type = "button";
     dexBtn.setAttribute("data-open-bestiary", "true");
-    dexBtn.title = "Open 3D Bestiary [B]";
-    dexBtn.innerHTML = `${UI_ICONS.bestiary(19)}<span class="iw-counter-val">${state.discoveredSpecies.length}/${MONSTER_SPECIES_IDS.length}</span><span class="iw-counter-lbl">Bestiary</span>`;
+    dexBtn.title = "Open 3D Field Atlas [B]";
+    dexBtn.innerHTML = `${UI_ICONS.bestiary(19)}<span class="iw-counter-val">${state.discoveredSpecies.length}/${MONSTER_SPECIES_IDS.length}</span><span class="iw-counter-lbl">Atlas</span>`;
     dexBtn.onclick = () => this.cb.onOpenBestiary();
 
-    this.topLeftPills.append(profBtn, partyBtn, orbPill, berryPill, dexBtn);
+    const mapBtn = el("button", "iw-ivory-pill iw-ivory-btn");
+    mapBtn.type = "button";
+    mapBtn.setAttribute("data-open-map", "true");
+    mapBtn.title = "Open Wildreach World Map [M]";
+    mapBtn.innerHTML = `${UI_ICONS.map(19)}<span class="iw-counter-lbl">Map</span>`;
+    mapBtn.onclick = () => this.cb.onOpenMap();
+
+    const questBtn = el("button", "iw-ivory-pill iw-ivory-btn");
+    questBtn.type = "button";
+    questBtn.setAttribute("data-open-quests", "true");
+    questBtn.title = "Open Badges and Quests [J]";
+    const readyDot =
+      worldInfo && worldInfo.readyQuestsCount > 0
+        ? `<span class="iw-ready-dot" title="Reward Ready!"></span>`
+        : "";
+    questBtn.innerHTML = `${UI_ICONS.badge(18, state.badges.length > 0 ? "#44b85e" : "#c7b99e")}<span class="iw-counter-val">${state.badges.length}/5</span><span class="iw-counter-lbl">Badges</span>${readyDot}`;
+    questBtn.onclick = () => this.cb.onOpenQuestJournal();
+
+    this.topLeftPills.append(
+      profBtn,
+      partyBtn,
+      coinPill,
+      orbPill,
+      dexBtn,
+      mapBtn,
+      questBtn,
+    );
 
     this.topRightPills.innerHTML = "";
     const soundBtn = el("button", "iw-ivory-pill iw-ivory-btn iw-icon-pill");
@@ -531,9 +649,22 @@ export class OverlayManager {
     parentLink.href = this.cb.getParentDashboardUrl();
     parentLink.target = "_blank";
     parentLink.rel = "noopener";
-    parentLink.innerHTML = `${UI_ICONS.journal(18)}<span>Journal</span>`;
+    parentLink.innerHTML = `${UI_ICONS.journal(18)}<span>Parent</span>`;
 
     this.topRightPills.append(soundBtn, moodBtn, parentLink);
+
+    // Compact Sub-Area & Active Objective Strip
+    this.worldStrip.innerHTML = "";
+    if (worldInfo) {
+      const areaChip = el("div", "iw-area-chip");
+      areaChip.setAttribute("data-area-label", worldInfo.areaLabel);
+      areaChip.innerHTML = `<span class="iw-area-dot"></span><span>${escapeHtml(worldInfo.areaLabel)}</span>`;
+      const objBtn = el("button", "iw-objective-chip");
+      objBtn.type = "button";
+      objBtn.innerHTML = `${UI_ICONS.quest(15)}<span><strong>${escapeHtml(worldInfo.objectiveTitle)}:</strong> ${escapeHtml(worldInfo.objectiveDetail)}</span>`;
+      objBtn.onclick = () => this.cb.onOpenQuestJournal();
+      this.worldStrip.append(areaChip, objBtn);
+    }
 
     if (contextPrompt) {
       this.promptChip.innerHTML = formatContextPromptHtml(contextPrompt);
@@ -667,6 +798,13 @@ export class OverlayManager {
           actRow.appendChild(
             el("span", "iw-pill-subtag", "Lead Wildling"),
           );
+        }
+        if (state.tonics > 0 && mon.hp < mon.maxHp) {
+          const tonicBtn = el("button", "iw-btn iw-btn-emerald iw-btn-sm");
+          tonicBtn.type = "button";
+          tonicBtn.innerHTML = `${UI_ICONS.tonic(14)}<span>Heal (${state.tonics})</span>`;
+          tonicBtn.onclick = () => this.cb.onUseTonicFromParty(mon.id);
+          actRow.appendChild(tonicBtn);
         }
         if (state.xpBerries > 0) {
           const berryBtn = el("button", "iw-btn iw-btn-teal iw-btn-sm");
@@ -855,20 +993,32 @@ export class OverlayManager {
       );
     }
 
-    // Wild monster status plaque (right by default, mirrored cleanly when swapped)
+    // Wild or Trainer opponent status plaque
     const wWrap = el("div", "iw-status-wrap is-right");
     const wCard = el(
       "div",
       `iw-status-card iw-status-wild iw-interactive${shakeWild ? " iw-card-hit" : ""}`,
     );
+    const oppTitle = b.trainerName
+      ? `${b.trainerName}'s ${wildSp.name}`
+      : `Wild ${wildSp.name}`;
+    let teamDotsHtml = "";
+    if (b.trainerTeamTotal && b.trainerTeamTotal > 1) {
+      const rem = b.trainerTeamRemaining ?? b.trainerTeamTotal;
+      const dots = Array.from({ length: b.trainerTeamTotal }, (_, idx) => {
+        const alive = idx < rem;
+        return `<span class="iw-team-dot${alive ? "" : " is-fainted"}"></span>`;
+      }).join("");
+      teamDotsHtml = `<span class="iw-trainer-team-dots" title="${rem} of ${b.trainerTeamTotal} Wildlings left">${dots}</span>`;
+    }
     wCard.innerHTML = `
       ${portraitHtml(b.wildSpeciesId, "iw-battle-portrait")}
       <div class="iw-status-body">
         <div class="iw-status-head">
-          <span class="iw-status-name">Wild ${escapeHtml(wildSp.name)}</span>
+          <span class="iw-status-name">${escapeHtml(oppTitle)}</span>
           ${elementPillHtml(wildSp.element, 12)}
         </div>
-        <div class="iw-status-lv">Lv. ${b.wildLevel}</div>
+        <div class="iw-status-lv">Lv. ${b.wildLevel}${teamDotsHtml}</div>
         <div class="iw-battle-hp-row">
           <div class="iw-hp-track iw-battle-hp-track">
             <div class="iw-hp-ghost" data-ghost="wild" style="width:${wildGhostStart}%"></div>
@@ -879,9 +1029,13 @@ export class OverlayManager {
       </div>
     `;
     wWrap.appendChild(wCard);
-    if (b.wildHp > 0) {
+    if (b.wildHp > 0 && b.canCatch !== false) {
       wWrap.appendChild(
         el("div", "iw-ribbon-tag iw-ribbon-catch iw-num", `Catch ${b.catchPercent}%`),
+      );
+    } else if (b.trainerName) {
+      wWrap.appendChild(
+        el("div", "iw-ribbon-tag iw-ribbon-streak", `Trainer Battle`),
       );
     }
 
@@ -945,16 +1099,18 @@ export class OverlayManager {
 
       const utilRow = el("div", "iw-battle-utility");
 
-      // Round glossy Capture Orb button with overlapping ×count badge
-      const orbBtn = el("button", "iw-orb-btn");
-      orbBtn.type = "button";
-      orbBtn.disabled = b.busy || b.orbs <= 0;
-      orbBtn.title = `Throw Capture Orb (${b.orbs} left)`;
-      orbBtn.setAttribute("aria-label", `Capture Orb (${b.orbs})`);
-      orbBtn.setAttribute("data-battle-orb", "true");
-      orbBtn.innerHTML = `${UI_ICONS.orb(44)}<span class="iw-orb-count">×${b.orbs}</span>`;
-      orbBtn.onclick = () => this.cb.onBattleOrb();
-      utilRow.appendChild(orbBtn);
+      // Round glossy Capture Orb button (only for wild Wildlings, never trainer battles!)
+      if (b.canCatch !== false) {
+        const orbBtn = el("button", "iw-orb-btn");
+        orbBtn.type = "button";
+        orbBtn.disabled = b.busy || b.orbs <= 0;
+        orbBtn.title = `Throw Capture Orb (${b.orbs} left)`;
+        orbBtn.setAttribute("aria-label", `Capture Orb (${b.orbs})`);
+        orbBtn.setAttribute("data-battle-orb", "true");
+        orbBtn.innerHTML = `${UI_ICONS.orb(44)}<span class="iw-orb-count">×${b.orbs}</span>`;
+        orbBtn.onclick = () => this.cb.onBattleOrb();
+        utilRow.appendChild(orbBtn);
+      }
 
       const aliveAlternates = b.party.filter(
         (m) => m.id !== b.player.id && m.hp > 0,
@@ -970,12 +1126,14 @@ export class OverlayManager {
         utilRow.appendChild(partyBtn);
       }
 
-      const runBtn = el("button", "iw-run-btn");
-      runBtn.type = "button";
-      runBtn.disabled = b.busy;
-      runBtn.innerHTML = `${UI_ICONS.run(18)}<span>Run</span>`;
-      runBtn.onclick = () => this.cb.onBattleRun();
-      utilRow.appendChild(runBtn);
+      if (b.canRun !== false) {
+        const runBtn = el("button", "iw-run-btn");
+        runBtn.type = "button";
+        runBtn.disabled = b.busy;
+        runBtn.innerHTML = `${UI_ICONS.run(18)}<span>Run</span>`;
+        runBtn.onclick = () => this.cb.onBattleRun();
+        utilRow.appendChild(runBtn);
+      }
 
       actions.appendChild(utilRow);
       bottomCol.appendChild(actions);
@@ -1564,5 +1722,428 @@ export class OverlayManager {
     }
 
     this.bestiaryLayer.append(left, right);
+  }
+
+  // =========================================================================
+  // THE WILDREACH OVERLAYS: Dialogue Box, World Map, Quest Journal, Shop
+  // =========================================================================
+
+  isDialogueOpen(): boolean {
+    return !this.dialogueLayer.classList.contains("iw-hidden");
+  }
+
+  closeDialogue() {
+    this.dialogueLayer.classList.add("iw-hidden");
+    this.dialogueLayer.innerHTML = "";
+  }
+
+  isWorldMapOpen(): boolean {
+    return !this.mapLayer.classList.contains("iw-hidden");
+  }
+
+  closeWorldMap() {
+    this.mapLayer.classList.add("iw-hidden");
+    this.mapLayer.innerHTML = "";
+  }
+
+  isQuestJournalOpen(): boolean {
+    return !this.journalLayer.classList.contains("iw-hidden");
+  }
+
+  closeQuestJournal() {
+    this.journalLayer.classList.add("iw-hidden");
+    this.journalLayer.innerHTML = "";
+  }
+
+  isShopOpen(): boolean {
+    return !this.shopLayer.classList.contains("iw-hidden");
+  }
+
+  closeShopModal() {
+    this.shopLayer.classList.add("iw-hidden");
+    this.shopLayer.innerHTML = "";
+  }
+
+  isAnyOverlayOpen(): boolean {
+    return (
+      this.isPartyOpen() ||
+      this.isDialogueOpen() ||
+      this.isWorldMapOpen() ||
+      this.isQuestJournalOpen() ||
+      this.isShopOpen() ||
+      !this.modalLayer.classList.contains("iw-hidden")
+    );
+  }
+
+  closeAllPopups() {
+    this.closeDialogue();
+    this.closeWorldMap();
+    this.closeQuestJournal();
+    this.closeShopModal();
+    this.closePartyMenu();
+  }
+
+  showDialogue(opts: DialogueBoxOpts) {
+    this.closeWorldMap();
+    this.closeQuestJournal();
+    this.closeShopModal();
+    this.dialogueLayer.innerHTML = "";
+    this.dialogueLayer.classList.remove("iw-hidden");
+
+    let page = 0;
+    const renderPage = () => {
+      this.dialogueLayer.innerHTML = "";
+      const box = el("div", "iw-dialogue-box");
+      box.setAttribute("data-dialogue-box", "true");
+
+      const frame = el("div", "iw-dialogue-portrait-frame");
+      if (opts.portraitId) {
+        frame.innerHTML = `<img src="${npcPortraitUrl(opts.portraitId)}" alt="${escapeHtml(opts.speaker)}" />`;
+      } else {
+        const initial = opts.speaker.trim().charAt(0).toUpperCase() || "!";
+        frame.innerHTML = `<div class="iw-dialogue-portrait-fallback">${escapeHtml(initial)}</div>`;
+      }
+
+      const body = el("div", "iw-dialogue-body");
+      const header = el("div", "iw-dialogue-header");
+      header.append(
+        el("span", "iw-dialogue-speaker", opts.speaker),
+        el("span", "iw-dialogue-role", opts.role),
+      );
+      const text = el("div", "iw-dialogue-text", opts.lines[page] ?? "");
+      const actions = el("div", "iw-dialogue-actions");
+
+      if (page < opts.lines.length - 1) {
+        const nextBtn = el("button", "iw-btn iw-btn-emerald iw-btn-sm", "Next");
+        nextBtn.type = "button";
+        nextBtn.setAttribute("data-dialogue-next", "true");
+        nextBtn.onclick = () => {
+          page += 1;
+          renderPage();
+        };
+        actions.appendChild(nextBtn);
+      } else if (opts.actions && opts.actions.length > 0) {
+        for (const act of opts.actions) {
+          const variant = act.variant ?? "emerald";
+          const btn = el("button", `iw-btn iw-btn-${variant} iw-btn-sm`, act.label);
+          btn.type = "button";
+          btn.setAttribute("data-dialogue-action", act.label);
+          btn.onclick = () => {
+            this.closeDialogue();
+            act.onClick();
+          };
+          actions.appendChild(btn);
+        }
+      } else {
+        const okBtn = el("button", "iw-btn iw-btn-emerald iw-btn-sm", "Got It!");
+        okBtn.type = "button";
+        okBtn.setAttribute("data-dialogue-close", "true");
+        okBtn.onclick = () => {
+          this.closeDialogue();
+          opts.onClose?.();
+        };
+        actions.appendChild(okBtn);
+      }
+
+      body.append(header, text, actions);
+      box.append(frame, body);
+      this.dialogueLayer.appendChild(box);
+    };
+
+    renderPage();
+  }
+
+  showWorldMap(state: MonsterSaveState) {
+    this.closeDialogue();
+    this.closeQuestJournal();
+    this.closeShopModal();
+    this.mapLayer.innerHTML = "";
+    this.mapLayer.classList.remove("iw-hidden");
+
+    const modal = el("div", "iw-modal iw-map-modal");
+    modal.setAttribute("data-world-map", "true");
+    const head = el("div", "iw-party-head");
+    const headLeft = el("div");
+    headLeft.innerHTML = `
+      <div class="iw-brand-badge">${UI_ICONS.map(16)}<span>The Wildreach Atlas · Chapter 1</span></div>
+      <h2 class="iw-title" style="font-size:25px;">World Map and Fast Travel</h2>
+    `;
+    const closeBtn = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Close");
+    closeBtn.type = "button";
+    closeBtn.setAttribute("data-close-map", "true");
+    closeBtn.onclick = () => this.closeWorldMap();
+    head.append(headLeft, closeBtn);
+    modal.appendChild(head);
+
+    const board = el("div", "iw-map-board");
+    // Stylized painted archipelago SVG beneath the interactive region cards
+    board.innerHTML = `
+      <svg class="iw-map-land" viewBox="0 0 840 410" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M55,260 C90,150 225,118 355,142 C465,162 560,108 665,135 C760,160 795,245 735,318 C655,368 475,350 360,342 C220,332 105,346 55,260 Z" fill="#a8d88a" stroke="#4b3b31" stroke-width="3.5" opacity="0.92"/>
+        <path d="M185,295 C240,260 365,255 430,296 C460,318 415,365 320,362 C230,360 165,335 185,295 Z" fill="#f3d69a" stroke="#6c5234" stroke-width="2.5" opacity="0.95"/>
+        <path d="M480,150 C540,122 650,125 715,172 C750,208 710,275 620,276 C535,278 465,202 480,150 Z" fill="#9a88c4" stroke="#5a4878" stroke-width="2.5" stroke-dasharray="7 5" opacity="0.45"/>
+        <path d="M168,200 L295,222 L392,292 L505,235 L605,180 L672,118 L515,78" fill="none" stroke="#fff7df" stroke-width="4" stroke-dasharray="9 7" stroke-linecap="round"/>
+      </svg>
+    `;
+
+    const nodePositions: Record<string, { x: string; y: string }> = {
+      beacon_town: { x: "14%", y: "32%" },
+      r1_sunmeadow: { x: "23%", y: "60%" },
+      r2_driftglass: { x: "37%", y: "83%" },
+      r3_canopy: { x: "55%", y: "58%" },
+      r4_cindersteppe: { x: "83%", y: "58%" },
+      r5_frostspire: { x: "83%", y: "26%" },
+      c1_starfall_citadel: { x: "48%", y: "20%" },
+    };
+
+    for (const pod of Object.values(REGION_PODS)) {
+      const pos = nodePositions[pod.id];
+      if (!pos) continue;
+      const unlocked = isRegionUnlocked(pod.id, state.badges);
+      const isPlayablePod = pod.playableZoneId !== null;
+      const isPlayable = isPlayablePod && unlocked;
+      const isHere =
+        (pod.id === "beacon_town" && state.currentZoneId === "r1_sunmeadow") ||
+        pod.id === state.currentZoneId;
+      const badgeEarned = pod.badgeId ? state.badges.includes(pod.badgeId) : false;
+
+      const node = el(
+        "button",
+        `iw-map-node${isHere ? " is-here" : ""}${!isPlayable ? " is-veiled" : ""}`,
+      );
+      node.type = "button";
+      node.style.left = pos.x;
+      node.style.top = pos.y;
+      node.disabled = !isPlayable;
+      node.setAttribute("data-map-region", pod.id);
+
+      let tagText = "Veiled Ahead";
+      if (isHere) tagText = "You Are Here";
+      else if (isPlayable) tagText = "Click to Travel";
+      else if (!isPlayablePod) tagText = "Beyond the Veil";
+      else if (pod.unlockRequiresBadgeId) {
+        tagText = `Needs ${BADGES[pod.unlockRequiresBadgeId].name}`;
+      }
+
+      const iconHtml =
+        pod.badgeId && badgeEarned
+          ? UI_ICONS.badge(15, pod.accentHex)
+          : `<span class="iw-swatch" style="background:${pod.accentHex};width:11px;height:11px;"></span>`;
+
+      node.innerHTML = `
+        <div class="iw-map-node-name">${iconHtml}<span>${escapeHtml(pod.name)}</span></div>
+        <div class="iw-map-node-sub">${escapeHtml(pod.subtitle)}</div>
+        <span class="iw-map-node-tag">${escapeHtml(tagText)}</span>
+      `;
+
+      if (isPlayable) {
+        const targetZone: PlayableZoneId =
+          pod.id === "r2_driftglass" ? "r2_driftglass" : "r1_sunmeadow";
+        node.onclick = () => {
+          this.closeWorldMap();
+          this.cb.onFastTravel(targetZone);
+        };
+      }
+      board.appendChild(node);
+    }
+
+    modal.appendChild(board);
+
+    const seams = el("div", "iw-map-seams");
+    seams.innerHTML = `
+      <span><strong>Future Frontiers Beyond the Veil:</strong> ${CHAPTER_2_SEAMS.map((s) => escapeHtml(s.name)).join(" · ")}</span>
+    `;
+    modal.appendChild(seams);
+
+    this.mapLayer.appendChild(modal);
+  }
+
+  getQuestProgress(
+    q: QuestDef,
+    state: MonsterSaveState,
+  ): { current: number; target: number; complete: boolean; claimed: boolean } {
+    const claimed = state.claimedQuests.includes(q.id);
+    const obj = q.objective;
+    let current = 0;
+    let target = 1;
+    if (obj.kind === "defeat_trainer") {
+      current = state.defeatedTrainers.includes(obj.trainerId) ? 1 : 0;
+    } else if (obj.kind === "earn_badge") {
+      current = state.badges.includes(obj.badgeId) ? 1 : 0;
+    } else if (obj.kind === "flag") {
+      current = state.storyFlags.includes(obj.flagId) ? 1 : 0;
+    } else if (obj.kind === "atlas_count") {
+      target = obj.count;
+      current = Math.min(target, state.discoveredSpecies.length);
+    } else if (obj.kind === "collect_item") {
+      target = obj.count;
+      const matchingIds = WORLD_COLLECTIBLES.filter(
+        (c) => c.itemId === obj.itemId,
+      ).map((c) => c.id);
+      current = matchingIds.filter((id) => state.collectedItems.includes(id)).length;
+    }
+    return { current, target, complete: current >= target, claimed };
+  }
+
+  countReadyQuests(state: MonsterSaveState): number {
+    return WILDREACH_QUESTS.filter((q) => {
+      const p = this.getQuestProgress(q, state);
+      return p.complete && !p.claimed;
+    }).length;
+  }
+
+  showQuestJournal(state: MonsterSaveState) {
+    this.closeDialogue();
+    this.closeWorldMap();
+    this.closeShopModal();
+    this.journalLayer.innerHTML = "";
+    this.journalLayer.classList.remove("iw-hidden");
+
+    const modal = el("div", "iw-modal iw-journal-modal");
+    modal.setAttribute("data-quest-journal", "true");
+    const head = el("div", "iw-party-head");
+    const headLeft = el("div");
+    headLeft.innerHTML = `
+      <div class="iw-brand-badge">${UI_ICONS.quest(16)}<span>Explorer Case · ${state.badges.length} of 5 Frontier Badges</span></div>
+      <h2 class="iw-title" style="font-size:25px;">Badge Case and Quests</h2>
+    `;
+    const closeBtn = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Close");
+    closeBtn.type = "button";
+    closeBtn.setAttribute("data-close-quests", "true");
+    closeBtn.onclick = () => this.closeQuestJournal();
+    head.append(headLeft, closeBtn);
+    modal.appendChild(head);
+
+    // 5-Badge Frontier Case
+    const caseGrid = el("div", "iw-badge-case");
+    for (const badgeId of BADGE_ORDER) {
+      const def = BADGES[badgeId];
+      const earned = state.badges.includes(badgeId);
+      const slot = el("div", `iw-badge-slot${earned ? " is-earned" : ""}`);
+      slot.innerHTML = `
+        ${UI_ICONS.badge(32, earned ? def.accentHex : "#d4c8b0")}
+        <div class="iw-badge-name">${escapeHtml(def.name)}</div>
+        <div class="iw-badge-sub">${earned ? escapeHtml(def.wardenName) : "Unearned"}</div>
+      `;
+      caseGrid.appendChild(slot);
+    }
+    modal.appendChild(caseGrid);
+
+    modal.appendChild(el("h3", "iw-section-heading", "Active and Completed Quests"));
+    const list = el("div", "iw-quest-list");
+
+    const sorted = [...WILDREACH_QUESTS].sort((a, b) => {
+      const pa = this.getQuestProgress(a, state);
+      const pb = this.getQuestProgress(b, state);
+      const score = (p: typeof pa) => (p.complete && !p.claimed ? 0 : !p.claimed ? 1 : 2);
+      return score(pa) - score(pb);
+    });
+
+    for (const q of sorted) {
+      const prog = this.getQuestProgress(q, state);
+      const card = el(
+        "div",
+        `iw-quest-card${prog.complete && !prog.claimed ? " is-ready" : ""}${prog.claimed ? " is-claimed" : ""}`,
+      );
+      const rewardTags: string[] = [`+${q.rewardCoins} Coins`];
+      if (q.rewardOrbs) rewardTags.push(`+${q.rewardOrbs} Orbs`);
+      if (q.rewardBerries) rewardTags.push(`+${q.rewardBerries} XP Berries`);
+      if (q.rewardTonics) rewardTags.push(`+${q.rewardTonics} Tonics`);
+
+      const leftCopy = el("div");
+      leftCopy.style.flex = "1";
+      leftCopy.innerHTML = `
+        <div class="iw-quest-title">${escapeHtml(q.title)}</div>
+        <div class="iw-quest-desc">${escapeHtml(q.description)}</div>
+        <div class="iw-quest-rewards">
+          ${rewardTags.map((t) => `<span class="iw-reward-tag">${escapeHtml(t)}</span>`).join("")}
+        </div>
+      `;
+
+      const rightCol = el("div");
+      if (prog.claimed) {
+        rightCol.appendChild(el("span", "iw-pill-subtag", "Claimed"));
+      } else if (prog.complete) {
+        const claimBtn = el("button", "iw-btn iw-btn-emerald iw-btn-sm", "Claim Reward!");
+        claimBtn.type = "button";
+        claimBtn.setAttribute("data-claim-quest", q.id);
+        claimBtn.onclick = () => this.cb.onClaimQuest(q.id);
+        rightCol.appendChild(claimBtn);
+      } else {
+        rightCol.appendChild(
+          el("span", "iw-pill-subtag", `${prog.current} / ${prog.target}`),
+        );
+      }
+      card.append(leftCopy, rightCol);
+      list.appendChild(card);
+    }
+
+    modal.appendChild(list);
+    this.journalLayer.appendChild(modal);
+  }
+
+  showShopModal(state: MonsterSaveState) {
+    this.closeDialogue();
+    this.closeWorldMap();
+    this.closeQuestJournal();
+    this.shopLayer.innerHTML = "";
+    this.shopLayer.classList.remove("iw-hidden");
+
+    const modal = el("div", "iw-modal iw-shop-modal");
+    modal.setAttribute("data-pippa-shop", "true");
+    const head = el("div", "iw-party-head");
+    const headLeft = el("div");
+    headLeft.innerHTML = `
+      <div class="iw-brand-badge">${UI_ICONS.shop(16)}<span>Pippa's Traveling Supplies · ${state.coins} Coins</span></div>
+      <h2 class="iw-title" style="font-size:25px;">Merchant Pippa's Cart</h2>
+    `;
+    const closeBtn = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Close");
+    closeBtn.type = "button";
+    closeBtn.setAttribute("data-close-shop", "true");
+    closeBtn.onclick = () => this.closeShopModal();
+    head.append(headLeft, closeBtn);
+    modal.appendChild(head);
+
+    const grid = el("div", "iw-shop-grid");
+    for (const item of PIPPA_SHOP_ITEMS) {
+      const canAfford = state.coins >= item.priceCoins;
+      const icon =
+        item.id === "orb_pack"
+          ? UI_ICONS.orb(32)
+          : item.id === "tonic"
+            ? UI_ICONS.tonic(32)
+            : UI_ICONS.berry(32);
+      const owned =
+        item.id === "orb_pack"
+          ? `Owned: ${state.orbs}`
+          : item.id === "tonic"
+            ? `Owned: ${state.tonics}`
+            : `Owned: ${state.xpBerries}`;
+
+      const row = el("div", "iw-shop-item");
+      row.innerHTML = `
+        <div style="display:flex;align-items:center;gap:12px;flex:1;min-width:0;">
+          ${icon}
+          <div style="min-width:0;">
+            <div style="font-family:var(--iw-font-display);font-size:16.5px;font-weight:700;color:var(--iw-ink);">${escapeHtml(item.name)}</div>
+            <div style="font-size:12.5px;font-weight:700;color:var(--iw-ink-soft);">${escapeHtml(item.description)}</div>
+            <div style="font-size:11.5px;font-weight:800;color:#b85814;margin-top:2px;">${owned}</div>
+          </div>
+        </div>
+      `;
+      const buyBtn = el(
+        "button",
+        `iw-btn iw-btn-sm ${canAfford ? "iw-btn-emerald" : "iw-btn-secondary"}`,
+        `${item.priceCoins} Coins`,
+      );
+      buyBtn.type = "button";
+      buyBtn.disabled = !canAfford;
+      buyBtn.setAttribute("data-buy-item", item.id);
+      buyBtn.onclick = () => this.cb.onBuyShopItem(item.id);
+      row.appendChild(buyBtn);
+      grid.appendChild(row);
+    }
+    modal.appendChild(grid);
+    this.shopLayer.appendChild(modal);
   }
 }

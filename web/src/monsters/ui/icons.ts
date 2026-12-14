@@ -1,7 +1,15 @@
-import type { MonsterElement, MonsterSpeciesId } from "@institute/shared";
+import type {
+  MonsterElement,
+  MonsterSpeciesId,
+  NpcPortraitId,
+} from "@institute/shared";
 
 export function portraitUrl(speciesId: MonsterSpeciesId): string {
   return `/assets/portraits/${speciesId}.webp`;
+}
+
+export function npcPortraitUrl(portraitId: NpcPortraitId): string {
+  return `/assets/portraits/npc-${portraitId}.webp`;
 }
 
 export interface ElementTheme {
@@ -244,5 +252,39 @@ export const UI_ICONS = {
     <circle cx="7.5" cy="8" r="3" fill="#ff944d" stroke="#3c2f27" stroke-width="1.6"/>
     <circle cx="16.5" cy="8" r="3" fill="#4cc7d4" stroke="#3c2f27" stroke-width="1.6"/>
     <circle cx="12" cy="15.8" r="3.4" fill="#68cc73" stroke="#3c2f27" stroke-width="1.6"/>
+  </svg>`,
+
+  coin: (size = 19) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <circle cx="12" cy="12" r="9.2" fill="#f7c844" stroke="#5c3a06" stroke-width="1.8"/>
+    <circle cx="12" cy="12" r="6.2" fill="#ffe484" stroke="#c98512" stroke-width="1.2"/>
+    <path d="M12 7.5 13.4 10.6 16.5 12l-3.1 1.4L12 16.5l-1.4-3.1L7.5 12l3.1-1.4L12 7.5Z" fill="#d98711"/>
+  </svg>`,
+
+  tonic: (size = 19) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <rect x="9.5" y="3" width="5" height="3.2" rx="1" fill="#c98b4b" stroke="#3c2f27" stroke-width="1.6"/>
+    <path d="M9.8 6.2h4.4v2.6l3.2 4.6a4.5 4.5 0 0 1-3.7 7.1h-3.4a4.5 4.5 0 0 1-3.7-7.1l3.2-4.6V6.2Z" fill="#4cd48c" stroke="#3c2f27" stroke-width="1.7" stroke-linejoin="round"/>
+    <path d="M8.5 14.5h7" stroke="#e4fff0" stroke-width="1.8" stroke-linecap="round"/>
+  </svg>`,
+
+  map: (size = 19) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="M3.5 6.2 9 4l6 2.2 5.5-2.2v13.8L15 20l-6-2.2-5.5 2.2V6.2Z" fill="#f5e3b3" stroke="#3c2f27" stroke-width="1.7" stroke-linejoin="round"/>
+    <path d="M9 4v13.8M15 6.2V20" stroke="#9e7b47" stroke-width="1.5"/>
+    <circle cx="12" cy="11.5" r="2.1" fill="#e65c3a"/>
+  </svg>`,
+
+  badge: (size = 18, color = "#44b85e") => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="M12 2.6 19.6 7v10L12 21.4 4.4 17V7L12 2.6Z" fill="${color}" stroke="#3c2f27" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M12 6.2 14 10l4 .6-2.9 2.8.7 4-3.8-2-3.8 2 .7-4-2.9-2.8 4-.6 2-3.8Z" fill="#fff9db"/>
+  </svg>`,
+
+  quest: (size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <circle cx="12" cy="12" r="9" fill="#ffe17d" stroke="#3c2f27" stroke-width="1.8"/>
+    <path d="M12 5.5 14.2 10l4.8 2-4.8 2-2.2 4.5-2.2-4.5L5 12l4.8-2L12 5.5Z" fill="#e67e22" stroke="#3c2f27" stroke-width="1.2" stroke-linejoin="round"/>
+  </svg>`,
+
+  shop: (size = 19) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="M4 9.5 6 4.5h12l2 5H4Z" fill="#e86442" stroke="#3c2f27" stroke-width="1.7" stroke-linejoin="round"/>
+    <path d="M5.5 9.5v10h13v-10" fill="#fff7e2" stroke="#3c2f27" stroke-width="1.7" stroke-linejoin="round"/>
+    <rect x="9.5" y="13.5" width="5" height="6" rx="1" fill="#49a870" stroke="#3c2f27" stroke-width="1.4"/>
   </svg>`,
 };

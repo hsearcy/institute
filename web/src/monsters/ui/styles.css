@@ -395,7 +395,7 @@ body,
   position: absolute;
   left: max(16px, env(safe-area-inset-left));
   right: max(16px, env(safe-area-inset-right));
-  bottom: max(14px, env(safe-area-inset-bottom));
+  bottom: max(48px, calc(env(safe-area-inset-bottom) + 42px));
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2306,5 +2306,524 @@ body,
 
   .iw-numpad {
     grid-template-columns: repeat(6, 1fr);
+  }
+}
+
+/* =========================================================================
+   THE WILDREACH EXPANSION UI (Dialogue, Map, Quests, Badges, Shop, Gender)
+   ========================================================================= */
+
+.iw-gender-row {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.iw-gender-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 2.3px solid rgba(75, 59, 49, 0.28);
+  box-shadow: 0 3px 0 rgba(75, 59, 49, 0.14);
+  cursor: pointer;
+  color: var(--iw-ink);
+  font-family: var(--iw-font-display);
+  transition: transform 0.1s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.iw-gender-btn:hover {
+  transform: translateY(-1px);
+  border-color: var(--iw-outline);
+}
+
+.iw-gender-btn.is-selected {
+  background: #fff6dc;
+  border-color: #d98216;
+  box-shadow: 0 0 0 2px #ffe494, 0 3px 0 rgba(140, 82, 14, 0.25);
+}
+
+.iw-gender-title {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.iw-gender-sub {
+  font-family: var(--iw-font-body);
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--iw-ink-soft);
+}
+
+/* Sub-Area + Active Objective Strip */
+.iw-world-strip {
+  position: absolute;
+  top: 64px;
+  left: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  max-width: min(560px, calc(100vw - 32px));
+  z-index: 6;
+}
+
+.iw-area-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 251, 240, 0.94);
+  border: 2px solid var(--iw-outline);
+  box-shadow: 0 3px 0 rgba(62, 46, 36, 0.22);
+  font-family: var(--iw-font-display);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--iw-ink);
+}
+
+.iw-area-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: #44b85e;
+  border: 1.5px solid var(--iw-outline);
+}
+
+.iw-objective-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 13px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fffdf4 0%, #f8ebd1 100%);
+  border: 2px solid var(--iw-outline);
+  box-shadow: 0 3px 0 rgba(62, 46, 36, 0.22);
+  color: var(--iw-ink);
+  font-family: var(--iw-font-body);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.1s ease;
+}
+
+.iw-objective-chip:hover {
+  transform: translateY(-1px);
+  background: #fff9e5;
+}
+
+.iw-objective-chip strong {
+  font-family: var(--iw-font-display);
+  color: #b55412;
+}
+
+.iw-ready-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: #f59e0b;
+  border: 1.5px solid #5c3404;
+  box-shadow: 0 0 0 2px rgba(255, 214, 79, 0.55);
+}
+
+/* Trainer Team Dots in Battle Plaque */
+.iw-trainer-team-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+}
+
+.iw-team-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #62e3e8 0%, #249ab0 100%);
+  border: 1.6px solid var(--iw-outline);
+}
+
+.iw-team-dot.is-fainted {
+  background: #d8cfc0;
+  opacity: 0.55;
+}
+
+/* NPC & Trainer Dialogue Box */
+.iw-dialogue-dock {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 20px 16px 26px;
+  background: linear-gradient(180deg, rgba(22, 16, 12, 0) 50%, rgba(22, 16, 12, 0.26) 100%);
+  z-index: 30;
+}
+
+.iw-dialogue-box {
+  width: min(740px, 96vw);
+  padding: 18px 22px 18px;
+  border-radius: 26px;
+  background: linear-gradient(180deg, var(--iw-ivory-top) 0%, var(--iw-ivory-bot) 100%);
+  border: 3px solid var(--iw-outline);
+  box-shadow:
+    inset 0 2.5px 0 rgba(255, 255, 255, 0.96),
+    0 7px 0 rgba(62, 46, 36, 0.3),
+    0 22px 42px rgba(18, 12, 8, 0.42);
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  animation: iw-math-pop 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.iw-dialogue-portrait-frame {
+  flex: 0 0 auto;
+  width: 96px;
+  height: 96px;
+  border-radius: 999px;
+  padding: 3px;
+  background: linear-gradient(180deg, #ffe285 0%, #d48924 100%);
+  border: 2.6px solid var(--iw-outline);
+  box-shadow: 0 4px 10px rgba(32, 22, 14, 0.24);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+
+.iw-dialogue-portrait-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 999px;
+  background: #fdf6e4;
+}
+
+.iw-dialogue-portrait-fallback {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fff6df 0%, #ead8b2 100%);
+  display: grid;
+  place-items: center;
+  font-family: var(--iw-font-display);
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--iw-ink);
+}
+
+.iw-dialogue-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.iw-dialogue-header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.iw-dialogue-speaker {
+  font-family: var(--iw-font-display);
+  font-size: 21px;
+  font-weight: 700;
+  color: var(--iw-ink);
+}
+
+.iw-dialogue-role {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #ffe8a8;
+  border: 1.6px solid #c9861a;
+  color: #5c3404;
+  font-family: var(--iw-font-display);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.iw-dialogue-text {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.48;
+  color: #3e3026;
+}
+
+.iw-dialogue-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 9px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+
+/* Interactive Wildreach World Map Modal */
+.iw-map-modal {
+  width: min(880px, 95vw);
+}
+
+.iw-map-board {
+  position: relative;
+  width: 100%;
+  height: 410px;
+  border-radius: 22px;
+  border: 2.6px solid var(--iw-outline);
+  background:
+    radial-gradient(circle at 26% 58%, rgba(126, 217, 198, 0.35), transparent 44%),
+    radial-gradient(circle at 75% 32%, rgba(164, 134, 214, 0.24), transparent 46%),
+    linear-gradient(180deg, #d7f0f2 0%, #b5dfe6 46%, #8ecbd8 100%);
+  box-shadow: inset 0 4px 18px rgba(34, 68, 82, 0.2);
+  overflow: hidden;
+  margin: 12px 0;
+}
+
+.iw-map-land {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.iw-map-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 172px;
+  padding: 7px 10px;
+  border-radius: 15px;
+  background: linear-gradient(180deg, #fffdf7 0%, #f5ebd5 100%);
+  border: 2.3px solid var(--iw-outline);
+  box-shadow: 0 4px 0 rgba(56, 43, 35, 0.28), 0 10px 18px rgba(24, 38, 44, 0.2);
+  text-align: left;
+  cursor: pointer;
+  color: var(--iw-ink);
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.iw-map-node:hover:not(:disabled) {
+  transform: translate(-50%, -54%);
+}
+
+.iw-map-node.is-here {
+  border-color: #d97706;
+  box-shadow: 0 0 0 3px #ffe27a, 0 5px 0 rgba(140, 74, 10, 0.32);
+}
+
+.iw-map-node.is-veiled {
+  background: linear-gradient(180deg, rgba(235, 229, 245, 0.94) 0%, rgba(210, 200, 228, 0.94) 100%);
+  border-style: dashed;
+  border-color: #6b5785;
+  color: #4b3d61;
+  cursor: default;
+}
+
+.iw-map-node-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--iw-font-display);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.iw-map-node-sub {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--iw-ink-soft);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.iw-map-node-tag {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-family: var(--iw-font-display);
+  font-size: 10.5px;
+  font-weight: 700;
+  background: #e6f6e9;
+  color: #1f6b35;
+  border: 1.4px solid #3ba95a;
+}
+
+.iw-map-node.is-veiled .iw-map-node-tag {
+  background: #ece3f7;
+  color: #5b417d;
+  border-color: #8f72b8;
+}
+
+.iw-map-seams {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--iw-ink-soft);
+  background: rgba(255, 252, 244, 0.78);
+  border: 1.8px dashed rgba(75, 59, 49, 0.28);
+  border-radius: 14px;
+  padding: 8px 12px;
+}
+
+/* Quest Journal & 5-Badge Case Modal */
+.iw-journal-modal {
+  width: min(820px, 95vw);
+}
+
+.iw-badge-case {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 9px;
+  margin: 12px 0 16px;
+}
+
+.iw-badge-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+  padding: 10px 8px;
+  border-radius: 18px;
+  background: rgba(239, 229, 207, 0.65);
+  border: 2px dashed rgba(75, 59, 49, 0.3);
+  color: var(--iw-ink-muted);
+}
+
+.iw-badge-slot.is-earned {
+  background: linear-gradient(180deg, #fffdf4 0%, #fff0c2 100%);
+  border: 2.3px solid #d98b1e;
+  box-shadow: 0 4px 0 rgba(138, 84, 14, 0.22);
+  color: var(--iw-ink);
+}
+
+.iw-badge-name {
+  font-family: var(--iw-font-display);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.iw-badge-sub {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--iw-ink-soft);
+}
+
+.iw-quest-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.iw-quest-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 14px;
+  border-radius: 18px;
+  background: #ffffff;
+  border: 2.2px solid rgba(75, 59, 49, 0.28);
+  box-shadow: 0 3px 0 rgba(75, 59, 49, 0.14);
+}
+
+.iw-quest-card.is-ready {
+  background: #fff9e3;
+  border-color: #d98216;
+  box-shadow: 0 0 0 2px #ffe494, 0 3px 0 rgba(140, 82, 14, 0.22);
+}
+
+.iw-quest-card.is-claimed {
+  opacity: 0.66;
+  background: #f5f0e4;
+}
+
+.iw-quest-title {
+  font-family: var(--iw-font-display);
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--iw-ink);
+}
+
+.iw-quest-desc {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--iw-ink-soft);
+  margin-top: 2px;
+  line-height: 1.35;
+}
+
+.iw-quest-rewards {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 5px;
+}
+
+.iw-reward-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f7eed9;
+  border: 1.4px solid rgba(75, 59, 49, 0.24);
+  font-family: var(--iw-font-display);
+  font-size: 11px;
+  font-weight: 700;
+  color: #5c3a06;
+}
+
+/* Merchant Pippa's Supply Shop Modal */
+.iw-shop-modal {
+  width: min(620px, 94vw);
+}
+
+.iw-shop-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.iw-shop-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 15px;
+  border-radius: 18px;
+  background: #ffffff;
+  border: 2.2px solid var(--iw-outline);
+  box-shadow: 0 3px 0 rgba(75, 59, 49, 0.16);
+}
+
+@media (max-width: 720px) {
+  .iw-badge-case {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .iw-dialogue-box {
+    flex-direction: column;
+    text-align: center;
+    gap: 10px;
+  }
+  .iw-dialogue-header,
+  .iw-dialogue-actions {
+    justify-content: center;
+  }
+  .iw-map-board {
+    height: 360px;
   }
 }

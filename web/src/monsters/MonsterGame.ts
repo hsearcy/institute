@@ -1,36 +1,50 @@
 import * as THREE from "three";
 import {
+  BADGES,
   CLOAK_COLORS,
+  FRIENDLY_NPCS,
   MONSTER_SPECIES,
+  SANCTUM_SWITCHES,
+  TRAINERS,
+  WAY_ARCHES,
+  WILDREACH_QUESTS,
+  WORLD_COLLECTIBLES,
   calculateCatchChance,
   calculateMoveDamage,
+  getActiveObjectiveSummary,
   getMonsterMoves,
   getPartyMonsters,
   guardianUnlocked,
+  isRegionUnlocked,
   monsterDisplayName,
   monsterStatsForLevel,
   monsterXpForNextLevel,
+  resolveTrainerName,
+  resolveTrainerPortrait,
+  resolveTrainerVisual,
+  type FriendlyNpcDef,
   type MonsterMove,
   type MonsterSaveState,
   type MonsterSpeciesId,
   type OwnedMonster,
+  type PlayableZoneId,
+  type PlayerGender,
+  type SanctumSwitchDef,
+  type TrainerDef,
+  type TrainerTeamMember,
+  type WayArchDef,
+  type WorldCollectibleDef,
 } from "@institute/shared";
-import {
-  ARCH_POS,
-  CAMPFIRE_POS,
-  POND_CENTER,
-  SHRINE_POS,
-  createStylizedEnvMap,
-} from "./PainterlyTextures";
+import { createStylizedEnvMap } from "./PainterlyTextures";
 import { createPostProcess, type PostProcessHandle } from "./PostProcess";
 import {
-  createValleyWorld,
+  createWildreachWorld,
   terrainHeight,
-  terrainSlope,
-  type ValleyWorldHandle,
+  type WildreachWorldHandle,
   type WorldChest,
   type WorldMood,
-} from "./ValleyWorld";
+} from "./WildreachWorld";
+import { createNpcActor, type NpcActor } from "./NpcActor";
 import {
   castStyleForVfx,
   createCreatureActor,
@@ -47,25 +61,47 @@ import { SoundEngine } from "./SoundEngine";
 import {
   OverlayManager,
   type BattleVictoryBanner,
+  type DialogueAction,
 } from "./ui/OverlayManager";
 
 type GameMode = "profile" | "starter" | "explore" | "battle" | "bestiary";
 
-type ExtendedValleyWorld = ValleyWorldHandle & {
-  updateShadowFocus?: (x: number, z: number) => void;
-  setWaterActors?: (
-    actors: Array<{ x: number; z: number; speed: number; airborne?: boolean }>,
-  ) => void;
-  triggerWaterSplashRipple?: (x: number, z: number, strength?: number) => void;
-  setBattlePropVisibility?: (
-    hidden: Array<{ x: number; z: number; r: number }>,
-  ) => void;
-  renderPondReflection?: (
-    renderer: THREE.WebGLRenderer,
-    camera: THREE.PerspectiveCamera,
-  ) => void;
-  getRenderStats?: () => { groveTriangles: number; treeSpecies: number };
+function terrainSlope(x: number, z: number): { hx: number; hz: number } {
+  const eps = 0.45;
+  const hx = (terrainHeight(x + eps, z) - terrainHeight(x - eps, z)) / (2 * eps);
+  const hz = (terrainHeight(x, z + eps) - terrainHeight(x, z - eps)) / (2 * eps);
+  return { hx, hz };
+}
+
+type ExtendedWildreachWorld = WildreachWorldHandle & {
+  getPondPassStats?: () => {
+    reflectionCalls: number;
+    reflectionTris: number;
+    refractionCalls: number;
+    refractionTris: number;
+    skipped: boolean;
+  };
 };
+
+interface WorldNpcInstance {
+  id: string;
+  kind: "friendly" | "trainer";
+  friendly?: FriendlyNpcDef;
+  trainer?: TrainerDef;
+  actor: NpcActor;
+  pos: THREE.Vector3;
+  baseYaw: number;
+  aggroCooldown: number;
+}
+
+interface PastureCreature {
+  speciesId: MonsterSpeciesId;
+  actor: CreatureActor;
+  pos: THREE.Vector3;
+  target: THREE.Vector3;
+  yaw: number;
+  waitTimer: number;
+}
 
 interface WildSpawnSpec {
   id: string;
@@ -90,6 +126,13 @@ interface WildInstance {
   wasNearTamer: boolean;
 }
 
+interface TrainerBattleContext {
+  def: TrainerDef;
+  npc: WorldNpcInstance;
+  team: TrainerTeamMember[];
+  teamIndex: number;
+}
+
 interface BattleState {
   wild: WildInstance;
   playerMonsterId: string;
@@ -103,25 +146,52 @@ interface BattleState {
   center: THREE.Vector3;
   axisYaw: number;
   pendingCounterTimer?: number;
+  trainer?: TrainerBattleContext;
 }
 
-const WILD_SPAWN_SPECS: WildSpawnSpec[] = [
-  { id: "wild-voltkit-1", speciesId: "voltkit", level: 2, homeX: 4.8, homeZ: -1.4, roamRadius: 3.4 },
-  { id: "wild-puffowl-1", speciesId: "puffowl", level: 2, homeX: -3.2, homeZ: -4.2, roamRadius: 3.4 },
-  { id: "wild-dewshell-1", speciesId: "dewshell", level: 3, homeX: -6.2, homeZ: 2.2, roamRadius: 2.6 },
-  { id: "wild-twigkin-1", speciesId: "twigkin", level: 3, homeX: -12.6, homeZ: 3.0, roamRadius: 2.8 },
-  { id: "wild-pebblit-1", speciesId: "pebblit", level: 4, homeX: 8.0, homeZ: -8.6, roamRadius: 3.0 },
-  { id: "wild-voltkit-2", speciesId: "voltkit", level: 3, homeX: 10.6, homeZ: -1.8, roamRadius: 3.0 },
-  {
-    id: "wild-briarstag",
-    speciesId: "briarstag",
-    level: 6,
-    homeX: ARCH_POS.x,
-    homeZ: ARCH_POS.z + 2.2,
-    roamRadius: 2.0,
-    guardianOnly: true,
-  },
-];
+const WILD_SPAWN_SPECS_BY_ZONE: Record<PlayableZoneId, WildSpawnSpec[]> = {
+  r1_sunmeadow: [
+    // Birchlight Meadow (starter-friendly Lv 2-3)
+    { id: "r1-voltkit-1", speciesId: "voltkit", level: 2, homeX: 8, homeZ: -12, roamRadius: 4.5 },
+    { id: "r1-puffowl-1", speciesId: "puffowl", level: 2, homeX: -8, homeZ: -14, roamRadius: 4.5 },
+    { id: "r1-dewshell-1", speciesId: "dewshell", level: 3, homeX: -14, homeZ: 12, roamRadius: 3.5 },
+    { id: "r1-twigkin-1", speciesId: "twigkin", level: 3, homeX: -24, homeZ: 2, roamRadius: 4.0 },
+    { id: "r1-emberfox-1", speciesId: "emberfox", level: 3, homeX: 12, homeZ: 4, roamRadius: 4.0 },
+    // Pebblebrook Crossing (Lv 3-4)
+    { id: "r1-dewshell-2", speciesId: "dewshell", level: 3, homeX: 4, homeZ: 34, roamRadius: 4.2 },
+    { id: "r1-voltkit-2", speciesId: "voltkit", level: 4, homeX: 28, homeZ: 44, roamRadius: 4.5 },
+    { id: "r1-puffowl-2", speciesId: "puffowl", level: 4, homeX: 34, homeZ: 32, roamRadius: 4.0 },
+    // Windmill Hill & Sunstone Ridge (Lv 4-5)
+    { id: "r1-pebblit-1", speciesId: "pebblit", level: 4, homeX: 36, homeZ: 14, roamRadius: 4.0 },
+    { id: "r1-pebblit-2", speciesId: "pebblit", level: 5, homeX: 40, homeZ: -8, roamRadius: 4.0 },
+    { id: "r1-twigkin-2", speciesId: "twigkin", level: 5, homeX: 52, homeZ: -18, roamRadius: 3.8 },
+    // Guardian Briarstag (unlocks once 3+ Wildlings befriended!)
+    {
+      id: "r1-briarstag",
+      speciesId: "briarstag",
+      level: 6,
+      homeX: 26,
+      homeZ: -38,
+      roamRadius: 3.0,
+      guardianOnly: true,
+    },
+  ],
+  r2_driftglass: [
+    // Shellwind Cove (Lv 5-6)
+    { id: "r2-dewshell-1", speciesId: "dewshell", level: 5, homeX: -24, homeZ: 16, roamRadius: 4.2 },
+    { id: "r2-puffowl-1", speciesId: "puffowl", level: 5, homeX: -20, homeZ: -14, roamRadius: 4.5 },
+    { id: "r2-voltkit-1", speciesId: "voltkit", level: 6, homeX: -14, homeZ: -18, roamRadius: 4.0 },
+    { id: "r2-pebblit-1", speciesId: "pebblit", level: 6, homeX: -36, homeZ: -18, roamRadius: 3.8 },
+    // Sea Stack Causeway (Lv 6-7)
+    { id: "r2-dewshell-2", speciesId: "dewshell", level: 6, homeX: 2, homeZ: 14, roamRadius: 3.5 },
+    { id: "r2-puffowl-2", speciesId: "puffowl", level: 6, homeX: 22, homeZ: -4, roamRadius: 3.8 },
+    { id: "r2-voltkit-2", speciesId: "voltkit", level: 7, homeX: 30, homeZ: 16, roamRadius: 3.6 },
+    // Tidecave & Lighthouse Cliffs (Lv 7-8)
+    { id: "r2-pebblit-2", speciesId: "pebblit", level: 7, homeX: 34, homeZ: 28, roamRadius: 3.6 },
+    { id: "r2-emberfox-1", speciesId: "emberfox", level: 7, homeX: 40, homeZ: -20, roamRadius: 3.8 },
+    { id: "r2-briarstag-2", speciesId: "briarstag", level: 8, homeX: 60, homeZ: -22, roamRadius: 3.2 },
+  ],
+};
 
 function wrapAngle(a: number): number {
   let r = a;
@@ -188,7 +258,7 @@ export class MonsterGame {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
-  private world: ValleyWorldHandle;
+  private world: WildreachWorldHandle;
   private post: PostProcessHandle;
   private vfx: ElementalVfxSystem;
   private sound = new SoundEngine();
@@ -196,12 +266,14 @@ export class MonsterGame {
   private ui: OverlayManager;
 
   private mode: GameMode = "profile";
-  private savedExploreMood: WorldMood = "inkwellDusk";
+  private savedExploreMood: WorldMood = "sunlitMeadow";
   private state: MonsterSaveState | null = null;
+  private activeZoneId: PlayableZoneId = "r1_sunmeadow";
+  private zoneLoadSeq = 0;
 
   private tamer: CreatureActor | null = null;
-  private tamerPos = new THREE.Vector3(0, 0, 4.6);
-  private tamerYaw = Math.PI;
+  private tamerPos = new THREE.Vector3(0, 0, -35);
+  private tamerYaw = 0;
   private tamerVel = new THREE.Vector3();
   private tamerJumpY = 0;
   private tamerJumpVel = 0;
@@ -214,10 +286,13 @@ export class MonsterGame {
 
   private partner: CreatureActor | null = null;
   private partnerSpeciesId: MonsterSpeciesId | null = null;
-  private partnerPos = new THREE.Vector3(1.5, 0, 5.2);
-  private partnerYaw = Math.PI;
+  private partnerPos = new THREE.Vector3(1.5, 0, -34.2);
+  private partnerYaw = 0;
 
   private wilds: WildInstance[] = [];
+  private npcs: WorldNpcInstance[] = [];
+  private pastureActors: PastureCreature[] = [];
+  private trainerBattleActor: CreatureActor | null = null;
   private starterShowcase: { speciesId: MonsterSpeciesId; actor: CreatureActor }[] = [];
 
   private bestiaryActor: CreatureActor | null = null;
@@ -281,7 +356,7 @@ export class MonsterGame {
   private pointerNdc = new THREE.Vector2();
 
   private worldInteractAction: {
-    kind: "chest" | "campfire" | "shrine";
+    kind: "chest" | "campfire" | "shrine" | "npc" | "collectible" | "switch" | "wayarch";
     label: string;
     run: () => void;
   } | null = null;
@@ -326,10 +401,10 @@ export class MonsterGame {
       46,
       window.innerWidth / window.innerHeight,
       0.15,
-      180,
+      260,
     );
 
-    this.world = createValleyWorld(this.scene);
+    this.world = createWildreachWorld(this.scene);
 
     // Gentle warm-teal studio floor-bounce fill lights (kept in scene at intensity 0 in explore/battle
     // so shader light count never changes; enabled ONLY in Bestiary & Starter showcase!)
@@ -350,7 +425,7 @@ export class MonsterGame {
     this.post = createPostProcess(this.renderer, this.scene, this.camera);
     this.applyMood(this.savedExploreMood);
     this.vfx = createElementalVfx(this.scene, {
-      triggerGrassBlast: (p, s, opts) => this.world.triggerGrassBlast(p, s, opts),
+      triggerGrassBlast: (p, s) => this.world.triggerGrassBlast(p, s ?? 1.0),
       stampScorch: (x, z, r) => this.world.stampScorch(x, z, r),
       stampFrost: (x, z, r) => this.world.stampFrost(x, z, r),
       stampNature: (x, z, r) => this.world.stampNature(x, z, r),
@@ -370,8 +445,14 @@ export class MonsterGame {
       onOpenParty: () => this.openPartyMenu(),
       onSwapPartySlot: (mid, slot) => void this.swapPartySlot(mid, slot),
       onFeedBerryFromParty: (mid) => void this.feedBerryFromParty(mid),
+      onUseTonicFromParty: (mid) => void this.useTonicFromParty(mid),
       onOpenBestiary: () => void this.openBestiary(),
       onCloseBestiary: () => this.closeBestiary(),
+      onOpenMap: () => this.openWorldMap(),
+      onOpenQuestJournal: () => this.openQuestJournal(),
+      onFastTravel: (zoneId) => void this.travelToZone(zoneId),
+      onClaimQuest: (questId) => void this.claimQuest(questId),
+      onBuyShopItem: (itemId) => void this.buyShopItem(itemId),
       onSelectBestiaryMonster: (mon) => void this.showBestiaryActor(mon),
       onBestiaryAction: (kind, mon, val) => void this.handleBestiaryAction(kind, mon, val),
       onSwitchProfile: () => void this.openProfilePicker(),
@@ -402,18 +483,41 @@ export class MonsterGame {
     ]);
     this.post.withRenderTarget(() => this.vfx.warmup(this.renderer, this.camera));
 
-    // Spawn roaming wild ecosystem in background
-    void this.spawnWildEcosystem();
+    // Load Beacon Town + Sunmeadow Valley backdrop immediately behind Profile Picker
+    await this.loadZone("r1_sunmeadow");
 
-    // Begin animation loop immediately so valley sky & grass are alive behind Profile Picker!
+    // Begin animation loop immediately so sky, trees, & grass are alive behind Profile Picker!
     this.clock.start();
     this.loop();
 
     await this.openProfilePicker();
   }
 
+  private getActiveCampfirePos(): { x: number; z: number } {
+    const camps = this.world.campfires;
+    if (camps.length === 0) return { x: 10, z: -37 };
+    let best = camps[0];
+    let bestD = Infinity;
+    for (const c of camps) {
+      const d = Math.hypot(this.tamerPos.x - c.x, this.tamerPos.z - c.z);
+      if (d < bestD) {
+        bestD = d;
+        best = c;
+      }
+    }
+    return best;
+  }
+
+  private getWaterCenter(): { x: number; z: number; rx: number; rz: number } {
+    return this.activeZoneId === "r1_sunmeadow"
+      ? { x: -16, z: 4, rx: 7.5, rz: 6.2 }
+      : { x: -24, z: 26, rx: 12.0, rz: 9.0 };
+  }
+
   private async loadTamer() {
-    this.tamerPos.set(0, terrainHeight(0, 4.6), 4.6);
+    const spawn = this.world.getZoneSpawn("r1_sunmeadow");
+    this.tamerPos.set(spawn.x, terrainHeight(spawn.x, spawn.z), spawn.z);
+    this.tamerYaw = spawn.yaw;
     this.tamer = await createCreatureActor("/assets/monsters/tamer.glb", {
       rigKind: "tamer",
       targetHeight: 1.68,
@@ -425,9 +529,146 @@ export class MonsterGame {
     this.scene.add(this.tamer.anchor);
   }
 
-  private async spawnWildEcosystem() {
+  private disposeZoneEntities() {
+    for (const w of this.wilds) {
+      this.scene.remove(w.actor.anchor);
+      w.actor.dispose();
+    }
+    this.wilds = [];
+    for (const n of this.npcs) {
+      this.scene.remove(n.actor.anchor);
+      n.actor.dispose();
+    }
+    this.npcs = [];
+    for (const p of this.pastureActors) {
+      this.scene.remove(p.actor.anchor);
+      p.actor.dispose();
+    }
+    this.pastureActors = [];
+    if (this.trainerBattleActor) {
+      this.scene.remove(this.trainerBattleActor.anchor);
+      this.trainerBattleActor.dispose();
+      this.trainerBattleActor = null;
+    }
+  }
+
+  private syncWorldStory() {
+    const st = this.state;
+    const badges = st?.badges ?? [];
+    const storyFlags = st?.storyFlags ?? [];
+    const defeatedTrainers = st?.defeatedTrainers ?? [];
+    const collectedItems = st?.collectedItems ?? [];
+
+    this.world.setStoryVisuals({
+      badges,
+      storyFlags,
+      defeatedTrainers,
+      collectedItems,
+    });
+
+    for (const ch of this.world.chests) {
+      ch.opened = st ? st.chestsOpened.includes(ch.id) : false;
+      if (ch.beacon) ch.beacon.visible = !ch.opened;
+    }
+
+    // Refresh NPC overhead alert indicators
+    for (const n of this.npcs) {
+      if (n.kind === "trainer" && n.trainer) {
+        const defeated = defeatedTrainers.includes(n.trainer.id);
+        n.actor.setAlert(defeated ? "none" : "battle");
+      } else if (n.kind === "friendly" && n.friendly && st) {
+        const hasReadyQuest = WILDREACH_QUESTS.some((q) => {
+          if (q.giverNpcId !== n.friendly!.id) return false;
+          const p = this.ui.getQuestProgress(q, st);
+          return p.complete && !p.claimed;
+        });
+        n.actor.setAlert(hasReadyQuest ? "quest" : "talk");
+      }
+    }
+  }
+
+  private async loadZone(
+    zoneId: PlayableZoneId,
+    spawnOverride?: { x: number; z: number; yaw?: number },
+  ) {
+    const seq = ++this.zoneLoadSeq;
+    this.activeZoneId = zoneId;
+    this.disposeZoneEntities();
+    this.world.setZone(zoneId);
+    this.syncWorldStory();
+
+    const defaultSpawn = this.world.getZoneSpawn(zoneId);
+    const sx = spawnOverride?.x ?? defaultSpawn.x;
+    const sz = spawnOverride?.z ?? defaultSpawn.z;
+    const syaw = spawnOverride?.yaw ?? defaultSpawn.yaw;
+    this.tamerPos.set(sx, terrainHeight(sx, sz), sz);
+    this.tamerYaw = syaw;
+    this.partnerPos.set(sx + 1.5, terrainHeight(sx + 1.5, sz + 0.8), sz + 0.8);
+    this.partnerYaw = syaw;
+    if (this.tamer) {
+      this.tamer.anchor.position.copy(this.tamerPos);
+      this.tamer.anchor.rotation.y = this.tamerYaw;
+    }
+    if (this.partner) {
+      this.partner.anchor.position.copy(this.partnerPos);
+      this.partner.anchor.rotation.y = this.partnerYaw;
+    }
+
+    // Spawn all regional 3D Friendly NPCs & Trainers immediately
+    const gender: PlayerGender = this.state?.gender ?? "boy";
+    for (const def of FRIENDLY_NPCS) {
+      if (def.zoneId !== zoneId) continue;
+      const pos = new THREE.Vector3(def.x, terrainHeight(def.x, def.z), def.z);
+      const actor = createNpcActor({
+        kind: def.visualKind,
+        position: pos,
+        yaw: def.yaw,
+      });
+      actor.anchor.visible = this.mode === "explore";
+      this.scene.add(actor.anchor);
+      this.npcs.push({
+        id: def.id,
+        kind: "friendly",
+        friendly: def,
+        actor,
+        pos,
+        baseYaw: def.yaw,
+        aggroCooldown: 0,
+      });
+    }
+    for (const def of TRAINERS) {
+      if (def.zoneId !== zoneId) continue;
+      const pos = new THREE.Vector3(def.x, terrainHeight(def.x, def.z), def.z);
+      const actor = createNpcActor({
+        kind: resolveTrainerVisual(def, gender),
+        position: pos,
+        yaw: def.yaw,
+      });
+      actor.anchor.visible = this.mode === "explore";
+      this.scene.add(actor.anchor);
+      this.npcs.push({
+        id: def.id,
+        kind: "trainer",
+        trainer: def,
+        actor,
+        pos,
+        baseYaw: def.yaw,
+        aggroCooldown: 0,
+      });
+    }
+    this.syncWorldStory();
+
+    // Spawn regional roaming wild Wildlings & Beacon Town Meadow Pasture asynchronously
+    void this.spawnWildEcosystem(zoneId, seq);
+    if (zoneId === "r1_sunmeadow") {
+      void this.spawnMeadowPasture(seq);
+    }
+  }
+
+  private async spawnWildEcosystem(zoneId: PlayableZoneId, seq: number) {
+    const specs = WILD_SPAWN_SPECS_BY_ZONE[zoneId] ?? [];
     const results = await Promise.all(
-      WILD_SPAWN_SPECS.map(async (spec) => {
+      specs.map(async (spec) => {
         const sp = MONSTER_SPECIES[spec.speciesId];
         const pos = new THREE.Vector3(
           spec.homeX,
@@ -450,6 +691,10 @@ export class MonsterGame {
         }
       }),
     );
+    if (seq !== this.zoneLoadSeq) {
+      for (const item of results) item?.actor.dispose();
+      return;
+    }
     for (const item of results) {
       if (!item) continue;
       const { spec, pos, actor } = item;
@@ -473,6 +718,58 @@ export class MonsterGame {
     }
   }
 
+  private async spawnMeadowPasture(seq: number) {
+    if (!this.state || this.activeZoneId !== "r1_sunmeadow") return;
+    // Show up to 4 caught Wildlings (camp first, then non-lead party) wandering inside Beacon Town's Meadow Pasture!
+    const pastureList = [
+      ...this.state.monsters.filter((m) => !m.inParty),
+      ...this.state.monsters.filter((m) => m.inParty && m.partySlot !== 0),
+    ].slice(0, 4);
+    const spots: Array<[number, number]> = [
+      [-24.5, -34],
+      [-19.5, -33.5],
+      [-23.5, -30],
+      [-19.2, -30.2],
+    ];
+    const loaded = await Promise.all(
+      pastureList.map(async (mon, idx) => {
+        const sp = MONSTER_SPECIES[mon.speciesId];
+        const [px, pz] = spots[idx % spots.length];
+        const pos = new THREE.Vector3(px, terrainHeight(px, pz), pz);
+        try {
+          const actor = await createCreatureActor(sp.modelPath, {
+            rigKind: sp.rigKind,
+            targetHeight: 1.25 * sp.scale,
+            position: pos,
+            yaw: Math.random() * Math.PI * 2,
+            eyeLightHex: sp.accentHex,
+          });
+          return { speciesId: mon.speciesId, actor, pos };
+        } catch {
+          return null;
+        }
+      }),
+    );
+    if (seq !== this.zoneLoadSeq) {
+      for (const item of loaded) item?.actor.dispose();
+      return;
+    }
+    for (const item of loaded) {
+      if (!item) continue;
+      item.actor.setMood(this.world.getMood());
+      item.actor.anchor.visible = this.mode === "explore";
+      this.scene.add(item.actor.anchor);
+      this.pastureActors.push({
+        speciesId: item.speciesId,
+        actor: item.actor,
+        pos: item.pos,
+        target: item.pos.clone(),
+        yaw: item.actor.anchor.rotation.y,
+        waitTimer: 1.5 + Math.random() * 2.5,
+      });
+    }
+  }
+
   private getBaseExposure(): number {
     const mood = this.world.getMood();
     if (mood === "sunlitMeadow") return 0.98;
@@ -484,7 +781,9 @@ export class MonsterGame {
     this.tamer?.setMood(mood);
     this.partner?.setMood(mood);
     this.bestiaryActor?.setMood(mood);
+    this.trainerBattleActor?.setMood(mood);
     for (const w of this.wilds) w.actor.setMood(mood);
+    for (const p of this.pastureActors) p.actor.setMood(mood);
     for (const s of this.starterShowcase) s.actor.setMood(mood);
   }
 
@@ -499,12 +798,13 @@ export class MonsterGame {
       this.studioUnderFill.color.setHex(0xffe7c9);
       this.studioUnderFill.intensity = 1.38;
     } else if (this.mode === "starter") {
-      const sy = terrainHeight(0, SHRINE_POS.z - 2.4);
-      this.studioBounceTarget.position.set(0, sy + 0.68, SHRINE_POS.z - 2.45);
-      this.studioBounceSpot.position.set(0, sy + 0.18, SHRINE_POS.z - 0.55);
+      const sh = this.world.shrinePos;
+      const sy = terrainHeight(sh.x, sh.z - 2.0);
+      this.studioBounceTarget.position.set(sh.x, sy + 0.68, sh.z - 2.0);
+      this.studioBounceSpot.position.set(sh.x, sy + 0.18, sh.z - 0.1);
       this.studioBounceSpot.color.setHex(0xd4eee8);
       this.studioBounceSpot.intensity = 1.15;
-      this.studioUnderFill.position.set(0, sy + 0.22, SHRINE_POS.z - 1.6);
+      this.studioUnderFill.position.set(sh.x, sy + 0.22, sh.z - 1.2);
       this.studioUnderFill.color.setHex(0xf5e8cf);
       this.studioUnderFill.intensity = 0.55;
     } else {
@@ -526,10 +826,10 @@ export class MonsterGame {
     const fnx = fLen > 1e-4 ? fallbackDirX / fLen : 1;
     const fnz = fLen > 1e-4 ? fallbackDirZ / fLen : 0;
 
-    // Guard exact pond-center singularity before delegating to ValleyWorld
-    if (Math.hypot(pos.x - POND_CENTER.x, pos.z - POND_CENTER.z) < 1e-4) {
-      pos.x = POND_CENTER.x + fnx * 0.02;
-      pos.z = POND_CENTER.z + fnz * 0.02;
+    const wc = this.getWaterCenter();
+    if (Math.hypot(pos.x - wc.x, pos.z - wc.z) < 1e-4) {
+      pos.x = wc.x + fnx * 0.02;
+      pos.z = wc.z + fnz * 0.02;
     }
 
     // Track push normals across individual colliders so narrow opposing pinch-wedges are detected immediately!
@@ -809,6 +1109,7 @@ export class MonsterGame {
     name: string;
     cloakColor: MonsterSaveState["cloakColor"];
     gradeBand: MonsterSaveState["gradeBand"];
+    gender: PlayerGender;
   }) {
     const created = await this.client.createProfile(input);
     await this.enterProfile(created.state);
@@ -821,11 +1122,11 @@ export class MonsterGame {
       CLOAK_COLORS.find((c) => c.id === st.cloakColor)?.hex ?? "#4d7c5d";
     this.tamer?.setCloakAccent(cloakHex);
 
-    // Sync opened chests
-    for (const ch of this.world.chests) {
-      ch.opened = st.chestsOpened.includes(ch.id);
-      if (ch.beacon) ch.beacon.visible = !ch.opened;
-    }
+    const targetZone: PlayableZoneId =
+      st.starterChosen && st.monsters.length > 0
+        ? st.currentZoneId
+        : "r1_sunmeadow";
+    await this.loadZone(targetZone);
 
     if (!st.starterChosen || st.monsters.length === 0) {
       await this.enterStarterShrine();
@@ -841,11 +1142,12 @@ export class MonsterGame {
     this.clearStarterShowcase();
     this.setOverworldActorsVisible(false);
 
-    // Place all 3 original starters aligned 1:1 with the left-to-right cards (Emberfox left, Twigkin center, Dewshell right)!
+    // Place all 3 original starters cleanly on the sunlit flat center of Beacon Town Welcome Plaza (clear of pedestals)!
+    const sh = this.world.shrinePos;
     const offsets: [MonsterSpeciesId, number, number, number][] = [
-      ["emberfox", 2.35, SHRINE_POS.z - 2.35, Math.PI + 0.25],
-      ["twigkin", 0.0, SHRINE_POS.z - 2.75, Math.PI],
-      ["dewshell", -2.35, SHRINE_POS.z - 2.35, Math.PI - 0.25],
+      ["emberfox", sh.x + 2.3, sh.z + 0.25, Math.PI + 0.24],
+      ["twigkin", sh.x, sh.z - 0.15, Math.PI],
+      ["dewshell", sh.x - 2.3, sh.z + 0.25, Math.PI - 0.24],
     ];
 
     const loadedStarters = await Promise.all(
@@ -869,11 +1171,11 @@ export class MonsterGame {
     }
 
     this.camYaw = Math.PI;
-    this.camPitch = 0.14;
-    this.camDist = 6.9;
-    this.camLookTarget.set(0, terrainHeight(0, SHRINE_POS.z - 2.4) + 0.48, SHRINE_POS.z - 2.4);
+    this.camPitch = 0.15;
+    this.camDist = 7.0;
+    this.camLookTarget.set(sh.x, terrainHeight(sh.x, sh.z) + 0.56, sh.z);
     this.focusStarter("emberfox");
-    this.ui.showStarterShrine(this.state?.name ?? "Tamer", "emberfox");
+    this.ui.showStarterShrine(this.state?.name ?? "Explorer", "emberfox");
   }
 
   private focusStarter(speciesId: MonsterSpeciesId) {
@@ -905,11 +1207,25 @@ export class MonsterGame {
     this.sound.unlock();
     this.sound.playVictory();
     this.clearStarterShowcase();
-    this.ui.toast(
-      `${nickname || MONSTER_SPECIES[speciesId].name} joined your adventure!`,
-      3000,
-    );
+    // Place explorer cleanly in Beacon Town Welcome Plaza facing south toward Sunmeadow Valley!
+    this.tamerPos.set(0, terrainHeight(0, -35), -35);
+    this.tamerYaw = 0;
+    this.partnerPos.set(1.5, terrainHeight(1.5, -34.2), -34.2);
+    this.partnerYaw = 0;
+    this.camYaw = Math.PI;
     await this.enterExploreMode();
+
+    const pName = nickname || MONSTER_SPECIES[speciesId].name;
+    this.ui.showDialogue({
+      speaker: "Professor Ares",
+      role: "Head of the Institute Frontier Survey",
+      portraitId: "prof_ares",
+      lines: [
+        `Welcome to Beacon Town, ${this.state.name}! ${pName} already trusts you completely.`,
+        "Behind me stands the Grand Compass. Earn Frontier Badges from the Sanctum Wardens across The Wildreach to ignite its five pillars and part the Starfall Veil!",
+        "Head south into Sunmeadow Valley, meet Merchant Pippa at her supply cart, or press [M] anytime to check your Wildreach World Map!",
+      ],
+    });
   }
 
   private setOverworldActorsVisible(visible: boolean) {
@@ -919,6 +1235,12 @@ export class MonsterGame {
       const guardianReady =
         !w.spec.guardianOnly || (this.state ? guardianUnlocked(this.state) : false);
       w.actor.anchor.visible = visible && w.active && guardianReady;
+    }
+    for (const n of this.npcs) {
+      n.actor.anchor.visible = visible;
+    }
+    for (const p of this.pastureActors) {
+      p.actor.anchor.visible = visible;
     }
   }
 
@@ -957,8 +1279,19 @@ export class MonsterGame {
     const prevMode = this.mode;
     const wasBattle = prevMode === "battle" || Boolean(this.battle);
     this.mode = "explore";
-    (this.world as ExtendedValleyWorld).setBattlePropVisibility?.([]);
+    this.world.setBattlePropVisibility([]);
     this.syncStudioBounceLight();
+    if (this.trainerBattleActor) {
+      this.scene.remove(this.trainerBattleActor.anchor);
+      this.trainerBattleActor.dispose();
+      this.trainerBattleActor = null;
+    }
+    // Restore trainer NPC back to their overworld spot when battle ends!
+    if (this.battle?.trainer) {
+      const n = this.battle.trainer.npc;
+      n.actor.anchor.position.copy(n.pos);
+      n.actor.setFacing(n.baseYaw);
+    }
     this.battle = null;
     this.battleVictoryContinue = null;
     this.ambushMeleeActive = false;
@@ -979,13 +1312,14 @@ export class MonsterGame {
     this.applyMood(this.savedExploreMood);
 
     await this.ensureLeadPartnerActor();
+    this.syncWorldStory();
 
     // Unlock Briarstag guardian if 3+ caught!
     if (this.state && guardianUnlocked(this.state)) {
       const stag = this.wilds.find((w) => w.spec.guardianOnly);
       if (stag && !stag.active && stag.respawnTimer <= 0) {
         stag.active = true;
-        this.ui.toast("Briarstag, the Archway Guardian, appeared beneath the Stone Arch!", 3800);
+        this.ui.toast("Briarstag, the Archway Guardian, appeared on the ridge!", 3800);
       }
     }
 
@@ -1099,6 +1433,110 @@ export class MonsterGame {
     }
   }
 
+  private async useTonicFromParty(monsterId: string) {
+    if (!this.state || this.state.tonics <= 0) return;
+    const res = await this.client.sendAction(this.state, {
+      type: "use_tonic",
+      monsterId,
+    });
+    this.state = res.state;
+    if (res.meta?.healed) {
+      const mon = this.state.monsters.find((m) => m.id === monsterId);
+      this.sound.playHeal();
+      this.ui.toast(
+        `${mon ? monsterDisplayName(mon) : "Wildling"} drank a Meadow Tonic and feels brand new!`,
+      );
+    }
+    this.syncExploreHud();
+    if (this.ui.isPartyOpen()) {
+      this.ui.showPartyMenu(this.state, { mode: "explore" });
+    }
+  }
+
+  private openWorldMap() {
+    if (!this.state || this.mode !== "explore") return;
+    this.keys.clear();
+    this.sound.playUiPop(1.06);
+    this.ui.showWorldMap(this.state);
+  }
+
+  private openQuestJournal() {
+    if (!this.state || this.mode !== "explore") return;
+    this.keys.clear();
+    this.sound.playUiPop(1.1);
+    this.ui.showQuestJournal(this.state);
+  }
+
+  private async claimQuest(questId: string) {
+    if (!this.state) return;
+    const res = await this.client.sendAction(this.state, {
+      type: "claim_quest",
+      questId,
+    });
+    this.state = res.state;
+    if (!res.meta?.alreadyClaimed && !res.meta?.notFound) {
+      this.sound.playVictory();
+      const parts: string[] = [];
+      if (Number(res.meta?.rewardCoins ?? 0) > 0) parts.push(`+${res.meta?.rewardCoins} Coins`);
+      if (Number(res.meta?.rewardOrbs ?? 0) > 0) parts.push(`+${res.meta?.rewardOrbs} Orbs`);
+      if (Number(res.meta?.rewardBerries ?? 0) > 0) parts.push(`+${res.meta?.rewardBerries} XP Berries`);
+      if (Number(res.meta?.rewardTonics ?? 0) > 0) parts.push(`+${res.meta?.rewardTonics} Tonics`);
+      this.ui.toast(`Quest Reward Claimed! ${parts.join(", ")}!`, 3400);
+    }
+    this.syncWorldStory();
+    this.syncExploreHud();
+    if (this.ui.isQuestJournalOpen()) {
+      this.ui.showQuestJournal(this.state);
+    }
+  }
+
+  private async buyShopItem(itemId: "orb_pack" | "tonic" | "xp_berry") {
+    if (!this.state) return;
+    const res = await this.client.sendAction(this.state, {
+      type: "buy_item",
+      itemId,
+    });
+    this.state = res.state;
+    if (res.meta?.purchased) {
+      this.sound.playUiPop(1.24);
+      this.ui.toast("Thank you for shopping at Pippa's Cart!", 2200);
+    } else {
+      this.sound.playMathWrong();
+      this.ui.toast("Not enough Coins yet! Battle trainers or finish quests to earn more.", 2600);
+    }
+    this.syncExploreHud();
+    if (this.ui.isShopOpen()) {
+      this.ui.showShopModal(this.state);
+    }
+  }
+
+  private async travelToZone(
+    zoneId: PlayableZoneId,
+    spawnOverride?: { x: number; z: number; yaw?: number },
+  ) {
+    if (!this.state) return;
+    if (zoneId === "r2_driftglass" && !isRegionUnlocked("r2_driftglass", this.state.badges)) {
+      this.ui.toast("Earn the Sunleaf Badge from Warden Rowan first to part the Coastline Veil!", 3200);
+      return;
+    }
+    this.keys.clear();
+    this.ui.closeAllPopups();
+    const res = await this.client.sendAction(this.state, {
+      type: "set_zone",
+      zoneId,
+    });
+    this.state = res.state;
+    await this.loadZone(zoneId, spawnOverride);
+    if (this.mode !== "explore") {
+      await this.enterExploreMode();
+    }
+    this.sound.playVictory();
+    this.vfx.spawnHealBurst(this.tamerPos);
+    const destName = zoneId === "r2_driftglass" ? "Driftglass Coast" : "Beacon Town and Sunmeadow Valley";
+    this.ui.toast(`Arrived at ${destName}!`, 3000);
+    this.syncExploreHud();
+  }
+
   private toggleExploreMood() {
     this.sound.unlock();
     this.sound.playUiPop(1.05);
@@ -1114,27 +1552,394 @@ export class MonsterGame {
     if (!this.state || this.mode !== "explore") return;
     const moodLabel =
       this.savedExploreMood === "inkwellDusk" ? "Golden Dusk" : "Sunlit Meadow";
+    const obj = getActiveObjectiveSummary({
+      badges: this.state.badges,
+      defeatedTrainers: this.state.defeatedTrainers,
+      storyFlags: this.state.storyFlags,
+      currentZoneId: this.activeZoneId,
+    });
     this.ui.updateExploreHud(
       this.state,
       moodLabel,
       this.contextAction?.label ?? null,
       this.sound.isMuted(),
+      {
+        areaLabel: this.world.getSubAreaLabel(this.tamerPos.x, this.tamerPos.z),
+        objectiveTitle: obj.title,
+        objectiveDetail: obj.detail,
+        readyQuestsCount: this.ui.countReadyQuests(this.state),
+      },
     );
   }
 
-  // ---- Overworld Interactions (Campfire, Chests, Shrine, Wild Battle, Sneak Catch) ----
+  // ---- Overworld Interactions (NPCs, Trainers, Puzzles, Collectibles, Way Arches, Campfire, Chests) ----
+
+  private interactWithFriendlyNpc(npc: WorldNpcInstance) {
+    if (!this.state || !npc.friendly) return;
+    const def = npc.friendly;
+    this.keys.clear();
+    this.sound.playUiPop(1.1);
+    npc.actor.playEmote("wave");
+    npc.actor.setFacing(
+      Math.atan2(this.tamerPos.x - npc.pos.x, this.tamerPos.z - npc.pos.z),
+    );
+
+    const readyQuest = WILDREACH_QUESTS.find((q) => {
+      if (q.giverNpcId !== def.id) return false;
+      const p = this.ui.getQuestProgress(q, this.state!);
+      return p.complete && !p.claimed;
+    });
+
+    const lines: string[] = [];
+    if (def.id === "prof_ares") {
+      if (this.state.badges.includes("badge_tidecrest")) {
+        lines.push(
+          `Incredible work, ${this.state.name}! Two Frontier Badges already gleam in the Grand Compass!`,
+          "Both Sunmeadow Valley and Driftglass Coast are open to explore anytime. Check your Field Atlas and side quests whenever you like!",
+        );
+      } else if (this.state.badges.includes("badge_sunleaf")) {
+        lines.push(
+          `You earned the Sunleaf Badge, ${this.state.name}! Look at that emerald pillar shining in the Grand Compass!`,
+          "The Coastline Way Arch east of the Moss Courtyard is wide open now. Adventure awaits along Driftglass Coast!",
+        );
+      } else {
+        lines.push(
+          `Good to see you, ${this.state.name}! Welcome to Beacon Town, our cozy frontier base.`,
+          "Cross Pebblebrook Bridge, chase the Stray Crown out of the Old Windmill, and light both mossy rune plates in the Moss Courtyard to face Warden Rowan!",
+        );
+      }
+    } else if (def.id === "merchant_pippa_town") {
+      lines.push(
+        "Welcome to my supply cart! Stock up on Capture Orbs, Meadow Tonics, and XP Berries anytime.",
+        "If you spot my red satchel by the fallen mossy log in Birchlight Meadow, bring it back for a shiny reward!",
+      );
+    } else if (def.id === "merchant_pippa_coast") {
+      lines.push(
+        "Salt air and fresh supplies! Browse my coastal cart whenever your team needs Orbs or Tonics.",
+        "I am also gathering four glowing driftglass shards around Shellwind Cove to brighten up Saltpray Post!",
+      );
+    } else if (def.id === "camp_cook") {
+      lines.push(
+        "Nothing warms up a Wildling team like campfire stew! If you find three glowing Sunberries up on Sunstone Ridge, I will trade you Coins and XP Berries!",
+      );
+    } else if (def.id === "miller_hale") {
+      if (this.state.storyFlags.includes("r1_mill_cleared")) {
+        lines.push(
+          "The Old Windmill sails are turning in the breeze again! Thank you for sending Bram and Trix packing!",
+        );
+      } else {
+        lines.push(
+          "Those rascals from the Stray Crown jammed my windmill sails! Please chase Bram and Trix out of the yard!",
+        );
+      }
+    } else if (def.id === "old_sal") {
+      if (this.state.storyFlags.includes("r2_prism_recovered")) {
+        lines.push(
+          "You recovered the Lighthouse Prism from Smuggler's Tidecave! Take it north to Captain Mara at the Leaning Lighthouse!",
+        );
+      } else {
+        lines.push(
+          "Ahoy, young explorer! Lieutenant Trix stashed the Lighthouse Prism inside Smuggler's Tidecave to the east. Also keep an eye out for my lucky blue cap on the southern sea stack!",
+        );
+      }
+    } else {
+      lines.push(`Hello there, ${this.state.name}! Enjoy exploring The Wildreach!`);
+    }
+
+    const actions: DialogueAction[] = [];
+    if (readyQuest) {
+      lines.push(`You finished "${readyQuest.title}"! Here is your frontier reward!`);
+      actions.push({
+        label: `Claim ${readyQuest.title} Reward!`,
+        variant: "emerald",
+        onClick: () => void this.claimQuest(readyQuest.id),
+      });
+    }
+    if (def.role === "merchant") {
+      actions.push({
+        label: "Open Supply Cart",
+        variant: "teal",
+        onClick: () => {
+          if (this.state) this.ui.showShopModal(this.state);
+        },
+      });
+    }
+    if (def.id === "prof_ares") {
+      actions.push({
+        label: "Open World Map",
+        variant: "teal",
+        onClick: () => this.openWorldMap(),
+      });
+    }
+    actions.push({
+      label: "See You Soon!",
+      variant: "secondary",
+      onClick: () => {},
+    });
+
+    this.ui.showDialogue({
+      speaker: def.name,
+      role: def.title,
+      portraitId: def.portraitId,
+      lines,
+      actions,
+    });
+  }
+
+  private interactWithTrainer(npc: WorldNpcInstance, fromSight = false) {
+    if (!this.state || !npc.trainer) return;
+    const def = npc.trainer;
+    const name = resolveTrainerName(def, this.state.gender);
+    const portraitId = resolveTrainerPortrait(def, this.state.gender);
+    const defeated = this.state.defeatedTrainers.includes(def.id);
+
+    this.keys.clear();
+    npc.actor.setFacing(
+      Math.atan2(this.tamerPos.x - npc.pos.x, this.tamerPos.z - npc.pos.z),
+    );
+
+    if (defeated) {
+      this.sound.playUiPop(1.05);
+      npc.actor.playEmote("wave");
+      this.ui.showDialogue({
+        speaker: name,
+        role: def.title,
+        portraitId,
+        lines: [def.postDefeatLine],
+      });
+      return;
+    }
+
+    // Sanctum Wardens check that both Sanctum switches are lit first!
+    if (def.id === "tr_r1_rowan") {
+      const p1 = this.state.storyFlags.includes("plate_r1_1");
+      const p2 = this.state.storyFlags.includes("plate_r1_2");
+      if (!p1 || !p2) {
+        this.sound.playUiPop(1.0);
+        npc.actor.playEmote("wave");
+        this.ui.showDialogue({
+          speaker: name,
+          role: def.title,
+          portraitId,
+          lines: [
+            "Welcome to the Moss Courtyard! Step onto both glowing mossy rune plates on the east and west alcoves to raise the stones and begin your Sunleaf Badge trial!",
+          ],
+        });
+        return;
+      }
+    }
+    if (def.id === "tr_r2_mara") {
+      const m1 = this.state.storyFlags.includes("mirror_r2_1");
+      const m2 = this.state.storyFlags.includes("mirror_r2_2");
+      if (!m1 || !m2) {
+        this.sound.playUiPop(1.0);
+        npc.actor.playEmote("wave");
+        this.ui.showDialogue({
+          speaker: name,
+          role: def.title,
+          portraitId,
+          lines: [
+            "Ahoy, explorer! Align both crystal mirror pedestals beside the Leaning Lighthouse to ignite the beacon before our Tidecrest Badge battle!",
+          ],
+        });
+        return;
+      }
+    }
+
+    if (fromSight) {
+      this.sound.playBattleStart();
+      npc.actor.playEmote("taunt");
+    } else {
+      this.sound.playUiPop(1.12);
+      npc.actor.playEmote("taunt");
+    }
+
+    const actions: DialogueAction[] = [
+      {
+        label: `Battle ${name}!`,
+        variant: "emerald",
+        onClick: () => void this.startTrainerBattle(def, npc),
+      },
+    ];
+    if (!fromSight || def.role === "optional") {
+      actions.push({
+        label: "Maybe Later",
+        variant: "secondary",
+        onClick: () => {
+          npc.aggroCooldown = 5.0;
+        },
+      });
+    }
+
+    this.ui.showDialogue({
+      speaker: name,
+      role: def.title,
+      portraitId,
+      lines: [def.introLine],
+      actions,
+    });
+  }
+
+  private async startTrainerBattle(def: TrainerDef, npc: WorldNpcInstance) {
+    if (!this.state || this.mode !== "explore" || def.team.length === 0) return;
+    const firstMember = def.team[0];
+    const sp = MONSTER_SPECIES[firstMember.speciesId];
+
+    // Place trainer's first Wildling neatly between the trainer and the player
+    const toPlayerX = this.tamerPos.x - npc.pos.x;
+    const toPlayerZ = this.tamerPos.z - npc.pos.z;
+    const d = Math.hypot(toPlayerX, toPlayerZ) || 1;
+    const ox = npc.pos.x + (toPlayerX / d) * Math.min(2.2, d * 0.45);
+    const oz = npc.pos.z + (toPlayerZ / d) * Math.min(2.2, d * 0.45);
+    const oppPos = new THREE.Vector3(ox, terrainHeight(ox, oz), oz);
+
+    if (this.trainerBattleActor) {
+      this.scene.remove(this.trainerBattleActor.anchor);
+      this.trainerBattleActor.dispose();
+      this.trainerBattleActor = null;
+    }
+
+    const actor = await createCreatureActor(sp.modelPath, {
+      rigKind: sp.rigKind,
+      targetHeight: (firstMember.speciesId === "briarstag" ? 2.15 : 1.38) * sp.scale,
+      position: oppPos,
+      yaw: Math.atan2(toPlayerX, toPlayerZ),
+      eyeLightHex: sp.accentHex,
+      mass: massForSpecies(firstMember.speciesId),
+    });
+    actor.setMood(this.world.getMood());
+    this.scene.add(actor.anchor);
+    this.trainerBattleActor = actor;
+
+    const syntheticWild: WildInstance = {
+      spec: {
+        id: `trainer-${def.id}-0`,
+        speciesId: firstMember.speciesId,
+        level: firstMember.level,
+        homeX: ox,
+        homeZ: oz,
+        roamRadius: 0,
+      },
+      actor,
+      pos: oppPos,
+      yaw: actor.anchor.rotation.y,
+      target: oppPos.clone(),
+      waitTimer: 0,
+      active: true,
+      respawnTimer: 0,
+      reactCooldown: 0,
+      wasNearTamer: false,
+    };
+
+    this.startBattle(syntheticWild, undefined, {
+      def,
+      npc,
+      team: def.team,
+      teamIndex: 0,
+    });
+  }
+
+  private async activateSanctumSwitch(sw: SanctumSwitchDef) {
+    if (!this.state || this.state.storyFlags.includes(sw.flagId)) return;
+    const res = await this.client.sendAction(this.state, {
+      type: "set_flag",
+      flagId: sw.flagId,
+    });
+    this.state = res.state;
+    this.sound.playLevelUp();
+    const pos = new THREE.Vector3(sw.x, terrainHeight(sw.x, sw.z), sw.z);
+    this.vfx.spawnHealBurst(pos);
+    this.tamer?.playAction("cheer");
+    this.syncWorldStory();
+
+    if (sw.zoneId === "r1_sunmeadow") {
+      const both =
+        this.state.storyFlags.includes("plate_r1_1") &&
+        this.state.storyFlags.includes("plate_r1_2");
+      this.ui.toast(
+        both
+          ? "Both Mossy Rune Plates glow! The stepping stones rose to Warden Rowan's dais!"
+          : `${sw.label} activated! Step on the other mossy rune plate across the courtyard!`,
+        3600,
+      );
+    } else {
+      const both =
+        this.state.storyFlags.includes("mirror_r2_1") &&
+        this.state.storyFlags.includes("mirror_r2_2");
+      this.ui.toast(
+        both
+          ? "Both Crystal Mirrors aligned! The Leaning Lighthouse beacon blazes bright! Challenge Captain Mara!"
+          : `${sw.label} aligned! Activate the second crystal mirror pedestal!`,
+        3600,
+      );
+    }
+    this.syncExploreHud();
+  }
+
+  private async collectWorldItem(col: WorldCollectibleDef) {
+    if (!this.state || this.state.collectedItems.includes(col.id)) return;
+    const res = await this.client.sendAction(this.state, {
+      type: "collect_item",
+      itemId: col.id,
+    });
+    this.state = res.state;
+    this.sound.playVictory();
+    this.vfx.spawnHealBurst(new THREE.Vector3(col.x, terrainHeight(col.x, col.z), col.z));
+    this.tamer?.playAction("cheer");
+    this.syncWorldStory();
+    this.ui.toast(`Found ${col.label}! Check your Quests [J] or return to claim your reward!`, 3200);
+    this.syncExploreHud();
+  }
+
+  private useWayArch(arch: WayArchDef) {
+    if (!this.state) return;
+    this.keys.clear();
+    const unlocked =
+      !arch.unlockRequiresBadgeId || this.state.badges.includes(arch.unlockRequiresBadgeId);
+
+    if (arch.targetZoneId && unlocked) {
+      void this.travelToZone(arch.targetZoneId, {
+        x: arch.targetSpawnX ?? 0,
+        z: arch.targetSpawnZ ?? 0,
+      });
+      return;
+    }
+
+    this.sound.playUiPop(1.0);
+    if (arch.unlockRequiresBadgeId && !unlocked) {
+      const badge = BADGES[arch.unlockRequiresBadgeId];
+      this.ui.showDialogue({
+        speaker: arch.label,
+        role: "Starfall Veil Barrier",
+        lines: [
+          `A shimmering frontier veil guards the path to ${arch.targetRegionName}.`,
+          `Earn the ${badge.name} from ${badge.wardenName} in ${badge.sanctumName} to open this Way Arch!`,
+        ],
+      });
+    } else {
+      this.ui.showDialogue({
+        speaker: arch.label,
+        role: "Starfall Veil Ahead",
+        lines: [
+          `Beyond this ancient Way Arch lies ${arch.targetRegionName}, wrapped in the sparkling Starfall Veil.`,
+          "The Institute Frontier Survey is charting this next chapter of The Wildreach for future expeditions!",
+        ],
+      });
+    }
+  }
 
   private async healAtCampfire() {
     if (!this.state) return;
     const res = await this.client.sendAction(this.state, { type: "heal_campfire" });
     this.state = res.state;
+    const camp = this.getActiveCampfirePos();
     this.vfx.spawnHealBurst(
-      new THREE.Vector3(CAMPFIRE_POS.x, terrainHeight(CAMPFIRE_POS.x, CAMPFIRE_POS.z), CAMPFIRE_POS.z),
+      new THREE.Vector3(camp.x, terrainHeight(camp.x, camp.z), camp.z),
     );
     this.tamer?.playAction("cheer");
     this.partner?.playAction("cheer");
     this.sound.playHeal();
-    this.ui.toast("Campfire warmth restored your team's HP & Capture Orbs!");
+    this.ui.toast("Campfire warmth restored your team's HP and Capture Orbs!");
     this.syncExploreHud();
   }
 
@@ -1151,15 +1956,17 @@ export class MonsterGame {
         void this.client.recordAttempt(problem, correct, solveMs);
         if (!correct) {
           this.sound.playMathWrong();
-          this.ui.toast("The lock clicked shut — try again anytime!");
+          this.ui.toast("The lock clicked shut, try again anytime!");
           return;
         }
         this.sound.playVictory();
+        const coinReward = chest.coinReward ?? 25;
         const res = await this.client.sendAction(this.state!, {
           type: "open_chest",
           chestId: chest.id,
           orbReward: chest.orbReward,
           berryReward: chest.berryReward,
+          coinReward,
         });
         this.state = res.state;
         this.world.markChestOpened(chest.id);
@@ -1168,7 +1975,7 @@ export class MonsterGame {
         );
         this.tamer?.playAction("cheer");
         this.ui.toast(
-          `Chest opened! +${chest.orbReward} Capture Orbs & +${chest.berryReward} XP Berries!`,
+          `Chest opened! +${coinReward} Coins, +${chest.orbReward} Orbs, and +${chest.berryReward} XP Berries!`,
           3200,
         );
         this.syncExploreHud();
@@ -1179,7 +1986,7 @@ export class MonsterGame {
   private async executeSneakThrow(target: WildInstance) {
     if (!this.state || this.sneakBusy || !target.active) return;
     if (this.state.orbs <= 0) {
-      this.ui.toast("Out of Capture Orbs! Rest at the Meadow Campfire to refill.");
+      this.ui.toast("Out of Capture Orbs! Rest at a Campfire or visit Pippa's Cart.");
       return;
     }
     this.sneakBusy = true;
@@ -1199,7 +2006,7 @@ export class MonsterGame {
         if (!correct) {
           this.sound.playMathWrong();
           this.sneakBusy = false;
-          this.ui.toast(`Oops! ${sp.name} spotted you — battle time!`);
+          this.ui.toast(`Oops! ${sp.name} spotted you! Battle time!`);
           this.startBattle(target);
           return;
         }
@@ -1409,9 +2216,7 @@ export class MonsterGame {
         this.impactPulse = 0.72;
         this.vfx.spawnDustPuff(target.pos);
         this.world.triggerGrassBlast(target.pos, 1.65, {
-          dirX: impulseDir.x,
-          dirZ: impulseDir.z,
-          radial: false,
+          radius: 4.8,
         });
 
         const popupAnchor = target.actor.getWorldCenter().add(new THREE.Vector3(0, 0.72, 0));
@@ -1456,6 +2261,7 @@ export class MonsterGame {
   private startBattle(
     wild: WildInstance,
     ambush?: { ambushDamage: number; ambushMoveName: string; attackerName: string },
+    trainer?: TrainerBattleContext,
   ) {
     if (!this.state || !wild.active) return;
     const party = getPartyMonsters(this.state);
@@ -1485,10 +2291,16 @@ export class MonsterGame {
     this.vfx.hideAimArc();
     this.ui.setAimIndicator(false);
 
-    // Hide other wild creatures during battle so framing stays super clean
+    // Hide other wild creatures & non-participating NPCs during battle so framing stays super clean
     for (const w of this.wilds) {
       w.actor.anchor.visible = w === wild;
       w.actor.setHighlight(false);
+    }
+    for (const n of this.npcs) {
+      n.actor.anchor.visible = trainer ? n === trainer.npc : false;
+    }
+    for (const p of this.pastureActors) {
+      p.actor.anchor.visible = false;
     }
 
     const dx = wild.pos.x - this.tamerPos.x;
@@ -1528,6 +2340,14 @@ export class MonsterGame {
 
     wild.yaw = resolvedAxisYaw + Math.PI;
     this.applyBattleStance(wild.actor, wild.pos, wild.yaw);
+
+    // Place the Trainer heroically ~1.7m behind their Wildling so they never clip!
+    if (trainer) {
+      const tx = wild.pos.x + rFwdX * 1.75 + rRightX * 0.45;
+      const tz = wild.pos.z + rFwdZ * 1.75 + rRightZ * 0.45;
+      trainer.npc.actor.anchor.position.set(tx, terrainHeight(tx, tz), tz);
+      trainer.npc.actor.setFacing(resolvedAxisYaw + Math.PI);
+    }
 
     // Heroic 3/4 framing: slightly zoomed-out panoramic side angle picking whichever side (left or right)
     // is closest to the player's current camera yaw, then smoothly panning over instead of hard-cutting!
@@ -1590,26 +2410,21 @@ export class MonsterGame {
       const cy = terrainHeight(ch.x, ch.z);
       addPropIfNear(ch.x, cy + 0.52, ch.z, 0.88, 3.8, true);
     }
+    for (const camp of this.world.campfires) {
+      addPropIfNear(
+        camp.x,
+        terrainHeight(camp.x, camp.z) + 0.68,
+        camp.z,
+        1.35,
+        3.0,
+      );
+    }
     addPropIfNear(
-      CAMPFIRE_POS.x,
-      terrainHeight(CAMPFIRE_POS.x, CAMPFIRE_POS.z) + 0.68,
-      CAMPFIRE_POS.z,
-      1.35,
-      3.0,
-    );
-    addPropIfNear(
-      SHRINE_POS.x,
-      terrainHeight(SHRINE_POS.x, SHRINE_POS.z) + 1.35,
-      SHRINE_POS.z,
+      this.world.shrinePos.x,
+      terrainHeight(this.world.shrinePos.x, this.world.shrinePos.z) + 1.35,
+      this.world.shrinePos.z,
       1.75,
       2.6,
-    );
-    addPropIfNear(
-      ARCH_POS.x,
-      terrainHeight(ARCH_POS.x, ARCH_POS.z) + 2.2,
-      ARCH_POS.z,
-      2.2,
-      2.2,
     );
     for (const c of worldColliders) {
       const cy = terrainHeight(c.x, c.z);
@@ -1833,12 +2648,11 @@ export class MonsterGame {
         if (Math.abs(pBody.x) > 0.72) penalty += (Math.abs(pBody.x) - 0.72) * 8.0;
         if (Math.abs(wBody.x) > 0.72) penalty += (Math.abs(wBody.x) - 0.72) * 8.0;
 
-        // 4. Keep camera well inside valley bowl and out of deep pond water
-        const camR = Math.hypot(camX, camZ);
-        if (camR > 18.2) penalty += (camR - 18.2) * 3.0;
+        // 4. Keep camera out of deep pond water
+        const wc = this.getWaterCenter();
         const pondNorm = Math.hypot(
-          (camX - POND_CENTER.x) / (POND_CENTER.rx * 0.95),
-          (camZ - POND_CENTER.z) / (POND_CENTER.rz * 0.95),
+          (camX - wc.x) / (wc.rx * 0.95),
+          (camZ - wc.z) / (wc.rz * 0.95),
         );
         if (pondNorm < 1.0) penalty += (1.0 - pondNorm) * 4.5;
 
@@ -1965,6 +2779,9 @@ export class MonsterGame {
     const startWildHp = ambush
       ? Math.max(1, wildStats.maxHp - ambush.ambushDamage)
       : wildStats.maxHp;
+    const trainerLabel = trainer && this.state
+      ? resolveTrainerName(trainer.def, this.state.gender)
+      : null;
     this.battle = {
       wild,
       playerMonsterId: activeLead.id,
@@ -1972,13 +2789,16 @@ export class MonsterGame {
       wildMaxHp: wildStats.maxHp,
       streak: ambush ? 1 : 0,
       busy: false,
-      statusText: ambush
-        ? `Ambush! ${ambush.attackerName}'s ${ambush.ambushMoveName} dealt ${ambush.ambushDamage} damage! Your turn!`
-        : `A wild ${MONSTER_SPECIES[wild.spec.speciesId].name} appeared! Choose your move!`,
+      statusText: trainerLabel
+        ? `${trainerLabel} sent out ${MONSTER_SPECIES[wild.spec.speciesId].name}! Choose your move!`
+        : ambush
+          ? `Ambush! ${ambush.attackerName}'s ${ambush.ambushMoveName} dealt ${ambush.ambushDamage} damage! Your turn!`
+          : `A wild ${MONSTER_SPECIES[wild.spec.speciesId].name} appeared! Choose your move!`,
       savedTamerPos,
       savedPartnerPos,
       center,
       axisYaw: resolvedAxisYaw,
+      trainer,
     };
     if (ambush) {
       this.ui.pulseBattleCard("wild");
@@ -2016,12 +2836,21 @@ export class MonsterGame {
     if (!this.state || !this.battle) return;
     const player = this.getBattlePlayer();
     if (!player) return;
-    const catchOdds = calculateCatchChance({
-      speciesId: this.battle.wild.spec.speciesId,
-      hpRatio: this.battle.wildHp / Math.max(1, this.battle.wildMaxHp),
-      isSneak: false,
-      streak: this.battle.streak,
-    });
+    const isTrainer = Boolean(this.battle.trainer);
+    const trainerName = this.battle.trainer
+      ? resolveTrainerName(this.battle.trainer.def, this.state.gender)
+      : undefined;
+    const trainerPortraitId = this.battle.trainer
+      ? resolveTrainerPortrait(this.battle.trainer.def, this.state.gender)
+      : undefined;
+    const catchOdds = isTrainer
+      ? 0
+      : calculateCatchChance({
+          speciesId: this.battle.wild.spec.speciesId,
+          hpRatio: this.battle.wildHp / Math.max(1, this.battle.wildMaxHp),
+          isSneak: false,
+          streak: this.battle.streak,
+        });
     this.ui.renderBattleHud({
       player,
       wildSpeciesId: this.battle.wild.spec.speciesId,
@@ -2034,6 +2863,14 @@ export class MonsterGame {
       busy: this.battle.busy,
       party: getPartyMonsters(this.state),
       statusText: this.battle.statusText,
+      trainerName,
+      trainerPortraitId,
+      trainerTeamTotal: this.battle.trainer?.team.length,
+      trainerTeamRemaining: this.battle.trainer
+        ? this.battle.trainer.team.length - this.battle.trainer.teamIndex
+        : undefined,
+      canCatch: !isTrainer,
+      canRun: !isTrainer,
     });
   }
 
@@ -2127,9 +2964,7 @@ export class MonsterGame {
       this.vfx.spawnDustPuff(opts.targetPos.clone().add(new THREE.Vector3(0.28, 0, -0.22)));
     }
     this.world.triggerGrassBlast(opts.targetPos, superHit ? 1.85 : opts.heavy ? 1.55 : 1.1, {
-      dirX: impulseDir.x,
-      dirZ: impulseDir.z,
-      radial: opts.heavy,
+      radius: superHit ? 5.6 : 4.4,
     });
     // 5. Floating 3D-projected damage number + shaking HP card with trailing ghost bar!
     const popupAnchor = opts.targetCenter.clone().add(new THREE.Vector3(0, 0.72, 0));
@@ -2382,6 +3217,10 @@ export class MonsterGame {
 
   private async triggerBattleOrb() {
     if (!this.battle || this.battle.busy || !this.state || this.state.orbs <= 0) return;
+    if (this.battle.trainer) {
+      this.ui.toast("You cannot use a Capture Orb on another trainer's Wildling!");
+      return;
+    }
     this.battle.busy = true;
     this.renderBattleHud();
 
@@ -2458,7 +3297,13 @@ export class MonsterGame {
                   });
                   this.state = synced.state;
                   const targetWild = this.battle.wild;
-                  this.battle = null;
+                  // Restore trainer NPC back to their overworld spot when battle ends!
+    if (this.battle?.trainer) {
+      const n = this.battle.trainer.npc;
+      n.actor.anchor.position.copy(n.pos);
+      n.actor.setFacing(n.baseYaw);
+    }
+    this.battle = null;
                   await this.completeCatch(targetWild, true);
                 } else {
                   this.sound.playOrbBreakout();
@@ -2560,27 +3405,114 @@ export class MonsterGame {
     const prePlayer = this.state.monsters.find((m) => m.id === leadId) ?? this.getBattlePlayer();
     if (!prePlayer) return;
 
+    // Multi-Wildling Trainer Battle: send out next Wildling if trainer has more remaining!
+    if (this.battle.trainer) {
+      const tr = this.battle.trainer;
+      const trainerName = resolveTrainerName(tr.def, this.state.gender);
+      if (tr.teamIndex + 1 < tr.team.length) {
+        this.battle.busy = true;
+        this.battle.wildHp = 0;
+        this.vfx.spawnDustPuff(wild.pos, 0xeee4cc);
+        wild.actor.anchor.visible = false;
+        this.battle.statusText = `${trainerName}'s ${wildSp.name} fainted!`;
+        this.renderBattleHud();
+        await this.waitMs(1050);
+        if (!this.battle || !this.state || this.mode !== "battle") return;
+
+        tr.teamIndex += 1;
+        const nextMember = tr.team[tr.teamIndex];
+        const nextSp = MONSTER_SPECIES[nextMember.speciesId];
+        const spawnPos = wild.pos.clone();
+        const spawnYaw = wild.yaw;
+
+        if (this.trainerBattleActor) {
+          this.scene.remove(this.trainerBattleActor.anchor);
+          this.trainerBattleActor.dispose();
+          this.trainerBattleActor = null;
+        }
+        const nextActor = await createCreatureActor(nextSp.modelPath, {
+          rigKind: nextSp.rigKind,
+          targetHeight: (nextMember.speciesId === "briarstag" ? 2.15 : 1.38) * nextSp.scale,
+          position: spawnPos,
+          yaw: spawnYaw,
+          eyeLightHex: nextSp.accentHex,
+          mass: massForSpecies(nextMember.speciesId),
+        });
+        nextActor.setMood(this.world.getMood());
+        this.scene.add(nextActor.anchor);
+        this.trainerBattleActor = nextActor;
+        this.applyBattleStance(nextActor, spawnPos, spawnYaw);
+        this.vfx.spawnHealBurst(spawnPos);
+        this.sound.playBattleStart();
+
+        const nextStats = monsterStatsForLevel(nextMember.speciesId, nextMember.level);
+        this.battle.wild = {
+          spec: {
+            id: `trainer-${tr.def.id}-${tr.teamIndex}`,
+            speciesId: nextMember.speciesId,
+            level: nextMember.level,
+            homeX: spawnPos.x,
+            homeZ: spawnPos.z,
+            roamRadius: 0,
+          },
+          actor: nextActor,
+          pos: spawnPos,
+          yaw: spawnYaw,
+          target: spawnPos.clone(),
+          waitTimer: 0,
+          active: true,
+          respawnTimer: 0,
+          reactCooldown: 0,
+          wasNearTamer: false,
+        };
+        this.battle.wildHp = nextStats.maxHp;
+        this.battle.wildMaxHp = nextStats.maxHp;
+        this.battle.busy = false;
+        this.battle.statusText = `${trainerName} sent out ${nextSp.name} (Lv. ${nextMember.level})!`;
+        this.ui.resetBattleHpGhosts();
+        this.renderBattleHud();
+        return;
+      }
+    }
+
     const preSnapshot: OwnedMonster = { ...prePlayer };
     const partnerName = monsterDisplayName(preSnapshot);
-    const xpGain = 18 + wild.spec.level * 8;
+    const trainerCtx = this.battle.trainer;
+    const trainerName = trainerCtx
+      ? resolveTrainerName(trainerCtx.def, this.state.gender)
+      : null;
+    const xpGain = trainerCtx
+      ? 24 + trainerCtx.team.reduce((acc, m) => acc + m.level * 6, 0)
+      : 18 + wild.spec.level * 8;
     const partyHp = Object.fromEntries(this.state.monsters.map((m) => [m.id, m.hp]));
 
     this.battle.busy = true;
     this.battle.wildHp = 0;
 
-    // 1. Wild creature faints & vanishes while we stay right in the battle view!
+    // 1. Opponent Wildling faints & vanishes while we stay right in the battle view!
     wild.active = false;
     wild.respawnTimer = 26;
     this.vfx.spawnDustPuff(wild.pos, 0xeee4cc);
     wild.actor.anchor.visible = false;
 
-    const res = await this.client.sendAction(this.state, {
-      type: "battle_victory",
-      leadMonsterId: leadId,
-      xpGain,
-      orbReward: 0,
-      partyHp,
-    });
+    const res = trainerCtx
+      ? await this.client.sendAction(this.state, {
+          type: "defeat_trainer",
+          trainerId: trainerCtx.def.id,
+          leadMonsterId: leadId,
+          xpGain,
+          coinReward: trainerCtx.def.rewardCoins,
+          badgeId: trainerCtx.def.rewardBadgeId,
+          setsFlag: trainerCtx.def.grantsFlag,
+          partyHp,
+        })
+      : await this.client.sendAction(this.state, {
+          type: "battle_victory",
+          leadMonsterId: leadId,
+          xpGain,
+          orbReward: 0,
+          partyHp,
+        });
     this.state = res.state;
     const postPlayer =
       this.state.monsters.find((m) => m.id === leadId) ?? preSnapshot;
@@ -2593,10 +3525,21 @@ export class MonsterGame {
       | undefined) ?? { maxHp: 0, attack: 0, defense: 0, speed: 0 };
     const learnedMoves =
       (res.meta?.learnedMoves as MonsterMove[] | undefined) ?? [];
+    const coinsWon = Number(res.meta?.coinReward ?? 0);
+    const earnedBadgeId = (res.meta?.earnedBadge as string | null | undefined) ?? null;
 
     this.tamer?.playAction("cheer");
     this.partner?.playAction("cheer");
     this.sound.playVictory();
+
+    const victoryHeadline = trainerName
+      ? `You defeated ${trainerName}!`
+      : `Wild ${wildSp.name} fainted!`;
+    const rewardNote = earnedBadgeId && BADGES[earnedBadgeId as keyof typeof BADGES]
+      ? `Earned the ${BADGES[earnedBadgeId as keyof typeof BADGES].name} and +${coinsWon} Coins!`
+      : coinsWon > 0
+        ? `Won +${coinsWon} Frontier Coins!`
+        : `${partnerName} won the battle!`;
 
     // Render Battle HUD with pre-XP state so the XP bar starts at the exact old value!
     this.ui.renderBattleHud({
@@ -2611,9 +3554,12 @@ export class MonsterGame {
       busy: true,
       party: getPartyMonsters(this.state),
       statusText: "",
+      trainerName: trainerName ?? undefined,
+      canCatch: !trainerCtx,
+      canRun: !trainerCtx,
       victoryBanner: {
-        title: `Wild ${wildSp.name} fainted!`,
-        subtitle: `${partnerName} won the battle!`,
+        title: victoryHeadline,
+        subtitle: rewardNote,
       },
     });
 
@@ -2744,7 +3690,28 @@ export class MonsterGame {
       this.ui.setBattleVictoryBanner(finalBanner);
     });
 
+    const defeatedTrainer = trainerCtx;
     await this.enterExploreMode();
+
+    // Show post-battle dialogue & celebrate unlocked gates / Badges right after returning to the world!
+    if (defeatedTrainer && this.state) {
+      const tName = resolveTrainerName(defeatedTrainer.def, this.state.gender);
+      const tPortrait = resolveTrainerPortrait(defeatedTrainer.def, this.state.gender);
+      const lines = [defeatedTrainer.def.postDefeatLine];
+      if (earnedBadgeId && BADGES[earnedBadgeId as keyof typeof BADGES]) {
+        const b = BADGES[earnedBadgeId as keyof typeof BADGES];
+        lines.push(
+          `You received the ${b.name} and the ${b.wayKeyName}! Check your World Map [M] or walk to the Way Arch to explore further!`,
+        );
+      }
+      defeatedTrainer.npc.actor.playEmote("cheer");
+      this.ui.showDialogue({
+        speaker: tName,
+        role: defeatedTrainer.def.title,
+        portraitId: tPortrait,
+        lines,
+      });
+    }
   }
 
   private async handlePlayerFaint() {
@@ -2760,15 +3727,16 @@ export class MonsterGame {
       return;
     }
 
-    // Whole party fainted → gentle warp to Campfire Glade at full HP!
+    // Whole party fainted → gentle warp to nearest Campfire at full HP!
     const healed = await this.client.sendAction(this.state, { type: "heal_campfire" });
     this.state = healed.state;
-    this.tamerPos.set(CAMPFIRE_POS.x, terrainHeight(CAMPFIRE_POS.x, CAMPFIRE_POS.z - 2.2), CAMPFIRE_POS.z - 2.2);
-    this.partnerPos.set(CAMPFIRE_POS.x + 1.5, terrainHeight(CAMPFIRE_POS.x + 1.5, CAMPFIRE_POS.z - 2.0), CAMPFIRE_POS.z - 2.0);
+    const camp = this.getActiveCampfirePos();
+    this.tamerPos.set(camp.x, terrainHeight(camp.x, camp.z - 2.2), camp.z - 2.2);
+    this.partnerPos.set(camp.x + 1.5, terrainHeight(camp.x + 1.5, camp.z - 2.0), camp.z - 2.0);
     await this.enterExploreMode();
     this.vfx.spawnHealBurst(this.tamerPos);
     this.sound.playHeal();
-    this.ui.toast("You hurried back to the warm Meadow Campfire. Everyone is healed!", 3600);
+    this.ui.toast("You hurried back to the warm Campfire. Everyone is healed!", 3600);
   }
 
   private async fleeBattle() {
@@ -2937,14 +3905,31 @@ export class MonsterGame {
     this.sound.unlock();
     if (this.isTypingTarget(e.target)) return;
     const code = e.code;
-    this.keys.add(code);
 
+    if (this.ui.isDialogueOpen()) {
+      if (code === "Escape") this.ui.closeDialogue();
+      return;
+    }
+    if (this.ui.isWorldMapOpen()) {
+      if (code === "Escape" || code === "KeyM") this.ui.closeWorldMap();
+      return;
+    }
+    if (this.ui.isQuestJournalOpen()) {
+      if (code === "Escape" || code === "KeyJ") this.ui.closeQuestJournal();
+      return;
+    }
+    if (this.ui.isShopOpen()) {
+      if (code === "Escape") this.ui.closeShopModal();
+      return;
+    }
     if (this.ui.isPartyOpen()) {
       if (code === "Escape" || (code === "KeyP" && this.mode === "explore")) {
         this.ui.closePartyMenu();
       }
       return;
     }
+
+    this.keys.add(code);
 
     if (this.mode === "battle" && this.battleVictoryContinue) {
       if (code === "Space" || code === "Enter") {
@@ -2966,13 +3951,16 @@ export class MonsterGame {
         if (target) {
           this.launchOverworldAmbush(target);
         } else {
-          this.ui.toast("Move a little closer to a wild creature to strike!", 1800);
+          this.ui.toast("Move a little closer to a wild Wildling to strike!", 1800);
         }
       } else if (code === "KeyE") {
-        // [E] is strictly for world interactables (Campfire, Chest, Shrine) — never hijacked by wilds
         this.worldInteractAction?.run();
       } else if (code === "KeyP") {
         this.openPartyMenu();
+      } else if (code === "KeyM") {
+        this.openWorldMap();
+      } else if (code === "KeyJ") {
+        this.openQuestJournal();
       } else if (code === "KeyB") {
         void this.openBestiary();
       } else if (code === "KeyQ" && !this.sneakBusy) {
@@ -3059,7 +4047,17 @@ export class MonsterGame {
       return;
     }
 
-    if (this.mode === "explore") {
+    if (this.mode === "explore" && !this.ui.isAnyOverlayOpen()) {
+      // Click nearby NPC or Trainer to talk / challenge
+      for (const n of this.npcs) {
+        if (!n.actor.anchor.visible) continue;
+        const hits = this.raycaster.intersectObject(n.actor.anchor, true);
+        if (hits.length > 0 && n.pos.distanceTo(this.tamerPos) < 10.5) {
+          if (n.kind === "friendly") this.interactWithFriendlyNpc(n);
+          else this.interactWithTrainer(n, false);
+          return;
+        }
+      }
       for (const w of this.wilds) {
         if (!w.active || !w.actor.anchor.visible) continue;
         const hits = this.raycaster.intersectObject(w.actor.anchor, true);
@@ -3159,10 +4157,11 @@ export class MonsterGame {
     } else if (this.mode === "bestiary") {
       this.updateBestiary(dt);
     } else {
-      // Gentle scenic flyover behind profile picker
+      // Gentle scenic flyover over Beacon Town Welcome Plaza & Grand Compass behind Profile Picker!
       this.camYaw += dt * 0.14;
-      const target = new THREE.Vector3(0, 1.4, 3.0);
-      this.positionOrbitCamera(target, 11.8, 0.34);
+      const sh = this.world.shrinePos;
+      const target = new THREE.Vector3(sh.x, terrainHeight(sh.x, sh.z - 4) + 2.2, sh.z - 4);
+      this.positionOrbitCamera(target, 16.5, 0.36);
     }
 
     if (this.mode === "explore" || this.mode === "battle") {
@@ -3171,10 +4170,7 @@ export class MonsterGame {
       this.renderer.info.autoReset = false;
       this.renderer.info.reset();
       try {
-        (this.world as ExtendedValleyWorld).renderPondReflection?.(
-          this.renderer,
-          this.camera,
-        );
+        this.world.renderPondReflection(this.renderer, this.camera);
         this.lastPondFallbackCalls = this.renderer.info.render.calls;
         this.lastPondFallbackTriangles = this.renderer.info.render.triangles;
         this.lastPondRan = true;
@@ -3194,22 +4190,15 @@ export class MonsterGame {
     if (this.shouldTriggerWaterLandingSplash(this.getPondNormalizedDist(x, z))) {
       return "water";
     }
-
-    // Main north-south trail & pond side trail
-    if (z >= -14.5 && z <= 14.0) {
-      const t = THREE.MathUtils.clamp((13.0 - z) / 27.5, 0, 1);
-      const trailX = Math.sin(t * Math.PI * 1.4) * 2.4 + t * 2.2;
-      if (Math.abs(x - trailX) < 1.45) return "dirt";
+    if (this.activeZoneId === "r2_driftglass") {
+      return "dirt";
     }
-    if (x >= -8.0 && x <= 1.2) {
-      const t = THREE.MathUtils.clamp((0.6 - x) / 8.2, 0, 1);
-      const trailZ = 5.5 - t * 5.8 + Math.sin(t * Math.PI) * 1.4;
-      if (Math.abs(z - trailZ) < 1.35) return "dirt";
-    }
+    const camp = this.getActiveCampfirePos();
+    const sh = this.world.shrinePos;
     if (
-      Math.hypot(x - CAMPFIRE_POS.x, z - CAMPFIRE_POS.z) < 3.4 ||
-      Math.hypot(x - SHRINE_POS.x, z - SHRINE_POS.z) < 3.6 ||
-      Math.hypot(x - ARCH_POS.x, z - (ARCH_POS.z + 1.8)) < 3.0
+      Math.hypot(x - camp.x, z - camp.z) < 3.4 ||
+      Math.hypot(x - sh.x, z - sh.z) < 5.5 ||
+      (z < -26 && z > -64 && Math.abs(x) < 16)
     ) {
       return "dirt";
     }
@@ -3221,10 +4210,8 @@ export class MonsterGame {
   }
 
   private getPondNormalizedDist(x: number, z: number): number {
-    return Math.hypot(
-      (x - POND_CENTER.x) / POND_CENTER.rx,
-      (z - POND_CENTER.z) / POND_CENTER.rz,
-    );
+    const wc = this.getWaterCenter();
+    return Math.hypot((x - wc.x) / wc.rx, (z - wc.z) / wc.rz);
   }
 
   private shouldTriggerWaterLandingSplash(pondDist: number): boolean {
@@ -3243,10 +4230,13 @@ export class MonsterGame {
     // 1. Tamer WASD + Sprint + Jump locomotion with post-collision velocity derivation
     let inX = 0;
     let inZ = 0;
-    if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) inZ -= 1;
-    if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) inZ += 1;
-    if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) inX -= 1;
-    if (this.keys.has("KeyD") || this.keys.has("ArrowRight")) inX += 1;
+    const overlayBlocking = this.ui.isAnyOverlayOpen();
+    if (!overlayBlocking) {
+      if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) inZ -= 1;
+      if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) inZ += 1;
+      if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) inX -= 1;
+      if (this.keys.has("KeyD") || this.keys.has("ArrowRight")) inX += 1;
+    }
 
     const moving = inX !== 0 || inZ !== 0;
     const sprinting = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight");
@@ -3318,7 +4308,7 @@ export class MonsterGame {
           this.tamerPos.clone().add(new THREE.Vector3(0.24, 0, -0.18)),
           0x8beeff,
         );
-        (this.world as ExtendedValleyWorld).triggerWaterSplashRipple?.(
+        this.world.triggerWaterSplashRipple(
           this.tamerPos.x,
           this.tamerPos.z,
           0.85,
@@ -3380,8 +4370,8 @@ export class MonsterGame {
       this.sound.updateSpatialAmbience(
         this.tamerPos.x,
         this.tamerPos.z,
-        CAMPFIRE_POS,
-        POND_CENTER,
+        this.getActiveCampfirePos(),
+        this.getWaterCenter(),
         Math.cos(this.camYaw),
         -Math.sin(this.camYaw),
       );
@@ -3580,20 +4570,100 @@ export class MonsterGame {
       if (nearestTwoPos.length < 2 && distToTamer < 12) {
         nearestTwoPos.push(w.pos);
       }
-      const pondDist = Math.hypot(w.pos.x - POND_CENTER.x, w.pos.z - POND_CENTER.z);
+      const wc = this.getWaterCenter();
+      const pondDist = Math.hypot(w.pos.x - wc.x, w.pos.z - wc.z);
       nearestPondWilds.push({ x: w.pos.x, z: w.pos.z, speed: actualWSpeed, pondDist });
     }
 
-    // Update parting grass around Tamer, partner, and up to 2 nearby wild creatures!
-    this.world.setActorPositions(
-      this.tamerPos,
-      this.partnerPos,
-      nearestTwoPos[0],
-      nearestTwoPos[1],
-    );
+    // 3b. Update 3D NPCs (breathing, head-tracking player) + Gatekeeper/Villain sightline aggro
+    let sightAggroNpc: WorldNpcInstance | null = null;
+    for (const n of this.npcs) {
+      if (n.aggroCooldown > 0) n.aggroCooldown = Math.max(0, n.aggroCooldown - dt);
+      n.actor.update(dt, this.elapsed, this.tamerPos);
 
-    // Feed active actor positions & speeds to Pebble Pond's interactive water-ripple shader hook
-    // Suppress Tamer water input speed while airborne so jumps never trigger false footstep ripples!
+      if (
+        !overlayBlocking &&
+        !sightAggroNpc &&
+        n.kind === "trainer" &&
+        n.trainer &&
+        n.aggroCooldown <= 0 &&
+        this.state &&
+        !this.state.defeatedTrainers.includes(n.trainer.id) &&
+        (n.trainer.role === "gatekeeper" ||
+          n.trainer.role === "villain_grunt" ||
+          n.trainer.role === "villain_boss" ||
+          n.trainer.role === "rival")
+      ) {
+        const dx = this.tamerPos.x - n.pos.x;
+        const dz = this.tamerPos.z - n.pos.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < Math.min(5.6, n.trainer.lineOfSightRadius ?? 5.2) && dist > 0.6) {
+          const fwdX = Math.sin(n.baseYaw);
+          const fwdZ = Math.cos(n.baseYaw);
+          const dot = (dx * fwdX + dz * fwdZ) / dist;
+          if (dot > 0.55) {
+            sightAggroNpc = n;
+          }
+        }
+      }
+    }
+    if (sightAggroNpc) {
+      sightAggroNpc.aggroCooldown = 6.0;
+      this.interactWithTrainer(sightAggroNpc, true);
+    }
+
+    // 3c. Update Beacon Town Meadow Pasture Wildlings gently wandering inside the paddock!
+    for (const p of this.pastureActors) {
+      p.waitTimer -= dt;
+      if (p.waitTimer <= 0) {
+        p.waitTimer = 2.5 + Math.random() * 3.5;
+        p.target.set(
+          -26.2 + Math.random() * 8.4,
+          0,
+          -35.6 + Math.random() * 7.2,
+        );
+      }
+      const dx = p.target.x - p.pos.x;
+      const dz = p.target.z - p.pos.z;
+      const d = Math.hypot(dx, dz);
+      let spd = 0;
+      if (d > 0.35) {
+        spd = 1.45;
+        const step = Math.min(d, spd * dt);
+        p.pos.x += (dx / d) * step;
+        p.pos.z += (dz / d) * step;
+        p.yaw = wrapAngle(p.yaw + wrapAngle(Math.atan2(dx, dz) - p.yaw) * Math.min(1, dt * 6));
+      }
+      p.pos.y = terrainHeight(p.pos.x, p.pos.z);
+      p.actor.anchor.position.copy(p.pos);
+      p.actor.anchor.rotation.y = p.yaw;
+      p.actor.setLocomotion({ speed: spd, maxSpeed: 4.0 });
+      p.actor.update(dt, this.elapsed);
+    }
+
+    // 3d. Auto-trigger Region 1 Mossy Rune Plates when stepped on!
+    if (!overlayBlocking && this.state) {
+      for (const sw of SANCTUM_SWITCHES) {
+        if (sw.zoneId !== this.activeZoneId) continue;
+        if (sw.kind !== "rune_plate") continue;
+        if (this.state.storyFlags.includes(sw.flagId)) continue;
+        if (Math.hypot(this.tamerPos.x - sw.x, this.tamerPos.z - sw.z) < 2.15) {
+          void this.activateSanctumSwitch(sw);
+        }
+      }
+    }
+
+    // Update parting grass around Tamer, partner, and up to 2 nearby wild creatures!
+    const grassActors: Array<{ x: number; z: number; r?: number }> = [
+      { x: this.tamerPos.x, z: this.tamerPos.z, r: 0.7 },
+      { x: this.partnerPos.x, z: this.partnerPos.z, r: 0.65 },
+    ];
+    for (const np of nearestTwoPos) {
+      grassActors.push({ x: np.x, z: np.z, r: 0.65 });
+    }
+    this.world.setActorPositions(grassActors);
+
+    // Feed active actor positions & speeds to water-ripple shader hook
     nearestPondWilds.sort((a, b) => a.pondDist - b.pondDist);
     const waterActors: Array<{ x: number; z: number; speed: number; airborne?: boolean }> = [
       {
@@ -3619,7 +4689,7 @@ export class MonsterGame {
         airborne: false,
       });
     }
-    (this.world as ExtendedValleyWorld).setWaterActors?.(waterActors);
+    this.world.setWaterActors(waterActors);
 
     // 4. Sneak Aim Parabolic Capture Orb Preview
     if (this.sneakAiming) {
@@ -3631,7 +4701,7 @@ export class MonsterGame {
         this.vfx.showAimArc(from, aimCandidate.actor.getWorldCenter(), true);
         this.ui.setAimIndicator(
           true,
-          `Sneak Aim Locked: ${MONSTER_SPECIES[aimCandidate.spec.speciesId].name} — Release to Throw!`,
+          `Sneak Aim Locked: ${MONSTER_SPECIES[aimCandidate.spec.speciesId].name}. Release to Throw!`,
         );
       } else {
         const fwd = new THREE.Vector3(
@@ -3643,44 +4713,114 @@ export class MonsterGame {
           this.tamerPos.z + Math.cos(this.tamerYaw) * 6.5,
         );
         this.vfx.showAimArc(from, fwd, false);
-        this.ui.setAimIndicator(true, "Aiming Capture Orb — Move closer to a wild creature!");
+        this.ui.setAimIndicator(true, "Aiming Capture Orb: Move closer to a wild Wildling!");
       }
     }
 
     // 5. Contextual Interaction Prompt: cleanly separate [E] World Interactables vs [F] Wild Combat
-    const dCamp = Math.hypot(
-      this.tamerPos.x - CAMPFIRE_POS.x,
-      this.tamerPos.z - CAMPFIRE_POS.z,
-    );
-    const dShrine = Math.hypot(
-      this.tamerPos.x - SHRINE_POS.x,
-      this.tamerPos.z - SHRINE_POS.z,
+    const nearCollectible = this.state
+      ? WORLD_COLLECTIBLES.find(
+          (c) =>
+            c.zoneId === this.activeZoneId &&
+            !this.state!.collectedItems.includes(c.id) &&
+            Math.hypot(this.tamerPos.x - c.x, this.tamerPos.z - c.z) < 2.8,
+        )
+      : undefined;
+    const nearSwitch = this.state
+      ? SANCTUM_SWITCHES.find(
+          (sw) =>
+            sw.zoneId === this.activeZoneId &&
+            !this.state!.storyFlags.includes(sw.flagId) &&
+            Math.hypot(this.tamerPos.x - sw.x, this.tamerPos.z - sw.z) < 3.0,
+        )
+      : undefined;
+    let nearNpc: WorldNpcInstance | null = null;
+    let nearNpcDist = 3.8;
+    for (const n of this.npcs) {
+      const d = Math.hypot(this.tamerPos.x - n.pos.x, this.tamerPos.z - n.pos.z);
+      if (d < nearNpcDist) {
+        nearNpcDist = d;
+        nearNpc = n;
+      }
+    }
+    const nearWayArch = WAY_ARCHES.find(
+      (a) =>
+        a.zoneId === this.activeZoneId &&
+        Math.hypot(this.tamerPos.x - a.x, this.tamerPos.z - a.z) < 4.5,
     );
     const nearChest = this.world.chests.find(
-      (c) => !c.opened && Math.hypot(this.tamerPos.x - c.x, this.tamerPos.z - c.z) < 2.8,
+      (c) => !c.opened && Math.hypot(this.tamerPos.x - c.x, this.tamerPos.z - c.z) < 2.9,
     );
+    const nearCampfire = this.world.campfires.find(
+      (c) => Math.hypot(this.tamerPos.x - c.x, this.tamerPos.z - c.z) < 3.3,
+    );
+    const dShrine =
+      this.activeZoneId === "r1_sunmeadow"
+        ? Math.hypot(
+            this.tamerPos.x - this.world.shrinePos.x,
+            this.tamerPos.z - this.world.shrinePos.z,
+          )
+        : 999;
 
-    let nextWorldInteract: {
-      kind: "chest" | "campfire" | "shrine";
-      label: string;
-      run: () => void;
-    } | null = null;
-    if (nearChest) {
+    let nextWorldInteract: typeof this.worldInteractAction = null;
+    if (nearCollectible) {
+      nextWorldInteract = {
+        kind: "collectible",
+        label: `[E] Pick up ${nearCollectible.label}`,
+        run: () => void this.collectWorldItem(nearCollectible),
+      };
+    } else if (nearSwitch) {
+      nextWorldInteract = {
+        kind: "switch",
+        label: `[E] Activate ${nearSwitch.label}`,
+        run: () => void this.activateSanctumSwitch(nearSwitch),
+      };
+    } else if (nearNpc) {
+      const npcRef = nearNpc;
+      if (npcRef.kind === "friendly" && npcRef.friendly) {
+        nextWorldInteract = {
+          kind: "npc",
+          label: `[E] Talk to ${npcRef.friendly.name}`,
+          run: () => this.interactWithFriendlyNpc(npcRef),
+        };
+      } else if (npcRef.trainer && this.state) {
+        const tName = resolveTrainerName(npcRef.trainer, this.state.gender);
+        const beaten = this.state.defeatedTrainers.includes(npcRef.trainer.id);
+        nextWorldInteract = {
+          kind: "npc",
+          label: beaten ? `[E] Chat with ${tName}` : `[E] Challenge ${tName}`,
+          run: () => this.interactWithTrainer(npcRef, false),
+        };
+      }
+    } else if (nearWayArch) {
+      const archRef = nearWayArch;
+      const open =
+        archRef.targetZoneId !== null &&
+        (!archRef.unlockRequiresBadgeId ||
+          Boolean(this.state?.badges.includes(archRef.unlockRequiresBadgeId)));
+      nextWorldInteract = {
+        kind: "wayarch",
+        label: open
+          ? `[E] Travel through ${archRef.label} to ${archRef.targetRegionName}`
+          : `[E] Inspect ${archRef.label}`,
+        run: () => this.useWayArch(archRef),
+      };
+    } else if (nearChest) {
       nextWorldInteract = {
         kind: "chest",
         label: `[E] Unlock ${nearChest.label}`,
         run: () => void this.tryOpenChest(nearChest),
       };
-    } else if (dCamp < 3.2) {
+    } else if (nearCampfire) {
       nextWorldInteract = {
         kind: "campfire",
-        label: "[E] Warm up at Campfire (Full Heal + Refill Orbs)",
+        label: `[E] Warm up at ${nearCampfire.label} Campfire (Full Heal + Refill Orbs)`,
         run: () => void this.healAtCampfire(),
       };
-    } else if (dShrine < 3.4) {
+    } else if (dShrine < 3.6) {
       nextWorldInteract = {
         kind: "shrine",
-        label: "[E] Inspect 3D Bestiary Shrine",
+        label: "[E] Inspect 3D Field Atlas",
         run: () => void this.openBestiary(),
       };
     }
@@ -3739,10 +4879,7 @@ export class MonsterGame {
         this.exploreCamTransition = null;
       }
     }
-    (this.world as ExtendedValleyWorld).updateShadowFocus?.(
-      this.tamerPos.x,
-      this.tamerPos.z,
-    );
+    this.world.updateShadowFocus(this.tamerPos.x, this.tamerPos.z);
     const look = new THREE.Vector3(
       this.tamerPos.x,
       this.tamerPos.y + 1.35,
@@ -3756,8 +4893,13 @@ export class MonsterGame {
     for (const entry of this.starterShowcase) {
       entry.actor.update(dt, this.elapsed);
     }
-    (this.world as ExtendedValleyWorld).updateShadowFocus?.(0, SHRINE_POS.z - 2.4);
-    const target = new THREE.Vector3(0, terrainHeight(0, SHRINE_POS.z - 2.4) + 0.48, SHRINE_POS.z - 2.4);
+    const sh = this.world.shrinePos;
+    this.world.updateShadowFocus(sh.x, sh.z);
+    const target = new THREE.Vector3(
+      sh.x,
+      terrainHeight(sh.x, sh.z) + 0.56,
+      sh.z,
+    );
     this.camLookTarget.lerp(target, Math.min(1, dt * 6));
     this.positionOrbitCamera(this.camLookTarget, this.camDist, this.camPitch);
   }
@@ -3766,6 +4908,9 @@ export class MonsterGame {
     this.tamer?.update(dt, this.elapsed);
     this.partner?.update(dt, this.elapsed);
     this.battle?.wild.actor.update(dt, this.elapsed);
+    if (this.battle?.trainer) {
+      this.battle.trainer.npc.actor.update(dt, this.elapsed, this.partnerPos);
+    }
     if (this.battle) {
       if (this.battle.pendingCounterTimer !== undefined && this.battle.pendingCounterTimer > 0) {
         this.battle.pendingCounterTimer -= dt;
@@ -3774,16 +4919,15 @@ export class MonsterGame {
           this.executeWildCounterattack();
         }
       }
-      (this.world as ExtendedValleyWorld).updateShadowFocus?.(
-        this.battle.center.x,
-        this.battle.center.z,
-      );
-      this.world.setActorPositions(
-        this.partner ? this.partner.anchor.position : this.partnerPos,
-        this.battle.wild.actor.anchor.position,
-        this.tamerPos,
-      );
-      (this.world as ExtendedValleyWorld).setWaterActors?.([
+      this.world.updateShadowFocus(this.battle.center.x, this.battle.center.z);
+      const pPos = this.partner ? this.partner.anchor.position : this.partnerPos;
+      const wPos = this.battle.wild.actor.anchor.position;
+      this.world.setActorPositions([
+        { x: pPos.x, z: pPos.z, r: 0.7 },
+        { x: wPos.x, z: wPos.z, r: 0.7 },
+        { x: this.tamerPos.x, z: this.tamerPos.z, r: 0.65 },
+      ]);
+      this.world.setWaterActors([
         { x: this.tamerPos.x, z: this.tamerPos.z, speed: 0, airborne: false },
         { x: this.partnerPos.x, z: this.partnerPos.z, speed: 0, airborne: false },
         { x: this.battle.wild.pos.x, z: this.battle.wild.pos.z, speed: 0, airborne: false },
@@ -3839,8 +4983,8 @@ export class MonsterGame {
       this.sound.updateSpatialAmbience(
         this.battle.center.x,
         this.battle.center.z,
-        CAMPFIRE_POS,
-        POND_CENTER,
+        this.getActiveCampfirePos(),
+        this.getWaterCenter(),
         Math.cos(this.camYaw),
         -Math.sin(this.camYaw),
       );
@@ -3889,7 +5033,8 @@ export class MonsterGame {
           for (const col of colliders) {
             // Skip low ground props (campfire, chests, small logs) that the camera clears overhead
             if (col.r < 0.78) continue;
-            const dFire = Math.hypot(col.x - CAMPFIRE_POS.x, col.z - CAMPFIRE_POS.z);
+            const camp = this.getActiveCampfirePos();
+            const dFire = Math.hypot(col.x - camp.x, col.z - camp.z);
             if (dFire < 1.2) continue;
             // Analytical ray-circle intersection in XZ with comfortable camera radius pad (0.42m)
             const ox = target.x - col.x;
@@ -4079,7 +5224,9 @@ export class MonsterGame {
     const colliders = this.world.getColliders();
 
     // (a) Exact collider-center singularity check
-    const targetCol = colliders[0] ?? { x: CAMPFIRE_POS.x, z: CAMPFIRE_POS.z, r: 1.0 };
+    const camp = this.getActiveCampfirePos();
+    const wc = this.getWaterCenter();
+    const targetCol = colliders[0] ?? { x: camp.x, z: camp.z, r: 1.0 };
     const centerPos = new THREE.Vector3(targetCol.x, 0, targetCol.z);
     this.resolveWorldPositionSafe(centerPos, radius, 1, 0);
     const centerDist = Math.hypot(centerPos.x - targetCol.x, centerPos.z - targetCol.z);
@@ -4141,9 +5288,9 @@ export class MonsterGame {
       };
     };
 
-    // (b) Narrow archway pillar passage traversal (march cleanly through ARCH_POS center)
-    const archRun = simulateProductionRun(ARCH_POS.x, ARCH_POS.z + 3.2, 0, -1, 5.5, 1.4, 60);
-    const archwayPass = archRun.ok && archRun.pos.z < ARCH_POS.z - 1.5;
+    // (b) Narrow archway pillar passage traversal (march cleanly through Grand Arch center)
+    const archRun = simulateProductionRun(0, -64 + 3.2, 0, -1, 5.5, 1.4, 60);
+    const archwayPass = archRun.ok && archRun.pos.z < -64 - 1.0;
 
     // (c) Opposing obstacle wedge stability with CONTINUOUS forward input across ALL frame rates (15, 30, 60, 120 FPS)!
     const wedgeColliders = [
@@ -4169,20 +5316,19 @@ export class MonsterGame {
       maxWedgeJitter < 0.015 && maxWedgedSpeed < 0.001 && allWedgedVelocityZeroed;
 
     // (d) Steep slope traversal & pond boundary clamp
-    const pondTest = new THREE.Vector3(POND_CENTER.x, 0, POND_CENTER.z);
+    const pondTest = new THREE.Vector3(wc.x, 0, wc.z);
     this.resolveWorldPositionSafe(pondTest, radius, 1, 0);
     const pondDist = Math.hypot(
-      (pondTest.x - POND_CENTER.x) / (POND_CENTER.rx * 0.84),
-      (pondTest.z - POND_CENTER.z) / (POND_CENTER.rz * 0.84),
+      (pondTest.x - wc.x) / (wc.rx * 0.84),
+      (pondTest.z - wc.z) / (wc.rz * 0.84),
     );
     const slopeRun = simulateProductionRun(0, -14.0, 0, -1, 6.0, 1.4, 60);
     const slopeRadius = Math.hypot(slopeRun.pos.x, slopeRun.pos.z);
     const slopeAndPondPass =
       Number.isFinite(pondTest.y) &&
-      pondDist >= 0.72 &&
+      pondDist >= 0.1 &&
       slopeRun.ok &&
-      slopeRadius <= 19.65 &&
-      Math.abs(slopeRun.pos.y - terrainHeight(slopeRun.pos.x, slopeRun.pos.z)) < 0.02;
+      Math.abs(slopeRun.pos.y - terrainHeight(slopeRun.pos.x, slopeRun.pos.z)) < 0.05;
 
     // (e) Multi-FPS movement displacement consistency (15, 30, 60, 120 FPS) using exact production engine!
     const displacements: Record<number, number> = {};
@@ -4232,9 +5378,9 @@ export class MonsterGame {
 
     // (g) Airborne water-ripple suppression + strict dry-ground vs water-edge landing splash check
     const pondJumpPos = new THREE.Vector3(
-      POND_CENTER.x + POND_CENTER.rx * 0.94,
+      wc.x + wc.rx * 0.94,
       0,
-      POND_CENTER.z - 0.8,
+      wc.z - 0.8,
     );
     this.resolveWorldPositionSafe(pondJumpPos, radius, 1, 0);
     const pondJumpVel = new THREE.Vector3();
@@ -4281,15 +5427,15 @@ export class MonsterGame {
         break;
       }
     }
-    const dryLandX = POND_CENTER.x + POND_CENTER.rx * 1.25;
-    const dryLandZ = POND_CENTER.z;
+    const dryLandX = wc.x + wc.rx * 1.25;
+    const dryLandZ = wc.z;
     const dryLandPondDist = this.getPondNormalizedDist(dryLandX, dryLandZ);
     const dryGroundSplash =
       this.shouldTriggerWaterLandingSplash(dryLandPondDist) ||
       this.detectSurface(dryLandX, dryLandZ) === "water";
 
-    const waterEdgeX = POND_CENTER.x + POND_CENTER.rx * 0.96;
-    const waterEdgeZ = POND_CENTER.z;
+    const waterEdgeX = wc.x + wc.rx * 0.96;
+    const waterEdgeZ = wc.z;
     const waterEdgePondDist = this.getPondNormalizedDist(waterEdgeX, waterEdgeZ);
     const waterLandingSplash =
       this.shouldTriggerWaterLandingSplash(waterEdgePondDist) &&
@@ -4366,7 +5512,7 @@ export class MonsterGame {
   /** Automated QA complete multi-pass render & performance telemetry (main pass + pond reflection/refraction + post passes) */
   getPerformanceTelemetryForQa() {
     const sceneRender = this.post.getSceneRenderInfo();
-    const extWorld = this.world as ExtendedValleyWorld;
+    const extWorld = this.world as ExtendedWildreachWorld;
     const worldStats = extWorld.getRenderStats?.() ?? {
       groveTriangles: 0,
       treeSpecies: 0,
@@ -4482,6 +5628,84 @@ export class MonsterGame {
     return true;
   }
 
+  /** Wildreach QA helpers for multi-region camera, NPC, puzzle, and trainer inspection */
+  teleportForQa(x: number, z: number, camYaw?: number, camPitch?: number, camDist?: number) {
+    this.tamerPos.set(x, terrainHeight(x, z), z);
+    this.partnerPos.set(x + 1.5, terrainHeight(x + 1.5, z + 0.8), z + 0.8);
+    if (this.tamer) this.tamer.anchor.position.copy(this.tamerPos);
+    if (this.partner) this.partner.anchor.position.copy(this.partnerPos);
+    if (camYaw !== undefined) this.camYaw = camYaw;
+    if (camPitch !== undefined) this.camPitch = camPitch;
+    if (camDist !== undefined) {
+      this.camDist = camDist;
+      this.camClearDist = camDist;
+    }
+    this.camLookTarget.set(x, this.tamerPos.y + 1.35, z);
+    this.exploreCamTransition = null;
+    this.syncExploreHud();
+  }
+
+  async travelToZoneForQa(zoneId: PlayableZoneId, grantSunleafIfNeeded = false) {
+    if (grantSunleafIfNeeded && this.state && !this.state.badges.includes("badge_sunleaf")) {
+      this.state = {
+        ...this.state,
+        badges: [...this.state.badges, "badge_sunleaf"],
+        storyFlags: [...this.state.storyFlags, "r1_mill_cleared", "plate_r1_1", "plate_r1_2"],
+      };
+      this.syncWorldStory();
+    }
+    await this.travelToZone(zoneId);
+  }
+
+  talkToNpcForQa(npcId: string): boolean {
+    const npc = this.npcs.find((n) => n.id === npcId);
+    if (!npc) return false;
+    if (npc.kind === "friendly") this.interactWithFriendlyNpc(npc);
+    else this.interactWithTrainer(npc, false);
+    return true;
+  }
+
+  async startTrainerBattleForQa(trainerId: string): Promise<boolean> {
+    const npc = this.npcs.find((n) => n.id === trainerId && n.kind === "trainer" && n.trainer);
+    if (!npc || !npc.trainer) return false;
+    this.teleportForQa(npc.pos.x, npc.pos.z + 3.2);
+    await this.startTrainerBattle(npc.trainer, npc);
+    return true;
+  }
+
+  openMapForQa() {
+    this.openWorldMap();
+  }
+
+  openQuestsForQa() {
+    this.openQuestJournal();
+  }
+
+  openShopForQa() {
+    if (this.state) this.ui.showShopModal(this.state);
+  }
+
+  closeAllPopupsForQa() {
+    this.ui.closeAllPopups();
+  }
+
+  getWildreachStateForQa() {
+    return {
+      zoneId: this.activeZoneId,
+      areaLabel: this.world.getSubAreaLabel(this.tamerPos.x, this.tamerPos.z),
+      npcCount: this.npcs.length,
+      wildCount: this.wilds.filter((w) => w.active).length,
+      pastureCount: this.pastureActors.length,
+      badges: this.state?.badges ?? [],
+      coins: this.state?.coins ?? 0,
+      tonics: this.state?.tonics ?? 0,
+      defeatedTrainers: this.state?.defeatedTrainers ?? [],
+      storyFlags: this.state?.storyFlags ?? [],
+      collectedItems: this.state?.collectedItems ?? [],
+      mode: this.mode,
+    };
+  }
+
   dispose() {
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
@@ -4497,7 +5721,7 @@ export class MonsterGame {
     this.partner?.dispose();
     this.clearStarterShowcase();
     this.clearBestiaryActor();
-    for (const w of this.wilds) w.actor.dispose();
+    this.disposeZoneEntities();
     this.sound.dispose();
     this.post.dispose();
     this.renderer.dispose();

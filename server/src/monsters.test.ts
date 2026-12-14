@@ -218,4 +218,81 @@ describe("server monsters persistence & multi-kid profiles", () => {
     expect(state.monsters[6].inParty).toBe(false);
     expect(state.monsters[6].partySlot).toBeNull();
   });
+
+  test("Wildreach gender, trainers, badges, flags, collectibles, quests, shop, tonics, and zone travel persist", () => {
+    const db = makeTestDb();
+    const { profile } = createMonsterProfile(db, {
+      name: "Virginia",
+      cloakColor: "teal",
+      gradeBand: "k1",
+      gender: "girl",
+    });
+    expect(profile.gender).toBe("girl");
+
+    const picked = applyMonsterAction(db, {
+      type: "pick_starter",
+      profileId: profile.profileId,
+      speciesId: "dewshell",
+    });
+    const leadId = picked.state.monsters[0].id;
+    expect(picked.state.coins).toBe(50);
+    expect(picked.state.tonics).toBe(2);
+
+    // Defeat Warden Rowan -> grants Sunleaf Badge + coins (idempotent on re-battle)
+    const winRowan = applyMonsterAction(db, {
+      type: "defeat_trainer",
+      profileId: profile.profileId,
+      trainerId: "tr_r1_rowan",
+      leadMonsterId: leadId,
+      xpGain: 50,
+      coinReward: 120,
+      badgeId: "badge_sunleaf",
+      setsFlag: "r1_sanctum_cleared",
+      partyHp: { [leadId]: 12 },
+    });
+    expect(winRowan.state.badges).toContain("badge_sunleaf");
+    expect(winRowan.state.defeatedTrainers).toContain("tr_r1_rowan");
+    expect(winRowan.state.storyFlags).toContain("r1_sanctum_cleared");
+    expect(winRowan.state.coins).toBe(170);
+
+    // Use Meadow Tonic to heal full
+    const tonicHeal = applyMonsterAction(db, {
+      type: "use_tonic",
+      profileId: profile.profileId,
+      monsterId: leadId,
+    });
+    expect(tonicHeal.state.tonics).toBe(1);
+    expect(tonicHeal.state.monsters[0].hp).toBe(tonicHeal.state.monsters[0].maxHp);
+
+    // Collect Pippa's Satchel + Claim Quest + Buy Capture Orb
+    applyMonsterAction(db, {
+      type: "collect_item",
+      profileId: profile.profileId,
+      itemId: "col_r1_satchel",
+    });
+    const claimed = applyMonsterAction(db, {
+      type: "claim_quest",
+      profileId: profile.profileId,
+      questId: "q_pippa_satchel",
+    });
+    expect(claimed.state.claimedQuests).toContain("q_pippa_satchel");
+    expect(claimed.state.coins).toBe(230);
+    expect(claimed.state.orbs).toBe(14);
+
+    const bought = applyMonsterAction(db, {
+      type: "buy_item",
+      profileId: profile.profileId,
+      itemId: "tonic",
+    });
+    expect(bought.state.coins).toBe(200);
+    expect(bought.state.tonics).toBe(2);
+
+    // Travel to Driftglass Coast
+    const moved = applyMonsterAction(db, {
+      type: "set_zone",
+      profileId: profile.profileId,
+      zoneId: "r2_driftglass",
+    });
+    expect(moved.state.currentZoneId).toBe("r2_driftglass");
+  });
 });

@@ -7,17 +7,21 @@ import {
   GRADE_BAND_META,
   MAX_PARTY_SIZE,
   MONSTER_SPECIES_IDS,
+  PIPPA_SHOP_ITEMS,
   STARTER_SPECIES_IDS,
   TOPICS,
+  WILDREACH_QUESTS,
   applyMonsterXp,
   createOwnedMonster,
   getPartyMonsters,
+  normalizeMonsterSave,
   type CloakColorId,
   type GradeBand,
   type MonsterMove,
   type MonsterProfile,
   type MonsterSaveState,
   type MonsterSpeciesId,
+  type PlayerGender,
 } from "@institute/shared";
 
 /** Additive tables only: never modifies existing math/mastery rows. */
@@ -28,6 +32,7 @@ export function ensureMonsterSchema(db: Database): void {
       name TEXT NOT NULL,
       cloak_color TEXT NOT NULL DEFAULT 'sage',
       grade_band TEXT NOT NULL DEFAULT 'k1',
+      gender TEXT NOT NULL DEFAULT 'boy',
       created_at INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS monster_saves (
@@ -36,6 +41,11 @@ export function ensureMonsterSchema(db: Database): void {
       updated_at INTEGER NOT NULL
     );
   `);
+  try {
+    db.exec(`ALTER TABLE monster_profiles ADD COLUMN gender TEXT NOT NULL DEFAULT 'boy'`);
+  } catch {
+    /* column already exists on upgraded databases */
+  }
 }
 
 function makeDefaultSave(
@@ -43,21 +53,31 @@ function makeDefaultSave(
   name: string,
   cloakColor: CloakColorId,
   gradeBand: GradeBand,
+  gender: PlayerGender = "boy",
 ): MonsterSaveState {
-  return {
+  return normalizeMonsterSave({
     profileId,
     name,
     cloakColor,
     gradeBand,
+    gender,
     starterChosen: false,
     orbs: 10,
     xpBerries: 2,
+    coins: 50,
+    tonics: 2,
     battlesWon: 0,
     chestsOpened: [],
     discoveredSpecies: [],
     monsters: [],
+    badges: [],
+    defeatedTrainers: [],
+    storyFlags: [],
+    collectedItems: [],
+    claimedQuests: [],
+    currentZoneId: "r1_sunmeadow",
     updatedAt: Date.now(),
-  };
+  });
 }
 
 function saveMonsterState(db: Database, state: MonsterSaveState): MonsterSaveState {
@@ -143,7 +163,7 @@ export function listMonsterProfiles(db: Database): MonsterProfile[] {
   syncLegacyProfiles(db);
   const rows = db
     .query(
-      `SELECT p.profile_id, p.name, p.cloak_color, p.grade_band, p.created_at, s.state_json
+      `SELECT p.profile_id, p.name, p.cloak_color, p.grade_band, p.gender, p.created_at, s.state_json
        FROM monster_profiles p
        LEFT JOIN monster_saves s ON s.profile_id = p.profile_id
        ORDER BY p.created_at ASC`,
@@ -153,13 +173,14 @@ export function listMonsterProfiles(db: Database): MonsterProfile[] {
     name: string;
     cloak_color: string;
     grade_band: string;
+    gender: string | null;
     created_at: number;
     state_json: string | null;
   }[];
 
   return rows.map((row) => {
     const save = row.state_json
-      ? (JSON.parse(row.state_json) as MonsterSaveState)
+      ? normalizeMonsterSave(JSON.parse(row.state_json) as MonsterSaveState)
       : null;
     const party = save ? getPartyMonsters(save) : [];
     const cloakColor = CLOAK_COLOR_IDS.includes(row.cloak_color as CloakColorId)
@@ -168,15 +189,18 @@ export function listMonsterProfiles(db: Database): MonsterProfile[] {
     const gradeBand = GRADE_BANDS.includes(row.grade_band as GradeBand)
       ? (row.grade_band as GradeBand)
       : "k1";
+    const gender: PlayerGender = row.gender === "girl" || save?.gender === "girl" ? "girl" : "boy";
     return {
       profileId: row.profile_id,
       name: row.name,
       cloakColor,
       gradeBand,
+      gender,
       createdAt: row.created_at,
       starterChosen: save?.starterChosen ?? false,
       monsterCount: save?.monsters.length ?? 0,
       leadSpeciesId: party[0]?.speciesId ?? save?.monsters[0]?.speciesId ?? null,
+      badgesCount: save?.badges.length ?? 0,
     };
   });
 }
@@ -187,10 +211,12 @@ export function createMonsterProfile(
     name: string;
     cloakColor: CloakColorId;
     gradeBand: GradeBand;
+    gender?: PlayerGender;
     profileId?: string;
   },
 ): { profile: MonsterProfile; state: MonsterSaveState } {
   const cleanName = input.name.trim().slice(0, 24) || "Tamer";
+  const gender: PlayerGender = input.gender === "girl" ? "girl" : "boy";
   const slug =
     cleanName
       .toLowerCase()
@@ -209,15 +235,15 @@ export function createMonsterProfile(
 
   const now = Date.now();
   db.query(
-    `INSERT OR REPLACE INTO monster_profiles (profile_id, name, cloak_color, grade_band, created_at)
-     VALUES (?, ?, ?, ?, ?)`,
-  ).run(profileId, cleanName, input.cloakColor, input.gradeBand, now);
+    `INSERT OR REPLACE INTO monster_profiles (profile_id, name, cloak_color, grade_band, gender, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  ).run(profileId, cleanName, input.cloakColor, input.gradeBand, gender, now);
 
   seedGradeBandTopics(db, profileId, input.gradeBand);
 
   const state = saveMonsterState(
     db,
-    makeDefaultSave(profileId, cleanName, input.cloakColor, input.gradeBand),
+    makeDefaultSave(profileId, cleanName, input.cloakColor, input.gradeBand, gender),
   );
 
   return {
@@ -226,10 +252,12 @@ export function createMonsterProfile(
       name: cleanName,
       cloakColor: input.cloakColor,
       gradeBand: input.gradeBand,
+      gender,
       createdAt: now,
       starterChosen: false,
       monsterCount: 0,
       leadSpeciesId: null,
+      badgesCount: 0,
     },
     state,
   };
@@ -241,13 +269,14 @@ export function getMonsterState(
 ): MonsterSaveState {
   const prof = db
     .query(
-      `SELECT profile_id, name, cloak_color, grade_band FROM monster_profiles WHERE profile_id = ?`,
+      `SELECT profile_id, name, cloak_color, grade_band, gender FROM monster_profiles WHERE profile_id = ?`,
     )
     .get(profileId) as {
     profile_id: string;
     name: string;
     cloak_color: string;
     grade_band: string;
+    gender: string | null;
   } | null;
 
   const name = prof?.name ?? (profileId === "default" ? "Explorer" : profileId);
@@ -257,6 +286,7 @@ export function getMonsterState(
   const gradeBand = GRADE_BANDS.includes(prof?.grade_band as GradeBand)
     ? (prof!.grade_band as GradeBand)
     : "k1";
+  const gender: PlayerGender = prof?.gender === "girl" ? "girl" : "boy";
 
   const row = db
     .query(`SELECT state_json FROM monster_saves WHERE profile_id = ?`)
@@ -265,23 +295,25 @@ export function getMonsterState(
   if (!row) {
     if (!prof) {
       db.query(
-        `INSERT OR IGNORE INTO monster_profiles (profile_id, name, cloak_color, grade_band, created_at)
-         VALUES (?, ?, ?, ?, ?)`,
-      ).run(profileId, name, cloakColor, gradeBand, Date.now());
+        `INSERT OR IGNORE INTO monster_profiles (profile_id, name, cloak_color, grade_band, gender, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      ).run(profileId, name, cloakColor, gradeBand, gender, Date.now());
     }
     return saveMonsterState(
       db,
-      makeDefaultSave(profileId, name, cloakColor, gradeBand),
+      makeDefaultSave(profileId, name, cloakColor, gradeBand, gender),
     );
   }
 
-  const parsed = JSON.parse(row.state_json) as MonsterSaveState;
-  return {
+  const parsed = JSON.parse(row.state_json) as Partial<MonsterSaveState>;
+  return normalizeMonsterSave({
     ...parsed,
+    profileId,
     name,
     cloakColor,
     gradeBand,
-  };
+    gender: prof?.gender === "girl" || parsed.gender === "girl" ? "girl" : "boy",
+  });
 }
 
 function nextMonsterId(speciesId: MonsterSpeciesId): string {
@@ -301,6 +333,7 @@ const CreateProfileSchema = z.object({
   name: z.string().min(1).max(24),
   cloakColor: z.enum(CLOAK_COLOR_IDS).default("sage"),
   gradeBand: z.enum(GRADE_BANDS).default("k1"),
+  gender: z.enum(["boy", "girl"]).default("boy"),
 });
 
 const ActionSchema = z.discriminatedUnion("type", [
@@ -359,6 +392,7 @@ const ActionSchema = z.discriminatedUnion("type", [
     chestId: z.string().min(1),
     orbReward: z.number().int().min(0).max(10).default(3),
     berryReward: z.number().int().min(0).max(5).default(1),
+    coinReward: z.number().int().min(0).max(200).default(25),
   }),
   z.object({
     type: z.literal("use_berry"),
@@ -366,10 +400,52 @@ const ActionSchema = z.discriminatedUnion("type", [
     monsterId: z.string().min(1),
   }),
   z.object({
+    type: z.literal("use_tonic"),
+    profileId: z.string().min(1),
+    monsterId: z.string().min(1),
+  }),
+  z.object({
+    type: z.literal("defeat_trainer"),
+    profileId: z.string().min(1),
+    trainerId: z.string().min(1),
+    leadMonsterId: z.string().min(1),
+    xpGain: z.number().int().min(1).max(400),
+    coinReward: z.number().int().min(0).max(500).default(40),
+    badgeId: z.string().optional(),
+    setsFlag: z.string().optional(),
+    partyHp: z.record(z.string(), z.number().int().min(0)).optional(),
+  }),
+  z.object({
+    type: z.literal("set_flag"),
+    profileId: z.string().min(1),
+    flagId: z.string().min(1),
+  }),
+  z.object({
+    type: z.literal("collect_item"),
+    profileId: z.string().min(1),
+    itemId: z.string().min(1),
+  }),
+  z.object({
+    type: z.literal("claim_quest"),
+    profileId: z.string().min(1),
+    questId: z.string().min(1),
+  }),
+  z.object({
+    type: z.literal("buy_item"),
+    profileId: z.string().min(1),
+    itemId: z.enum(["orb_pack", "tonic", "xp_berry"]),
+  }),
+  z.object({
+    type: z.literal("set_zone"),
+    profileId: z.string().min(1),
+    zoneId: z.enum(["r1_sunmeadow", "r2_driftglass"]),
+  }),
+  z.object({
     type: z.literal("update_profile"),
     profileId: z.string().min(1),
     name: z.string().min(1).max(24).optional(),
     cloakColor: z.enum(CLOAK_COLOR_IDS).optional(),
+    gender: z.enum(["boy", "girl"]).optional(),
   }),
 ]);
 
@@ -579,11 +655,16 @@ export function applyMonsterAction(
         ...state,
         orbs: state.orbs + action.orbReward,
         xpBerries: state.xpBerries + action.berryReward,
+        coins: state.coins + action.coinReward,
         chestsOpened: [...state.chestsOpened, action.chestId],
       });
       return {
         state: next,
-        meta: { orbReward: action.orbReward, berryReward: action.berryReward },
+        meta: {
+          orbReward: action.orbReward,
+          berryReward: action.berryReward,
+          coinReward: action.coinReward,
+        },
       };
     }
 
@@ -608,14 +689,176 @@ export function applyMonsterAction(
       return { state: next, meta: { leveledUp, newLevel, learnedMoves } };
     }
 
+    case "use_tonic": {
+      if (state.tonics <= 0) return { state, meta: { empty: true } };
+      let healed = false;
+      const monsters = state.monsters.map((m) => {
+        if (m.id !== action.monsterId) return m;
+        if (m.hp >= m.maxHp) return m;
+        healed = true;
+        return { ...m, hp: m.maxHp };
+      });
+      if (!healed) return { state, meta: { alreadyFull: true } };
+      return {
+        state: saveMonsterState(db, {
+          ...state,
+          tonics: state.tonics - 1,
+          monsters,
+        }),
+        meta: { healed: true },
+      };
+    }
+
+    case "defeat_trainer": {
+      const alreadyDefeated = state.defeatedTrainers.includes(action.trainerId);
+      let leveledUp = false;
+      let oldLevel = 1;
+      let newLevel = 1;
+      let statGains = { maxHp: 0, attack: 0, defense: 0, speed: 0 };
+      let learnedMoves: MonsterMove[] = [];
+      const monsters = state.monsters.map((m) => {
+        const syncedHp =
+          action.partyHp && action.partyHp[m.id] !== undefined
+            ? Math.max(0, Math.min(m.maxHp, action.partyHp[m.id]))
+            : m.hp;
+        const base = { ...m, hp: syncedHp };
+        if (m.id === action.leadMonsterId) {
+          const r = applyMonsterXp(base, action.xpGain);
+          leveledUp = r.leveledUp;
+          oldLevel = r.oldLevel;
+          newLevel = r.newLevel;
+          statGains = r.statGains;
+          learnedMoves = r.learnedMoves;
+          return r.monster;
+        }
+        return base;
+      });
+      const defeatedTrainers = alreadyDefeated
+        ? state.defeatedTrainers
+        : [...state.defeatedTrainers, action.trainerId];
+      const badges =
+        action.badgeId && !state.badges.includes(action.badgeId)
+          ? [...state.badges, action.badgeId]
+          : state.badges;
+      const storyFlags =
+        action.setsFlag && !state.storyFlags.includes(action.setsFlag)
+          ? [...state.storyFlags, action.setsFlag]
+          : state.storyFlags;
+      const coinsEarned = alreadyDefeated ? 0 : action.coinReward;
+      const earnedBadge =
+        action.badgeId && !state.badges.includes(action.badgeId)
+          ? action.badgeId
+          : null;
+      const next = saveMonsterState(db, {
+        ...state,
+        battlesWon: state.battlesWon + 1,
+        coins: state.coins + coinsEarned,
+        defeatedTrainers,
+        badges,
+        storyFlags,
+        monsters,
+      });
+      return {
+        state: next,
+        meta: {
+          leveledUp,
+          oldLevel,
+          newLevel,
+          statGains,
+          learnedMoves,
+          coinReward: coinsEarned,
+          earnedBadge,
+          alreadyDefeated,
+        },
+      };
+    }
+
+    case "set_flag": {
+      if (state.storyFlags.includes(action.flagId)) {
+        return { state, meta: { alreadySet: true } };
+      }
+      return {
+        state: saveMonsterState(db, {
+          ...state,
+          storyFlags: [...state.storyFlags, action.flagId],
+        }),
+        meta: { flagId: action.flagId },
+      };
+    }
+
+    case "collect_item": {
+      if (state.collectedItems.includes(action.itemId)) {
+        return { state, meta: { alreadyCollected: true } };
+      }
+      return {
+        state: saveMonsterState(db, {
+          ...state,
+          collectedItems: [...state.collectedItems, action.itemId],
+        }),
+        meta: { itemId: action.itemId },
+      };
+    }
+
+    case "claim_quest": {
+      if (state.claimedQuests.includes(action.questId)) {
+        return { state, meta: { alreadyClaimed: true } };
+      }
+      const quest = WILDREACH_QUESTS.find((q) => q.id === action.questId);
+      if (!quest) return { state, meta: { notFound: true } };
+      const next = saveMonsterState(db, {
+        ...state,
+        coins: state.coins + quest.rewardCoins,
+        orbs: state.orbs + (quest.rewardOrbs ?? 0),
+        xpBerries: state.xpBerries + (quest.rewardBerries ?? 0),
+        tonics: state.tonics + (quest.rewardTonics ?? 0),
+        claimedQuests: [...state.claimedQuests, quest.id],
+      });
+      return {
+        state: next,
+        meta: {
+          questId: quest.id,
+          rewardCoins: quest.rewardCoins,
+          rewardOrbs: quest.rewardOrbs ?? 0,
+          rewardBerries: quest.rewardBerries ?? 0,
+          rewardTonics: quest.rewardTonics ?? 0,
+        },
+      };
+    }
+
+    case "buy_item": {
+      const item = PIPPA_SHOP_ITEMS.find((i) => i.id === action.itemId);
+      if (!item) return { state, meta: { notFound: true } };
+      if (state.coins < item.priceCoins) {
+        return { state, meta: { insufficientCoins: true } };
+      }
+      const next = saveMonsterState(db, {
+        ...state,
+        coins: state.coins - item.priceCoins,
+        orbs: state.orbs + (item.orbs ?? 0),
+        tonics: state.tonics + (item.tonics ?? 0),
+        xpBerries: state.xpBerries + (item.berries ?? 0),
+      });
+      return { state: next, meta: { purchased: item.id } };
+    }
+
+    case "set_zone": {
+      return {
+        state: saveMonsterState(db, {
+          ...state,
+          currentZoneId: action.zoneId,
+        }),
+      };
+    }
+
     case "update_profile": {
       const name = action.name?.trim().slice(0, 24) || state.name;
       const cloakColor = action.cloakColor ?? state.cloakColor;
+      const gender = action.gender ?? state.gender;
       db.query(
-        `UPDATE monster_profiles SET name = ?, cloak_color = ? WHERE profile_id = ?`,
-      ).run(name, cloakColor, action.profileId);
+        `UPDATE monster_profiles SET name = ?, cloak_color = ?, gender = ? WHERE profile_id = ?`,
+      ).run(name, cloakColor, gender, action.profileId);
       return {
-        state: saveMonsterState(db, { ...state, name, cloakColor }),
+        state: saveMonsterState(db, { ...state, name, cloakColor, gender }),
       };
     }
   }

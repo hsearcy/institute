@@ -1,0 +1,2437 @@
+import * as THREE from "three";
+import {
+  BADGES,
+  BADGE_ORDER,
+  FRIENDLY_NPCS,
+  GATE_BARRIERS,
+  REGION_PODS,
+  SANCTUM_SWITCHES,
+  TRAINERS,
+  WAY_ARCHES,
+  WORLD_COLLECTIBLES,
+  type PlayableZoneId,
+} from "@institute/shared";
+import {
+  createContactShadowTexture,
+  createGroundMicroDetailTexture,
+  createPainterlyBarkTexture,
+  createPainterlyFoliageTexture,
+  createPainterlyStoneTexture,
+  createSoftGlowTexture,
+  createStarSparkTexture,
+  createStudioFloorTexture,
+} from "./PainterlyTextures";
+
+export type WorldMood = "inkwellDusk" | "sunlitMeadow" | "slateStudio";
+
+export interface WorldChest {
+  id: string;
+  label: string;
+  x: number;
+  z: number;
+  orbReward: number;
+  berryReward: number;
+  coinReward?: number;
+  opened: boolean;
+  mesh?: THREE.Group;
+  beacon?: THREE.Sprite;
+}
+
+export interface WorldCampfire {
+  id: string;
+  label: string;
+  x: number;
+  z: number;
+}
+
+export interface WildreachStoryVisualState {
+  badges: string[];
+  storyFlags: string[];
+  defeatedTrainers: string[];
+  collectedItems: string[];
+}
+
+type Circle = { x: number; z: number; r: number };
+type WaterActor = { x: number; z: number; speed: number; airborne?: boolean };
+
+export interface WildreachWorldHandle {
+  currentZoneId: PlayableZoneId;
+  setZone(zoneId: PlayableZoneId): void;
+  getZoneSpawn(zoneId: PlayableZoneId): { x: number; z: number; yaw: number };
+  getSubAreaLabel(x: number, z: number): string;
+  setStoryVisuals(progress: WildreachStoryVisualState): void;
+  shrinePos: THREE.Vector3;
+  chests: WorldChest[];
+  campfires: WorldCampfire[];
+  studioStageGroup: THREE.Group;
+  envPropsGroup: THREE.Group;
+  loadProps(): Promise<void>;
+  markChestOpened(id: string): void;
+  resolveWorldPosition(pos: THREE.Vector3, radius: number): void;
+  getColliders(): Circle[];
+  setActorPositions(actors: Array<{ x: number; z: number; r?: number }>): void;
+  setWaterActors(actors: WaterActor[]): void;
+  triggerWaterSplashRipple(x: number, z: number, strength?: number): void;
+  triggerGrassBlast(pos: THREE.Vector3, strength: number, opts?: { radius?: number }): void;
+  stampScorch(x: number, z: number, r?: number): void;
+  stampFrost(x: number, z: number, r?: number): void;
+  stampNature(x: number, z: number, r?: number): void;
+  setBattlePropVisibility(hidden: Circle[]): void;
+  renderPondReflection(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): void;
+  updateShadowFocus(x: number, z: number): void;
+  setMood(mood: WorldMood): void;
+  getMood(): WorldMood;
+  setEnvironmentMap(tex: THREE.Texture): void;
+  update(dt: number, elapsed: number): void;
+  getRenderStats(): { groveTriangles: number; treeSpecies: number };
+}
+
+const { sin, cos, PI, abs, hypot, max, min } = Math;
+const { smoothstep, clamp, lerp } = THREE.MathUtils;
+const TAU = 2 * PI;
+const VALLEY = "r1_sunmeadow";
+const COAST = "r2_driftglass";
+const bounds = {
+  [VALLEY]: [-74, 80, -72, 72],
+  [COAST]: [-68, 74, -64, 62],
+};
+let activeZone: PlayableZoneId = VALLEY;
+const stoneLift = [0, 0];
+const camps: Record<PlayableZoneId, WorldCampfire[]> = {
+  [VALLEY]: [
+    { id: "camp_town", label: "Beacon Town", x: 10, z: -37 },
+    { id: "camp_birchlight", label: "Birchlight Meadow", x: -6, z: 12 },
+  ],
+  [COAST]: [
+    { id: "camp_saltpray", label: "Saltpray Post", x: -32, z: 8 },
+    { id: "camp_lighthouse", label: "Lighthouse Point", x: 40, z: -28 },
+  ],
+};
+
+function treasures(zone: PlayableZoneId): WorldChest[] {
+  const places: [string, number, number][] =
+    zone === VALLEY
+      ? [
+          ["Orchard Cache", -34, -54],
+          ["Birch Hollow", -32, 7],
+          ["Brook Bend", 7, 50],
+          ["Windmill Lookout", 62, 16],
+          ["Mossy Steps", 43, -51],
+        ]
+      : [
+          ["Shellwind Bluffs", -54, -9],
+          ["Coral Strand", -42, 29],
+          ["Gull Roost", 25, -18],
+          ["Smuggler's Hoard", 57, 33],
+          ["Keeper's Cache", 64, -53],
+        ];
+  return places.map(([label, x, z], i) => ({
+    id: zone + "_chest_" + (i + 1),
+    label,
+    x,
+    z,
+    opened: false,
+    orbReward: 2 + (i % 2),
+    berryReward: 1 + (i % 3),
+    coinReward: 10 + 5 * i,
+  }));
+}
+
+function pond(x: number, z: number) {
+  return hypot((x + 16) / 7.5, (z - 4) / 6.2) + 0.045 * sin(x * 1.2) * cos(z);
+}
+function creek(z: number) {
+  return 18 + sin((z - 34) * 0.22) * 1.85;
+}
+function bank(x: number, z: number) {
+  return hypot(x - creek(z), z - clamp(z, 9, 67)) / (2.65 + 0.42 * sin(z * 0.55));
+}
+
+function valleyFloor(x: number, z: number) {
+  if (x >= 42 && x <= 70 && z >= -45 && z <= -41) return 1.45;
+  const town = smoothstep(-z, 18, 24) * (1 - smoothstep(abs(x), 25, 38));
+  const hill = 1 - smoothstep(hypot(x - 52, z - 20), 5, 22);
+  const ridge = smoothstep(-z, -12, 34) * smoothstep(x, 20, 43);
+  const rise = 0.35 + 0.13 * sin(0.16 * x) * cos(0.23 * z) + 0.09 * sin(0.32 * z + x * 0.17);
+  let y = lerp(rise, 0.35, town);
+  y = lerp(lerp(y, 2.2, hill), 2.4, ridge);
+  if (x > 9 && x < 27 && abs(z - 34) < 6) y = lerp(0.35, y, smoothstep(abs(z - 34), 3, 6));
+  if (x < -6 && abs(z - 4) < 10) y = lerp(-0.52, y, smoothstep(pond(x, z), 0.72, 1.23));
+  if (abs(x - 18) < 8 && z > 2) y = lerp(-0.36, y, smoothstep(bank(x, z), 0.76, 1.38));
+  return y;
+}
+
+// All causeways rest on the same chalk shelf. The boardwalk continues out over a small inlet.
+const decks = [
+  [-17, 39, 5, 5],
+  [12, 12, 5, 26],
+  [22, 22, -16, 5],
+  [-41, -16, 5, 5],
+  [-36, -36, 5, 23],
+];
+function onDeck(x: number, z: number) {
+  return (
+    (x >= -41 && x <= 39 && abs(z - 5) <= 2.55) ||
+    (abs(x - 12) <= 2.55 && z >= 5 && z <= 26) ||
+    (abs(x - 22) <= 2.55 && z >= -16 && z <= 5) ||
+    (abs(x + 36) <= 2.55 && z >= 5 && z <= 23)
+  );
+}
+
+function coastFloor(x: number, z: number) {
+  const edge = 0.034 * sin(0.41 * x + z * 0.32) + 0.026 * sin(0.67 * z - x * 0.25);
+  const cove = max(hypot((x + 37) / 30, z / 38) + edge, 1.33 - hypot((x + 36) / 6, (z - 31) / 14) + edge);
+  const stack =
+    min(
+      hypot(x, z - 5) / 6,
+      hypot(x - 11, z - 5) / 4.3,
+      hypot(x - 22, z - 5) / 4.7,
+      hypot(x - 12, z - 26) / 6,
+      hypot(x - 22, z + 16) / 6,
+    ) + edge;
+  const cliff =
+    min(
+      hypot((x - 53) / 24, (z + 41) / 26),
+      hypot((x - 43) / 13, z / 32),
+      hypot((x - 50) / 17, (z - 28) / 15),
+    ) + edge;
+  const pools = min(hypot(x + 52, z - 19), hypot(x + 29, z + 17), hypot(x + 21, z - 14));
+  const sand = 1.04 - 2.2 * smoothstep(cove, 0.58, 1.14) - 1.26 * (1 - smoothstep(pools, 1.5, 3.7));
+  const headland = 1.04 + 1.56 * smoothstep(-z, 8, 32);
+  return max(
+    sand,
+    1.04 - 2.3 * smoothstep(stack, 0.72, 1.1),
+    lerp(headland, -1.4, smoothstep(cliff, 0.78, 1.12)),
+  );
+}
+
+function bridgeY(x: number) {
+  return 0.35 + 1.14 * sin((PI * (x - 11)) / 14) ** 2;
+}
+
+export function terrainHeight(x: number, z: number, zoneId: PlayableZoneId = activeZone): number {
+  if (zoneId === COAST) {
+    if (onDeck(x, z)) return 1.12;
+    if ((x - 54) ** 2 + (z + 47) ** 2 <= 16) return 2.67;
+    return coastFloor(x, z);
+  }
+  if (abs(x) < 5.65 && z < -34) {
+    if (x * x + (z + 40) ** 2 <= 4) return 0.49;
+    if (x * x + (z + 40) ** 2 <= 31.9) return 0.42;
+    if (x * x + (z + 52) ** 2 <= 31.9) return 0.47;
+  }
+  if (z < -45 && (x - 56) ** 2 + (z + 49) ** 2 < 17) return 2.48;
+  if (x >= 11 && x <= 25 && abs(z - 34) <= 3) return bridgeY(x);
+  if (abs(x - 56) <= 2.5 && z >= -45 && z <= -41) {
+    return 1.45 + 0.95 * stoneLift[z < -43 ? 1 : 0];
+  }
+  return valleyFloor(x, z);
+}
+
+export function terrainSlope(x: number, z: number, zoneId: PlayableZoneId = activeZone): number {
+  const h = terrainHeight;
+  return (
+    hypot(h(x + 0.2, z, zoneId) - h(x - 0.2, z, zoneId), h(x, z + 0.2, zoneId) - h(x, z - 0.2, zoneId)) / 0.4
+  );
+}
+
+type Point = [number, number];
+const trails: Point[][] = [
+  [
+    [0, -64],
+    [0, -40],
+    [-2, -29],
+    [2, -18],
+    [-2, -6],
+    [2, 9],
+    [2, 20],
+    [5, 31],
+    [11, 34],
+    [26, 34],
+    [34, 28],
+    [41, 24],
+    [51, 24],
+  ],
+  [
+    [-22, -32],
+    [-12, -43],
+    [0, -40],
+    [13, -42],
+    [10, -37],
+    [0, -34],
+  ],
+  [
+    [-2, -6],
+    [-10, -9],
+    [-24, -8],
+    [-30, 1],
+    [-26, 14],
+    [-6, 12],
+    [2, 14],
+  ],
+  [
+    [5, 31],
+    [3, 42],
+    [7, 50],
+  ],
+  [
+    [33, 28],
+    [34, 14],
+    [33, 4],
+    [40, -5],
+    [44, -17],
+    [48, -25],
+    [56, -35],
+  ],
+  [
+    [51, 24],
+    [45, 15],
+    [34, 14],
+  ],
+  [
+    [-12, -43],
+    [-27, -49],
+    [-34, -54],
+  ],
+];
+function trailDistance(x: number, z: number) {
+  let best = 100;
+  for (const path of trails)
+    for (let i = 1; i < path.length; i++) {
+      const [a, b] = path[i - 1],
+        dx = path[i][0] - a,
+        dz = path[i][1] - b;
+      const t = clamp(((x - a) * dx + (z - b) * dz) / (dx * dx + dz * dz), 0, 1);
+      best = min(best, (x - a - dx * t) ** 2 + (z - b - dz * t) ** 2);
+    }
+  return Math.sqrt(best);
+}
+
+function randomStream(seed: number) {
+  return () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+}
+
+// Shared by both pods. Only transforms, geometry and animation callbacks belong to a zone.
+function createArt() {
+  const time = { value: 0 };
+  const zenith = { value: new THREE.Color() },
+    haze = { value: new THREE.Color() };
+  const dusk = { value: 0 };
+  const actors = Array.from({ length: 8 }, () => new THREE.Vector3());
+  const blast = new THREE.Vector4();
+  const blastTime = { value: -10 };
+  const ripples = Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, -10, 0));
+  const reflection = new THREE.WebGLRenderTarget(384, 256);
+  const reflectVP = new THREE.Matrix4();
+  const reflectionWeight = { value: 0 };
+  const sky = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: { time, zenith, haze, dusk },
+    vertexShader: `
+      varying vec3 ray;
+      void main(){
+        ray = position;
+        vec4 p = projectionMatrix * vec4(mat3(viewMatrix)*position,1.);
+        gl_Position = p.xyww;
+      }`,
+    fragmentShader: `
+      varying vec3 ray;
+      uniform vec3 zenith,haze;
+      uniform float time,dusk;
+      float hash(vec2 p){ return fract(sin(dot(p,vec2(39.34,87.13)))*4318.4); }
+      float noise(vec2 p){
+        vec2 i=floor(p), f=fract(p);
+        f=f*f*(3.-2.*f);
+        return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),
+          mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
+      }
+      void main(){
+        vec3 d=normalize(ray);
+        float h=max(0.,d.y);
+        vec3 sky=mix(haze,zenith,smoothstep(0.,.83,pow(h,.65)));
+        vec2 p=d.xz*3./(.12+h)+time*.014;
+        float n=noise(p)+.36*noise(p*2.5)+.15*noise(p*6.);
+        vec3 clouds=mix(mix(zenith,haze,.68),mix(vec3(1.38,1.29,1.1),vec3(1.,.43,.25),dusk),smoothstep(.76,1.13,n));
+        sky=mix(sky,clouds,smoothstep(.73,.82,n)*smoothstep(.01,.18,h));
+        float sun=max(dot(d,normalize(vec3(-.8,.64,.55))),0.);
+        sky+=vec3(1.,.74,.35)*(.5*pow(sun,16.)+2.*smoothstep(.998,.999,sun));
+        sky+=dusk*step(.998,hash(floor(d.xy*340.)))*smoothstep(.12,.5,h);
+        gl_FragColor=vec4(sky,1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const water = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: {
+      time,
+      haze,
+      dusk,
+      ripples: { value: ripples },
+      reflectVP: { value: reflectVP },
+      reflectionWeight,
+      reflection: { value: reflection.texture },
+    },
+    vertexShader: `
+      uniform float time;
+      attribute float depth;
+      varying float shore;
+      varying vec3 world;
+      void main(){
+        shore=depth;
+        world=(modelMatrix*vec4(position,1.)).xyz;
+        world.y+=.035*sin(world.x*1.8+time)*cos(world.z*2.4-time)*smoothstep(.05,.8,depth);
+        gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
+      }`,
+    fragmentShader: `
+      uniform vec3 haze;
+      uniform float time,dusk,reflectionWeight;
+      uniform vec4 ripples[8];
+      uniform mat4 reflectVP;
+      uniform sampler2D reflection;
+      varying float shore;
+      varying vec3 world;
+      void main(){
+        vec2 p=world.xz;
+        float a=sin(p.x*2.5+p.y*.9+time*1.7);
+        float b=sin(p.y*4.-time+a*1.6);
+        float wave=a*.3+b*.4+.3*sin(p.y*9.+time+sin(p.x*5.));
+        float foam=1.-smoothstep(.02,.085,abs(shore-.14-.068*wave));
+        foam+=.5*(1.-smoothstep(.01,.04,abs(shore-.31+.073*b)));
+        for(int i=0;i<8;i++){
+          vec4 r=ripples[i];
+          float age=time-r.z;
+          if(age>=0. && age<1.6){
+            float d=length(p-r.xy)-age*1.9;
+            foam+=r.w*(1.-smoothstep(.01,.1,abs(d)))*(1.-age/1.6);
+          }
+        }
+        vec3 c=mix(vec3(.12,.85,.7),vec3(.014,.25,.39),smoothstep(.1,1.26,shore+.09*wave));
+        c*=1.+wave*.12-dusk*.49;
+        if(reflectionWeight>0. && distance(p,vec2(-16.,4.))<9.){
+          vec4 clip=reflectVP*vec4(world,1.);
+          vec2 uv=clip.xy/clip.w*.5+.5+vec2(a,b)*.009;
+          c=mix(c,texture2D(reflection,uv).rgb,reflectionWeight*.38);
+        }
+        c+=vec3(.72,1.,.99)*foam+vec3(1.6,1.5,1.)*smoothstep(.83,.97,wave);
+        c=mix(c,haze,smoothstep(35.,140.,distance(cameraPosition,world)));
+        gl_FragColor=vec4(c,clamp(.64+shore*.3+foam,.6,1.));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  function curtain(open: boolean, tint: number) {
+    return new THREE.ShaderMaterial({
+      transparent: true,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      forceSinglePass: true,
+      uniforms: {
+        time,
+        portal: { value: +open },
+        tint: { value: new THREE.Color(tint) },
+        opening: { value: 0 },
+      },
+      vertexShader: `
+        varying vec2 v;
+        void main(){ v=uv; gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.); }`,
+      fragmentShader: `
+        varying vec2 v;
+        uniform float portal,time,opening;
+        uniform vec3 tint;
+        void main(){
+          vec2 p=v*2.-1.;
+          if(abs(p.x)<opening*(1.15-.14*p.y)) discard;
+          float r=length(p);
+          if(length(vec2(p.x,max(0.,(p.y-.25)/.75)))>1.) discard;
+          float w=sin(28.*p.x+sin(5.*p.y-time)+time);
+          float s=sin(atan(p.y,p.x)*4.+r*13.-time*2.);
+          float edge=smoothstep(.36,1.,r+.08*s);
+          vec3 veil=mix(tint,vec3(.48,.16,.92),.5+.44*w)+.6*pow(abs(w),18.);
+          vec3 gate=mix(vec3(.03,.95,.83),vec3(1.7,1.,.22),.5+.5*s);
+          gl_FragColor=mix(vec4(veil,.78+.15*w),vec4(gate,.08+.85*edge),portal);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    });
+  }
+  const grass = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, vertexColors: true });
+  grass.customProgramCacheKey = () => "wildreachGrass";
+  grass.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { time, actors: { value: actors }, blast: { value: blast }, blastTime });
+    shader.vertexShader =
+      `
+      uniform vec3 actors[8];
+      uniform vec4 blast;
+      uniform float time,blastTime;
+    ` +
+      shader.vertexShader.replace(
+        "#include <project_vertex>",
+        `
+      vec4 mvPosition = instanceMatrix * vec4(transformed,1.);
+      vec2 p=instanceMatrix[3].xz;
+      float gust=sin(.44*p.x+.29*p.y+time*1.8)+.35*sin(p.y*1.5-time*3.);
+      vec2 bend=vec2(.11,.06)*gust;
+      for(int i=0;i<8;i++){
+        vec2 d=p-actors[i].xy;
+        float len=length(d);
+        bend+=d/max(.05,len)*max(0.,actors[i].z-len)*.45;
+      }
+      float age=time-blastTime;
+      if(age<1.3){
+        vec2 d=p-blast.xy;
+        float r=length(d);
+        float force=(1.-smoothstep(0.,1.4,abs(r-age*blast.z)))*(1.-smoothstep(.6,1.3,age));
+        bend+=d/max(.05,r)*force*blast.w;
+      }
+      mvPosition.xz+=bend*position.y*2.;
+      mvPosition.y-=min(.76,length(bend))*position.y;
+      mvPosition.y-=smoothstep(32.,52.,distance(cameraPosition.xz,p))*position.y*1.5;
+      mvPosition=modelViewMatrix*mvPosition;
+      gl_Position=projectionMatrix*mvPosition;
+    `,
+      );
+  };
+  const glow = createSoftGlowTexture(),
+    spark = createStarSparkTexture();
+  const sprites = new Map<string, THREE.SpriteMaterial>();
+  function halo(color: number, star: boolean) {
+    const key = color + "/" + star;
+    if (!sprites.has(key))
+      sprites.set(
+        key,
+        new THREE.SpriteMaterial({
+          color,
+          map: star ? spark : glow,
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          opacity: star ? 0.95 : 0.56,
+        }),
+      );
+    return sprites.get(key)!;
+  }
+  const micro = createGroundMicroDetailTexture();
+  const ground = new THREE.MeshLambertMaterial({ vertexColors: true, map: micro });
+  ground.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <map_fragment>",
+      `
+      vec3 brush=texture2D(map,vMapUv).rgb;
+      diffuseColor.rgb*=.21+dot(brush,vec3(.68,.8,.16));
+    `,
+    );
+  };
+  ground.customProgramCacheKey = () => "wildreachSoil";
+  const painted = (maps: { map: THREE.Texture; bumpMap: THREE.Texture }) =>
+    new THREE.MeshStandardMaterial({ ...maps, roughness: 0.86, bumpScale: 0.035 });
+  const board = document.createElement("canvas");
+  board.width = 512;
+  board.height = 144;
+  const ink = board.getContext("2d")!;
+  ink.fillStyle = "#17736c";
+  ink.fillRect(0, 0, 512, 144);
+  ink.fillStyle = "#ffecae";
+  ink.font = "bold 76px serif";
+  ink.textAlign = "center";
+  ink.fillText("Harbor Pier", 256, 96);
+  const lettering = new THREE.CanvasTexture(board);
+  lettering.colorSpace = THREE.SRGBColorSpace;
+  return {
+    sign: new THREE.MeshLambertMaterial({ map: lettering }),
+    sky,
+    time,
+    zenith,
+    haze,
+    dusk,
+    water,
+    grass,
+    actors,
+    blast,
+    blastTime,
+    ripples,
+    reflection,
+    reflectVP,
+    reflectionWeight,
+    halo,
+    ground,
+    veil: curtain(false, 0x46cbc8),
+    amber: curtain(false, 0xffc66a),
+    silver: curtain(false, 0xd4dbff),
+    portal: curtain(true, 0xffcd52),
+    stone: painted(createPainterlyStoneTexture()),
+    wood: painted(createPainterlyBarkTexture()),
+    leaf: painted(createPainterlyFoliageTexture()),
+    paint: new THREE.MeshLambertMaterial(),
+    lit: new THREE.MeshLambertMaterial({ emissive: 0xffcc77, emissiveIntensity: 0.65 }),
+    jewel: new THREE.MeshBasicMaterial({ toneMapped: false }),
+    beam: new THREE.MeshBasicMaterial({
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.28,
+      blending: THREE.AdditiveBlending,
+    }),
+    shadow: new THREE.MeshBasicMaterial({
+      map: createContactShadowTexture(),
+      transparent: true,
+      opacity: 0.65,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    }),
+    stamp: new THREE.MeshBasicMaterial({
+      map: glow,
+      transparent: true,
+      opacity: 0.86,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+    }),
+  };
+}
+type Art = ReturnType<typeof createArt>;
+
+function landscape(coast: boolean, art: Art, parent: THREE.Group) {
+  const floor = coast ? coastFloor : valleyFloor;
+  const land = new THREE.PlaneGeometry(176, 160, 176, 160).rotateX(-PI / 2);
+  const pos = land.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  const depths = new Float32Array(pos.count);
+  const color = new THREE.Color(),
+    sand = new THREE.Color(0xffdb91),
+    path = new THREE.Color(0xdfaa67);
+  const green = new THREE.Color(0xa9cc54),
+    bluegrass = new THREE.Color(0x47956b);
+  const chalk = new THREE.Color(0xffefd4),
+    cliff = new THREE.Color(0xcf7949);
+  const rng = randomStream(831);
+  const sea = land.clone();
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i),
+      z = pos.getZ(i),
+      y = floor(x, z);
+    const mottling =
+      0.5 +
+      0.21 * sin(x * 0.31 + z * 0.16) +
+      0.16 * cos(z * 0.53 - x * 0.28) +
+      0.12 * sin(x * 1.3 + z * 0.65);
+    color.copy(bluegrass).lerp(green, mottling);
+    if (coast) {
+      if (x < -9) color.lerp(sand, 1 - smoothstep(y + 0.25 * mottling, 0.75, 1.34));
+      else color.lerp(chalk, 1 - smoothstep(y, 0.25, 1.14));
+      if (abs(x) === 88 || abs(z) === 80) sea.attributes.position.setXYZ(i, x * 3, 0, z * 3);
+    } else {
+      const ridge = smoothstep(x, 26, 36) * (1 - smoothstep(x, 49, 57)) * smoothstep(-z, -12, 2);
+      color.lerp(cliff, ridge * (0.55 + 0.42 * mottling));
+      color.lerp(path, 1 - smoothstep(trailDistance(x, z) + 0.57 * mottling, 1.5, 2.8));
+      color.lerp(sand, 1 - smoothstep(min(pond(x, z), bank(x, z)), 1.04, 1.43));
+      if (x >= 42 && x <= 70 && z >= -57 && z <= -30) color.lerp(chalk, 0.52);
+    }
+    color.multiplyScalar(0.88 + rng() * 0.2).toArray(colors, i * 3);
+    pos.setY(i, y);
+    land.attributes.uv.setXY(i, x / 4, z / 4);
+    depths[i] = -y;
+  }
+  land.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  land.computeVertexNormals();
+  const ground = new THREE.Mesh(land, art.ground);
+  ground.receiveShadow = true;
+  // Remove dry triangles before drawing the transparent surface, especially inland.
+  const indices = sea.index!.array,
+    wet: number[] = [];
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i],
+      b = indices[i + 1],
+      c = indices[i + 2];
+    if (max(depths[a], depths[b], depths[c]) >= 0) wet.push(a, b, c);
+  }
+  sea.setIndex(wet);
+  sea.setAttribute("depth", new THREE.BufferAttribute(depths, 1));
+  const water = new THREE.Mesh(sea, art.water);
+  parent.add(ground, water);
+  if (!coast) {
+    addRidges(parent, art);
+    const channel = new THREE.PlaneGeometry(28, 4, 28, 4).rotateX(-PI / 2);
+    channel.setAttribute(
+      "depth",
+      new THREE.BufferAttribute(new Float32Array(channel.attributes.position.count).fill(0.48), 1),
+    );
+    const moat = new THREE.Mesh(channel, art.water);
+    moat.position.set(56, 2.02, -43);
+    parent.add(moat);
+  }
+  return { water, ground };
+}
+
+// The foot of every ridge follows the rectangular map edge, including the four corners.
+function addRidges(parent: THREE.Group, art: Art) {
+  const n = 256,
+    rng = randomStream(281);
+  const ridge = new THREE.PlaneGeometry(1, 1, n, 12);
+  const pos = ridge.attributes.position,
+    colors = new Float32Array(pos.count * 3);
+  const base = [0x477b54, 0x4d8787, 0x7892b9],
+    peak = [0x99b94f, 0x84b2a4, 0xffefd6];
+  for (let i = 0; i <= n; i++) {
+    const a = (i * TAU) / n,
+      dx = sin(a),
+      dz = cos(a);
+    const edge = 1 / max(abs(dx) / 87, abs(dz) / 79);
+    for (let j = 0; j <= 12; j++) {
+      const k = i + (n + 1) * j,
+        layer = min(2, Math.floor(j / 4));
+      const f = j % 4,
+        noise = i === 0 || i === n ? 0.5 : rng();
+      const wave = sin(a * 11 + layer) + 0.58 * cos(a * 23 + layer) + 0.34 * sin(a * 45);
+      const r = edge + j * 6 + noise * 2;
+      const h = (5 + layer * 10) * (1 + 0.27 * wave + 0.25 * noise);
+      pos.setXYZ(k, dx * r, f === 0 ? -2 : h * [0, 0.45, 1, 0.52][f], dz * r);
+      new THREE.Color(base[layer])
+        .lerp(new THREE.Color(peak[layer]), f === 2 ? 0.48 + noise * 0.51 : noise * 0.31)
+        .toArray(colors, k * 3);
+      ridge.attributes.uv.setXY(k, i / 7, j / 2);
+    }
+  }
+  ridge.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  ridge.computeVertexNormals();
+  parent.add(new THREE.Mesh(ridge, art.ground));
+}
+
+function tuftGeometry() {
+  const vertices: number[] = [],
+    colors: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    const a = i * 2.4,
+      x = 0.18 * sin(a),
+      z = 0.18 * cos(a),
+      dx = 0.058 * cos(a),
+      dz = -0.058 * sin(a);
+    vertices.push(x - dx, 0, z - dz, x + dx, 0, z + dz, x * 1.7, 0.29 + 0.14 * sin(a * 3), z * 1.7);
+    colors.push(0.36, 0.46, 0.29, 0.43, 0.61, 0.4, 1.5, 1.38, 0.86);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+type XYZ = [number, number, number];
+const up = new THREE.Vector3(0, 1, 0);
+const gold = 0xffc65a,
+  timber = 0x975632,
+  dark = 0x563336,
+  ivory = 0xffedc2;
+const stone = 0xc4bfa6,
+  moss = 0x75a743,
+  teal = 0x23988a,
+  ruby = 0xc74432;
+
+// Bake each local drawing frame into the instance matrices. Keep separate batches only for moving parts.
+function createKit(root: THREE.Group, art: Art) {
+  const shapes = {
+    box: new THREE.BoxGeometry(),
+    rock: new THREE.DodecahedronGeometry(1),
+    post: new THREE.CylinderGeometry(1, 1, 1, 10),
+    taper: new THREE.CylinderGeometry(0.67, 1, 1, 14),
+    cone: new THREE.ConeGeometry(1, 1, 10),
+    gem: new THREE.OctahedronGeometry(1),
+    disc: new THREE.CylinderGeometry(1, 1, 1, 48),
+    ring: new THREE.TorusGeometry(1, 0.047, 5, 36),
+    plane: new THREE.PlaneGeometry(),
+    grass: tuftGeometry(),
+  };
+  type Shape = keyof typeof shapes;
+  type Batch = {
+    parent: THREE.Group;
+    shape: Shape;
+    mat: THREE.Material;
+    matrices: THREE.Matrix4[];
+    colors: number[];
+  };
+  const batches = new Map<string, Batch>();
+  const scratch = new THREE.Object3D();
+  let parent = root,
+    frame = new THREE.Matrix4();
+  function at(x: number, y: number, z: number, yaw: number, draw: () => void, roll = 0, pitch = 0) {
+    const save = frame;
+    frame = new THREE.Matrix4()
+      .makeRotationFromEuler(new THREE.Euler(pitch, yaw, roll, "YXZ"))
+      .setPosition(x, y, z);
+    frame.premultiply(save);
+    draw();
+    frame = save;
+  }
+  function moving(name: string, x: number, y: number, z: number, draw: () => void) {
+    const group = new THREE.Group(),
+      save = frame,
+      owner = parent;
+    group.name = name;
+    group.position.set(x, y, z);
+    group.applyMatrix4(frame);
+    parent.add(group);
+    parent = group;
+    frame = new THREE.Matrix4();
+    draw();
+    frame = save;
+    parent = owner;
+    return group;
+  }
+  function part(
+    shape: Shape,
+    mat: THREE.Material,
+    c: number,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    rx = 0,
+    ry = 0,
+    rz = 0,
+  ) {
+    const tile = shape === "grass" ? Math.floor(x / 24) + ":" + Math.floor(z / 24) : "";
+    const key = parent.id + "/" + shape + "/" + mat.uuid + tile;
+    let batch = batches.get(key);
+    if (!batch) {
+      batch = { parent, shape, mat, matrices: [], colors: [] };
+      batches.set(key, batch);
+    }
+    scratch.position.set(x, y, z);
+    scratch.scale.set(w, h, d);
+    scratch.rotation.set(rx, ry, rz, "YXZ");
+    scratch.updateMatrix();
+    batch.matrices.push(scratch.matrix.clone().premultiply(frame));
+    batch.colors.push(c);
+  }
+  function box(
+    c: number,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    mat: THREE.Material = art.wood,
+    roll = 0,
+    yaw = 0,
+  ) {
+    part("box", mat, c, x, y, z, w, h, d, 0, yaw, roll);
+  }
+  function round(
+    c: number,
+    x: number,
+    y: number,
+    z: number,
+    r: number,
+    h: number,
+    mat: THREE.Material = art.stone,
+    shape: Shape = "post",
+  ) {
+    part(shape, mat, c, x, y, z, r, h, r);
+  }
+  function ring(
+    c: number,
+    x: number,
+    y: number,
+    z: number,
+    r: number,
+    mat: THREE.Material = art.paint,
+    vertical = false,
+  ) {
+    part("ring", mat, c, x, y, z, r, r, r, vertical ? 0 : PI / 2);
+  }
+  function line(c: number, a: XYZ, b: XYZ, r: number, mat: THREE.Material = art.wood, shape: Shape = "post") {
+    const dir = new THREE.Vector3(...b).sub(new THREE.Vector3(...a));
+    const rot = new THREE.Euler().setFromQuaternion(
+      new THREE.Quaternion().setFromUnitVectors(up, dir.clone().normalize()),
+      "YXZ",
+    );
+    part(
+      shape,
+      mat,
+      c,
+      (a[0] + b[0]) / 2,
+      (a[1] + b[1]) / 2,
+      (a[2] + b[2]) / 2,
+      r,
+      dir.length(),
+      r,
+      rot.x,
+      rot.y,
+      rot.z,
+    );
+  }
+  function halo(c: number, x: number, y: number, z: number, size: number, star = false) {
+    const s = new THREE.Sprite(art.halo(c, star));
+    s.position.set(x, y, z).applyMatrix4(frame);
+    s.scale.setScalar(size);
+    parent.add(s);
+    return s;
+  }
+  function shadow(x: number, y: number, z: number, r: number, d = r) {
+    part("plane", art.shadow, 0xffffff, x, y + 0.028, z, r * 2.7, d * 2.7, 1, -PI / 2);
+  }
+  function finish() {
+    const tint = new THREE.Color();
+    let triangles = 0;
+    for (const { parent, shape, mat, matrices, colors } of batches.values()) {
+      const geo = shapes[shape];
+      const mesh = new THREE.InstancedMesh(geo, mat, matrices.length);
+      matrices.forEach((m, i) => {
+        mesh.setMatrixAt(i, m);
+        mesh.setColorAt(i, tint.setHex(colors[i]));
+      });
+      if (mat === art.leaf || (mat === art.wood && shape === "taper")) {
+        triangles += (matrices.length * (geo.index?.count ?? geo.attributes.position.count)) / 3;
+      }
+      mesh.castShadow = mat === art.stone || mat === art.wood || mat === art.leaf || mat === art.paint;
+      mesh.receiveShadow = mesh.castShadow || mat === art.grass;
+      if (shape === "grass") {
+        mesh.computeBoundingSphere();
+        const lod = new THREE.LOD();
+        lod.position.copy(mesh.boundingSphere!.center);
+        mesh.position.copy(lod.position).negate();
+        lod.addLevel(mesh, 0);
+        lod.addLevel(new THREE.Object3D(), 52 + mesh.boundingSphere!.radius);
+        parent.add(lod);
+      } else parent.add(mesh);
+    }
+    batches.clear();
+    return triangles;
+  }
+  return { at, moving, part, box, round, ring, line, halo, shadow, finish, shapes };
+}
+
+type Kit = ReturnType<typeof createKit>;
+type Story = (progress: WildreachStoryVisualState) => void;
+type Tick = (dt: number, t: number) => void;
+type Zone = {
+  id: PlayableZoneId;
+  art: Art;
+  kit: Kit;
+  rng: () => number;
+  height: (x: number, z: number) => number;
+  colliders: Circle[];
+  reserved: Circle[];
+  story: Story[];
+  ticks: Tick[];
+  block: (x: number, z: number, r: number) => void;
+};
+
+function populateWilds(zone: Zone) {
+  const { id, art, kit, rng, height, reserved, colliders, block } = zone;
+  const { part, round, line, shadow } = kit;
+  const coast = id === COAST;
+  const near = (x: number, z: number, r: number, list: Circle[]) =>
+    list.some((p) => (x - p.x) ** 2 + (z - p.z) ** 2 < (p.r + r) ** 2);
+  const species = new Set<number>();
+  function tree(x: number, y: number, z: number, s: number, kind: number) {
+    species.add(kind);
+    const pine = kind === 2,
+      birch = kind === 1;
+    const lean = coast ? -1.5 * s : (rng() - 0.5) * s;
+    const h = (birch ? 4.6 : 3.5) * s,
+      trunk = birch ? 0xfff6d4 : timber;
+    line(
+      trunk,
+      [x, y - 0.25, z],
+      [x + lean, y + h, z],
+      s * (pine ? 0.29 : birch ? 0.19 : 0.42),
+      art.wood,
+      "taper",
+    );
+    shadow(x, y, z, s * 2);
+    if (pine) {
+      for (let i = 0; i < 4; i++) {
+        const r = (2.05 - i * 0.32) * s;
+        part(
+          "cone",
+          art.leaf,
+          [0x246957, 0x308162, 0x58a563, 0x94be5b][i],
+          x + lean * (0.74 + i * 0.2),
+          y + (2.7 + i * 1.1) * s,
+          z,
+          r,
+          3 * s,
+          r,
+          0,
+          0,
+          -lean * 0.1,
+        );
+      }
+    } else {
+      for (let i = 0; i < 5; i++) {
+        const a = i * 2.4,
+          dx = s * cos(a) * (birch ? 0.78 : 1.58),
+          dz = s * sin(a) * (birch ? 0.78 : 1.58);
+        const r = (birch ? 1.18 : 1.92) * s * (0.88 + rng() * 0.21);
+        const top = y + h + s * (0.5 + 0.27 * i);
+        if (i < 3)
+          line(
+            trunk,
+            [x + 0.55 * lean, y + h * 0.49, z],
+            [x + lean + dx, top, z + dz],
+            s * 0.15,
+            art.wood,
+            "taper",
+          );
+        part(
+          "rock",
+          art.leaf,
+          [0x3a9250, 0x71b444, 0x94bf42, 0xb4d750, 0xc9df5d][i],
+          x + lean + dx,
+          top,
+          z + dz,
+          r,
+          1.65 * s,
+          r,
+          0.2,
+          a,
+        );
+      }
+      if (birch)
+        for (let i = 0; i < 4; i++)
+          round(
+            0x64554d,
+            x + lean * (0.18 + i * 0.14),
+            y + h * (0.18 + i * 0.14),
+            z,
+            0.2 * s,
+            0.095 * s,
+            art.wood,
+          );
+    }
+    block(x, z, s * (birch ? 0.32 : 0.56));
+  }
+
+  if (coast)
+    for (let i = 0; i < 45; i++) {
+      const a = i * 2.4,
+        r = 111 + rng() * 36,
+        x = cos(a) * r,
+        z = sin(a) * r;
+      const h = 6 + rng() * 17,
+        w = 4 + rng() * 9;
+      part("taper", art.stone, 0xa3b6af, x, h * 0.5 - 2, z, w, h, w * 0.83, 0, a);
+      part("rock", art.leaf, 0x6ca16c, x, h - 2, z, w * 0.83, h * 0.19, w * 0.7, 0, a);
+    }
+  if (!coast) {
+    for (const s of [-1, 1])
+      for (let i = 0; i < 9; i++) {
+        const x = s * (8 + i * 2.4),
+          z = -63 + sin(i * 5) * 3;
+        tree(x, height(x, z), z, 0.87 + rng() * 0.43, i % 3);
+      }
+  }
+  const [left, right, north, south] = bounds[id];
+  for (let i = 0; i < (coast ? 13000 : 34000); i++) {
+    const x = lerp(left, right, rng()),
+      z = lerp(north, south, rng()),
+      y = height(x, z);
+    const large = i < 1050;
+    if (coast) {
+      if (
+        y < 0.12 ||
+        onDeck(x, z) ||
+        (x > 35 && z < -24) ||
+        (x > 38 && z > 17) ||
+        (x < -24 && x > -46 && z > -8 && z < 18)
+      )
+        continue;
+      if (y < 0.76) {
+        if (i % 7 === 0) {
+          const c = [0xffb39d, 0xffecce, 0xd1b7f5][i % 3];
+          part("rock", art.paint, c, x, y + 0.05, z, 0.16, 0.1, 0.12, 0, i);
+        }
+        continue;
+      }
+    } else {
+      if (
+        y < 0.14 ||
+        pond(x, z) < 1.26 ||
+        bank(x, z) < 1.36 ||
+        (abs(z - 34) < 3.6 && x > 10 && x < 26) ||
+        (z < -23 && x > -31 && x < 24) ||
+        (x > 39 && z < -26) ||
+        (abs(x - 52) < 10 && abs(z - 20) < 8) ||
+        trailDistance(x, z) < (large ? 3 : 1.65)
+      )
+        continue;
+    }
+    const patch = sin(x * 0.38 + z * 0.26) + cos(z * 0.65 - x * 0.12);
+    if (large) {
+      if (near(x, z, 1.65, reserved) || near(x, z, 2.3, colliders) || terrainSlope(x, z, id) > 0.28) continue;
+      if (patch > 0.58 && (!coast || x < -14)) tree(x, y, z, 0.68 + rng() * 0.57, coast ? 2 : i % 3);
+      else if (patch < -0.85) {
+        const r = 0.56 + rng() * 0.98;
+        part(
+          "rock",
+          art.stone,
+          coast ? ivory : x > 28 ? 0xe89057 : stone,
+          x,
+          y + 0.21,
+          z,
+          r,
+          r * 0.94,
+          r * 0.92,
+          0.1,
+          i,
+          0.2,
+        );
+        if (i % 2) part("rock", art.leaf, moss, x, y + r * 0.76, z, r * 0.86, r * 0.38, r * 0.8, 0.1, i);
+        shadow(x, y, z, r);
+        block(x, z, r * 0.9);
+      } else part("rock", art.leaf, i % 2 ? 0x6caa52 : 0x93c348, x, y + 0.25, z, 0.89, 0.68, 0.71, 0.1, i);
+    } else if (patch > -0.92) {
+      const s = 0.55 + rng() * 0.8;
+      part(
+        "grass",
+        art.grass,
+        coast ? 0xacbb71 : i % 3 ? 0x95ba47 : 0x5f9f47,
+        x,
+        y - 0.035,
+        z,
+        s,
+        s,
+        s,
+        0,
+        i,
+      );
+      if (patch > 0.84 && i % 4 === 0) {
+        const c = [0xfff6ce, 0xffb934, 0xff8175, 0xbda5ff][(i / 4) % 4];
+        for (let j = 0; j < 3; j++) {
+          const a = i + j * 2.1;
+          part(
+            "gem",
+            art.paint,
+            c,
+            x + 0.071 * cos(a),
+            y + 0.29 * s,
+            z + 0.071 * sin(a),
+            0.1,
+            0.059,
+            0.073,
+            0.21,
+            a,
+          );
+        }
+        part("gem", art.paint, gold, x, y + 0.32 * s, z, 0.06, 0.045, 0.06);
+      }
+    }
+  }
+  return species.size;
+}
+
+function lantern(zone: Zone, x: number, y: number, z: number, color = gold) {
+  const { round, halo } = zone.kit;
+  round(dark, x, y, z, 0.24, 0.12, zone.art.wood);
+  round(color, x, y + 0.3, z, 0.19, 0.5, zone.art.lit);
+  round(dark, x, y + 0.66, z, 0.34, 0.28, zone.art.wood, "cone");
+  halo(color, x, y + 0.31, z, 1.52);
+}
+function crate({ kit: { box }, art }: Zone, x: number, y: number, z: number) {
+  box(0xda9856, x, y + 0.45, z, 1, 0.9, 1);
+  for (const h of [0.12, 0.77]) box(timber, x, y + h, z, 1.08, 0.13, 1.08);
+  box(ivory, x, y + 0.45, z + 0.52, 1.13, 0.095, 0.065, art.wood, 0.58);
+}
+function fire(zone: Zone, camp: WorldCampfire) {
+  const {
+    kit: { at, part, line, halo, moving, shadow },
+    height,
+    art,
+    ticks,
+  } = zone;
+  const { x, z } = camp;
+  at(x, height(x, z), z, 0, () => {
+    shadow(0, 0, 0, 1.5);
+    for (let i = 0; i < 11; i++)
+      part(
+        "rock",
+        art.stone,
+        stone,
+        cos((i * TAU) / 11) * 0.9,
+        0.14,
+        sin((i * TAU) / 11) * 0.9,
+        0.32,
+        0.29,
+        0.34,
+        0.2,
+        i,
+      );
+    for (const d of [-1, 1]) {
+      line(dark, [-0.64, 0.2, d * 0.42], [0.64, 0.2, -d * 0.42], 0.15);
+      line(timber, [-1.25, 0.34, d * 2.48], [1.25, 0.34, d * 2.48], 0.31);
+    }
+    const flame = moving(camp.id, 0, 0.21, 0, () => {
+      for (let i = 0; i < 5; i++)
+        part(
+          "cone",
+          art.lit,
+          i % 2 ? 0xff6824 : gold,
+          0.3 * sin(i * 2.4),
+          0.5,
+          0.3 * cos(i * 2.4),
+          0.32,
+          1.05 + i * 0.12,
+          0.31,
+          0,
+          i,
+          0.21,
+        );
+      halo(0xff903c, 0, 0.48, 0, 3.8);
+    });
+    const ember = halo(gold, 0, 1, 0, 0.26, true);
+    ticks.push((_, t) => {
+      flame.scale.y = 0.87 + 0.13 * sin(t * 13 + x) + 0.11 * sin(t * 21);
+      flame.rotation.y = t * 0.75;
+      ember.position.y = height(x, z) + 1.1 + ((t * 1.45) % 1.56);
+      ember.position.x = x + 0.32 * sin(t * 4);
+    });
+  });
+}
+function cart(zone: Zone, x: number, z: number) {
+  const {
+    kit: { at, part, box, round, ring, halo },
+    art,
+    height,
+    block,
+  } = zone;
+  at(x, height(x, z), z, -1.12, () => {
+    box(timber, 0, 0.71, 0, 3.6, 0.42, 1.55);
+    for (const d of [-1, 1]) {
+      for (const s of [-1, 1]) {
+        box(dark, d * 1.47, 1.48, s * 0.59, 0.12, 2.3, 0.12);
+        ring(dark, d * 1.16, 0.47, s * 0.86, 0.51, art.wood, true);
+        for (let j = 0; j < 3; j++)
+          box(timber, d * 1.16, 0.47, s * 0.86, 0.99, 0.065, 0.07, art.wood, (j * PI) / 3);
+      }
+      crate(zone, d * 1.12, 0.93, -0.12);
+    }
+    for (let i = -4; i <= 4; i++) {
+      const c = i % 2 ? ivory : teal;
+      for (const s of [-1, 1])
+        part("box", art.paint, c, i * 0.45, 2.72, s * 0.59, 0.455, 0.12, 1.32, s * 0.37);
+      part("rock", art.paint, c, i * 0.45, 2.38, 1.2, 0.265, 0.27, 0.12);
+    }
+    for (let i = -1; i <= 1; i++) {
+      const c = [0x59ffdc, 0xff659a, gold][i + 1];
+      round(c, i * 0.38, 1.14, 0.48, 0.16, 0.4, art.jewel, "taper");
+      round(gold, i * 0.38, 1.41, 0.48, 0.08, 0.14, art.paint);
+      halo(c, i * 0.38, 1.23, 0.48, 0.65);
+    }
+  });
+  block(x, z, 1.5);
+}
+
+function lodge(zone: Zone, x: number, z: number, yaw: number, roof: number, hall = false) {
+  const {
+    kit: { at, box, round, ring, shadow, part, line },
+    height,
+    art,
+    block,
+  } = zone;
+  const w = hall ? 4.5 : 2.55,
+    d = hall ? 3.5 : 2.15;
+  at(x, height(x, z), z, yaw, () => {
+    shadow(0, 0, 0, w * 1.6);
+    box(stone, 0, 0.36, 0, w * 2 + 0.3, 1, d * 2 + 0.3, art.stone);
+    box(hall ? ivory : 0xffce83, 0, 2.24, 0, w * 2, 3.1, d * 2, art.stone);
+    box(timber, 0, 0.15, d + 0.64, w * 2, 0.36, 1.65);
+    for (let i = 0; i < 9; i++) {
+      const half = w * (1 - i / 9);
+      box(0xffcf88, 0, 3.78 + (i + 0.5) * w * 0.073, 0, half * 2, w * 0.076, d * 2, art.paint);
+    }
+    for (const s of [-1, 1]) {
+      for (let i = 0; i <= 6; i++) {
+        const dx = (i + 0.2) * w * 0.17;
+        box(
+          i % 2 ? roof : new THREE.Color(roof).multiplyScalar(0.8).getHex(),
+          s * dx,
+          3.92 + (w - dx) * 0.66,
+          0,
+          w * 0.251,
+          0.24,
+          2 * d + 1,
+          art.stone,
+          -s * 0.58,
+        );
+      }
+      for (const j of [-1, 1]) {
+        box(dark, s * w, 2, j * d, 0.24, 3.8, 0.24);
+        box(timber, s * w * 0.52, 3.83 + w * 0.32, j * (d + 0.51), w * 1.36, 0.22, 0.2, art.wood, -s * 0.58);
+      }
+      box(dark, s * w, 1.12, 0, 0.22, 0.21, d * 2);
+      line(timber, [s * w, 3.72, d + 0.14], [s * w * 0.74, 2.93, d + 0.14], 0.104);
+      line(timber, [s * 0.87, 3.74, d + 0.14], [s * w * 0.57, 3.72 + w * 0.28, d + 0.14], 0.093);
+      for (const j of [-1, 1]) box(roof, s * w * 0.64 + j * 0.87, 2.1, d + 0.14, 0.37, 1.56, 0.12, art.wood);
+      box(timber, s * w * 0.64, 1.29, d + 0.33, 1.7, 0.29, 0.56);
+      for (let j = -2; j <= 2; j++) {
+        const u = s * w * 0.64 + j * 0.29;
+        part("rock", art.leaf, moss, u, 1.51, d + 0.39, 0.26, 0.27, 0.23);
+        part("gem", art.paint, j % 2 ? ruby : gold, u, 1.69, d + 0.48, 0.145, 0.13, 0.11);
+      }
+      box(timber, s * w * 0.64, 2.1, d + 0.02, 1.38, 1.54, 0.17);
+      box(gold, s * w * 0.64, 2.1, d + 0.12, 1.14, 1.31, 0.08, art.lit);
+      box(timber, s * w * 0.64, 2.1, d + 0.2, 0.1, 1.38, 0.09);
+      box(timber, s * w * 0.64, 2.1, d + 0.2, 1.2, 0.12, 0.09);
+      box(timber, s * 1, 2.08, d + 0.14, 0.22, 3.72, 0.23);
+    }
+    box(dark, 0, 1.63, d + 0.05, 1.87, 2.84, 0.18);
+    for (let i = -2; i <= 2; i++) box(timber, i * 0.33, 1.58, d + 0.17, 0.314, 2.54, 0.12);
+    round(gold, 0.59, 1.55, d + 0.28, 0.09, 0.15, art.lit);
+    box(timber, 0, 3.72, d + 0.12, 2 * w, 0.26, 0.26);
+    box(roof, 0, 3.15, d + 0.46, 2.6, 0.22, 1, art.wood);
+    const dial = 3.74 + w * 0.24;
+    part("post", art.paint, teal, 0, dial, d + 0.17, 0.65, 0.21, 0.65, PI / 2);
+    ring(gold, 0, dial, d + 0.29, 0.59, art.paint, true);
+    part("gem", art.lit, ivory, 0, dial, d + 0.3, 0.17, 0.5, 0.09, 0, 0, -0.49);
+    box(stone, -w * 0.62, 4, -0.88, 0.94, 4.28, 0.93, art.stone);
+    box(roof, -w * 0.62, 6.14, -0.88, 1.14, 0.42, 1.14, art.stone);
+    box(dark, 0, 3.99 + w * 0.66, 0, 0.39, 0.31, 2 * d + 1.27);
+    lantern(zone, 1.23, 2.14, d + 0.42);
+  });
+  for (const s of [-1, 1])
+    block(x + s * (w - d * 0.65) * cos(yaw), z - s * (w - d * 0.65) * sin(yaw), d + 0.24);
+}
+
+function banner(zone: Zone, x: number, y: number, z: number) {
+  const {
+    kit: { box, part },
+    art,
+  } = zone;
+  box(gold, x, y + 1.1, z, 1.56, 0.1, 0.14, art.paint);
+  box(0x622277, x, y, z, 1.35, 2.1, 0.09, art.paint);
+  part("gem", art.paint, 0x622277, x, y - 1, z, 0.96, 0.72, 0.065, 0, PI / 4);
+  for (let i = -1; i <= 1; i++)
+    box(gold, x + i * 0.25, y, z + 0.06, 0.18, i ? 0.44 : 0.71, 0.05, art.paint, i * -0.34);
+  box(gold, x, y - 0.29, z + 0.06, 0.89, 0.13, 0.06, art.paint);
+}
+
+function fence(zone: Zone, x: number, z: number, dx: number, dz: number, n: number, gate = -1) {
+  const {
+    kit: { round, line },
+    height,
+    art,
+    block,
+  } = zone;
+  for (let i = 0; i <= n; i++) {
+    const a = x + dx * i,
+      b = z + dz * i,
+      y = height(a, b);
+    round(timber, a, y + 0.67, b, 0.15, 1.45, art.wood);
+    round(ivory, a, y + 1.38, b, 0.17, 0.15, art.wood);
+    if (i === n) continue;
+    for (const h of [0.52, 1.07]) {
+      const u = i === gate ? a : a + dx,
+        v = i === gate ? b - 1.9 : b + dz;
+      line(timber, [a, y + h, b], [u, height(u, v) + h, v], 0.094);
+    }
+    if (i !== gate) for (const t of [0, 0.5, 1]) block(a + t * dx, b + t * dz, 0.45);
+  }
+}
+
+function beaconTown(zone: Zone) {
+  const {
+    kit: { at, box, part, round, ring, line, halo, moving },
+    art,
+    story,
+    ticks,
+    block,
+  } = zone;
+  lodge(zone, -18, -50, 0.71, 0xe85835, true);
+  cart(zone, 15.5, -43);
+  for (const z of [-52, -40]) {
+    round(stone, 0, 0.31, z, 5.65, 0.16, art.stone, "disc");
+    for (let j = 1; j <= 5; j++)
+      for (let i = 0; i < j * 6; i++) {
+        const a = ((i + 0.5 * (j % 2)) * TAU) / (j * 6);
+        box(
+          (i + j) % 3 ? 0xffebc2 : 0xe0cba3,
+          j * sin(a),
+          0.397,
+          z + j * cos(a),
+          j * 0.002 + 1,
+          0.05,
+          0.94,
+          art.stone,
+          0,
+          a,
+        );
+      }
+    ring(0xaa7242, 0, 0.43, z, 5.36);
+  }
+  round(0x346568, 0, 0.428, -52, 3.28, 0.05, art.stone, "disc");
+  ring(gold, 0, 0.47, -52, 3.06);
+  for (let i = 0; i < 8; i++) {
+    at(0, 0.484, -52, (i * PI) / 4, () => {
+      const r = i % 2 ? 1.75 : 2.76;
+      part("gem", art.paint, i % 2 ? 0xf79648 : ivory, 0, 0, r * 0.52, 0.53, 0.045, r * 0.53);
+    });
+  }
+  BADGE_ORDER.forEach((id, i) => {
+    const a = (i * TAU) / 5,
+      x = sin(a) * 4.35,
+      z = -52 - cos(a) * 4.35,
+      c = new THREE.Color(BADGES[id].accentHex).getHex();
+    round(stone, x, 0.64, z, 0.73, 0.44, art.stone, "taper");
+    round(dark, x, 0.87, z, 0.5, 0.08, art.stone);
+    ring(gold, x, 0.91, z, 0.47);
+    const pillar = moving(id, x, 0.91, z, () => {
+      round(c, 0, 2, 0, 0.42, 4, art.beam, "taper");
+      round(c, 0, 1.74, 0, 0.12, 3.48, art.jewel);
+      part("gem", art.jewel, c, 0, 3.84, 0, 0.4, 0.72, 0.4);
+      halo(c, 0, 3.78, 0, 2.7);
+      halo(c, 0, 0.3, 0, 2);
+    });
+    story.push((p) => (pillar.visible = p.badges.includes(id)));
+    ticks.push((_, t) => (pillar.rotation.y = t));
+  });
+  round(ivory, 0, 0.43, -40, 2, 0.12, art.stone, "disc");
+  ring(gold, 0, 0.51, -40, 1.81);
+  for (let i = 0; i < 3; i++) {
+    const a = (i * TAU) / 3,
+      x = sin(a) * 2.82,
+      z = -40 - cos(a) * 2.82;
+    round(stone, x, 0.68, z, 0.61, 0.58, art.stone, "taper");
+    ring(gold, x, 0.96, z, 0.43);
+    round([0xff9864, 0x76eab3, 0x74c8ff][i], x, 0.99, z, 0.36, 0.054, art.jewel);
+  }
+  for (const s of [-1, 1])
+    for (const z of [-44, -36, -29]) {
+      const x = 6 * s;
+      round(timber, x, 2, z, 0.14, 3.42, art.wood);
+      block(x, z, 0.18);
+      lantern(zone, x, 3.65, z);
+      box(timber, x, 0.64, z, 1.92, 0.54, 0.7);
+      for (let j = 0; j < 7; j++) {
+        part("rock", art.leaf, moss, x - 0.74 + j * 0.24, 0.96, z, 0.31, 0.29, 0.35);
+        part(
+          "rock",
+          art.paint,
+          [ruby, ivory, gold][j % 3],
+          x - 0.74 + j * 0.24,
+          1.21,
+          z + 0.1,
+          0.16,
+          0.16,
+          0.15,
+        );
+      }
+    }
+  fence(zone, -29, -37, 2, 0, 7);
+  fence(zone, -29, -27, 2, 0, 7, 3);
+  for (const x of [-29, -15]) fence(zone, x, -37, 0, 2, 5);
+  box(gold, -27, 0.96, -35, 2.3, 1.23, 1.6, art.leaf);
+  for (const x of [-27.65, -26.35]) box(timber, x, 0.96, -35, 0.12, 1.32, 1.68);
+  box(timber, -17, 0.72, -32, 1, 0.76, 3);
+  box(0x6cdedd, -17, 1.12, -32, 0.86, 0.04, 2.8, art.paint);
+  const craft = moving("Craft Bench", -10, 0.35, -35, () => {
+    box(teal, 0, 0.94, 0, 3, 0.24, 1.4, art.paint);
+    for (const s of [-1, 1]) box(timber, s * 1.18, 0.45, 0, 0.22, 0.9, 1.21);
+    box(ruby, 0, 1.73, -0.55, 2.8, 1.27, 0.18, art.paint);
+    for (let i = -1; i <= 1; i++) ring(gold, i * 0.82, 1.8, -0.41, 0.26, art.paint, true);
+    crate(zone, 1.94, 0, 0);
+    for (const z of [-9, -1, 6])
+      for (let i = 0; i < 18; i++) {
+        const y = (t: number) => 3.38 - 0.79 * sin((PI * t) / 18);
+        line(timber, [4 + (i * 2) / 3, y(i), z], [4 + ((i + 1) * 2) / 3, y(i + 1), z], 0.027);
+        part(
+          "cone",
+          art.paint,
+          [0xed6643, gold, teal, ivory][i % 4],
+          4 + ((i + 0.5) * 2) / 3,
+          y(i) - 0.29,
+          z,
+          0.29,
+          0.6,
+          0.055,
+          0,
+          0,
+          PI,
+        );
+      }
+  });
+  const pier = moving("Harbor Pier", 10, 0.35, -30, () => {
+    round(timber, 0, 1.35, 0, 0.16, 2.7, art.wood);
+    box(teal, 0, 1.92, 0, 2.65, 0.85, 0.2, art.paint);
+    part("plane", art.sign, 0xffffff, 0, 1.92, 0.11, 2.52, 0.75, 1);
+    for (const x of [-1.1, 1.1]) lantern(zone, x, 2.35, 0, 0x66ffff);
+    for (const x of [-16, -4]) for (const z of [-14, -6, 1]) lantern(zone, x + 0.52, 2.65, z, 0x65faff);
+  });
+  story.push((p) => {
+    craft.visible = p.badges.includes("badge_sunleaf");
+    pier.visible = p.badges.includes("badge_tidecrest");
+  });
+}
+
+function meadow(zone: Zone) {
+  const {
+    height,
+    art,
+    kit: { part, box, round, line, at, moving, ring },
+    rng,
+    ticks,
+    story,
+    block,
+  } = zone;
+  line(timber, [-27, 0.61, -9.48], [-21, 0.61, -9.48], 0.63);
+  for (let i = 0; i < 9; i++)
+    part("rock", art.leaf, moss, -26.8 + i * 0.67, 1.04, -9.5, 0.64, 0.36, 0.64, 0.2, i);
+  for (let x = -27; x <= -21; x++) block(x, -9.48, 0.56);
+  for (let i = 0; i < 230; i++) {
+    const a = i * 2.4,
+      pondSide = i < 90;
+    const z = pondSide ? 4 + sin(a) * 6.34 : 9 + rng() * 58;
+    const x = pondSide ? -16 + cos(a) * 7.61 : creek(z) + (i % 2 ? 1 : -1) * (2.87 + 0.39 * sin(0.55 * z));
+    if (abs(z - 34) < 4) continue;
+    const y = height(x, z),
+      r = 0.14 + rng() * 0.34;
+    part("rock", art.stone, i % 3 ? stone : ivory, x, y, z, r, r * 0.68, r * 0.85, 0.24, a);
+    if (i % 4 === 0)
+      for (let j = 0; j < 4; j++) {
+        const h = 0.55 + rng() * 0.71,
+          dx = x + j * 0.11;
+        line(0x92ac3f, [dx, y - 0.17, z], [dx + 0.13, h + y, z], 0.047, art.paint);
+        if (j === 2) round(0x9e4e29, dx + 0.13, h + y, z, 0.068, 0.32, art.paint);
+      }
+    if (pondSide && i % 4 === 0) {
+      const u = -16 + (x + 16) * 0.76,
+        v = 4 + (z - 4) * 0.76;
+      round(0x62a948, u, 0.056, v, r, 0.04, art.leaf);
+      if (i % 3 === 0) part("gem", art.paint, 0xffb8bd, u, 0.16, v, 0.17, 0.2, 0.17);
+    }
+  }
+  for (let i = 0; i < 28; i++) {
+    const x = 11.25 + i * 0.5,
+      y = bridgeY(x);
+    box(
+      i % 3 ? stone : ivory,
+      x,
+      y - 0.17,
+      34,
+      0.51,
+      0.34,
+      6,
+      art.stone,
+      bridgeY(x + 0.5) - bridgeY(x - 0.5),
+    );
+    for (const s of [-1, 1]) {
+      const z = 34 + s * 2.86;
+      box(stone, x, y + 0.27, z, 0.52, 0.55, 0.42, art.stone);
+      box(0xe2d2ae, x, y + 0.58, z, 0.53, 0.13, 0.53, art.stone);
+      if (i % 2 === 0) block(x, z, 0.4);
+    }
+  }
+  for (const x of [11, 25])
+    for (const z of [31.2, 36.8]) {
+      round(stone, x, 0.54, z, 0.52, 2.2);
+      lantern(zone, x, 1.64, z);
+    }
+  at(52, height(52, 20), 20, -0.28, () => {
+    round(ivory, 0, 4, 0, 3.18, 8, art.stone, "taper");
+    for (let j = 0; j < 4; j++) round(timber, 0, j * 2.4 + 0.45, 0, 3.25 - j * 0.32, 0.24, art.wood);
+    round(ruby, 0, 9.52, 0, 3.1, 3.5, art.stone, "cone");
+    round(gold, 0, 11.36, 0, 0.21, 0.48, art.lit);
+    box(timber, 0, 1.44, 3, 1.68, 2.87, 0.45);
+    for (const h of [0.58, 2.24]) box(dark, 0, h, 3.24, 1.65, 0.14, 0.08);
+    box(gold, 0.48, 1.32, 3.36, 0.16, 0.15, 0.17, art.paint);
+    box(ruby, 0, 3.07, 3.08, 2.51, 0.19, 1.32, art.stone);
+    for (const s of [-1, 1]) {
+      box(gold, s * 1.29, 4.25, 2.22, 0.72, 1, 0.19, art.lit);
+      box(dark, s * 1.29, 4.25, 2.33, 0.09, 1, 0.09);
+    }
+    line(dark, [0, 7, 1.6], [0, 7, 3.82], 0.44);
+    const rotor = moving("Mill sails", 0, 7, 3.72, () => {
+      for (let j = 0; j < 4; j++)
+        at(
+          0,
+          0,
+          0,
+          0,
+          () => {
+            box(timber, 0, 2.96, 0, 0.21, 6.07, 0.19);
+            box(ivory, 0.68, 3.79, 0, 1.21, 4.22, 0.085, art.paint);
+            for (let i = 0; i < 7; i++) box(timber, 0.68, 1.68 + i * 0.7, 0.07, 1.44, 0.083, 0.09);
+            box(ruby, 0.66, 5.54, 0.055, 1.22, 0.28, 0.05, art.paint);
+          },
+          (j * PI) / 2,
+        );
+      ring(gold, 0, 0, 0.29, 0.51, art.paint, true);
+    });
+    rotor.rotation.z = 0.34;
+    const flags = moving("Stray Crown", 0, 0, 0, () => {
+      for (const s of [-1, 1]) banner(zone, 1.97 * s, 2.83, 2.49);
+    });
+    story.push((p) => (flags.visible = !p.storyFlags.includes("r1_mill_cleared")));
+    ticks.push((dt) => {
+      if (!flags.visible) rotor.rotation.z += dt * 0.34;
+    });
+  });
+  block(52, 20, 3.2);
+  fence(zone, 46, 27, 2, 0, 7);
+  fence(zone, 47, 12, 2, 0, 6);
+  for (let i = 0; i < 120; i++) {
+    const x = 55 + rng() * 5,
+      z = 13 + rng() * 12,
+      y = height(x, z);
+    round(0xd39d37, x, y + 0.44, z, 0.048, 0.9, art.paint);
+    part("gem", art.paint, gold, x, y + 0.96, z, 0.13, 0.38, 0.13, 0, 0, 0.28);
+  }
+  for (let i = 0; i < 16; i++) {
+    const z = 6 - i * 2,
+      x = 36 + i * 0.78;
+    box(0xd8864f, x, height(x, z) - 0.14, z, 3.48, 0.36, 0.81, art.stone, 0, -0.35);
+    for (const s of [-1, 1]) {
+      const a = x + s * (5.6 + rng() * 3);
+      if (zone.reserved.some((p) => hypot(p.x - a, p.z - z) < 3.7)) continue;
+      part(
+        "rock",
+        art.stone,
+        i % 2 ? 0xe09355 : 0xd37845,
+        a,
+        height(a, z),
+        z,
+        1.89,
+        0.87 + rng(),
+        1.74,
+        0,
+        i,
+      );
+      block(a, z, 1.65);
+    }
+  }
+}
+function saltpray(zone: Zone) {
+  const {
+    kit: { box, line, round, part, at, moving, halo },
+    height,
+    art,
+    story,
+    ticks,
+    block,
+  } = zone;
+  lodge(zone, -43, -2, 0.48, 0x328ea7);
+  lodge(zone, -29, -2, -0.55, 0xed6e4a);
+  cart(zone, -25.5, 12);
+  for (const [x, z, r] of [
+    [0, 5, 6],
+    [11, 5, 4.3],
+    [22, 5, 4.7],
+    [12, 26, 6],
+    [22, -16, 6],
+  ]) {
+    for (let i = 0; i < 20; i++) {
+      const a = (i * PI) / 10,
+        u = x + r * 0.84 * cos(a),
+        v = z + r * 0.84 * sin(a);
+      if (onDeck(u, v) || coastFloor(u, v) > 0.84) continue;
+      part("rock", art.stone, i % 2 ? ivory : 0xe9e0cd, u, -0.25, v, r * 0.23, 1.08, r * 0.2, 0.1, a);
+    }
+  }
+  for (const [x, end, z, last] of decks) {
+    const horizontal = x !== end,
+      n = end - x + last - z;
+    for (let i = 0; i < n; i++) {
+      const a = x + (horizontal ? i + 0.5 : 0),
+        b = z + (horizontal ? 0 : i + 0.5);
+      if (!horizontal && abs(b - 5) < 2.55) continue;
+      for (const s of [-0.25, 0.25])
+        box(
+          i % 3 ? 0xe6a366 : 0xc78956,
+          a + (horizontal ? s : 0),
+          0.985,
+          b + (horizontal ? 0 : s),
+          horizontal ? 0.487 : 5.1,
+          0.27,
+          horizontal ? 5.1 : 0.487,
+        );
+      if (i % 3) continue;
+      for (const side of [-1, 1]) {
+        const u = a + (horizontal ? 0 : side * 2.41),
+          v = b + (horizontal ? side * 2.41 : 0);
+        if (
+          (horizontal && (abs(u - 12) < 4 || abs(u - 22) < 4 || u < -14)) ||
+          (!horizontal && b > 20 && x === 12)
+        )
+          continue;
+        round(timber, u, 0.38, v, 0.17, 3.36, art.wood);
+        round(ivory, u, 1.82, v, 0.19, 0.13, art.paint);
+        if (i % 12 === 0) lantern(zone, u, 2.04, v);
+        if (i + 3 >= n) continue;
+        for (let j = 0; j < 3; j++) {
+          const anchor = (k: number): XYZ => [
+            u + (horizontal ? k : 0),
+            1.85 - 0.25 * sin((k * PI) / 3),
+            v + (horizontal ? 0 : k),
+          ];
+          line(ivory, anchor(j), anchor(j + 1), 0.052, art.wood);
+        }
+      }
+    }
+  }
+  for (const x of [-40, -32, -24, -17]) {
+    line(timber, [x, 1, 2.6], [x, 4.4, 2.6], 0.14);
+    if (x === -17) break;
+    for (let i = 0; i < 8; i++) {
+      const h = (j: number) => 4.35 - 0.86 * sin((PI * j) / 8);
+      line(ivory, [x + i, h(i), 2.6], [x + i + 1, h(i + 1), 2.6], 0.052);
+      if (i % 3 === 1) lantern(zone, x + i, h(i) - 0.82, 2.6);
+    }
+  }
+  for (const [x, z] of [
+    [-38, 6],
+    [-34, 17],
+    [-39, 1],
+    [-30, 15],
+    [49, 33],
+    [50, 33],
+    [51, 33],
+    [56, 29],
+  ]) {
+    crate(zone, x, height(x, z), z);
+    block(x, z, 0.62);
+    if (x === -38 || x === 50) crate(zone, x, height(x, z) + 0.91, z);
+    else if (x < 0)
+      for (let i = -1; i <= 1; i++)
+        part("gem", art.paint, 0x8fe2de, x + i * 0.26, height(x, z) + 1, z, 0.13, 0.14, 0.48);
+  }
+  // Carve an arch out of overlapping tilted cliff strata, leaving the tidecave path clear.
+  for (const s of [-1, 1]) {
+    for (let j = 0; j < 5; j++) {
+      const x = 48 + s * (6.8 - j * 0.89),
+        y = 1 + j * 1.7;
+      part("rock", art.stone, j % 2 ? 0x8c9296 : 0xaaa7a0, x, y, 28, 2.5, 2.54, 3.25, 0.15, j, s * 0.32);
+    }
+    block(48 + s * 6.8, 28, 2.5);
+  }
+  part("rock", art.stone, stone, 48, 9, 28, 4.52, 2.63, 3.43);
+  part("rock", art.leaf, moss, 48, 10.79, 28, 4.82, 1.15, 3.3);
+  const loot = moving("Lighthouse Prism", 48, height(48, 32), 32, () => {
+    part("gem", art.jewel, gold, 0, 2.05, 0, 0.56, 0.89, 0.56);
+    halo(gold, 0, 2, 0, 3.5);
+    for (const s of [-1, 1]) banner(zone, s * 3.88, 4, -7.08);
+  });
+  round(stone, 48, 1.65, 32, 0.79, 1.34, art.stone, "taper");
+  story.push((p) => (loot.visible = !p.storyFlags.includes("r2_prism_recovered")));
+  const skiff = moving("Stray Crown skiff", 48, 0, 44, () => {
+    part("rock", art.wood, timber, 0, 0.25, 0, 3.45, 0.93, 1.53);
+    part("rock", art.wood, dark, 0, 0.69, 0, 3.08, 0.49, 1.35);
+    round(timber, 0, 2.48, 0, 0.11, 3.94, art.wood);
+    banner(zone, 0, 3.31, 0.13);
+    for (const s of [-1, 1]) box(0xffcd77, 1.27 * s, 1.08, 0, 0.44, 0.09, 2.1);
+  });
+  line(ivory, [48, 1, 39], [48, 0.85, 43], 0.055);
+  ticks.push((_, t) => {
+    skiff.position.y = 0.085 * sin(t * 1.5);
+    skiff.rotation.z = 0.054 * cos(t * 1.9);
+    loot.position.y = 1 + 0.12 * sin(t * 2);
+  });
+  for (const s of [-1, 1])
+    at(47 + s * 3.5, 0, -18, 0, () => {
+      for (let i = 0; i < 7; i++) box(stone, 0, height(47, -18 - i) - 0.02, -i, 1.32, 0.25, 1, art.stone);
+    });
+}
+
+function lighthouse(zone: Zone) {
+  const {
+    kit: { at, round, part, ring, box, line, halo, moving },
+    art,
+    block,
+    ticks,
+    story,
+    height,
+  } = zone;
+  const base = height(54, -55),
+    angle = (-7 * PI) / 180;
+  const dome: XYZ = [54 - 14.4 * sin(angle), base + 14.4 * cos(angle), -55];
+  block(54, -55, 3.85);
+  round(stone, 54, base - 0.09, -47, 4, 0.32, art.stone, "disc");
+  ring(gold, 54, base + 0.08, -47, 3.66);
+  for (let i = 0; i < 26; i++) {
+    const a = i * 0.208;
+    box(stone, 54 + 3.29 * sin(a), base + i * 0.05, -55 + 3.29 * cos(a), 0.89, 0.22, 1.6, art.stone, 0, a);
+  }
+  at(
+    54,
+    base,
+    -55,
+    0,
+    () => {
+      round(stone, 0, 0.42, 0, 3.14, 1.68);
+      for (let i = 0; i < 6; i++) {
+        round(i % 2 ? ruby : ivory, 0, 2 + i * 2, 0, 2.79 - i * 0.19, 2.04, art.stone, "disc");
+        if (i % 2 === 0) box(0x4e5a60, 0, 2 + i * 2, 2.76 - i * 0.19, 0.62, 1.23, 0.2, art.paint);
+      }
+      box(ivory, 0, 1.65, 2.88, 1.82, 3.3, 0.63, art.stone);
+      box(teal, 0, 1.58, 3.21, 1.42, 2.98, 0.15);
+      box(ruby, 0, 3.3, 3.08, 2.14, 0.2, 1.23, art.paint);
+      ring(gold, 0, 2.26, 3.31, 0.41, art.paint, true);
+      box(gold, 0.42, 1.28, 3.37, 0.18, 0.18, 0.16, art.paint);
+      for (const s of [-1, 1]) lantern(zone, s * 1.16, 1.92, 2.78);
+      round(dark, 0, 13, 0, 2.72, 0.46, art.wood, "disc");
+      ring(gold, 0, 14, 0, 2.55);
+      for (let i = 0; i < 16; i++) {
+        const a = (i * PI) / 8;
+        round(gold, 2.56 * sin(a), 13.51, 2.56 * cos(a), 0.064, 1.13, art.paint);
+        if (i % 2 === 0) round(gold, 1.6 * sin(a), 14.38, 1.6 * cos(a), 0.092, 2.74, art.paint);
+      }
+      round(0x86fcff, 0, 14.4, 0, 1.58, 2.42, art.beam);
+      part("gem", art.lit, gold, 0, 14.4, 0, 0.82, 1.15, 0.82);
+      part("rock", art.beam, 0xa5efff, 0, 15.68, 0, 1.86, 1.23, 1.86);
+      ring(gold, 0, 15.62, 0, 1.84);
+      round(gold, 0, 17.23, 0, 0.22, 0.91, art.paint, "cone");
+    },
+    angle,
+  );
+  const sweep = moving("Lighthouse beacon", ...dome, () => {
+    halo(gold, 0, 0, 0, 10);
+    line(gold, [0, 0, 84], [0, 0, 0], 5, art.beam, "cone");
+    line(ivory, [0, 0, 0], [0, 0, 73], 0.21, art.beam);
+  });
+  ticks.push((_, t) => (sweep.rotation.y = t * 0.62));
+  const mirrors = SANCTUM_SWITCHES.filter((s) => s.zoneId === COAST);
+  story.push((p) => (sweep.visible = mirrors.every((s) => p.storyFlags.includes(s.flagId))));
+  for (const { x, z, id, flagId } of mirrors) {
+    const y = height(x, z);
+    round(stone, x, y + 0.65, z, 0.73, 1.3, art.stone, "taper");
+    ring(gold, x, y + 1.29, z, 0.59);
+    const mirror = moving(id, x, y + 2.22, z, () => {
+      ring(gold, 0, 0, 0, 0.91, art.paint, true);
+      part("gem", art.paint, 0x61cddd, 0, 0, 0, 0.81, 0.89, 0.24);
+    });
+    const beam = moving(flagId, x, y + 2.22, z, () => {
+      const target: XYZ = [dome[0] - x, dome[1] - y - 2.22, dome[2] - z];
+      line(0x58ffff, [0, 0, 0], target, 0.27, art.beam);
+      line(0xffea8d, [0, 0, 0], target, 0.056, art.jewel);
+      halo(0x6fffff, 0, 0, 0, 3.45);
+    });
+    story.push((p) => (beam.visible = p.storyFlags.includes(flagId)));
+    ticks.push((dt, t) => {
+      mirror.rotation.y = THREE.MathUtils.damp(
+        mirror.rotation.y,
+        beam.visible ? Math.atan2(dome[0] - x, dome[2] - z) : 0,
+        5,
+        dt,
+      );
+      beam.scale.x = 1 + 0.002 * sin(6 * t);
+    });
+  }
+}
+
+function courtyard(zone: Zone) {
+  const {
+    art,
+    kit: { round, ring, box, moving, halo, part },
+    height,
+    block,
+    story,
+    ticks,
+  } = zone;
+  round(stone, 56, 2.32, -49, 4.15, 0.32, art.stone, "disc");
+  ring(gold, 56, 2.49, -49, 3.8);
+  for (let i = 0; i < 24; i++) {
+    const a = (i * PI) / 12,
+      x = 56 + 13.5 * sin(a),
+      z = -43 + 13 * cos(a);
+    if (i < 2 || i > 22 || abs(z + 43) < 3 || i === 8) continue;
+    const h = 3.14 + 1.6 * cos(i * 4);
+    round(stone, x, 2.54, z, 0.92, 0.43);
+    round(0xd1ceaf, x, 2.55 + h * 0.5, z, 0.59, h);
+    round(stone, x, 2.55 + h, z, 0.85, 0.37);
+    part("rock", art.leaf, moss, x, 2.75 + h, z, 0.9, 0.4, 0.88);
+    block(x, z, 0.76);
+    for (let j = 1; j <= 3; j++) {
+      const r = 13.4 + j;
+      box(stone, 56 + r * sin(a), 2.21 + j * 0.25, -43 + r * cos(a), r * 0.265, 0.52, 1.14, art.stone, 0, a);
+    }
+  }
+  SANCTUM_SWITCHES.filter((s) => s.zoneId === VALLEY).forEach(({ x, z, id, flagId }, i) => {
+    const y = height(x, z);
+    round(stone, x, y, z, 1.64, 0.18, art.stone);
+    ring(0x66ffc4, x, y + 0.112, z, 1.24, art.jewel);
+    for (let j = 0; j < 4; j++) box(moss, x, y + 0.119, z, 1.95, 0.05, 0.16, art.paint, 0, (j * PI) / 4);
+    const rune = moving(id, x, y + 0.14, z, () => {
+      ring(gold, 0, 0, 0, 1.42, art.jewel);
+      for (let j = 0; j < 4; j++) box(0x79ff95, 0, 0.04, 0, 1.95, 0.05, 0.16, art.jewel, 0, (j * PI) / 4);
+      halo(0x6bffa5, 0, 0.4, 0, 3.7);
+    });
+    const step = moving(flagId, 56, 1.45, -42 - i * 2, () => {
+      box(stone, 0, -0.47, 0, 5, 0.94, 1.99, art.stone);
+      for (const d of [-1, 1]) box(gold, d * 2.18, 0, 0, 0.09, 0.06, 1.96, art.jewel);
+      ring(0x93ffb2, 0, 0.015, 0, 0.67, art.jewel);
+    });
+    story.push((p) => (rune.visible = p.storyFlags.includes(flagId)));
+    ticks.push((dt) => {
+      stoneLift[i] = clamp(stoneLift[i] + dt * (rune.visible ? 1.1 : -1.1), 0, 1);
+      step.position.y = 1.45 + 0.95 * stoneLift[i];
+    });
+  });
+}
+function ways(zone: Zone) {
+  const {
+    id,
+    kit: { at, round, part, box, ring, halo, moving },
+    height,
+    art,
+    block,
+    story,
+    ticks,
+  } = zone;
+  for (const arch of WAY_ARCHES.filter((a) => a.zoneId === id)) {
+    const { x, z, yaw, unlockRequiresBadgeId: badge } = arch;
+    const grand = arch.id === "arch_grand_citadel",
+      r = grand ? 4 : 2.85,
+      h = grand ? 6 : 4.4;
+    at(x, height(x, z), z, yaw, () => {
+      for (const d of [-1, 1]) {
+        const u = r * d;
+        block(x + u * cos(yaw), z - u * sin(yaw), 0.92);
+        round(stone, u, 0.37, 0, 1.24, 0.94);
+        for (let j = 0; j < 5; j++)
+          box(j % 2 ? 0xd4cdb3 : stone, u, (h * (j + 0.5)) / 5, 0, 1.46, h / 5 - 0.04, 1.68, art.stone);
+        box(0x727a69, u, h * 0.56, 0.844, 0.67, h * 0.65, 0.12, art.stone);
+        for (let j = 0; j < 3; j++)
+          part(
+            "gem",
+            art.jewel,
+            grand ? 0xffdd96 : 0x7dffe8,
+            u,
+            h * (0.33 + 0.22 * j),
+            0.92,
+            0.2,
+            0.41,
+            0.08,
+          );
+        round(stone, u, h, 0, 1.13, 0.53);
+        lantern(zone, u, 0.86, 1.01, grand ? gold : 0x9effed);
+      }
+      for (let j = 0; j < 13; j++) {
+        const a = (PI * j) / 12;
+        box(
+          j === 6 ? gold : stone,
+          r * cos(a),
+          h + r * sin(a),
+          0,
+          j === 6 ? 2.08 : 1.53,
+          r * 0.317,
+          1.7,
+          art.stone,
+          a,
+        );
+        if (j % 3 === 1) part("rock", art.leaf, moss, r * cos(a), h + r * sin(a) + 0.73, 0, 1, 0.48, 1);
+      }
+      ring(gold, 0, h + r, 0.91, 0.64, art.paint, true);
+      part("gem", art.jewel, 0xb8ffff, 0, h + r, 1, 0.39, 0.68, 0.27);
+      halo(0x81fff4, 0, h + r, 1.21, 2.6);
+      const curtain = grand ? art.silver : arch.targetZoneId ? art.veil : art.amber;
+      const veil = moving(arch.id, 0, 0, 0, () => {
+        part("plane", curtain, ivory, 0, (h + r - 0.5) / 2, 0, 2 * r - 1, h + r - 0.5, 1);
+      });
+      const portal = moving(arch.id + "_portal", 0, 0, 0, () => {
+        part("plane", art.portal, ivory, 0, (h + r - 0.5) / 2, 0, 2 * r - 1, h + r - 0.5, 1);
+      });
+      let open = false;
+      const opening = curtain.uniforms.opening;
+      story.push((p) => {
+        open = !!arch.targetZoneId && (!badge || p.badges.includes(badge));
+        portal.visible = open;
+        if (!badge) veil.visible = false;
+        if (!open) {
+          veil.visible = true;
+          opening.value = 0;
+        }
+      });
+      ticks.push((dt) => {
+        if (open && veil.visible) {
+          opening.value = min(1, opening.value + dt * 1.4);
+          veil.visible = opening.value < 1;
+        }
+      });
+    });
+  }
+  for (const gate of GATE_BARRIERS.filter((g) => g.zoneId === id)) {
+    const { x, z, width, yaw } = gate;
+    const group = moving(gate.id, x, height(x, z), z, () => {
+      for (const d of [-1, 1]) {
+        round(timber, (d * width) / 2, 0.91, 0, 0.19, 2.15, art.wood);
+        lantern(zone, (d * width) / 2, 2.01, 0);
+        box(0xd79647, 0, 1 + d * 0.38, 0, width, 0.25, 0.18);
+      }
+      box(timber, 0, 1, 0.15, width, 0.18, 0.13, art.wood, 0.19);
+      box(0xa5312c, 0, 1, 0.28, 0.89, 0.89, 0.14, art.paint, PI / 4);
+      box(ivory, 0, 1, 0.38, 0.77, 0.16, 0.08, art.paint);
+    });
+    group.rotation.y = yaw;
+    story.push((p) => {
+      group.visible = !p.defeatedTrainers.includes(gate.trainerId);
+      if (group.visible)
+        for (let i = -4; i <= 4; i++)
+          block(x + ((i * width) / 8) * cos(yaw), z - ((i * width) / 8) * sin(yaw), 0.43);
+    });
+  }
+}
+
+function pickups(zone: Zone, chests: WorldChest[]) {
+  const {
+    id,
+    height,
+    kit: { moving, part, box, round, ring, halo, shadow },
+    art,
+    story,
+    ticks,
+  } = zone;
+  for (const item of WORLD_COLLECTIBLES.filter((c) => c.zoneId === id)) {
+    const { x, z, kind } = item,
+      y = height(x, z),
+      c = new THREE.Color(item.colorHex).getHex();
+    const model = moving(item.id, x, y, z, () => {
+      if (kind === "satchel") {
+        ring(timber, 0, 0.29, 0, 0.35, art.wood, true);
+        box(ruby, 0, 0, 0, 0.98, 0.74, 0.45, art.paint);
+        box(0xff5c43, 0, 0.19, 0.11, 1.03, 0.34, 0.35, art.paint);
+        box(gold, 0, 0, 0.31, 0.21, 0.19, 0.09, art.jewel);
+      } else if (kind === "berry") {
+        for (let i = 0; i < 3; i++)
+          part(
+            "rock",
+            art.jewel,
+            i === 1 ? gold : c,
+            0.23 * sin(i * 2.1),
+            0.23 * cos(i * 2.1),
+            0,
+            0.26,
+            0.26,
+            0.26,
+          );
+        part("gem", art.leaf, moss, 0.14, 0.52, 0, 0.41, 0.16, 0.15, 0, 0, 0.47);
+      } else if (kind === "hat") {
+        round(c, 0, 0.12, 0, 0.51, 0.41, art.paint);
+        round(ivory, 0, -0.04, 0, 0.54, 0.11, art.paint);
+        part("post", art.paint, 0x143e6c, 0, -0.13, 0.3, 0.5, 0.12, 0.45);
+        ring(gold, 0, 0.14, 0.54, 0.14, art.paint, true);
+      } else {
+        part("gem", art.jewel, c, 0, 0, 0, 0.33, 0.74, 0.27, 0.18, 0, -0.34);
+        part("gem", art.jewel, 0xffbbef, -0.22, -0.16, 0.03, 0.17, 0.47, 0.18, 0, 0, 0.46);
+        part("gem", art.jewel, ivory, 0.13, 0.33, 0.15, 0.11, 0.28, 0.08);
+      }
+      halo(c, 0, 0, 0, 2.46);
+      halo(ivory, 0.49, 0.49, 0.18, 0.62, true);
+    });
+    story.push((p) => (model.visible = !p.collectedItems.includes(item.id)));
+    ticks.push((_, t) => {
+      model.rotation.y = t * 1.21 + x;
+      model.position.y = y + 1.1 + 0.16 * sin(t * 2.37 + x);
+    });
+  }
+  for (const chest of chests) {
+    const { x, z } = chest;
+    chest.mesh = moving(chest.id, x, height(x, z), z, () => {
+      shadow(0, 0, 0, 1.08);
+      box(0x994129, 0, 0.42, 0, 1.53, 0.75, 0.94);
+      const lid = moving("Lid", 0, 0.74, -0.48, () => {
+        box(0xc35325, 0, 0.16, 0.48, 1.58, 0.34, 1.01);
+        for (const s of [-1, 1]) box(gold, s * 0.57, 0.16, 0.48, 0.14, 0.39, 1.06, art.paint);
+        box(gold, 0, -0.036, 1.04, 0.31, 0.33, 0.1, art.paint);
+      });
+      for (const d of [-1, 1]) box(gold, d * 0.57, 0.41, 0, 0.13, 0.73, 1, art.paint);
+      chest.beacon = halo(gold, 0, 1.6, 0, 1.54, true);
+      ticks.push((dt, t) => {
+        lid.rotation.x = THREE.MathUtils.damp(lid.rotation.x, chest.opened ? -1.91 : 0, 10, dt);
+        chest.beacon!.position.y = 1.55 + 0.16 * sin(t * 2 + x);
+        chest.beacon!.visible = !chest.opened && chest.mesh!.visible;
+      });
+    });
+  }
+}
+
+function buildZone(
+  id: PlayableZoneId,
+  root: THREE.Group,
+  art: Art,
+  chests: WorldChest[],
+  campfires: WorldCampfire[],
+) {
+  const kit = createKit(root, art);
+  const { ground, water } = landscape(id === COAST, art, root);
+  const colliders: Circle[] = [];
+  const reserved = [
+    ...TRAINERS,
+    ...FRIENDLY_NPCS,
+    ...WORLD_COLLECTIBLES,
+    ...SANCTUM_SWITCHES,
+    ...WAY_ARCHES,
+    ...GATE_BARRIERS,
+  ]
+    .filter((p) => p.zoneId === id)
+    .map((p) => ({ x: p.x, z: p.z, r: "width" in p ? p.width / 2 : 1.55 }));
+  const { spawnX, spawnZ } = REGION_PODS[id];
+  reserved.push({ x: spawnX, z: spawnZ, r: 3 });
+  for (const { x, z } of [...chests, ...campfires]) reserved.push({ x, z, r: 2.8 });
+  const zone: Zone = {
+    id,
+    kit,
+    art,
+    colliders,
+    reserved,
+    rng: randomStream(id === VALLEY ? 129 : 768),
+    height: (x, z) => terrainHeight(x, z, id),
+    block: (x, z, r) => colliders.push({ x, z, r }),
+    story: [],
+    ticks: [],
+  };
+  if (id === VALLEY) {
+    beaconTown(zone);
+    meadow(zone);
+    courtyard(zone);
+  } else {
+    saltpray(zone);
+    lighthouse(zone);
+  }
+  for (const camp of campfires) fire(zone, camp);
+  ways(zone);
+  pickups(zone, chests);
+  const treeSpecies = populateWilds(zone);
+  const groveTriangles = kit.finish();
+  const fixed = colliders.length;
+  return {
+    ground,
+    water,
+    colliders,
+    stats: { groveTriangles, treeSpecies },
+    ticks: zone.ticks,
+    setStory(p: WildreachStoryVisualState) {
+      colliders.length = fixed;
+      for (const apply of zone.story) apply(p);
+    },
+    dispose() {
+      const geometries = new Set<THREE.BufferGeometry>(Object.values(kit.shapes));
+      root.traverse((obj) => {
+        if (obj instanceof THREE.InstancedMesh) obj.dispose();
+        if (obj instanceof THREE.Mesh) geometries.add(obj.geometry);
+      });
+      for (const geo of geometries) geo.dispose();
+      root.clear();
+      for (const c of chests) {
+        delete c.mesh;
+        delete c.beacon;
+      }
+    },
+  };
+}
+
+function areaName(x: number, z: number, id: PlayableZoneId) {
+  if (id === VALLEY) {
+    if (z <= -24 && x < 28) return REGION_PODS.beacon_town.name;
+    if (x >= 28 && z <= -25) return "The Moss Courtyard";
+    if (x >= 30 && z < 10) return "Sunstone Ridge";
+    if (hypot(x - 52, z - 20) < 17) return "Old Windmill Hill";
+    return z >= 18 ? "Pebblebrook Crossing" : "Birchlight Meadow";
+  }
+  if (x < -10) return hypot(x + 36, z - 4) < 14 ? "Saltpray Post" : "Shellwind Cove";
+  if (x > 32 && z < -13) return "The Leaning Lighthouse";
+  return x >= 36 && z >= 16 ? "Smuggler's Tidecave" : "Sea Stack Causeway";
+}
+
+// Project a shore crossing back to shallow water, including the vertical edge of a timber deck.
+function keepOnCoast(p: THREE.Vector3) {
+  if (terrainHeight(p.x, p.z, COAST) >= -0.13) return;
+  let x = 0,
+    z = 0,
+    dist = Infinity;
+  for (const [a, b, c, d] of decks) {
+    const u = clamp(p.x, a - (a === b ? 2.54 : 0), b + (a === b ? 2.54 : 0));
+    const v = clamp(p.z, c - (c === d ? 2.54 : 0), d + (c === d ? 2.54 : 0));
+    const delta = hypot(p.x - u, p.z - v);
+    if (delta < dist) {
+      x = u;
+      z = v;
+      dist = delta;
+    }
+  }
+  if (dist > 0.55)
+    for (let j = 0; j < 4; j++) {
+      const { x: a, z: b } = p,
+        y = coastFloor(a, b);
+      if (y >= -0.13) return;
+      const dx = coastFloor(a + 0.15, b) - coastFloor(a - 0.15, b);
+      const dz = coastFloor(a, b + 0.15) - coastFloor(a, b - 0.15);
+      const scale = min(4, (0.3 * (-0.1 - y)) / max(0.001, dx * dx + dz * dz));
+      p.x += dx * scale;
+      p.z += dz * scale;
+    }
+  if (coastFloor(p.x, p.z) < -0.13) {
+    p.x = x;
+    p.z = z;
+  }
+}
+
+function makeStudio() {
+  const stage = new THREE.Group(),
+    floor = createStudioFloorTexture();
+  const side = new THREE.MeshStandardMaterial({ color: 0x16252a });
+  const top = new THREE.MeshStandardMaterial({ ...floor, roughness: 0.92 });
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.42, 0.18, 72), [side, top, side]);
+  base.position.y = -0.09;
+  base.receiveShadow = true;
+  const rim = new THREE.Mesh(
+    new THREE.RingGeometry(3.04, 3.16, 72),
+    new THREE.MeshStandardMaterial({ color: 0x679e9e }),
+  );
+  rim.rotation.x = -PI / 2;
+  rim.position.y = 0.004;
+  stage.add(base, rim);
+  return stage;
+}
+
+export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
+  const art = createArt(),
+    envPropsGroup = new THREE.Group(),
+    studioStageGroup = makeStudio();
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 36, 20), art.sky);
+  sky.frustumCulled = false;
+  sky.renderOrder = -1;
+  const sun = new THREE.DirectionalLight(),
+    fill = new THREE.DirectionalLight(0xbde9ff, 0.76);
+  const hemi = new THREE.HemisphereLight(0xc2e2ff, 0x746141, 1.24);
+  const ambient = new THREE.AmbientLight(0xffead6, 0.37);
+  fill.position.set(12, 8, -16);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1536, 1536);
+  Object.assign(sun.shadow.camera, { left: -22, right: 22, top: 22, bottom: -22, near: 0.5, far: 100 });
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.bias = -0.00034;
+  sun.shadow.normalBias = 0.035;
+  scene.add(envPropsGroup, studioStageGroup, sky, sun, sun.target, fill, hemi, ambient);
+  const fog = new THREE.FogExp2(0xb4dcf0);
+  scene.fog = fog;
+  const focus = new THREE.Vector3(),
+    offset = new THREE.Vector3();
+  const mirror = new THREE.PerspectiveCamera(),
+    look = new THREE.Vector3();
+  const stamps = new THREE.InstancedMesh(new THREE.PlaneGeometry(), art.stamp, 24);
+  stamps.count = 0;
+  stamps.frustumCulled = false;
+  scene.add(stamps);
+  const treasure = { [VALLEY]: treasures(VALLEY), [COAST]: treasures(COAST) };
+  let zone: ReturnType<typeof buildZone>;
+  let current: PlayableZoneId = VALLEY;
+  let mood: WorldMood = "sunlitMeadow";
+  let progress: WildreachStoryVisualState = {
+    badges: [],
+    storyFlags: [],
+    defeatedTrainers: [],
+    collectedItems: [],
+  };
+  let nextRipple = 0,
+    nextStamp = 0,
+    lastWake = -1,
+    lastReflection = -1;
+  function updateShadowFocus(x: number, z: number) {
+    focus.set(x, terrainHeight(x, z, current), z);
+    sun.target.position.copy(mood === "slateStudio" ? new THREE.Vector3() : focus);
+    sun.position.copy(sun.target.position).add(offset);
+    sun.target.updateMatrixWorld();
+  }
+  function setMood(value: WorldMood) {
+    mood = value;
+    const studio = mood === "slateStudio",
+      dusk = mood === "inkwellDusk";
+    studioStageGroup.visible = studio;
+    sky.visible = envPropsGroup.visible = stamps.visible = !studio;
+    art.zenith.value.setHex(dusk ? 0x243064 : 0x2573d6);
+    art.haze.value.setHex(dusk ? 0xf7a27d : 0xb3ddf6);
+    art.dusk.value = +dusk;
+    fog.color.setHex(studio ? 0x293f43 : dusk ? 0xad849a : 0xb4dcf0);
+    fog.density = dusk ? 0.013 : 0.0095;
+    scene.background = fog.color;
+    offset.set(-28, dusk ? 21 : 36, 22);
+    sun.color.setHex(dusk ? 0xffb16c : 0xffedcc);
+    sun.intensity = dusk ? 2.21 : 3.1;
+    hemi.color.setHex(dusk ? 0x8693cc : 0xc2e2ff);
+    fill.intensity = studio ? 1.5 : dusk ? 0.51 : 0.8;
+    lastReflection = -1;
+    updateShadowFocus(focus.x, focus.z);
+  }
+  function getZoneSpawn(id: PlayableZoneId) {
+    const pod = REGION_PODS[id === VALLEY ? "beacon_town" : id];
+    return { x: pod.spawnX, z: pod.spawnZ, yaw: id === VALLEY ? 0 : PI / 2 };
+  }
+  function setZone(id: PlayableZoneId) {
+    if (zone && current === id) return;
+    zone?.dispose();
+    current = activeZone = id;
+    art.reflectionWeight.value = 0;
+    lastReflection = lastWake = -1;
+    stamps.count = nextStamp = 0;
+    art.blastTime.value = -10;
+    for (const v of art.actors) v.set(0, 0, 0);
+    for (const v of art.ripples) v.set(0, 0, -10, 0);
+    stoneLift[0] = +progress.storyFlags.includes("plate_r1_1");
+    stoneLift[1] = +progress.storyFlags.includes("plate_r1_2");
+    zone = buildZone(id, envPropsGroup, art, treasure[id], camps[id]);
+    zone.setStory(progress);
+    for (const tick of zone.ticks) tick(0, art.time.value);
+    const spawn = getZoneSpawn(id);
+    updateShadowFocus(spawn.x, spawn.z);
+  }
+  function resolveWorldPosition(pos: THREE.Vector3, radius = 0.55) {
+    const [left, right, north, south] = bounds[current];
+    for (let pass = 0; pass < 3; pass++) {
+      pos.x = clamp(pos.x, left, right);
+      pos.z = clamp(pos.z, north, south);
+      if (current === COAST) keepOnCoast(pos);
+      else if (
+        pos.x >= 42 &&
+        pos.x <= 70 &&
+        pos.z >= -45 &&
+        pos.z <= -41 &&
+        terrainHeight(pos.x, pos.z, current) < 2.35
+      ) {
+        pos.z = pos.z < -43 ? -45.01 : -40.99;
+      }
+      let hit = false;
+      for (const c of zone.colliders) {
+        const dx = pos.x - c.x,
+          dz = pos.z - c.z,
+          r = c.r + radius;
+        if (dx * dx + dz * dz >= r * r) continue;
+        const dist = hypot(dx, dz);
+        pos.x = c.x + (dist ? dx / dist : 1) * r;
+        pos.z = c.z + (dist ? dz / dist : 0) * r;
+        hit = true;
+      }
+      if (!hit) break;
+    }
+    pos.y = terrainHeight(pos.x, pos.z, current);
+  }
+  function stamp(color: number, x: number, z: number, r = 1.6) {
+    const normal = new THREE.Vector3(
+      terrainHeight(x - 0.1, z, current) - terrainHeight(x + 0.1, z, current),
+      0.2,
+      terrainHeight(x, z - 0.1, current) - terrainHeight(x, z + 0.1, current),
+    ).normalize();
+    const m = new THREE.Matrix4().lookAt(normal, new THREE.Vector3(), new THREE.Vector3(0, 0, -1));
+    m.scale(new THREE.Vector3(r * 2, r * 2, 1)).setPosition(x, terrainHeight(x, z, current) + 0.045, z);
+    stamps.setMatrixAt(nextStamp, m);
+    stamps.setColorAt(nextStamp, new THREE.Color(color));
+    stamps.instanceMatrix.needsUpdate = stamps.instanceColor!.needsUpdate = true;
+    stamps.count = min(24, stamps.count + 1);
+    nextStamp = (nextStamp + 1) % 24;
+  }
+  function ripple(x: number, z: number, strength = 1) {
+    art.ripples[nextRipple].set(x, z, art.time.value, strength);
+    nextRipple = (nextRipple + 1) % art.ripples.length;
+  }
+  function renderPondReflection(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) {
+    const dist = hypot(camera.position.x + 16, camera.position.z - 4);
+    art.reflectionWeight.value = 0;
+    if (current !== VALLEY || !envPropsGroup.visible || dist >= 27) return;
+    camera.getWorldDirection(look);
+    if (dist > 9 && look.x * (-16 - camera.position.x) + look.z * (4 - camera.position.z) < 0) return;
+    art.reflectionWeight.value = 1 - smoothstep(dist, 18, 27);
+    if (art.time.value - lastReflection < 1 / 24) return;
+    lastReflection = art.time.value;
+    mirror.copy(camera, false);
+    mirror.position.y *= -1;
+    look.y *= -1;
+    mirror.up.set(0, -1, 0);
+    mirror.lookAt(look.add(mirror.position));
+    mirror.updateMatrixWorld();
+    art.reflectVP.multiplyMatrices(mirror.projectionMatrix, mirror.matrixWorldInverse);
+    const target = renderer.getRenderTarget(),
+      auto = renderer.shadowMap.autoUpdate,
+      xr = renderer.xr.enabled;
+    try {
+      renderer.shadowMap.autoUpdate = renderer.xr.enabled = false;
+      zone.ground.visible = zone.water.visible = false;
+      renderer.setRenderTarget(art.reflection);
+      renderer.render(scene, mirror);
+    } finally {
+      zone.ground.visible = zone.water.visible = true;
+      renderer.setRenderTarget(target);
+      renderer.shadowMap.autoUpdate = auto;
+      renderer.xr.enabled = xr;
+    }
+  }
+
+  setMood(mood);
+  setZone(VALLEY);
+  return {
+    get currentZoneId() {
+      return current;
+    },
+    get chests() {
+      return treasure[current];
+    },
+    get campfires() {
+      return camps[current];
+    },
+    shrinePos: new THREE.Vector3(0, terrainHeight(0, -40, VALLEY), -40),
+    envPropsGroup,
+    studioStageGroup,
+    setZone,
+    getZoneSpawn,
+    resolveWorldPosition,
+    getSubAreaLabel: (x, z) => areaName(x, z, current),
+    setStoryVisuals(p) {
+      progress = p;
+      zone.setStory(p);
+    },
+    async loadProps() {
+      envPropsGroup.updateMatrixWorld(true);
+    },
+    getColliders: () => zone.colliders,
+    markChestOpened(id) {
+      const chest = treasure[current].find((c) => c.id === id);
+      if (chest) {
+        chest.opened = true;
+        if (chest.beacon) chest.beacon.visible = false;
+      }
+    },
+    setBattlePropVisibility(hidden) {
+      for (const c of treasure[current]) {
+        const visible = !hidden.some((p) => hypot(c.x - p.x, c.z - p.z) < p.r + 0.72);
+        if (c.mesh) c.mesh.visible = visible;
+        if (c.beacon) c.beacon.visible = visible && !c.opened;
+      }
+    },
+    setActorPositions(actors) {
+      art.actors.forEach((v, i) => {
+        const actor = actors[i];
+        if (actor) v.set(actor.x, actor.z, actor.r ?? 1.36);
+        else v.set(0, 0, 0);
+      });
+    },
+    setWaterActors(actors) {
+      if (art.time.value - lastWake < 0.23) return;
+      lastWake = art.time.value;
+      for (const a of actors)
+        if (!a.airborne && a.speed > 0.05 && terrainHeight(a.x, a.z, current) < 0.06)
+          ripple(a.x, a.z, min(1, a.speed * 0.3));
+    },
+    triggerWaterSplashRipple: ripple,
+    triggerGrassBlast(pos, strength, opts) {
+      art.blastTime.value = art.time.value;
+      art.blast.set(pos.x, pos.z, opts?.radius ?? 5, strength);
+    },
+    stampScorch: (x, z, r) => stamp(0x362020, x, z, r),
+    stampFrost: (x, z, r) => stamp(0xa9eaff, x, z, r),
+    stampNature: (x, z, r) => stamp(0x86da48, x, z, r),
+    renderPondReflection,
+    updateShadowFocus,
+    setMood,
+    getMood: () => mood,
+    setEnvironmentMap(tex) {
+      scene.environment = tex;
+    },
+    update(dt, elapsed) {
+      art.time.value = elapsed;
+      if (envPropsGroup.visible) for (const tick of zone.ticks) tick(dt, elapsed);
+    },
+    getRenderStats: () => zone.stats,
+  };
+}

@@ -649,10 +649,12 @@ export const MonsterProfileSchema = z.object({
   name: z.string().min(1).max(24),
   cloakColor: z.enum(CLOAK_COLOR_IDS),
   gradeBand: z.enum(GRADE_BANDS),
+  gender: z.enum(["boy", "girl"]).default("boy"),
   createdAt: z.number().int(),
   starterChosen: z.boolean(),
   monsterCount: z.number().int().min(0),
   leadSpeciesId: z.enum(MONSTER_SPECIES_IDS).nullable(),
+  badgesCount: z.number().int().min(0).default(0),
 });
 export type MonsterProfile = z.infer<typeof MonsterProfileSchema>;
 
@@ -661,16 +663,60 @@ export const MonsterSaveStateSchema = z.object({
   name: z.string(),
   cloakColor: z.enum(CLOAK_COLOR_IDS),
   gradeBand: z.enum(GRADE_BANDS),
+  gender: z.enum(["boy", "girl"]).default("boy"),
   starterChosen: z.boolean(),
   orbs: z.number().int().min(0),
   xpBerries: z.number().int().min(0),
+  coins: z.number().int().min(0).default(50),
+  tonics: z.number().int().min(0).default(2),
   battlesWon: z.number().int().min(0),
   chestsOpened: z.array(z.string()),
   discoveredSpecies: z.array(z.enum(MONSTER_SPECIES_IDS)),
   monsters: z.array(OwnedMonsterSchema),
+  badges: z.array(z.string()).default([]),
+  defeatedTrainers: z.array(z.string()).default([]),
+  storyFlags: z.array(z.string()).default([]),
+  collectedItems: z.array(z.string()).default([]),
+  claimedQuests: z.array(z.string()).default([]),
+  currentZoneId: z.enum(["r1_sunmeadow", "r2_driftglass"]).default("r1_sunmeadow"),
   updatedAt: z.number().int(),
 });
 export type MonsterSaveState = z.infer<typeof MonsterSaveStateSchema>;
+
+export function normalizeMonsterSave(
+  raw: Partial<MonsterSaveState> & { profileId: string },
+): MonsterSaveState {
+  return {
+    profileId: raw.profileId,
+    name: raw.name ?? (raw.profileId === "default" ? "Explorer" : raw.profileId),
+    cloakColor:
+      raw.cloakColor && CLOAK_COLOR_IDS.includes(raw.cloakColor)
+        ? raw.cloakColor
+        : "sage",
+    gradeBand:
+      raw.gradeBand && GRADE_BANDS.includes(raw.gradeBand)
+        ? raw.gradeBand
+        : "k1",
+    gender: raw.gender === "girl" ? "girl" : "boy",
+    starterChosen: Boolean(raw.starterChosen),
+    orbs: typeof raw.orbs === "number" ? Math.max(0, raw.orbs) : 10,
+    xpBerries: typeof raw.xpBerries === "number" ? Math.max(0, raw.xpBerries) : 2,
+    coins: typeof raw.coins === "number" ? Math.max(0, raw.coins) : 50,
+    tonics: typeof raw.tonics === "number" ? Math.max(0, raw.tonics) : 2,
+    battlesWon: typeof raw.battlesWon === "number" ? Math.max(0, raw.battlesWon) : 0,
+    chestsOpened: Array.isArray(raw.chestsOpened) ? raw.chestsOpened : [],
+    discoveredSpecies: Array.isArray(raw.discoveredSpecies) ? raw.discoveredSpecies : [],
+    monsters: Array.isArray(raw.monsters) ? raw.monsters : [],
+    badges: Array.isArray(raw.badges) ? raw.badges : [],
+    defeatedTrainers: Array.isArray(raw.defeatedTrainers) ? raw.defeatedTrainers : [],
+    storyFlags: Array.isArray(raw.storyFlags) ? raw.storyFlags : [],
+    collectedItems: Array.isArray(raw.collectedItems) ? raw.collectedItems : [],
+    claimedQuests: Array.isArray(raw.claimedQuests) ? raw.claimedQuests : [],
+    currentZoneId:
+      raw.currentZoneId === "r2_driftglass" ? "r2_driftglass" : "r1_sunmeadow",
+    updatedAt: typeof raw.updatedAt === "number" ? raw.updatedAt : Date.now(),
+  };
+}
 
 export function monsterStatsForLevel(
   speciesId: MonsterSpeciesId,

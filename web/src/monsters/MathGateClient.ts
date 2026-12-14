@@ -1,15 +1,20 @@
 import {
   MAX_PARTY_SIZE,
   MONSTER_SPECIES,
+  PIPPA_SHOP_ITEMS,
+  WILDREACH_QUESTS,
   applyMonsterXp,
   createOwnedMonster,
   getPartyMonsters,
+  normalizeMonsterSave,
   type CloakColorId,
   type GradeBand,
   type MonsterMove,
   type MonsterProfile,
   type MonsterSaveState,
   type MonsterSpeciesId,
+  type PlayerGender,
+  type PlayableZoneId,
   type Problem,
 } from "@institute/shared";
 
@@ -162,7 +167,7 @@ function writeLocalProfiles(list: MonsterProfile[]) {
 function readLocalSave(profileId: string): MonsterSaveState | null {
   try {
     const raw = localStorage.getItem(`${LOCAL_SAVE_PREFIX}${profileId}`);
-    return raw ? (JSON.parse(raw) as MonsterSaveState) : null;
+    return raw ? normalizeMonsterSave(JSON.parse(raw) as MonsterSaveState) : null;
   } catch {
     return null;
   }
@@ -170,21 +175,24 @@ function readLocalSave(profileId: string): MonsterSaveState | null {
 
 function writeLocalSave(state: MonsterSaveState) {
   try {
-    localStorage.setItem(`${LOCAL_SAVE_PREFIX}${state.profileId}`, JSON.stringify(state));
+    const normalized = normalizeMonsterSave(state);
+    localStorage.setItem(`${LOCAL_SAVE_PREFIX}${normalized.profileId}`, JSON.stringify(normalized));
     const list = readLocalProfiles();
-    const party = getPartyMonsters(state);
+    const party = getPartyMonsters(normalized);
     const entry: MonsterProfile = {
-      profileId: state.profileId,
-      name: state.name,
-      cloakColor: state.cloakColor,
-      gradeBand: state.gradeBand,
-      createdAt: list.find((p) => p.profileId === state.profileId)?.createdAt ?? Date.now(),
-      starterChosen: state.starterChosen,
-      monsterCount: state.monsters.length,
-      leadSpeciesId: party[0]?.speciesId ?? state.monsters[0]?.speciesId ?? null,
+      profileId: normalized.profileId,
+      name: normalized.name,
+      cloakColor: normalized.cloakColor,
+      gradeBand: normalized.gradeBand,
+      gender: normalized.gender,
+      createdAt: list.find((p) => p.profileId === normalized.profileId)?.createdAt ?? Date.now(),
+      starterChosen: normalized.starterChosen,
+      monsterCount: normalized.monsters.length,
+      leadSpeciesId: party[0]?.speciesId ?? normalized.monsters[0]?.speciesId ?? null,
+      badgesCount: normalized.badges.length,
     };
-    const next = list.some((p) => p.profileId === state.profileId)
-      ? list.map((p) => (p.profileId === state.profileId ? entry : p))
+    const next = list.some((p) => p.profileId === normalized.profileId)
+      ? list.map((p) => (p.profileId === normalized.profileId ? entry : p))
       : [...list, entry];
     writeLocalProfiles(next);
   } catch {
@@ -226,15 +234,18 @@ export class MathGateClient {
     name: string;
     cloakColor: CloakColorId;
     gradeBand: GradeBand;
+    gender?: PlayerGender;
   }): Promise<{ profile: MonsterProfile; state: MonsterSaveState }> {
+    const gender: PlayerGender = input.gender === "girl" ? "girl" : "boy";
     try {
       const res = await fetchJson<{ profile: MonsterProfile; state: MonsterSaveState }>(
         "/monsters/profiles",
-        { method: "POST", body: JSON.stringify(input) },
+        { method: "POST", body: JSON.stringify({ ...input, gender }) },
       );
       this.online = true;
-      writeLocalSave(res.state);
-      return res;
+      const normalized = normalizeMonsterSave(res.state);
+      writeLocalSave(normalized);
+      return { profile: res.profile, state: normalized };
     } catch {
       this.online = false;
       const slug =
@@ -243,30 +254,41 @@ export class MathGateClient {
           .replace(/[^a-z0-9]+/g, "-")
           .replace(/^-|-$/g, "") || "tamer";
       const profileId = `${slug}-${Math.random().toString(36).slice(2, 5)}`;
-      const state: MonsterSaveState = {
+      const state = normalizeMonsterSave({
         profileId,
         name: input.name.trim() || "Tamer",
         cloakColor: input.cloakColor,
         gradeBand: input.gradeBand,
+        gender,
         starterChosen: false,
         orbs: 10,
         xpBerries: 2,
+        coins: 50,
+        tonics: 2,
         battlesWon: 0,
         chestsOpened: [],
         discoveredSpecies: [],
         monsters: [],
+        badges: [],
+        defeatedTrainers: [],
+        storyFlags: [],
+        collectedItems: [],
+        claimedQuests: [],
+        currentZoneId: "r1_sunmeadow",
         updatedAt: Date.now(),
-      };
+      });
       writeLocalSave(state);
       const profile: MonsterProfile = {
         profileId,
         name: state.name,
         cloakColor: state.cloakColor,
         gradeBand: state.gradeBand,
+        gender,
         createdAt: Date.now(),
         starterChosen: false,
         monsterCount: 0,
         leadSpeciesId: null,
+        badgesCount: 0,
       };
       return { profile, state };
     }
@@ -278,26 +300,30 @@ export class MathGateClient {
         `/monsters/state?profileId=${encodeURIComponent(profileId)}`,
       );
       this.online = true;
-      writeLocalSave(res.state);
-      return res.state;
+      const normalized = normalizeMonsterSave(res.state);
+      writeLocalSave(normalized);
+      return normalized;
     } catch {
       this.online = false;
       const cached = readLocalSave(profileId);
       if (cached) return cached;
-      const fallback: MonsterSaveState = {
+      const fallback = normalizeMonsterSave({
         profileId,
         name: profileId === "default" ? "Explorer" : profileId,
         cloakColor: "sage",
         gradeBand: "k1",
+        gender: "boy",
         starterChosen: false,
         orbs: 10,
         xpBerries: 2,
+        coins: 50,
+        tonics: 2,
         battlesWon: 0,
         chestsOpened: [],
         discoveredSpecies: [],
         monsters: [],
         updatedAt: Date.now(),
-      };
+      });
       writeLocalSave(fallback);
       return fallback;
     }
@@ -520,6 +546,7 @@ export class MathGateClient {
           ...state,
           orbs: state.orbs + Number(action.orbReward ?? 3),
           xpBerries: state.xpBerries + Number(action.berryReward ?? 1),
+          coins: state.coins + Number(action.coinReward ?? 25),
           chestsOpened: [...state.chestsOpened, cid],
           updatedAt: Date.now(),
         },
@@ -529,16 +556,157 @@ export class MathGateClient {
     if (type === "use_berry" && state.xpBerries > 0) {
       let leveledUp = false;
       let newLevel = 1;
+      let learnedMoves: MonsterMove[] = [];
       const monsters = state.monsters.map((m) => {
         if (m.id !== action.monsterId) return m;
         const r = applyMonsterXp(m, 22);
         leveledUp = r.leveledUp;
         newLevel = r.newLevel;
+        learnedMoves = r.learnedMoves;
         return r.monster;
       });
       return {
         state: { ...state, xpBerries: state.xpBerries - 1, monsters, updatedAt: Date.now() },
-        meta: { leveledUp, newLevel },
+        meta: { leveledUp, newLevel, learnedMoves },
+      };
+    }
+
+    if (type === "use_tonic" && state.tonics > 0) {
+      let healed = false;
+      const monsters = state.monsters.map((m) => {
+        if (m.id !== action.monsterId || m.hp >= m.maxHp) return m;
+        healed = true;
+        return { ...m, hp: m.maxHp };
+      });
+      if (!healed) return { state, meta: { alreadyFull: true } };
+      return {
+        state: { ...state, tonics: state.tonics - 1, monsters, updatedAt: Date.now() },
+        meta: { healed: true },
+      };
+    }
+
+    if (type === "defeat_trainer") {
+      const trainerId = String(action.trainerId);
+      const alreadyDefeated = state.defeatedTrainers.includes(trainerId);
+      const partyHp = (action.partyHp ?? {}) as Record<string, number>;
+      let leveledUp = false;
+      let oldLevel = 1;
+      let newLevel = 1;
+      let statGains = { maxHp: 0, attack: 0, defense: 0, speed: 0 };
+      let learnedMoves: MonsterMove[] = [];
+      const monsters = state.monsters.map((m) => {
+        const base =
+          partyHp[m.id] !== undefined ? { ...m, hp: Math.max(0, partyHp[m.id]) } : m;
+        if (m.id === action.leadMonsterId) {
+          const r = applyMonsterXp(base, Number(action.xpGain ?? 28));
+          leveledUp = r.leveledUp;
+          oldLevel = r.oldLevel;
+          newLevel = r.newLevel;
+          statGains = r.statGains;
+          learnedMoves = r.learnedMoves;
+          return r.monster;
+        }
+        return base;
+      });
+      const badgeId = action.badgeId ? String(action.badgeId) : undefined;
+      const setsFlag = action.setsFlag ? String(action.setsFlag) : undefined;
+      const coinsEarned = alreadyDefeated ? 0 : Number(action.coinReward ?? 40);
+      const earnedBadge = badgeId && !state.badges.includes(badgeId) ? badgeId : null;
+      return {
+        state: {
+          ...state,
+          battlesWon: state.battlesWon + 1,
+          coins: state.coins + coinsEarned,
+          defeatedTrainers: alreadyDefeated
+            ? state.defeatedTrainers
+            : [...state.defeatedTrainers, trainerId],
+          badges: earnedBadge ? [...state.badges, earnedBadge] : state.badges,
+          storyFlags:
+            setsFlag && !state.storyFlags.includes(setsFlag)
+              ? [...state.storyFlags, setsFlag]
+              : state.storyFlags,
+          monsters,
+          updatedAt: Date.now(),
+        },
+        meta: {
+          leveledUp,
+          oldLevel,
+          newLevel,
+          statGains,
+          learnedMoves,
+          coinReward: coinsEarned,
+          earnedBadge,
+          alreadyDefeated,
+        },
+      };
+    }
+
+    if (type === "set_flag") {
+      const flagId = String(action.flagId);
+      if (state.storyFlags.includes(flagId)) return { state, meta: { alreadySet: true } };
+      return {
+        state: { ...state, storyFlags: [...state.storyFlags, flagId], updatedAt: Date.now() },
+        meta: { flagId },
+      };
+    }
+
+    if (type === "collect_item") {
+      const itemId = String(action.itemId);
+      if (state.collectedItems.includes(itemId)) return { state, meta: { alreadyCollected: true } };
+      return {
+        state: { ...state, collectedItems: [...state.collectedItems, itemId], updatedAt: Date.now() },
+        meta: { itemId },
+      };
+    }
+
+    if (type === "claim_quest") {
+      const questId = String(action.questId);
+      if (state.claimedQuests.includes(questId)) return { state, meta: { alreadyClaimed: true } };
+      const quest = WILDREACH_QUESTS.find((q) => q.id === questId);
+      if (!quest) return { state, meta: { notFound: true } };
+      return {
+        state: {
+          ...state,
+          coins: state.coins + quest.rewardCoins,
+          orbs: state.orbs + (quest.rewardOrbs ?? 0),
+          xpBerries: state.xpBerries + (quest.rewardBerries ?? 0),
+          tonics: state.tonics + (quest.rewardTonics ?? 0),
+          claimedQuests: [...state.claimedQuests, quest.id],
+          updatedAt: Date.now(),
+        },
+        meta: {
+          questId: quest.id,
+          rewardCoins: quest.rewardCoins,
+          rewardOrbs: quest.rewardOrbs ?? 0,
+          rewardBerries: quest.rewardBerries ?? 0,
+          rewardTonics: quest.rewardTonics ?? 0,
+        },
+      };
+    }
+
+    if (type === "buy_item") {
+      const item = PIPPA_SHOP_ITEMS.find((i) => i.id === action.itemId);
+      if (!item || state.coins < item.priceCoins) {
+        return { state, meta: { insufficientCoins: true } };
+      }
+      return {
+        state: {
+          ...state,
+          coins: state.coins - item.priceCoins,
+          orbs: state.orbs + (item.orbs ?? 0),
+          tonics: state.tonics + (item.tonics ?? 0),
+          xpBerries: state.xpBerries + (item.berries ?? 0),
+          updatedAt: Date.now(),
+        },
+        meta: { purchased: item.id },
+      };
+    }
+
+    if (type === "set_zone") {
+      const zoneId: PlayableZoneId =
+        action.zoneId === "r2_driftglass" ? "r2_driftglass" : "r1_sunmeadow";
+      return {
+        state: { ...state, currentZoneId: zoneId, updatedAt: Date.now() },
       };
     }
 

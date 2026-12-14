@@ -200,6 +200,29 @@ function writeLocalSave(state: MonsterSaveState) {
   }
 }
 
+export interface ParentMasteryTopic {
+  id: string;
+  name: string;
+  kidLabel: string;
+  domain: string;
+  prereqs: string[];
+  unlocked: boolean;
+  attempts: number;
+  correct: number;
+  state: "unstarted" | "practicing" | "mastered";
+  fluentMs: number | null;
+  assessmentPrompt: string;
+  skips?: number;
+}
+
+export interface ParentJournalData {
+  profileId: string;
+  online: boolean;
+  topics: ParentMasteryTopic[];
+  dailySolvesToday?: number;
+  dailyStreak?: number;
+}
+
 export class MathGateClient {
   online = true;
   private profileId = "default";
@@ -217,6 +240,33 @@ export class MathGateClient {
 
   getParentDashboardUrl(): string {
     return `${apiBase()}/journal?profileId=${encodeURIComponent(this.profileId)}`;
+  }
+
+  async fetchParentJournal(profileId: string, name: string): Promise<ParentJournalData> {
+    try {
+      const [mastery, state] = await Promise.all([
+        fetchJson<{ topics?: ParentMasteryTopic[] }>(
+          `/mastery?profileId=${encodeURIComponent(profileId)}&name=${encodeURIComponent(name)}`,
+        ),
+        fetchJson<{ daily?: { today?: { solved?: number }; streak?: number } }>(
+          `/state?profileId=${encodeURIComponent(profileId)}`,
+        ).catch(() => null),
+      ]);
+      this.online = true;
+      return {
+        profileId,
+        online: true,
+        topics: mastery.topics ?? [],
+        dailySolvesToday: state?.daily?.today?.solved ?? 0,
+        dailyStreak: state?.daily?.streak ?? 0,
+      };
+    } catch {
+      return {
+        profileId,
+        online: false,
+        topics: [],
+      };
+    }
   }
 
   async listProfiles(): Promise<MonsterProfile[]> {

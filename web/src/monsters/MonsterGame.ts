@@ -452,6 +452,7 @@ export class MonsterGame {
       onCloseBestiary: () => this.closeBestiary(),
       onOpenMap: () => this.openWorldMap(),
       onOpenQuestJournal: () => this.openQuestJournal(),
+      onOpenParent: () => void this.openParentDashboard(),
       onFastTravel: (zoneId) => void this.travelToZone(zoneId),
       onClaimQuest: (questId) => void this.claimQuest(questId),
       onBuyShopItem: (itemId) => void this.buyShopItem(itemId),
@@ -1544,6 +1545,16 @@ export class MonsterGame {
     this.keys.clear();
     this.sound.playUiPop(1.1);
     this.ui.showQuestJournal(this.state);
+  }
+
+  private async openParentDashboard() {
+    if (!this.state || this.mode !== "explore") return;
+    this.keys.clear();
+    this.sound.playUiPop(1.06);
+    this.ui.showParentDashboard(this.state, { online: true, loading: true, topics: [] });
+    const data = await this.client.fetchParentJournal(this.state.profileId, this.state.name);
+    if (!this.state || !this.ui.isQuestJournalOpen()) return;
+    this.ui.showParentDashboard(this.state, data);
   }
 
   private async claimQuest(questId: string) {

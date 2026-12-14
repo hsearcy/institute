@@ -131,6 +131,7 @@ export interface OverlayCallbacks {
   onCloseBestiary: () => void;
   onOpenMap: () => void;
   onOpenQuestJournal: () => void;
+  onOpenParent: () => void;
   onFastTravel: (zoneId: PlayableZoneId) => void;
   onClaimQuest: (questId: string) => void;
   onBuyShopItem: (itemId: "orb_pack" | "tonic" | "xp_berry") => void;
@@ -661,13 +662,14 @@ export class OverlayManager {
     moodBtn.innerHTML = `${isDusk ? UI_ICONS.dusk(18) : UI_ICONS.sun(18)}<span>${escapeHtml(moodLabel)}</span>`;
     moodBtn.onclick = () => this.cb.onToggleMood();
 
-    const parentLink = el("a", "iw-ivory-pill iw-ivory-btn iw-icon-pill");
-    parentLink.href = this.cb.getParentDashboardUrl();
-    parentLink.target = "_blank";
-    parentLink.rel = "noopener";
-    parentLink.innerHTML = `${UI_ICONS.journal(18)}<span>Parent</span>`;
+    const parentBtn = el("button", "iw-ivory-pill iw-ivory-btn iw-icon-pill");
+    parentBtn.type = "button";
+    parentBtn.setAttribute("data-open-parent", "true");
+    parentBtn.title = "Open Parent Learning Journal";
+    parentBtn.innerHTML = `${UI_ICONS.journal(18)}<span>Parent</span>`;
+    parentBtn.onclick = () => this.cb.onOpenParent();
 
-    this.topRightPills.append(musicBtn, soundBtn, moodBtn, parentLink);
+    this.topRightPills.append(musicBtn, soundBtn, moodBtn, parentBtn);
 
     // Compact Sub-Area & Active Objective Strip
     this.worldStrip.innerHTML = "";
@@ -2228,5 +2230,185 @@ export class OverlayManager {
     }
     modal.appendChild(grid);
     this.shopLayer.appendChild(modal);
+  }
+
+  showParentDashboard(
+    state: MonsterSaveState,
+    data: {
+      online: boolean;
+      loading?: boolean;
+      topics: Array<{
+        id: string;
+        name: string;
+        kidLabel: string;
+        domain: string;
+        unlocked: boolean;
+        attempts: number;
+        correct: number;
+        state: "unstarted" | "practicing" | "mastered";
+        fluentMs: number | null;
+        assessmentPrompt: string;
+      }>;
+      dailySolvesToday?: number;
+      dailyStreak?: number;
+    },
+  ) {
+    this.closeDialogue();
+    this.closeWorldMap();
+    this.closeShopModal();
+    this.journalLayer.innerHTML = "";
+    this.journalLayer.classList.remove("iw-hidden");
+
+    const modal = el("div", "iw-modal iw-parent-modal");
+    modal.setAttribute("data-parent-dashboard", "true");
+
+    const head = el("div", "iw-party-head");
+    const gradeMeta = GRADE_BAND_META[state.gradeBand];
+    const headLeft = el("div");
+    headLeft.innerHTML = `
+      <div class="iw-brand-badge">${UI_ICONS.journal(16)}<span>Parent Learning Journal · ${escapeHtml(state.name)} · ${escapeHtml(gradeMeta.label)}</span></div>
+      <h2 class="iw-title" style="font-size:24px;">Math Mastery and Progress</h2>
+    `;
+    const closeBtn = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Close");
+    closeBtn.type = "button";
+    closeBtn.setAttribute("data-close-parent", "true");
+    closeBtn.onclick = () => this.closeQuestJournal();
+    head.append(headLeft, closeBtn);
+    modal.appendChild(head);
+
+    const topics = data.topics ?? [];
+    const masteredCount = topics.filter((t) => t.state === "mastered").length;
+    const practicingCount = topics.filter((t) => t.unlocked && t.state === "practicing").length;
+    const readyCount = topics.filter((t) => t.unlocked && t.state === "unstarted").length;
+
+    const stats = el("div", "iw-parent-stats");
+    stats.innerHTML = `
+      <div class="iw-parent-stat"><span class="iw-parent-stat-val">${data.loading ? "..." : masteredCount}</span><span class="iw-parent-stat-lbl">Topics Mastered</span></div>
+      <div class="iw-parent-stat"><span class="iw-parent-stat-val">${data.loading ? "..." : practicingCount}</span><span class="iw-parent-stat-lbl">Practicing</span></div>
+      <div class="iw-parent-stat"><span class="iw-parent-stat-val">${data.loading ? "..." : readyCount}</span><span class="iw-parent-stat-lbl">Ready Next</span></div>
+      <div class="iw-parent-stat"><span class="iw-parent-stat-val">${state.battlesWon}</span><span class="iw-parent-stat-lbl">Battles Won</span></div>
+      <div class="iw-parent-stat"><span class="iw-parent-stat-val">${state.discoveredSpecies.length}/${MONSTER_SPECIES_IDS.length}</span><span class="iw-parent-stat-lbl">Wildlings Found</span></div>
+      <div class="iw-parent-stat"><span class="iw-parent-stat-val">${state.badges.length}/5</span><span class="iw-parent-stat-lbl">Frontier Badges</span></div>
+    `;
+    modal.appendChild(stats);
+
+    if (data.loading) {
+      modal.appendChild(el("div", "iw-parent-empty", "Loading learning progress..."));
+      this.journalLayer.appendChild(modal);
+      return;
+    }
+
+    if (!data.online) {
+      modal.appendChild(
+        el(
+          "div",
+          "iw-parent-empty",
+          "Could not reach the Institute math server right now. Adventure progress is safe and will sync when back online.",
+        ),
+      );
+      this.journalLayer.appendChild(modal);
+      return;
+    }
+
+    type ParentFilter = "all" | "practicing" | "ready" | "mastered";
+    let filter: ParentFilter = "all";
+    const filterRow = el("div", "iw-parent-filters");
+    const listWrap = el("div", "iw-parent-domains");
+
+    const renderList = () => {
+      listWrap.innerHTML = "";
+      const filtered = topics.filter((t) => {
+        if (filter === "mastered") return t.state === "mastered";
+        if (filter === "practicing") return t.unlocked && t.state === "practicing";
+        if (filter === "ready") return t.unlocked && t.state === "unstarted";
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        listWrap.appendChild(el("div", "iw-parent-empty", "No topics in this filter yet. Keep exploring and solving math challenges!"));
+        return;
+      }
+
+      const byDomain = new Map<string, typeof filtered>();
+      for (const t of filtered) {
+        const arr = byDomain.get(t.domain) ?? [];
+        arr.push(t);
+        byDomain.set(t.domain, arr);
+      }
+
+      for (const [domain, items] of byDomain) {
+        const allInDomain = topics.filter((t) => t.domain === domain);
+        const domMastered = allInDomain.filter((t) => t.state === "mastered").length;
+        const pct = Math.round((domMastered / Math.max(1, allInDomain.length)) * 100);
+
+        const sec = el("div", "iw-parent-domain");
+        sec.innerHTML = `
+          <div class="iw-parent-domain-head">
+            <span class="iw-parent-domain-title">${escapeHtml(domain)}</span>
+            <span class="iw-parent-domain-count">${domMastered} of ${allInDomain.length} mastered</span>
+          </div>
+          <div class="iw-parent-bar"><div class="iw-parent-bar-fill" style="width:${pct}%"></div></div>
+        `;
+
+        const cards = el("div", "iw-parent-topic-grid");
+        for (const t of items) {
+          const statusKey = !t.unlocked
+            ? "locked"
+            : t.state === "mastered"
+              ? "mastered"
+              : t.state === "practicing"
+                ? "practicing"
+                : "ready";
+          const statusLabel =
+            statusKey === "mastered"
+              ? "Mastered"
+              : statusKey === "practicing"
+                ? "Practicing"
+                : statusKey === "ready"
+                  ? "Ready"
+                  : "Locked";
+          const accuracy =
+            t.attempts > 0
+              ? `${t.correct} / ${t.attempts} correct`
+              : "Not tried yet";
+
+          const card = el("div", `iw-parent-topic is-${statusKey}`);
+          card.innerHTML = `
+            <div class="iw-parent-topic-top">
+              <span class="iw-parent-topic-name">${escapeHtml(t.kidLabel)}</span>
+              <span class="iw-parent-status is-${statusKey}">${statusLabel}</span>
+            </div>
+            <div class="iw-parent-topic-meta">${escapeHtml(t.name)} · ${escapeHtml(accuracy)}</div>
+            ${t.assessmentPrompt ? `<div class="iw-parent-topic-prompt"><strong>Quick check:</strong> ${escapeHtml(t.assessmentPrompt)}</div>` : ""}
+          `;
+          cards.appendChild(card);
+        }
+        sec.appendChild(cards);
+        listWrap.appendChild(sec);
+      }
+    };
+
+    const tabs: Array<[ParentFilter, string]> = [
+      ["all", `All (${topics.length})`],
+      ["practicing", `Practicing (${practicingCount})`],
+      ["ready", `Ready (${readyCount})`],
+      ["mastered", `Mastered (${masteredCount})`],
+    ];
+    const tabBtns: HTMLButtonElement[] = [];
+    for (const [key, label] of tabs) {
+      const btn = el("button", `iw-parent-tab${key === filter ? " is-active" : ""}`, label) as HTMLButtonElement;
+      btn.type = "button";
+      btn.onclick = () => {
+        filter = key;
+        tabBtns.forEach((b, idx) => b.classList.toggle("is-active", tabs[idx][0] === key));
+        renderList();
+      };
+      tabBtns.push(btn);
+      filterRow.appendChild(btn);
+    }
+
+    modal.append(filterRow, listWrap);
+    renderList();
+    this.journalLayer.appendChild(modal);
   }
 }

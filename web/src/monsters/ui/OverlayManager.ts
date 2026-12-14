@@ -8,6 +8,7 @@ import {
   MONSTER_SPECIES_IDS,
   STARTER_SPECIES_IDS,
   getMonsterMoves,
+  getNextLockedMove,
   getPartyMonsters,
   monsterDisplayName,
   monsterStatsForLevel,
@@ -559,8 +560,8 @@ export class OverlayManager {
     const head = el("div", "iw-party-head");
     const headLeft = el("div");
     headLeft.innerHTML = `
-      <div class="iw-brand-badge">${UI_ICONS.party(16)}<span>${mode === "battle" ? "Choose Your Next Wildling" : `Active Party · ${party.length} / ${MAX_PARTY_SIZE}`}</span></div>
-      <h2 class="iw-title" style="font-size:25px;">${mode === "battle" ? "Switch Wildling" : "Your Wildling Party"}</h2>
+      <div class="iw-brand-badge">${UI_ICONS.party(16)}<span>${mode === "battle" ? "Choose Your Next Partner" : `Active Party · ${party.length} / ${MAX_PARTY_SIZE}`}</span></div>
+      <h2 class="iw-title" style="font-size:25px;">${mode === "battle" ? "Switch Partner" : "Your Party"}</h2>
     `;
     head.appendChild(headLeft);
 
@@ -591,6 +592,7 @@ export class OverlayManager {
       const nextXp = monsterXpForNextLevel(mon.level);
       const xpPct = Math.min(100, Math.round((mon.xp / Math.max(1, nextXp)) * 100));
       const moves = getMonsterMoves(mon.speciesId, mon.level);
+      const nextMove = getNextLockedMove(mon.speciesId, mon.level);
 
       const card = el(
         "div",
@@ -615,9 +617,9 @@ export class OverlayManager {
               <div class="iw-hp-fill ${hpClass(ratio)}" style="width:${Math.round(ratio * 100)}%"></div>
             </div>
             <div class="iw-battle-xp-row">
-              <span class="iw-xp-tag">XP</span>
+              <span class="iw-xp-tag">EXP</span>
               <div class="iw-battle-xp-track">
-                <div class="iw-battle-xp-fill is-instant" style="width:${xpPct}%"></div>
+                <div class="iw-battle-xp-fill" style="width:${xpPct}%"></div>
               </div>
               <span style="font-size:10.5px;font-weight:800;color:var(--iw-ink-muted);font-variant-numeric:tabular-nums;">${mon.xp}/${nextXp}</span>
             </div>
@@ -625,6 +627,7 @@ export class OverlayManager {
         </div>
         <div class="iw-party-card-moves">
           ${moves.map((mv) => moveChipHtml(mv)).join("")}
+          ${nextMove ? `<span class="iw-move-chip is-locked-move">Next: Lv.${nextMove.learnLevel}</span>` : ""}
         </div>
       `;
 
@@ -650,7 +653,7 @@ export class OverlayManager {
           actRow.appendChild(leadBtn);
         } else {
           actRow.appendChild(
-            el("span", "iw-pill-subtag", "Lead Wildling"),
+            el("span", "iw-pill-subtag", "Lead Partner"),
           );
         }
         if (state.xpBerries > 0) {
@@ -829,6 +832,7 @@ export class OverlayManager {
           <div class="iw-battle-xp-track">
             <div class="iw-battle-xp-fill" data-battle-xp-fill="true" style="width:${pXpPct}%"></div>
           </div>
+          <span class="iw-xp-num" data-battle-xp-text="true">${b.player.xp}/${pNextXp}</span>
         </div>
       </div>
     `;
@@ -940,7 +944,7 @@ export class OverlayManager {
         partyBtn.type = "button";
         partyBtn.disabled = b.busy || aliveAlternates.length === 0;
         partyBtn.setAttribute("data-battle-party", "true");
-        partyBtn.title = "Switch Wildling from your party";
+        partyBtn.title = "Switch partner from your party";
         partyBtn.innerHTML = `${UI_ICONS.party(20)}<span>Party</span>`;
         partyBtn.onclick = () => this.cb.onBattleOpenParty();
         utilRow.appendChild(partyBtn);
@@ -1001,24 +1005,24 @@ export class OverlayManager {
     return box;
   }
 
-  /** Smoothly updates the live Player Battle XP bar (and Lv/HP on level-up) without re-rendering the card! */
+  /** Smoothly updates the live Player Battle XP bar (driven frame-by-frame in real time!) */
   updateBattleXpBar(opts: {
     xpPct: number;
+    xpText?: string;
     level?: number;
     hp?: number;
     maxHp?: number;
-    instant?: boolean;
     levelFlash?: boolean;
     pulseCard?: boolean;
   }) {
     const fill = this.battleLayer.querySelector<HTMLElement>('[data-battle-xp-fill="true"]');
     if (fill) {
-      fill.classList.toggle("is-instant", Boolean(opts.instant));
       fill.classList.toggle("is-level-flash", Boolean(opts.levelFlash));
-      // Force layout flush when doing an instant reset to 0% before animating overflow XP
-      if (opts.instant) void fill.offsetWidth;
-      fill.style.width = `${Math.max(0, Math.min(100, opts.xpPct))}%`;
-      if (opts.instant) void fill.offsetWidth;
+      fill.style.width = `${Math.max(0, Math.min(100, opts.xpPct)).toFixed(2)}%`;
+    }
+    if (opts.xpText !== undefined) {
+      const txt = this.battleLayer.querySelector<HTMLElement>('[data-battle-xp-text="true"]');
+      if (txt) txt.textContent = opts.xpText;
     }
     if (opts.level !== undefined) {
       const lvEl = this.battleLayer.querySelector<HTMLElement>('[data-battle-lv="true"]');
@@ -1353,6 +1357,7 @@ export class OverlayManager {
       const nextXp = monsterXpForNextLevel(active.level);
       const xpPct = Math.min(100, Math.round((active.xp / Math.max(1, nextXp)) * 100));
       const knownMoves = getMonsterMoves(active.speciesId, active.level);
+      const nextMove = getNextLockedMove(active.speciesId, active.level);
       right.innerHTML = `
         <div class="iw-bestiary-head">
           ${portraitHtml(active.speciesId, "iw-bestiary-hero-portrait", true)}
@@ -1365,7 +1370,7 @@ export class OverlayManager {
           </div>
         </div>
         <div class="iw-bestiary-lore">${escapeHtml(sp.lore)}</div>
-        <div class="iw-bestiary-moves">${knownMoves.map((mv) => moveChipHtml(mv)).join("")}</div>
+        <div class="iw-bestiary-moves">${knownMoves.map((mv) => moveChipHtml(mv)).join("")}${nextMove ? `<span class="iw-move-chip is-locked-move">Next: Lv.${nextMove.learnLevel}</span>` : ""}</div>
         <div class="iw-stat-grid">
           <div class="iw-stat-cell">
             <span class="iw-stat-label">HP</span>

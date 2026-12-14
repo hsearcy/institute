@@ -51,8 +51,8 @@ export const ELEMENT_THEMES: Record<MonsterElement, ElementTheme> = {
     portraitRing: "#f26133",
     portraitTint: "#fff3e2",
   },
-  nature: {
-    label: "NATURE",
+  grass: {
+    label: "GRASS",
     pillBg: "#3ba95a",
     pillBorder: "#257a3d",
     pillText: "#f8fff9",
@@ -96,35 +96,35 @@ export const ELEMENT_THEMES: Record<MonsterElement, ElementTheme> = {
     portraitRing: "#eab023",
     portraitTint: "#fffbe6",
   },
-  crystal: {
-    label: "CRYSTAL",
-    pillBg: "#9b64df",
-    pillBorder: "#713cb5",
-    pillText: "#fdfaff",
-    btnTop: "#b884f5",
-    btnBottom: "#8a4fd4",
-    btnShadow: "#5e2e9e",
-    btnRing: "#efe1ff",
-    powerTop: "#a855f7",
-    powerBottom: "#7e22ce",
-    powerShadow: "#531390",
-    portraitRing: "#9b64df",
-    portraitTint: "#f7f1ff",
+  rock: {
+    label: "ROCK",
+    pillBg: "#a68558",
+    pillBorder: "#755a36",
+    pillText: "#fffaf2",
+    btnTop: "#c4a374",
+    btnBottom: "#937145",
+    btnShadow: "#614828",
+    btnRing: "#f4e6d0",
+    powerTop: "#9b64df",
+    powerBottom: "#713cb5",
+    powerShadow: "#4a247c",
+    portraitRing: "#9b7648",
+    portraitTint: "#f7f1e6",
   },
-  wind: {
-    label: "WIND",
-    pillBg: "#d49b42",
-    pillBorder: "#a16e21",
-    pillText: "#fffaf0",
-    btnTop: "#e6b865",
-    btnBottom: "#c4882e",
-    btnShadow: "#8d5c16",
-    btnRing: "#fff0d0",
-    powerTop: "#46b89e",
-    powerBottom: "#238b78",
-    powerShadow: "#165f52",
-    portraitRing: "#d49b42",
-    portraitTint: "#fdf9ee",
+  flying: {
+    label: "FLYING",
+    pillBg: "#7298e6",
+    pillBorder: "#456bbd",
+    pillText: "#f8fbff",
+    btnTop: "#8db2f7",
+    btnBottom: "#5c83d6",
+    btnShadow: "#38579e",
+    btnRing: "#e0ecff",
+    powerTop: "#5aa9e6",
+    powerBottom: "#307bb8",
+    powerShadow: "#1c5280",
+    portraitRing: "#7298e6",
+    portraitTint: "#eff5ff",
   },
 };
 
@@ -135,16 +135,16 @@ export function elementIconSvg(element: MonsterElement, size = 16): string {
       return `<svg ${s}><circle cx="12" cy="14" r="4.5" fill="currentColor"/><circle cx="7.4" cy="9.4" r="2.1" fill="currentColor"/><circle cx="12" cy="7.4" r="2.2" fill="currentColor"/><circle cx="16.6" cy="9.4" r="2.1" fill="currentColor"/></svg>`;
     case "fire":
       return `<svg ${s}><path d="M12.9 2.1c.6 3.1-1.9 5.3-1.9 7.8 0 1.2.8 2 1.8 2 1.3 0 2.1-1.1 2.2-2.6 2.5 1.8 4.1 4.6 4.1 7.6 0 3.7-3.1 6.3-7.1 6.3s-7.1-2.7-7.1-6.6c0-3.4 2.2-6.5 4.8-8.7.1 1.5.9 2.4 1.8 2.4-.2-3 .5-5.9 1.4-8.2Z" fill="currentColor"/><path d="M12 13.6c1.4 1.2 2.4 2.6 2.4 4.3 0 1.6-1.1 2.7-2.4 2.7s-2.4-1.1-2.4-2.5c0-1.6 1-3.1 2.4-4.5Z" fill="#ffb74d"/></svg>`;
-    case "nature":
+    case "grass":
       return `<svg ${s}><path d="M19.8 4.2c-6.8.3-12.1 3.7-13.9 9.5-.5 1.7-.4 3.4.3 4.8l-1.9 1.9a1.2 1.2 0 1 0 1.7 1.7l1.9-1.9c1.4.7 3.2.8 4.9.3 5.8-1.8 9.2-7.1 9.5-13.9 0-1.4-1.1-2.5-2.5-2.4Z" fill="currentColor"/><path d="M8.4 15.6c2.2-2.3 5.2-4.6 8.5-6.2" stroke="#eaffdf" stroke-width="2" stroke-linecap="round"/></svg>`;
     case "water":
       return `<svg ${s}><path d="M12 2.4c-3.5 5-6.8 8.7-6.8 12.6a6.8 6.8 0 1 0 13.6 0C18.8 11.1 15.5 7.4 12 2.4Z" fill="currentColor"/><path d="M9.4 15.2c0 1.8 1.2 3.1 2.9 3.3" stroke="#e4fbff" stroke-width="2" stroke-linecap="round"/></svg>`;
     case "electric":
       return `<svg ${s}><path d="M13.6 2.2 5.3 13.1h5.6l-1.4 8.7 9.2-11.4h-5.6l.5-8.2Z" fill="currentColor" stroke="currentColor" stroke-width="0.8" stroke-linejoin="round"/></svg>`;
-    case "crystal":
-      return `<svg ${s}><path d="M12 2.2 18.8 9l-6.8 12.8L5.2 9 12 2.2Z" fill="currentColor"/><path d="M12 2.2 15.1 9 12 21.8 8.9 9 12 2.2Z" fill="#f7ebff" opacity="0.55"/></svg>`;
-    case "wind":
-      return `<svg ${s}><path d="M3.5 9.5h11.2a2.8 2.8 0 1 0-2.6-3.8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M3.5 14h14.4a2.6 2.6 0 1 1-2.4 3.6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M5.5 18.2h5.2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`;
+    case "rock":
+      return `<svg ${s}><path d="M6.5 5.2 14.8 3.6 20.5 10l-2.6 8.8-9.5 1.6L3.6 13 6.5 5.2Z" fill="currentColor"/><path d="M14.8 3.6 12.2 11.6 17.9 18.8M12.2 11.6 3.6 13" stroke="#fff4e0" stroke-width="1.6" stroke-linecap="round" opacity="0.65"/></svg>`;
+    case "flying":
+      return `<svg ${s}><path d="M20.5 5.2c-6.2.4-11.4 3.4-15.8 8.6 2.8-.2 5.2.1 7.1.8-2.4 1.3-4.6 3-6.4 5 5.6-.7 10.6-3.4 13.9-8.1 1-1.5 1.7-3.6 1.2-6.3Z" fill="currentColor"/><path d="M9.8 13.2c2.8-2 5.8-3.6 9-4.6" stroke="#eff7ff" stroke-width="1.7" stroke-linecap="round" opacity="0.85"/></svg>`;
   }
 }
 

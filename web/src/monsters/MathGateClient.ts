@@ -490,7 +490,7 @@ export class MathGateClient {
         state: {
           ...state,
           battlesWon: state.battlesWon + 1,
-          orbs: state.orbs + Number(action.orbReward ?? 1),
+          orbs: state.orbs + Number(action.orbReward ?? 0),
           monsters,
           updatedAt: Date.now(),
         },

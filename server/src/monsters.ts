@@ -344,7 +344,7 @@ const ActionSchema = z.discriminatedUnion("type", [
     profileId: z.string().min(1),
     leadMonsterId: z.string().min(1),
     xpGain: z.number().int().min(1).max(200),
-    orbReward: z.number().int().min(0).max(10).default(1),
+    orbReward: z.number().int().min(0).max(10).default(0),
     partyHp: z.record(z.string(), z.number().int().min(0)).optional(),
   }),
   z.object({

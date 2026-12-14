@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { MonsterMove } from "@institute/shared";
+import { prepareMeleeStrike } from "./CreatureActor";
 import {
   createSoftGlowTexture,
   createStarSparkTexture,
@@ -51,6 +52,8 @@ export interface ElementalVfxSystem {
     targetPos: THREE.Vector3,
     onImpact?: () => void,
   ) => void;
+  spawnMeleeImpact: (kind: MeleeKind, contactPos: THREE.Vector3, attackerPos: THREE.Vector3) => void;
+  spawnDashDust: (pos: THREE.Vector3) => void;
   spawnCaptureOrb: (opts: CaptureSequenceOpts) => void;
   spawnHealBurst: (pos: THREE.Vector3) => void;
   spawnDustPuff: (pos: THREE.Vector3, colorHex?: number) => void;
@@ -115,6 +118,7 @@ function createSparkStreakTexture(): THREE.CanvasTexture {
 }
 
 type Spell = MonsterMove["vfx"];
+type MeleeKind = "tackle" | "scratch" | "quick_dash";
 type Vec = THREE.Vector3;
 const V = THREE.Vector3;
 const { sin, cos, PI } = Math,
@@ -775,20 +779,21 @@ export function createElementalVfx(
         m.visible &&= u > 0;
       });
     }
+    function sample(t: number) {
+      group.visible = true;
+      for (const fn of tracks) fn(t);
+    }
     active.push({
       age: 0,
       duration,
-      update: (u) => {
-        group.visible = true;
-        for (const fn of tracks) fn(u * duration);
-      },
+      update: (u) => sample(u * duration),
       cleanup: () => {
         group.removeFromParent();
         for (const mat of materials) mat.dispose();
         for (const geo of owned) geo.dispose();
       },
     });
-    return { track, mesh, solid, mote, disc };
+    return { track, mesh, solid, mote, disc, sample };
   }
   type Cast = ReturnType<typeof timeline>;
   type EffectMesh = THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
@@ -907,6 +912,18 @@ export function createElementalVfx(
     }
   }
   function spawnChargeAura(vfx: Spell, caster: Vec, target: Vec) {
+    if (vfx === "tackle" || vfx === "scratch" || vfx === "quick_dash") {
+      prepareMeleeStrike({
+        kind: vfx,
+        homePos: caster,
+        targetPos: target,
+        onComplete: () => spawnDashDust(caster),
+      });
+      timeline(0.14, "wind").track((t) => {
+        if (t >= 0.14) spawnDashDust(caster);
+      });
+      return;
+    }
     const el = vfxElementKind(vfx),
       fx = timeline(0.43, el);
     const center = caster.clone();
@@ -1026,12 +1043,156 @@ export function createElementalVfx(
     }
   }
 
+  function spawnDashDust(pos: Vec) {
+    const base = ground(pos.x, pos.z, 0.06);
+    const fx = timeline(0.32, "wind");
+    for (let i = 0; i < 6; i++) {
+      const puff = fx.mote(smokeTex, 0xffe2ae);
+      const dir = polar(i * tau / 6, 0.55 + rand(i) * 0.42, 0.12 + rand(i + 6) * 0.17);
+      fx.track((t) => {
+        const u = t / 0.32;
+        puff.position.copy(base).addScaledVector(dir, 1 - (1 - u) ** 3);
+        puff.scale.setScalar(0.28 + 0.54 * u);
+        puff.material.rotation = i + u;
+        puff.material.opacity = 0.76 * (1 - u * u);
+      });
+    }
+  }
+
+  function spawnMeleeImpact(kind: MeleeKind, contactPos: Vec, attackerPos: Vec) {
+    const center = contactPos.clone();
+    const normal = center.clone().sub(attackerPos).setY(0).normalize();
+    if (!normal.lengthSq()) normal.z = 1;
+    const scratch = kind === "scratch";
+    const dash = kind === "quick_dash";
+    const fx = timeline(dash ? 0.2 : scratch ? 0.38 : 0.42, "wind");
+    worldHooks.onShake?.(scratch ? 0.14 : dash ? 0.13 : 0.16);
+
+    if (scratch) {
+      // Draw each tapered edge and core from tip to tip in the camera plane.
+      for (let i = 0; i < 3; i++) {
+        for (const [span, color, opacity, order] of [
+          [0.22, 0xff740c, 0.32, 3],
+          [0.14, 0xff941a, 0.8, 4],
+          [0.064, 0xfffdeb, 1, 5],
+        ]) {
+          const arc = surface(1, 32, (v, u) => {
+            const width = span * (v - 0.5);
+            const offset = (i - 1) * 0.21 + (0.17 + width) * sin(PI * u);
+            return new V((u - 0.5) * (i === 1 ? 1.96 : 1.68), offset, 0);
+          });
+          const slash = fx.solid(arc, color);
+          slash.position.copy(center);
+          slash.material.depthTest = false;
+          if (order === 3) slash.material.blending = THREE.AdditiveBlending;
+          slash.renderOrder = order;
+          fx.track((t) => {
+            const age = t - i * 0.045;
+            slash.visible = age >= 0 && age < 0.24;
+            if (!slash.visible) return;
+            const start = Math.floor(32 * sat((age - 0.11) / 0.13));
+            const end = 3 + Math.ceil(29 * sat(age / 0.056));
+            arc.setDrawRange(start * 6, (end - start) * 6);
+            if (view) slash.quaternion.copy(view.quaternion);
+            else slash.quaternion.identity();
+            slash.rotateZ(-0.91);
+            slash.material.opacity = opacity * sat((0.24 - age) / 0.11);
+          });
+        }
+      }
+    } else {
+      spawnDashDust(center);
+      const flash = fx.mote(starTex, 0xffefad, true);
+      flash.material.depthTest = false;
+      flash.position.copy(center);
+      fx.track((t) => {
+        const u = sat(t / 0.15);
+        flash.visible = u < 1;
+        flash.scale.setScalar(1.22 * (1 - u * u));
+        flash.material.rotation = 0.32 + u * 0.5;
+        flash.material.opacity = (1 - u) ** 2;
+      });
+    }
+
+    if (kind === "tackle") {
+      const base = ground(center.x, center.z, 0.05);
+      worldHooks.triggerGrassBlast(base, 0.86, { radial: true });
+      // The bevel keeps the ring visible in a side-on battle view.
+      const rim = surface(48, 1, (u, v) => {
+        const r = 0.91 + 0.09 * v;
+        return new V(cos(u * tau) * r, sin(u * tau) * r, 0.1 * v);
+      });
+      const ring = fx.solid(rim, 0xffefb5);
+      ring.position.copy(center);
+      ring.quaternion.setFromUnitVectors(new V(0, 0, 1), normal);
+      fx.track((t) => {
+        const u = sat(t / 0.24);
+        ring.visible = u < 1;
+        ring.scale.setScalar(0.22 + 1.04 * (1 - (1 - u) ** 3));
+        ring.material.opacity = 1 - u * u;
+      });
+      for (let i = 0; i < 8; i++) {
+        const grass = i % 2 === 0;
+        const chip = grass ? fx.solid(vane, 0xa5d450, 0) : fx.solid(pebble, 0x977252);
+        const dir = polar(i * 2.4, 0.6 + rand(i) * 0.5);
+        fx.track((t) => {
+          const u = sat(t / 0.42);
+          chip.position.copy(base).addScaledVector(dir, u);
+          chip.position.y += (grass ? 2.1 : 1.4) * u * (1 - u);
+          chip.rotation.set(i + u * 7, i * 4, u * 9);
+          chip.scale.setScalar((grass ? 0.19 : 0.048) * sat((1 - u) * 4));
+        });
+      }
+    }
+
+    const axis = new V(0, 0, 1);
+    const side = new V(normal.z, 0, -normal.x);
+    const count = dash ? 14 : 10;
+    for (let i = 0; i < count; i++) {
+      const angle = (i + rand(i) * 0.4) * tau / count;
+      if (dash) {
+        const dir = normal.clone().negate().addScaledVector(side, cos(angle) * 0.68);
+        dir.y = sin(angle) * 0.62;
+        const streak = fx.solid(pebble, i % 2 ? 0x69edff : 0xefffff);
+        streak.quaternion.setFromUnitVectors(axis, dir.normalize());
+        fx.track((t) => {
+          const u = sat(t / 0.2);
+          streak.position.copy(center).addScaledVector(dir, 0.36 + (0.76 + rand(i) * 0.5) * u);
+          const w = 0.032 * (1 - u);
+          streak.scale.set(w, w, (0.33 + rand(i + 7) * 0.31) * (1 - u * u));
+          streak.material.opacity = 1 - u * u;
+        });
+      } else {
+        const spark = fx.mote(scratch ? sparkTex : starTex, i % 2 ? 0xfffae1 : 0xffbd37);
+        spark.material.depthTest = false;
+        const dir = new V(cos(angle), sin(angle), 0);
+        if (view) dir.applyQuaternion(view.quaternion);
+        const radius = 0.66 + rand(i + 5) * 0.53;
+        fx.track((t) => {
+          const u = sat((t - (scratch ? (i % 3) * 0.045 : 0)) / 0.29);
+          spark.visible = u > 0 && u < 1;
+          spark.position.copy(center).addScaledVector(dir, radius * (1 - (1 - u) ** 3));
+          spark.scale.setScalar((0.23 + rand(i) * 0.25) * (1 - u * u));
+          spark.material.rotation = scratch ? angle : angle + 3 * u;
+          spark.material.opacity = sat(u * 12) * (1 - u * u);
+        });
+      }
+    }
+    fx.sample(0);
+  }
+
   function spawnMoveVfx(
     vfx: Spell,
     fromPos: Vec,
     targetPos: Vec,
     onImpact?: () => void,
   ) {
+    if (vfx === "tackle" || vfx === "scratch" || vfx === "quick_dash") {
+      // For a physical cast the actor triggers release at contact.
+      onImpact?.();
+      spawnMeleeImpact(vfx, targetPos, fromPos);
+      return;
+    }
     const from = fromPos.clone(),
       to = targetPos.clone(),
       base = ground(to.x, to.z);
@@ -2357,81 +2518,7 @@ export function createElementalVfx(
       }
       spray("drop", wave ? 37 : 36);
     }
-    function physicalStrike(kind: "tackle" | "scratch" | "quick_dash") {
-      // Fast kinetic dash streak from caster to target
-      const streakCount = kind === "quick_dash" ? 4 : 2;
-      for (let i = 0; i < streakCount; i++) {
-        const ribbon = mesh(
-          "air",
-          surface(18, 4, (u, v) =>
-            new V(
-              (u - 0.5) * (kind === "quick_dash" ? 1.5 : 1.05),
-              (v - 0.5) * 0.24 + sin(u * PI) * 0.08,
-              0,
-            ),
-          ),
-          i + 2,
-        );
-        const sideOff = (i - (streakCount - 1) * 0.5) * 0.26;
-        track((t) => {
-          const u = sat(t / hit);
-          const p = path(u, kind === "quick_dash" ? 0.12 : 0.28);
-          ribbon.position.set(p.x, p.y + sideOff * 0.5, p.z);
-          ribbon.rotation.set(0, yaw, (i - 0.5) * 0.16);
-          show(ribbon, sin(u * PI) * 0.92 * sat(1 - after(t) * 8));
-        });
-      }
-
-      if (kind === "scratch") {
-        // Three crisp diagonal white-gold claw slash arcs right over the target
-        for (let i = 0; i < 3; i++) {
-          const slash = mesh(
-            "air",
-            surface(16, 4, (u, v) => {
-              const a = (u - 0.5) * 1.45;
-              return new V(
-                a * 0.92,
-                -a * 0.68 + sin(u * PI) * 0.14 + (v - 0.5) * 0.11,
-                0.08 * sin(u * PI),
-              );
-            }),
-            i + 7,
-          );
-          const off = (i - 1) * 0.24;
-          const delay = i * 0.045;
-          track((t) => {
-            const u = sat((t - hit + 0.04 - delay) / 0.26);
-            slash.position.set(to.x + off * 0.45, to.y + 0.12 + off * 0.55, to.z + off * 0.25);
-            slash.rotation.set(0, cameraAngle + PI * 0.5, 0.12);
-            slash.scale.setScalar(0.65 + u * 0.55);
-            show(slash, sin(u * PI) * 1.15);
-          });
-        }
-      } else {
-        // Punchy kinetic shockwave ring on impact
-        ring(base, hit - 0.02, kind === "quick_dash" ? 1.55 : 1.85, 0.44);
-      }
-
-      // Crisp impact star flash + ground dust puff
-      for (let i = 0; i < 9; i++) {
-        const spark = mote(starTex, i % 2 ? 0xfff8dc : 0xffd57a, true);
-        const dir = polar(rand(i + 11) * tau, 1.3 + rand(i + 23) * 1.1, 0.4 + rand(i + 31) * 1.2);
-        track((t) => {
-          const u = sat((t - hit + 0.02) / 0.36);
-          spark.position.copy(to).addScaledVector(dir, u * (1 - 0.35 * u));
-          spark.scale.setScalar((0.34 + 0.18 * rand(i)) * sin(u * PI));
-          spark.material.opacity = u > 0 && u < 1 ? sin(u * PI) : 0;
-        });
-      }
-      puff(base, hit, 5, 0xddd0b4, 0.85);
-    }
-
     switch (vfx) {
-      case "tackle":
-      case "scratch":
-      case "quick_dash":
-        physicalStrike(vfx);
-        break;
       case "windburst":
       case "gust":
         current(vfx === "windburst");
@@ -2671,6 +2758,8 @@ export function createElementalVfx(
     warmup,
     spawnChargeAura,
     spawnMoveVfx,
+    spawnMeleeImpact,
+    spawnDashDust,
     spawnCaptureOrb,
     spawnHealBurst,
     spawnDustPuff,

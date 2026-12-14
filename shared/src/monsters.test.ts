@@ -18,17 +18,21 @@ describe("monsters catalog & combat math", () => {
     expect(STARTER_SPECIES_IDS).toEqual(["emberfox", "twigkin", "dewshell"]);
     for (const id of MONSTER_SPECIES_IDS) {
       const sp = MONSTER_SPECIES[id];
-      expect(sp.moves.length).toBe(2);
+      expect(sp.moves.length).toBe(4);
       expect(sp.modelPath).toBe(`/assets/monsters/${id}.glb`);
     }
   });
 
-  test("elemental rock-paper-scissors bonuses work symmetrically", () => {
-    expect(elementMultiplier("fire", "nature")).toBeGreaterThan(1);
-    expect(elementMultiplier("nature", "fire")).toBeLessThan(1);
+  test("authentic Pokemon type effectiveness matchups work", () => {
+    expect(elementMultiplier("fire", "grass")).toBeGreaterThan(1);
+    expect(elementMultiplier("grass", "fire")).toBeLessThan(1);
     expect(elementMultiplier("water", "fire")).toBeGreaterThan(1);
+    expect(elementMultiplier("water", "rock")).toBeGreaterThan(1);
     expect(elementMultiplier("electric", "water")).toBeGreaterThan(1);
-    expect(elementMultiplier("fire", "fire")).toBe(1);
+    expect(elementMultiplier("electric", "flying")).toBeGreaterThan(1);
+    expect(elementMultiplier("rock", "fire")).toBeGreaterThan(1);
+    expect(elementMultiplier("normal", "rock")).toBeLessThan(1);
+    expect(elementMultiplier("fire", "fire")).toBeLessThan(1);
   });
 
   test("XP leveling scales HP and levels up cleanly", () => {
@@ -41,7 +45,7 @@ describe("monsters catalog & combat math", () => {
   });
 
   test("damage and catch odds respond to streaks, weakness, and low HP", () => {
-    const quickFire = MONSTER_SPECIES.emberfox.moves[0];
+    const quickFire = MONSTER_SPECIES.emberfox.moves.find((m) => m.element === "fire")!;
     const normal = calculateMoveDamage({
       attackerSpeciesId: "emberfox",
       attackerLevel: 3,

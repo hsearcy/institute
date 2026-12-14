@@ -227,6 +227,7 @@ export class MonsterGame {
   private battleVictoryContinue: (() => void) | null = null;
   private ambushTarget: WildInstance | null = null;
   private ambushLockTimer = 0;
+  private ambushMeleeActive = false;
   private sneakAiming = false;
   private sneakTarget: WildInstance | null = null;
   private sneakBusy = false;
@@ -960,6 +961,7 @@ export class MonsterGame {
     this.syncStudioBounceLight();
     this.battle = null;
     this.battleVictoryContinue = null;
+    this.ambushMeleeActive = false;
     this.ui.closePartyMenu();
     this.battleCamTransition = null;
     this.exploreCamTransition = null;
@@ -1084,7 +1086,7 @@ export class MonsterGame {
       const moveNote =
         learned.length > 0 ? ` Learned ${learned.map((m) => m.name).join(", ")}!` : "";
       this.ui.toast(
-        `${updated ? monsterDisplayName(updated) : "Wildling"} grew to Lv. ${res.meta.newLevel}!${moveNote}`,
+        `${updated ? monsterDisplayName(updated) : "Partner"} grew to Lv. ${res.meta.newLevel}!${moveNote}`,
         3200,
       );
     } else {
@@ -1345,6 +1347,8 @@ export class MonsterGame {
     const leadMoves = getMonsterMoves(lead.speciesId, lead.level);
     const move =
       leadMoves.find((m) => m.element !== "normal") ?? leadMoves[0];
+    this.ambushMeleeActive =
+      move.vfx === "tackle" || move.vfx === "scratch" || move.vfx === "quick_dash";
     const wildStats = monsterStatsForLevel(target.spec.speciesId, target.spec.level);
     const calc = calculateMoveDamage({
       attackerSpeciesId: lead.speciesId,
@@ -1463,6 +1467,7 @@ export class MonsterGame {
       void this.healAtCampfire();
       return;
     }
+    this.ambushMeleeActive = false;
 
     this.mode = "battle";
     this.syncStudioBounceLight();
@@ -2172,45 +2177,72 @@ export class MonsterGame {
       if (heavy) this.exposureTarget = 0.88;
     }
 
+    const applyHit = () => {
+      this.sound.playSpellImpact(move.vfx, {
+        heavy,
+        effectiveness: calc.effectiveness,
+        isCrit: calc.isCrit,
+      });
+      if (!this.battle) return;
+      const isSuperHit = heavy || calc.isCrit || calc.effectiveness === "super";
+      wild.actor.playAction("hit", {
+        heavy: isSuperHit,
+        hitStyle: hitStyleForVfx(move.vfx),
+        flashHex: calc.isCrit ? 0xffe680 : calc.effectiveness === "super" ? 0xaafcf0 : 0xffffff,
+      });
+      this.triggerBattleImpactFeel({
+        attackerPos: this.partnerPos,
+        targetPos: wild.pos,
+        targetCenter: wild.actor.getWorldCenter(),
+        heavy,
+        isCrit: calc.isCrit,
+        effectiveness: calc.effectiveness,
+        damage: calc.damage,
+        side: "wild",
+      });
+      this.battle.wildHp = Math.max(0, this.battle.wildHp - calc.damage);
+      this.battle.statusText = `Hit for ${calc.damage} damage! ${bonusNote}`;
+      this.renderBattleHud();
+
+      if (this.battle.wildHp <= 0) {
+        window.setTimeout(() => void this.handleBattleVictory(), 1150);
+      } else {
+        // Simulation-time (+1.35s) impact-aftermath beat so VFX & hop-back settle cleanly before wild counter-attack!
+        this.battle.pendingCounterTimer = 1.35;
+      }
+    };
+
+    const isMelee =
+      move.vfx === "tackle" || move.vfx === "scratch" || move.vfx === "quick_dash";
+    if (this.partner && isMelee) {
+      const meleeKind = move.vfx as "tackle" | "scratch" | "quick_dash";
+      this.sound.playSpellCharge(meleeKind);
+      this.vfx.spawnDashDust(this.partnerPos);
+      this.partner.playMeleeStrike({
+        homePos: this.partnerPos,
+        targetPos: wild.pos,
+        kind: meleeKind,
+        onImpact: () => {
+          this.vfx.spawnMeleeImpact(
+            meleeKind,
+            wild.actor.getWorldCenter(),
+            this.partner ? this.partner.anchor.position : this.partnerPos,
+          );
+          applyHit();
+        },
+        onComplete: () => {
+          this.vfx.spawnDashDust(this.partnerPos);
+        },
+      });
+      return;
+    }
+
     const fireVfx = () => {
       const from = this.partner
         ? this.partner.getCastOrigin()
         : this.partnerPos.clone().add(new THREE.Vector3(0, 1, 0));
       const to = wild.actor.getWorldCenter();
-      this.vfx.spawnMoveVfx(move.vfx, from, to, () => {
-        this.sound.playSpellImpact(move.vfx, {
-          heavy,
-          effectiveness: calc.effectiveness,
-          isCrit: calc.isCrit,
-        });
-        if (!this.battle) return;
-        const isSuperHit = heavy || calc.isCrit || calc.effectiveness === "super";
-        wild.actor.playAction("hit", {
-          heavy: isSuperHit,
-          hitStyle: hitStyleForVfx(move.vfx),
-          flashHex: calc.isCrit ? 0xffe680 : calc.effectiveness === "super" ? 0xaafcf0 : 0xffffff,
-        });
-        this.triggerBattleImpactFeel({
-          attackerPos: this.partnerPos,
-          targetPos: wild.pos,
-          targetCenter: wild.actor.getWorldCenter(),
-          heavy,
-          isCrit: calc.isCrit,
-          effectiveness: calc.effectiveness,
-          damage: calc.damage,
-          side: "wild",
-        });
-        this.battle.wildHp = Math.max(0, this.battle.wildHp - calc.damage);
-        this.battle.statusText = `Hit for ${calc.damage} damage! ${bonusNote}`;
-        this.renderBattleHud();
-
-        if (this.battle.wildHp <= 0) {
-          window.setTimeout(() => void this.handleBattleVictory(), 1150);
-        } else {
-          // Simulation-time (+1.35s) impact-aftermath beat so scorch, embers & damage popup settle cleanly at ANY FPS before wild counter-attack!
-          this.battle.pendingCounterTimer = 1.35;
-        }
-      });
+      this.vfx.spawnMoveVfx(move.vfx, from, to, applyHit);
     };
 
     if (this.partner) {
@@ -2256,6 +2288,79 @@ export class MonsterGame {
     this.battleDistOffset = heavy ? -0.32 : -0.18;
     if (heavy) this.exposureTarget = 0.9;
 
+    const applyWildHit = () => {
+      this.sound.playSpellImpact(wildMove.vfx, {
+        heavy,
+        effectiveness: calc.effectiveness,
+        isCrit: calc.isCrit,
+      });
+      if (!this.battle || !this.state) return;
+      const isSuperHit = heavy || calc.isCrit || calc.effectiveness === "super";
+      this.partner?.playAction("hit", {
+        heavy: isSuperHit,
+        hitStyle: hitStyleForVfx(wildMove.vfx),
+        flashHex: 0xffdfd0,
+      });
+      this.triggerBattleImpactFeel({
+        attackerPos: wild.pos,
+        targetPos: this.partnerPos,
+        targetCenter: this.partner
+          ? this.partner.getWorldCenter()
+          : this.partnerPos.clone().add(new THREE.Vector3(0, 1, 0)),
+        heavy,
+        isCrit: calc.isCrit,
+        effectiveness: calc.effectiveness,
+        damage: calc.damage,
+        side: "player",
+      });
+      const nextHp = Math.max(0, player.hp - calc.damage);
+      this.state = {
+        ...this.state,
+        monsters: this.state.monsters.map((m) =>
+          m.id === player.id ? { ...m, hp: nextHp } : m,
+        ),
+      };
+      this.battle.statusText = `${monsterDisplayName(player)} took ${calc.damage} damage!`;
+      this.renderBattleHud();
+
+      if (nextHp <= 0) {
+        window.setTimeout(() => void this.handlePlayerFaint(), 960);
+      } else {
+        window.setTimeout(() => {
+          if (!this.battle) return;
+          this.battle.busy = false;
+          this.battle.statusText = "Your turn! Pick a move or toss a Capture Orb!";
+          this.renderBattleHud();
+        }, 720);
+      }
+    };
+
+    const isWildMelee =
+      wildMove.vfx === "tackle" ||
+      wildMove.vfx === "scratch" ||
+      wildMove.vfx === "quick_dash";
+    if (isWildMelee) {
+      const meleeKind = wildMove.vfx as "tackle" | "scratch" | "quick_dash";
+      this.sound.playSpellCharge(meleeKind);
+      this.vfx.spawnDashDust(wild.pos);
+      wild.actor.playMeleeStrike({
+        homePos: wild.pos,
+        targetPos: this.partnerPos,
+        kind: meleeKind,
+        onImpact: () => {
+          const contact = this.partner
+            ? this.partner.getWorldCenter()
+            : this.partnerPos.clone().add(new THREE.Vector3(0, 1, 0));
+          this.vfx.spawnMeleeImpact(meleeKind, contact, wild.actor.anchor.position);
+          applyWildHit();
+        },
+        onComplete: () => {
+          this.vfx.spawnDashDust(wild.pos);
+        },
+      });
+      return;
+    }
+
     this.sound.playSpellCharge(wildMove.vfx);
     this.vfx.spawnChargeAura(
       wildMove.vfx,
@@ -2270,52 +2375,7 @@ export class MonsterGame {
         const to = this.partner
           ? this.partner.getWorldCenter()
           : this.partnerPos.clone().add(new THREE.Vector3(0, 1, 0));
-        this.vfx.spawnMoveVfx(wildMove.vfx, from, to, () => {
-          this.sound.playSpellImpact(wildMove.vfx, {
-            heavy,
-            effectiveness: calc.effectiveness,
-            isCrit: calc.isCrit,
-          });
-          if (!this.battle || !this.state) return;
-          const isSuperHit = heavy || calc.isCrit || calc.effectiveness === "super";
-          this.partner?.playAction("hit", {
-            heavy: isSuperHit,
-            hitStyle: hitStyleForVfx(wildMove.vfx),
-            flashHex: 0xffdfd0,
-          });
-          this.triggerBattleImpactFeel({
-            attackerPos: wild.pos,
-            targetPos: this.partnerPos,
-            targetCenter: this.partner
-              ? this.partner.getWorldCenter()
-              : this.partnerPos.clone().add(new THREE.Vector3(0, 1, 0)),
-            heavy,
-            isCrit: calc.isCrit,
-            effectiveness: calc.effectiveness,
-            damage: calc.damage,
-            side: "player",
-          });
-          const nextHp = Math.max(0, player.hp - calc.damage);
-          this.state = {
-            ...this.state,
-            monsters: this.state.monsters.map((m) =>
-              m.id === player.id ? { ...m, hp: nextHp } : m,
-            ),
-          };
-          this.battle.statusText = `${monsterDisplayName(player)} took ${calc.damage} damage!`;
-          this.renderBattleHud();
-
-          if (nextHp <= 0) {
-            window.setTimeout(() => void this.handlePlayerFaint(), 960);
-          } else {
-            window.setTimeout(() => {
-              if (!this.battle) return;
-              this.battle.busy = false;
-              this.battle.statusText = "Your turn! Pick a move or toss a Capture Orb!";
-              this.renderBattleHud();
-            }, 720);
-          }
-        });
+        this.vfx.spawnMoveVfx(wildMove.vfx, from, to, applyWildHit);
       },
     });
   }
@@ -2445,6 +2505,53 @@ export class MonsterGame {
     return new Promise((resolve) => window.setTimeout(resolve, ms));
   }
 
+  /** Smooth 60 FPS real-time Pokémon XP bar fill with live ticking counter & rising chimes! */
+  private animateBattleXpSegment(
+    fromXp: number,
+    toXp: number,
+    maxXp: number,
+  ): Promise<void> {
+    const delta = Math.max(0, toXp - fromXp);
+    if (delta <= 0) {
+      const pct = Math.min(100, (toXp / Math.max(1, maxXp)) * 100);
+      this.ui.updateBattleXpBar({
+        xpPct: pct,
+        xpText: `${Math.round(toXp)}/${maxXp}`,
+      });
+      return Promise.resolve();
+    }
+    const durationMs = THREE.MathUtils.clamp(delta * 46, 1050, 2200);
+    return new Promise((resolve) => {
+      const startTime = performance.now();
+      let lastTickAt = startTime - 120;
+      const step = (now: number) => {
+        if (!this.battle || this.mode !== "battle") {
+          resolve();
+          return;
+        }
+        const rawT = Math.min(1, (now - startTime) / durationMs);
+        // Gentle cubic ease-out near the end so the bar glides satisfyingly into place
+        const eased = 1 - Math.pow(1 - rawT, 1.45);
+        const curXp = fromXp + delta * eased;
+        const pct = Math.min(100, (curXp / Math.max(1, maxXp)) * 100);
+        this.ui.updateBattleXpBar({
+          xpPct: pct,
+          xpText: `${Math.round(curXp)}/${maxXp}`,
+        });
+        if (now - lastTickAt >= 115) {
+          lastTickAt = now;
+          this.sound.playXpTick(pct / 100);
+        }
+        if (rawT < 1) {
+          requestAnimationFrame(step);
+        } else {
+          resolve();
+        }
+      };
+      requestAnimationFrame(step);
+    });
+  }
+
   private async handleBattleVictory() {
     if (!this.battle || !this.state) return;
     const wild = this.battle.wild;
@@ -2471,7 +2578,7 @@ export class MonsterGame {
       type: "battle_victory",
       leadMonsterId: leadId,
       xpGain,
-      orbReward: 1,
+      orbReward: 0,
       partyHp,
     });
     this.state = res.state;
@@ -2506,33 +2613,41 @@ export class MonsterGame {
       statusText: "",
       victoryBanner: {
         title: `Wild ${wildSp.name} fainted!`,
-        subtitle: "+1 Capture Orb earned",
+        subtitle: `${partnerName} won the battle!`,
       },
     });
 
-    await this.waitMs(820);
+    await this.waitMs(950);
     if (!this.battle || this.mode !== "battle") return;
 
-    // 2. Classic Pokémon XP bar fill beat!
+    // 2. Classic Pokémon slow real-time XP bar fill beat!
     this.ui.setBattleVictoryBanner({
       title: `${partnerName} gained ${xpGain} XP!`,
-      subtitle: "+1 Capture Orb earned",
+      subtitle: "Watching EXP grow...",
     });
 
     let displayLevel = oldLevel;
+    let displayXp = preSnapshot.xp;
     let displayHp = preSnapshot.hp;
     let displayMaxHp = preSnapshot.maxHp;
 
-    // Animate across any level-up boundary (supports multi-level jumps too!)
+    // Animate slowly across every level-up boundary (supports multi-level jumps too!)
     while (displayLevel < newLevel) {
-      this.sound.playXpTick(0.35);
-      this.ui.updateBattleXpBar({ xpPct: 100 });
-      await this.waitMs(360);
-      this.sound.playXpTick(0.85);
-      await this.waitMs(520);
+      const levelCap = monsterXpForNextLevel(displayLevel);
+      await this.animateBattleXpSegment(displayXp, levelCap, levelCap);
+      if (!this.battle || this.mode !== "battle") return;
+
+      // Brief golden flash at 100% full before popping the level-up!
+      this.ui.updateBattleXpBar({
+        xpPct: 100,
+        xpText: `${levelCap}/${levelCap}`,
+        levelFlash: true,
+      });
+      await this.waitMs(240);
       if (!this.battle || this.mode !== "battle") return;
 
       displayLevel += 1;
+      displayXp = 0;
       const nextStats = monsterStatsForLevel(preSnapshot.speciesId, displayLevel);
       const hpDelta = Math.max(4, nextStats.maxHp - displayMaxHp);
       displayMaxHp = nextStats.maxHp;
@@ -2545,6 +2660,7 @@ export class MonsterGame {
 
       this.ui.updateBattleXpBar({
         xpPct: 100,
+        xpText: `LV UP!`,
         level: displayLevel,
         hp: displayHp,
         maxHp: displayMaxHp,
@@ -2557,29 +2673,33 @@ export class MonsterGame {
         statGains,
       });
 
-      await this.waitMs(920);
+      await this.waitMs(1100);
       if (!this.battle || this.mode !== "battle") return;
 
-      // Instant reset to 0% before animating overflow XP into the new level
-      this.ui.updateBattleXpBar({ xpPct: 0, instant: true, levelFlash: false });
-      await this.waitMs(50);
+      // Reset bar to 0% cleanly before slowly filling overflow XP into the new level
+      const nextCap = monsterXpForNextLevel(displayLevel);
+      this.ui.updateBattleXpBar({
+        xpPct: 0,
+        xpText: `0/${nextCap}`,
+        levelFlash: false,
+      });
+      await this.waitMs(140);
     }
 
-    // Fill remaining/final XP percentage cleanly
+    // Slowly glide to final XP value!
     const finalNextXp = monsterXpForNextLevel(postPlayer.level);
-    const finalXpPct = Math.min(
-      100,
-      Math.round((postPlayer.xp / Math.max(1, finalNextXp)) * 100),
-    );
-    this.sound.playXpTick(0.65);
+    await this.animateBattleXpSegment(displayXp, postPlayer.xp, finalNextXp);
+    if (!this.battle || this.mode !== "battle") return;
+
     this.ui.updateBattleXpBar({
-      xpPct: finalXpPct,
+      xpPct: Math.min(100, (postPlayer.xp / Math.max(1, finalNextXp)) * 100),
+      xpText: `${postPlayer.xp}/${finalNextXp}`,
       level: postPlayer.level,
       hp: postPlayer.hp,
       maxHp: postPlayer.maxHp,
     });
 
-    await this.waitMs(760);
+    await this.waitMs(320);
     if (!this.battle || this.mode !== "battle") return;
 
     // 3. Final summary beat (with Move Learned announcement if unlocked!) + Continue button!
@@ -2606,14 +2726,14 @@ export class MonsterGame {
           : leveledUp
             ? {
                 title: `${partnerName} grew to Lv. ${postPlayer.level}!`,
-                subtitle: `${postPlayer.xp}/${finalNextXp} XP · +1 Capture Orb`,
+                subtitle: `${postPlayer.xp}/${finalNextXp} XP to Lv. ${postPlayer.level + 1}`,
                 statGains,
                 canContinue: true,
                 onContinue: finish,
               }
             : {
                 title: `${partnerName} gained ${xpGain} XP!`,
-                subtitle: `${postPlayer.xp}/${finalNextXp} XP to Lv. ${postPlayer.level + 1} · +1 Capture Orb`,
+                subtitle: `${postPlayer.xp}/${finalNextXp} XP to Lv. ${postPlayer.level + 1}`,
                 canContinue: true,
                 onContinue: finish,
               };
@@ -2634,7 +2754,7 @@ export class MonsterGame {
       (m) => m.id !== this.battle?.playerMonsterId && m.hp > 0,
     );
     if (aliveOthers.length > 0) {
-      this.battle.statusText = "Choose your next Wildling!";
+      this.battle.statusText = "Choose your next partner!";
       this.renderBattleHud();
       this.openBattlePartyPicker(true);
       return;
@@ -3316,8 +3436,10 @@ export class MonsterGame {
       const fwdZ = Math.cos(this.partnerYaw);
       const rightX = Math.cos(this.partnerYaw);
       const rightZ = -Math.sin(this.partnerYaw);
-      this.partner.anchor.position.copy(this.partnerPos);
-      this.partner.anchor.rotation.y = this.partnerYaw;
+      if (!this.ambushMeleeActive) {
+        this.partner.anchor.position.copy(this.partnerPos);
+        this.partner.anchor.rotation.y = this.partnerYaw;
+      }
       this.partner.setLocomotion({
         speed: actualPSpeed,
         maxSpeed: 7.4,
@@ -3657,8 +3779,8 @@ export class MonsterGame {
         this.battle.center.z,
       );
       this.world.setActorPositions(
-        this.partnerPos,
-        this.battle.wild.pos,
+        this.partner ? this.partner.anchor.position : this.partnerPos,
+        this.battle.wild.actor.anchor.position,
         this.tamerPos,
       );
       (this.world as ExtendedValleyWorld).setWaterActors?.([

@@ -328,6 +328,21 @@ export interface BlinkDebugState {
   speciesKey: string | null;
 }
 
+interface MeleeStrikeOptions {
+  homePos: THREE.Vector3;
+  targetPos: THREE.Vector3;
+  kind: "tackle" | "scratch" | "quick_dash";
+  onImpact?: () => void;
+  onComplete?: () => void;
+}
+
+// The game and VfxLab pass the actor's position to the charge just before playAction.
+const chargedStrikes = new WeakMap<THREE.Vector3, MeleeStrikeOptions>();
+
+export function prepareMeleeStrike(options: MeleeStrikeOptions) {
+  chargedStrikes.set(options.homePos, options);
+}
+
 export interface CreatureActor {
   anchor: THREE.Group;
   motionRoot: THREE.Group;
@@ -336,6 +351,7 @@ export interface CreatureActor {
   setLocomotion: (state: ActorLocomotion) => void;
   setMood: (mood: "inkwellDusk" | "sunlitMeadow" | "slateStudio") => void;
   playAction: (type: ActorActionType, opts?: ActorActionOptions) => void;
+  playMeleeStrike: (opts: MeleeStrikeOptions) => void;
   setCaptured: (captured: boolean) => void;
   setCloakAccent: (hex: string) => void;
   setHighlight: (active: boolean) => void;
@@ -961,7 +977,116 @@ export async function createCreatureActor(
     movement = state;
   }
 
+  type Strike = MeleeStrikeOptions & {
+    age: number;
+    startYaw: number;
+    turnBy: number;
+    forward: THREE.Vector3;
+    distance: number;
+    impact: number;
+  };
+  let melee: Strike | null = null;
+
+  function playMeleeStrike(options: MeleeStrikeOptions) {
+    chargedStrikes.delete(anchor.position);
+    const homePos = options.homePos.clone();
+    const forward = options.targetPos.clone().sub(homePos).setY(0);
+    const distance = forward.length();
+    const startYaw = anchor.rotation.y;
+    const delta = distance ? Math.atan2(forward.x, forward.z) - startYaw : 0;
+    melee = {
+      ...options, homePos, startYaw, distance,
+      forward: forward.normalize(),
+      turnBy: Math.atan2(sin(delta), cos(delta)),
+      age: 0,
+      impact: options.kind === "quick_dash" ? 0.31 : 0.37,
+    };
+    action = null;
+    stepPending = false;
+  }
+
+  function poseMelee(strike: Strike, age: number) {
+    const { kind, impact, distance } = strike;
+    const dash = kind === "quick_dash";
+    const claw = kind === "scratch";
+    const arrival = dash ? 0.3 : 0.36;
+    const rush = clamp((age - 0.14) / (arrival - 0.14), 0, 1);
+    const retreat = clamp((age - 0.52) / 0.28, 0, 1);
+    const leap = 4 * rush * (1 - rush);
+    const hop = 4 * retreat * (1 - retreat);
+    const lift = (claw ? 0.58 : dash ? 0.055 : 0.32) * leap + 0.48 * hop;
+    const coil = pulse(age, 0, 0.14, 0.2);
+    const drive = smoothstep(age, 0.14, 0.2) * (1 - smoothstep(age, arrival, impact + 0.035));
+    const snap = pulse(age, arrival, impact, impact + (dash ? 0.045 : 0.065));
+    const brake = claw
+      ? pulse(age, 0.46, 0.5, 0.57)
+      : pulse(age, impact, impact + (dash ? 0.055 : 0.08), 0.52);
+    const land = pulse(age, 0.77, 0.815, 0.88);
+
+    // Reserve room for the snap, even when the two actors start within one stride.
+    const run = Math.max(0, distance - 0.95);
+    const reach = Math.min(dash ? 0.32 : claw ? 0.12 : 0.28, Math.max(0, distance - 0.63));
+    const approach = smoothstep(rush, 0, 1) * (1 - smoothstep(retreat, 0, 1));
+    const advance = run * approach + reach * snap - Math.min(run, dash ? 0.24 : 0.13) * brake;
+    anchor.rotation.y = strike.startYaw + strike.turnBy * smoothstep(age, 0, 0.14);
+    anchor.position.copy(strike.homePos).addScaledVector(strike.forward, advance);
+    anchor.position.y = terrainHeight(anchor.position.x, anchor.position.z) + lift;
+
+    // Wind the shoulders, rake with one side, then reverse with the other.
+    const left = claw ? pulse(age, 0.34, 0.385, 0.455) : 0;
+    const right = claw ? pulse(age, 0.415, 0.46, 0.53) : 0;
+    const ready = claw ? pulse(age, 0.15, 0.335, 0.395) : 0;
+    const twist = right - left;
+    const stride = claw ? 0 : leap * 0.8;
+    const cycle = rush * PI * (dash ? 5 : 3);
+    const swing = stride * sin(cycle);
+    const squash = 0.21 * coil + 0.14 * land + 0.09 * brake;
+    const compress = claw ? 0 : snap;
+    const lean = (dash ? 0.31 : claw ? -0.1 : 0.24) * drive;
+    poseX = 0;
+    poseY = 0.09 * brake;
+    // Keep long snouts clear of the target while the paws sweep across it.
+    poseZ = -0.09 * coil - Math.max(0, tpl.size.z * scale * 0.5 - 0.53) * approach + 0.14 * right;
+    posePitch = lean - 0.18 * coil - 0.19 * hop + 0.18 * compress - 0.21 * brake + 0.08 * land;
+    poseYaw = 0.36 * ready + 0.58 * twist;
+    poseRoll = 0.22 * twist + 0.06 * swing;
+    poseSx = 1 + 0.55 * squash + 0.1 * compress - 0.06 * drive;
+    poseSy = 1 - squash - (dash ? 0.18 : 0.05) * drive + 0.19 * compress + 0.07 * hop;
+    poseSz = 1 + 0.45 * squash + (dash ? 0.26 : 0.1) * drive - 0.32 * compress;
+    poseHeadPitch = (claw ? -0.16 : 0.18) * drive + 0.13 * snap - 0.16 * brake;
+    poseHeadYaw = -0.55 * poseYaw;
+    poseHeadRoll = -0.4 * poseRoll;
+    motionRoot.position.set(poseX, poseY, poseZ);
+    motionRoot.scale.set(poseSx, poseSy, poseSz);
+    if (bodyRef) bodyRef.bone.position.copy(bodyRef.pos);
+    turn("body", posePitch, poseYaw, poseRoll);
+    turn("head", poseHeadPitch, poseHeadYaw, poseHeadRoll);
+    turn("tail", 0.48 * coil - 0.34 * drive + 0.36 * hop, -poseYaw + 0.24 * swing);
+    for (const side of ["L", "R"]) {
+      const sign = side === "L" ? 1 : -1;
+      const rake = side === "L" ? left : right;
+      const paw = 0.48 * coil - 0.36 * hop - Math.max(1.08 * ready, 1.48 * rake);
+      const gallopBeat = stride * cos(cycle + sign * 0.36);
+      turn("legF" + side, paw + gallopBeat, sign * 0.42 * rake, sign * 0.38 * ready);
+      turn("legB" + side, -0.42 * coil - gallopBeat + 0.48 * (hop + ready));
+      turn("leg" + side, sign * (swing + 0.4 * hop) - 0.28 * coil);
+      turn("arm" + side, paw - sign * swing, sign * 0.48 * rake, sign * (0.12 + 0.48 * ready));
+      turn("wing" + side, paw, -sign * rake, sign * (swing + ready + 0.65 * hop - rake));
+      turn("branch" + side, -0.38 * lean, 0, sign * (0.28 * coil + 0.22 * hop - 0.32 * snap));
+      turn("ear" + side, -0.48 * drive + 0.23 * brake);
+    }
+    return lift;
+  }
+
   function playAction(type: ActorActionType, actionOpts: ActorActionOptions = {}) {
+    const charged = chargedStrikes.get(anchor.position);
+    if (charged) {
+      chargedStrikes.delete(anchor.position);
+      if (type === "cast" && actionOpts.castStyle === "lunge") {
+        playMeleeStrike({ ...charged, onImpact: actionOpts.onTrigger });
+        return;
+      }
+    }
     const defaultDur: Record<ActorActionType, [number, number]> = {
       cast: [1.05, 0.38],
       throw: [0.82, 0.34],
@@ -1027,6 +1152,8 @@ export async function createCreatureActor(
   const castUpTmp = new THREE.Vector3();
 
   function getCastOrigin(out = new THREE.Vector3()): THREE.Vector3 {
+    // The snout can cross the target center during contact, reversing the hit normal.
+    if (melee) return getWorldCenter(out);
     anchor.updateMatrixWorld(true);
     if (headBoneRef) {
       headBoneRef.bone.getWorldPosition(out);
@@ -1067,6 +1194,25 @@ export async function createCreatureActor(
   const articulated = rig === "tamer" && hasBone("forearmL") && hasBone("forearmR") && hasBone("shinL") && hasBone("shinR");
 
   function update(dt: number, elapsed: number) {
+    const strike = melee;
+    if (strike) {
+      const next = strike.age + dt;
+      const crossed = strike.age < strike.impact && next >= strike.impact;
+      strike.age = next;
+      // Sample exact contact even if a slow frame skips the entire recoil.
+      let lift = poseMelee(strike, crossed ? strike.impact : next);
+      if (crossed) {
+        strike.onImpact?.();
+        if (next >= strike.impact + 0.04) lift = poseMelee(strike, next);
+      }
+      lastBlinkClosed = qaBlinkOverride ?? 0;
+      updateAppearance(dt, elapsed, lift, true, 0, 0, 0);
+      if (strike.age >= 0.88 && melee === strike) {
+        melee = null;
+        strike.onComplete?.();
+      }
+      return;
+    }
     const cur = action;
     if (cur) cur.age += dt;
     const t = cur ? Math.min(1, cur.age / cur.dur) : 0;
@@ -1735,6 +1881,14 @@ export async function createCreatureActor(
       }
     }
 
+    updateAppearance(dt, elapsed, jumpHeight, airborne, legCycle, landBounce, settleLean);
+  }
+
+  function updateAppearance(
+    dt: number, elapsed: number, jumpHeight: number, airborne: boolean,
+    legCycle: number, landBounce: number, settleLean: number,
+  ) {
+    const blinkClosed = lastBlinkClosed;
     flashTimer = Math.max(0, flashTimer - dt);
     const flash = smoothstep(flashTimer, 0, flashRecovery) ** 2;
     flashStrength.value = flash;
@@ -1882,6 +2036,7 @@ export async function createCreatureActor(
     setLocomotion,
     setMood,
     playAction,
+    playMeleeStrike,
     setCaptured,
     setCloakAccent,
     setHighlight,

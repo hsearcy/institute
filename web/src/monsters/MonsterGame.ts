@@ -142,7 +142,21 @@ interface WildInstance {
   respawnTimer: number;
   reactCooldown: number;
   wasNearTamer: boolean;
+  aggroState?: "idle" | "alert" | "chasing";
+  aggroTimer?: number;
+  aggroCooldown?: number;
+  aggroDustTimer?: number;
 }
+
+/** Fiercer / higher-tier wild species that spot intruders and charge on sight (Arceus-style) */
+const TERRITORIAL_WILD_SPECIES = new Set<MonsterSpeciesId>([
+  "voltkit",
+  "pebblit",
+  "briarstag",
+  "gritclaw",
+  "brimhorn",
+  "galeblade",
+]);
 
 interface TrainerBattleContext {
   def: TrainerDef;
@@ -2845,18 +2859,33 @@ export class MonsterGame {
     const wildStats = monsterStatsForLevel(target.spec.speciesId, target.spec.level, {
       isWild: true,
     });
+    // Detect natural back/flank surprise strike (no extra crouch button needed!):
+    // if the wildling is facing away from the player when struck, award a bonus SURPRISE! chip.
+    const wildFwdX = Math.sin(target.yaw);
+    const wildFwdZ = Math.cos(target.yaw);
+    const toPlayerX = this.tamerPos.x - target.pos.x;
+    const toPlayerZ = this.tamerPos.z - target.pos.z;
+    const toPlayerLen = Math.hypot(toPlayerX, toPlayerZ) || 1;
+    const facingDot = (wildFwdX * toPlayerX + wildFwdZ * toPlayerZ) / toPlayerLen;
+    const isSurprise = target.aggroState !== "chasing" && facingDot < 0.15;
+    const isTutorialTarget = Boolean(
+      this.firstHuntTutorial && target.spec.id === this.firstHuntTutorial.targetWildId,
+    );
+
     const calc = calculateMoveDamage({
       attackerSpeciesId: lead.speciesId,
       attackerLevel: lead.level,
       defenderSpeciesId: target.spec.speciesId,
       defenderLevel: target.spec.level,
       move,
-      streak: 1,
+      streak: 0,
       defenderIsWild: true,
     });
-    // Opening ambush deals real damage while leaving enough HP for a fun battle & catch!
-    const maxAmbush = Math.max(4, Math.floor(wildStats.maxHp * 0.65));
-    const ambushDamage = Math.min(maxAmbush, Math.max(4, Math.round(calc.damage * 0.85)));
+    // Light opening poke (~18% HP) so math problems carry the battle, with a ~28% SURPRISE! bonus from behind
+    const ratio = isTutorialTarget ? 0.36 : isSurprise ? 0.28 : 0.18;
+    const maxCap = Math.max(4, Math.round(wildStats.maxHp * (isTutorialTarget ? 0.42 : isSurprise ? 0.3 : 0.22)));
+    const scaled = Math.round(wildStats.maxHp * ratio);
+    const ambushDamage = Math.min(maxCap, Math.max(3, Math.min(scaled, Math.round(calc.damage * (isSurprise ? 0.85 : 0.65)) + 3)));
 
     // Aim partner toward the wild creature while Tamer keeps moving fluidly!
     this.partnerYaw = Math.atan2(
@@ -2882,30 +2911,30 @@ export class MonsterGame {
           return;
         }
         this.sound.playSpellImpact(move.vfx, {
-          heavy: true,
+          heavy: isSurprise,
           effectiveness: calc.effectiveness,
-          isCrit: calc.isCrit,
+          isCrit: isSurprise,
         });
         target.actor.playAction("hit", {
-          heavy: true,
+          heavy: isSurprise,
           hitStyle: hitStyleForVfx(move.vfx),
-          flashHex: 0xffe994,
+          flashHex: isSurprise ? 0xffe066 : 0xffe994,
         });
         const impulseDir = target.pos.clone().sub(this.partnerPos);
         impulseDir.y = 0;
         if (impulseDir.lengthSq() > 0.001) impulseDir.normalize();
         else impulseDir.set(1, 0, 0);
 
-        this.hitstopTimer = 0.092;
-        this.battleFovOffset = -4.8;
-        this.camKickVel.set(impulseDir.x * 5.0, -1.4, impulseDir.z * 5.0);
-        this.shakeTimer = 0.16;
-        this.shakeMag = Math.max(this.shakeMag, 0.16);
-        this.exposureBoost = 0.18;
-        this.impactPulse = 0.72;
+        this.hitstopTimer = isSurprise ? 0.095 : 0.068;
+        this.battleFovOffset = isSurprise ? -4.8 : -3.4;
+        this.camKickVel.set(impulseDir.x * 4.5, -1.2, impulseDir.z * 4.5);
+        this.shakeTimer = isSurprise ? 0.16 : 0.12;
+        this.shakeMag = Math.max(this.shakeMag, isSurprise ? 0.16 : 0.11);
+        this.exposureBoost = isSurprise ? 0.18 : 0.12;
+        this.impactPulse = isSurprise ? 0.72 : 0.45;
         this.vfx.spawnDustPuff(target.pos);
-        this.world.triggerGrassBlast(target.pos, 1.65, {
-          radius: 4.8,
+        this.world.triggerGrassBlast(target.pos, isSurprise ? 1.65 : 1.25, {
+          radius: isSurprise ? 4.8 : 3.8,
         });
 
         const popupAnchor = target.actor.getWorldCenter().add(new THREE.Vector3(0, 0.72, 0));
@@ -2914,10 +2943,10 @@ export class MonsterGame {
           x: screen.x,
           y: screen.y,
           damage: ambushDamage,
-          heavy: true,
-          isCrit: calc.isCrit,
+          heavy: isSurprise,
+          isCrit: isSurprise,
           effectiveness: calc.effectiveness,
-          customTag: "AMBUSH!",
+          customTag: isSurprise ? "SURPRISE!" : "STRIKE!",
         });
 
         window.setTimeout(() => {
@@ -2927,6 +2956,7 @@ export class MonsterGame {
               ambushDamage,
               ambushMoveName: move.name,
               attackerName: monsterDisplayName(lead),
+              isSurprise,
             });
           }
         }, 380);
@@ -2949,8 +2979,14 @@ export class MonsterGame {
 
   private startBattle(
     wild: WildInstance,
-    ambush?: { ambushDamage: number; ambushMoveName: string; attackerName: string },
+    ambush?: {
+      ambushDamage: number;
+      ambushMoveName: string;
+      attackerName: string;
+      isSurprise?: boolean;
+    },
     trainer?: TrainerBattleContext,
+    territorialCharge = false,
   ) {
     if (!this.state || !wild.active) return;
     const party = getPartyMonsters(this.state);
@@ -2963,6 +2999,11 @@ export class MonsterGame {
       return;
     }
     this.ambushMeleeActive = false;
+    this.ui.setWorldAlertBubble(null);
+    for (const w of this.wilds) {
+      w.aggroState = "idle";
+      w.aggroTimer = 0;
+    }
 
     this.mode = "battle";
     this.syncStudioBounceLight();
@@ -3495,15 +3536,19 @@ export class MonsterGame {
       playerMonsterId: activeLead.id,
       wildHp: startWildHp,
       wildMaxHp: wildStats.maxHp,
-      streak: ambush ? 1 : 0,
+      streak: 0,
       busy: false,
       statusText: trainerLabel
         ? `${trainerLabel} sent out ${MONSTER_SPECIES[wild.spec.speciesId].name}! Choose your move!`
         : tutorialLock === "orb_only"
-          ? `Nice ambush! ${MONSTER_SPECIES[wild.spec.speciesId].name} is weakened! Throw your Capture Orb now!`
-          : ambush
-            ? `Ambush! ${ambush.attackerName}'s ${ambush.ambushMoveName} dealt ${ambush.ambushDamage} damage! Your turn!`
-            : `A wild ${MONSTER_SPECIES[wild.spec.speciesId].name} appeared! Choose your move!`,
+          ? `Nice strike! ${MONSTER_SPECIES[wild.spec.speciesId].name} is weakened! Throw your Capture Orb now!`
+          : ambush?.isSurprise
+            ? `Surprise strike! ${ambush.attackerName} caught ${MONSTER_SPECIES[wild.spec.speciesId].name} off guard for ${ambush.ambushDamage} damage! Your turn!`
+            : ambush
+              ? `Opening strike! ${ambush.attackerName}'s ${ambush.ambushMoveName} dealt ${ambush.ambushDamage} damage! Your turn!`
+              : territorialCharge
+                ? `Wild ${MONSTER_SPECIES[wild.spec.speciesId].name} charged straight into battle! Choose your move!`
+                : `A wild ${MONSTER_SPECIES[wild.spec.speciesId].name} appeared! Choose your move!`,
       savedTamerPos,
       savedPartnerPos,
       center,
@@ -4724,6 +4769,10 @@ export class MonsterGame {
       partyHp,
     });
     this.state = res.state;
+    // Give fled wildlings a generous cooldown so territorial species do not immediately re-charge!
+    this.battle.wild.aggroState = "idle";
+    this.battle.wild.aggroTimer = 0;
+    this.battle.wild.aggroCooldown = 6.5;
     this.tamerPos.copy(this.battle.savedTamerPos);
     this.partnerPos.copy(this.battle.savedPartnerPos);
     this.ui.toast("Got away safely!");
@@ -5323,6 +5372,7 @@ export class MonsterGame {
     }
 
     // Classic Pokemon South Gate Rival cutscene: freeze + '!' pop -> Flint/Briar sprints around the gate corner!
+    let alertBubblePos: { x: number; y: number } | null = null;
     if (this.activeRivalIntro) {
       const cut = this.activeRivalIntro;
       cut.elapsed += dt;
@@ -5333,15 +5383,13 @@ export class MonsterGame {
           this.tamerPos.y + 2.25,
           this.tamerPos.z,
         );
-        const screenPos = this.projectWorldToScreen(headWorld);
-        this.ui.setWorldAlertBubble(screenPos, "!");
+        alertBubblePos = this.projectWorldToScreen(headWorld);
         if (cut.elapsed >= 0.48) {
           cut.phase = "run_in";
           cut.elapsed = 0;
-          this.ui.setWorldAlertBubble(null);
+          alertBubblePos = null;
         }
       } else if (cut.phase === "run_in") {
-        this.ui.setWorldAlertBubble(null);
         cut.dustTimer += dt;
         const emitDust = cut.dustTimer >= 0.16;
         if (emitDust) cut.dustTimer = 0;
@@ -5394,8 +5442,6 @@ export class MonsterGame {
           });
         }
       }
-    } else {
-      this.ui.setWorldAlertBubble(null);
     }
 
     // Rival intercepts you right as you walk out of Beacon Town's South Gate for the first time!
@@ -5742,6 +5788,15 @@ export class MonsterGame {
     let aimDist = Infinity;
     const nearestTwoPos: THREE.Vector3[] = [];
     const nearestPondWilds: Array<{ x: number; z: number; speed: number; pondDist: number }> = [];
+    const canWildAggro =
+      hasStarter &&
+      !this.ui.isAnyOverlayOpen() &&
+      !this.activeRivalIntro &&
+      !this.firstHuntTutorial &&
+      !this.ambushTarget &&
+      !this.sneakBusy &&
+      !(this.activeZoneId === "r1_sunmeadow" && this.tamerPos.z < -20);
+    let chargingBattleTarget: WildInstance | null = null;
 
     for (const w of this.wilds) {
       const unlocked =
@@ -5768,6 +5823,7 @@ export class MonsterGame {
       // Gentle wandering around habitat with actual-speed collision grounding
       w.waitTimer -= dt;
       w.reactCooldown = Math.max(0, w.reactCooldown - dt);
+      w.aggroCooldown = Math.max(0, (w.aggroCooldown ?? 0) - dt);
       const prevWX = w.pos.x;
       const prevWZ = w.pos.z;
       const toTargetX = w.target.x - w.pos.x;
@@ -5776,7 +5832,81 @@ export class MonsterGame {
       let wTurn = 0;
       let triedWalking = false;
 
-      if (distToTamer < 3.8) {
+      const isTerritorial = TERRITORIAL_WILD_SPECIES.has(w.spec.speciesId);
+      const distFromHome = Math.hypot(w.pos.x - w.spec.homeX, w.pos.z - w.spec.homeZ);
+
+      if (isTerritorial && canWildAggro && (w.aggroCooldown ?? 0) <= 0) {
+        const wFwdX = Math.sin(w.yaw);
+        const wFwdZ = Math.cos(w.yaw);
+        const dxP = this.tamerPos.x - w.pos.x;
+        const dzP = this.tamerPos.z - w.pos.z;
+        const lenP = Math.hypot(dxP, dzP) || 1;
+        const dotP = (wFwdX * dxP + wFwdZ * dzP) / lenP;
+
+        if (!w.aggroState || w.aggroState === "idle") {
+          const spotted =
+            (distToTamer < 8.6 && dotP >= 0.15) || distToTamer < 4.6;
+          if (spotted && distFromHome < 12.5) {
+            w.aggroState = "alert";
+            w.aggroTimer = 0.55;
+            w.actor.playAction("cheer", { dur: 0.52 });
+            this.sound.playUiPop(1.38);
+          }
+        }
+      } else if (w.aggroState && w.aggroState !== "idle") {
+        w.aggroState = "idle";
+      }
+
+      if (isTerritorial && w.aggroState === "alert") {
+        // Threat notice beat: turn sharply toward intruder & flash '!' above the wildling's head
+        const lookYaw = Math.atan2(this.tamerPos.x - w.pos.x, this.tamerPos.z - w.pos.z);
+        const yDiff = wrapAngle(lookYaw - w.yaw);
+        const yStep = yDiff * Math.min(1, dt * 12.0);
+        w.yaw = wrapAngle(w.yaw + yStep);
+        wTurn = yStep / safeDt;
+        w.aggroTimer = (w.aggroTimer ?? 0) - dt;
+        if (!alertBubblePos) {
+          const headPos = w.actor.getWorldCenter().add(new THREE.Vector3(0, 0.95, 0));
+          alertBubblePos = this.projectWorldToScreen(headPos);
+        }
+        if (distToTamer > 11.5) {
+          w.aggroState = "idle";
+          w.aggroCooldown = 3.0;
+        } else if ((w.aggroTimer ?? 0) <= 0) {
+          w.aggroState = "chasing";
+          w.aggroDustTimer = 0;
+        }
+      } else if (isTerritorial && w.aggroState === "chasing") {
+        // Aggressive pursuit (5.4 u/s — slower than 7.6 u/s sprint so kids can always escape!)
+        if (distFromHome > 14.0 || distToTamer > 12.5) {
+          w.aggroState = "idle";
+          w.aggroCooldown = 4.2;
+          w.target.set(w.spec.homeX, 0, w.spec.homeZ);
+          w.waitTimer = 0;
+        } else if (distToTamer < 2.25) {
+          w.aggroState = "idle";
+          chargingBattleTarget = w;
+        } else {
+          triedWalking = true;
+          const dxP = this.tamerPos.x - w.pos.x;
+          const dzP = this.tamerPos.z - w.pos.z;
+          const lenP = Math.hypot(dxP, dzP) || 1;
+          const chaseSpeed = 5.4;
+          w.pos.x += (dxP / lenP) * chaseSpeed * dt;
+          w.pos.z += (dzP / lenP) * chaseSpeed * dt;
+          this.resolveActorMultiPass(w.pos, 0.5, 2);
+          const wantYaw = Math.atan2(dxP, dzP);
+          const yDiff = wrapAngle(wantYaw - w.yaw);
+          const yStep = yDiff * Math.min(1, dt * 10);
+          w.yaw = wrapAngle(w.yaw + yStep);
+          wTurn = yStep / safeDt;
+          w.aggroDustTimer = (w.aggroDustTimer ?? 0) + dt;
+          if (w.aggroDustTimer >= 0.2) {
+            w.aggroDustTimer = 0;
+            this.vfx.spawnDustPuff(w.pos, 0xd9c39b);
+          }
+        }
+      } else if (distToTamer < 3.8) {
         // Curious close-range acknowledgment: alert head/body turn + subtle playful hop or alert shift
         const lookYaw = Math.atan2(
           this.tamerPos.x - w.pos.x,
@@ -5850,7 +5980,7 @@ export class MonsterGame {
       w.actor.anchor.rotation.y = w.yaw;
       w.actor.setLocomotion({
         speed: actualWSpeed,
-        maxSpeed: 3.4,
+        maxSpeed: w.aggroState === "chasing" ? 5.6 : 3.4,
         turnRate: wTurn,
         slopePitch: -(wSlope.hx * wFwdX + wSlope.hz * wFwdZ) * 0.38,
         slopeRoll: (wSlope.hx * wRightX + wSlope.hz * wRightZ) * 0.32,
@@ -5864,6 +5994,12 @@ export class MonsterGame {
       const wc = this.getWaterCenter();
       const pondDist = Math.hypot(w.pos.x - wc.x, w.pos.z - wc.z);
       nearestPondWilds.push({ x: w.pos.x, z: w.pos.z, speed: actualWSpeed, pondDist });
+    }
+
+    this.ui.setWorldAlertBubble(alertBubblePos, "!");
+    if (chargingBattleTarget) {
+      this.startBattle(chargingBattleTarget, undefined, undefined, true);
+      return;
     }
 
     // 3b. Update 3D NPCs (breathing, head-tracking player) + live Plaza Starters before choosing!

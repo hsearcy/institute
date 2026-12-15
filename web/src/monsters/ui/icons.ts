@@ -134,6 +134,21 @@ export const ELEMENT_THEMES: Record<MonsterElement, ElementTheme> = {
     portraitRing: "#7298e6",
     portraitTint: "#eff5ff",
   },
+  bug: {
+    label: "BUG",
+    pillBg: "#7fa832",
+    pillBorder: "#53751a",
+    pillText: "#fbfff2",
+    btnTop: "#9bc748",
+    btnBottom: "#739c28",
+    btnShadow: "#4a6914",
+    btnRing: "#ebf8cc",
+    powerTop: "#6db340",
+    powerBottom: "#458222",
+    powerShadow: "#2b5712",
+    portraitRing: "#7fa832",
+    portraitTint: "#f2fae8",
+  },
 };
 
 export function elementIconSvg(element: MonsterElement, size = 16): string {
@@ -153,6 +168,8 @@ export function elementIconSvg(element: MonsterElement, size = 16): string {
       return `<svg ${s}><path d="M6.5 5.2 14.8 3.6 20.5 10l-2.6 8.8-9.5 1.6L3.6 13 6.5 5.2Z" fill="currentColor"/><path d="M14.8 3.6 12.2 11.6 17.9 18.8M12.2 11.6 3.6 13" stroke="#fff4e0" stroke-width="1.6" stroke-linecap="round" opacity="0.65"/></svg>`;
     case "flying":
       return `<svg ${s}><path d="M20.5 5.2c-6.2.4-11.4 3.4-15.8 8.6 2.8-.2 5.2.1 7.1.8-2.4 1.3-4.6 3-6.4 5 5.6-.7 10.6-3.4 13.9-8.1 1-1.5 1.7-3.6 1.2-6.3Z" fill="currentColor"/><path d="M9.8 13.2c2.8-2 5.8-3.6 9-4.6" stroke="#eff7ff" stroke-width="1.7" stroke-linecap="round" opacity="0.85"/></svg>`;
+    case "bug":
+      return `<svg ${s}><path d="M9.2 4.2 7 2.4M14.8 4.2 17 2.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><ellipse cx="12" cy="13.5" rx="5.2" ry="6.6" fill="currentColor"/><path d="M12 7.2v12.6M7.2 11.4H4.2M7 14.8H4.5M16.8 11.4h3M17 14.8h2.5" stroke="#f2fae8" stroke-width="1.5" stroke-linecap="round"/><circle cx="12" cy="6.6" r="2.6" fill="currentColor"/></svg>`;
   }
 }
 

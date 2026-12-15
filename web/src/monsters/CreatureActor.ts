@@ -74,20 +74,35 @@ export function hitStyleForVfx(vfx: string): HitStyle {
 
 export function massForSpecies(speciesId: string): number {
   switch (speciesId) {
+    case "brimhorn":
+      return 1.85;
     case "pebblit":
       return 1.72;
     case "briarstag":
       return 1.48;
+    case "nappaw":
+      return 1.38;
+    case "gritclaw":
+      return 1.24;
     case "dewshell":
       return 1.18;
     case "emberfox":
       return 0.96;
+    case "galeblade":
+      return 0.92;
+    case "pipwool":
+      return 0.90;
+    case "burrpup":
+      return 0.88;
     case "twigkin":
       return 0.86;
     case "voltkit":
       return 0.78;
     case "puffowl":
+    case "mallowbun":
       return 0.72;
+    case "cheeknut":
+      return 0.68;
     default:
       return 1.0;
   }
@@ -303,6 +318,98 @@ const FACIAL_EYE_SPECS: Record<string, FacialEyeSpec> = {
     lidColor: "#6c6356",
     cheekColor: "#7a7062",
     lashColor: "#241f1a",
+  },
+  cheeknut: {
+    lx: 0.323,
+    ly: 0.274,
+    lz: -0.149,
+    rx: 0.074,
+    ry: 0.086,
+    lnx: 0.99,
+    lny: 0.02,
+    lnz: -0.08,
+    lidColor: "#c89566",
+    cheekColor: "#efe0c4",
+    lashColor: "#331b12",
+  },
+  pipwool: {
+    lx: 0.284,
+    ly: 0.120,
+    lz: -0.149,
+    rx: 0.071,
+    ry: 0.079,
+    lnx: 0.86,
+    lny: 0.12,
+    lnz: -0.50,
+    lidColor: "#e6b992",
+    cheekColor: "#f0c8a4",
+    lashColor: "#3d2219",
+  },
+  // nappaw intentionally omitted: eyes are peacefully closed by design
+  burrpup: {
+    lx: 0.266,
+    ly: 0.230,
+    lz: -0.122,
+    rx: 0.066,
+    ry: 0.078,
+    lnx: 0.96,
+    lny: 0.02,
+    lnz: -0.26,
+    lidColor: "#8f4e28",
+    cheekColor: "#c99668",
+    lashColor: "#2b160d",
+  },
+  mallowbun: {
+    lx: 0.282,
+    ly: 0.272,
+    lz: -0.115,
+    rx: 0.066,
+    ry: 0.083,
+    lnx: 0.94,
+    lny: 0.16,
+    lnz: -0.31,
+    lidColor: "#f0dec6",
+    cheekColor: "#f5c2b2",
+    lashColor: "#421e19",
+  },
+  gritclaw: {
+    lx: 0.203,
+    ly: 0.107,
+    lz: -0.074,
+    rx: 0.046,
+    ry: 0.026,
+    lnx: 0.90,
+    lny: 0.03,
+    lnz: -0.43,
+    lidColor: "#302329",
+    cheekColor: "#cabcb0",
+    lashColor: "#140b12",
+  },
+  brimhorn: {
+    lx: 0.347,
+    ly: -0.071,
+    lz: -0.143,
+    rx: 0.056,
+    ry: 0.034,
+    lnx: 0.64,
+    lny: 0.24,
+    lnz: -0.73,
+    lidColor: "#3d261d",
+    cheekColor: "#4d3228",
+    lashColor: "#1b0c07",
+  },
+  galeblade: {
+    lx: 0.143,
+    ly: 0.076,
+    lz: -0.085,
+    rx: 0.054,
+    ry: 0.025,
+    lnx: 0.56,
+    lny: -0.12,
+    lnz: -0.82,
+    lidColor: "#2e6b36",
+    cheekColor: "#c8bfa6",
+    lashColor: "#132821",
   },
   tamer: {
     lx: 0.211,

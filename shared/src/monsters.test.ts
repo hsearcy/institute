@@ -15,8 +15,8 @@ import {
 } from "./monsters";
 
 describe("monsters catalog & combat math", () => {
-  test("all 7 original species exist with full Lv 1..54 learnsets and exclude Sporecap", () => {
-    expect(MONSTER_SPECIES_IDS.length).toBe(7);
+  test("all 15 Wildling species exist with full Lv 1..54 learnsets and exclude Sporecap", () => {
+    expect(MONSTER_SPECIES_IDS.length).toBe(15);
     expect(MONSTER_SPECIES_IDS).not.toContain("sporecap" as never);
     expect(STARTER_SPECIES_IDS).toEqual(["emberfox", "twigkin", "dewshell"]);
     for (const id of MONSTER_SPECIES_IDS) {
@@ -26,11 +26,41 @@ describe("monsters catalog & combat math", () => {
       expect(sp.moves[sp.moves.length - 1].learnLevel).toBe(54);
       expect(sp.modelPath).toBe(`/assets/monsters/${id}.glb`);
     }
+    // Verify all 8 new Wildlings use dash-free kid-facing copy
+    const newIds = [
+      "cheeknut",
+      "pipwool",
+      "nappaw",
+      "burrpup",
+      "mallowbun",
+      "gritclaw",
+      "brimhorn",
+      "galeblade",
+    ] as const;
+    for (const id of newIds) {
+      const sp = MONSTER_SPECIES[id];
+      const texts = [
+        sp.name,
+        sp.title,
+        sp.habitat,
+        sp.lore,
+        ...sp.moves.flatMap((m) => [m.name, m.description]),
+      ];
+      for (const text of texts) {
+        expect(text).not.toMatch(/[-–—]/);
+      }
+    }
   });
 
   test("authentic Pokemon type effectiveness matchups work", () => {
     expect(elementMultiplier("fire", "grass")).toBeGreaterThan(1);
+    expect(elementMultiplier("fire", "bug")).toBeGreaterThan(1);
+    expect(elementMultiplier("bug", "grass")).toBeGreaterThan(1);
+    expect(elementMultiplier("bug", "fire")).toBeLessThan(1);
+    expect(elementMultiplier("flying", "bug")).toBeGreaterThan(1);
+    expect(elementMultiplier("rock", "bug")).toBeGreaterThan(1);
     expect(elementMultiplier("grass", "fire")).toBeLessThan(1);
+    expect(elementMultiplier("grass", "bug")).toBeLessThan(1);
     expect(elementMultiplier("water", "fire")).toBeGreaterThan(1);
     expect(elementMultiplier("water", "rock")).toBeGreaterThan(1);
     expect(elementMultiplier("electric", "water")).toBeGreaterThan(1);

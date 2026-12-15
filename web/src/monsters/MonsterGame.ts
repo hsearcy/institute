@@ -353,11 +353,28 @@ export class MonsterGame {
     stage: "ares_approaching" | "lead_out" | "battle_orb";
     targetWildId: string;
     aresNpc: WorldNpcInstance | null;
-    aresStart?: THREE.Vector3;
-    aresTarget?: THREE.Vector3;
-    approachElapsed?: number;
-    approachDur?: number;
+    aresWaypoints?: THREE.Vector3[];
+    aresWpIndex?: number;
+    dustTimer?: number;
   } | null = null;
+  private activeRivalIntro: {
+    phase: "alert" | "run_in" | "talking";
+    elapsed: number;
+    rivalNpc: WorldNpcInstance;
+    waypoints: THREE.Vector3[];
+    wpIndex: number;
+    dustTimer: number;
+    leadName: string;
+    leadSpeciesId: MonsterSpeciesId;
+  } | null = null;
+  private npcWalks: Array<{
+    npc: WorldNpcInstance;
+    waypoints: THREE.Vector3[];
+    wpIndex: number;
+    speed: number;
+    dustTimer: number;
+    onDone?: () => void;
+  }> = [];
 
   private bestiaryActor: CreatureActor | null = null;
   private bestiarySpeciesId: MonsterSpeciesId | null = null;
@@ -1279,7 +1296,10 @@ export class MonsterGame {
   private async openProfilePicker() {
     this.mode = "profile";
     this.firstHuntTutorial = null;
+    this.activeRivalIntro = null;
+    this.npcWalks = [];
     this.ui.setExploreTutorialOverlay(null);
+    this.ui.setWorldAlertBubble(null);
     this.syncStudioBounceLight();
     this.clearStarterShowcase();
     this.clearBestiaryActor();
@@ -1504,17 +1524,79 @@ export class MonsterGame {
       portraitId: afterPick.portraitId ?? "prof_ares",
       lines: afterPick.lines,
       onClose: () => {
-        // Return Prof. Ares to Survey Hall; you walk out of Beacon Town on your own!
+        // Prof. Ares walks smoothly back to Survey Hall (no teleporting!)
         if (aresNpc) {
-          aresNpc.actor.anchor.position.copy(aresNpc.pos);
-          aresNpc.actor.setFacing(aresNpc.baseYaw);
+          this.queueNpcWalk(aresNpc, [aresNpc.pos.clone()], 4.6, () => {
+            aresNpc.actor.setFacing(aresNpc.baseYaw);
+          });
         }
       },
     });
   }
 
+  private queueNpcWalk(
+    npc: WorldNpcInstance,
+    waypoints: THREE.Vector3[],
+    speed: number,
+    onDone?: () => void,
+  ) {
+    this.npcWalks = this.npcWalks.filter((w) => w.npc !== npc);
+    if (waypoints.length === 0) {
+      npc.actor.setWalking(false);
+      onDone?.();
+      return;
+    }
+    npc.actor.setWalking(true);
+    this.npcWalks.push({
+      npc,
+      waypoints,
+      wpIndex: 0,
+      speed,
+      dustTimer: 0,
+      onDone,
+    });
+  }
+
+  private stepNpcPath(
+    npc: WorldNpcInstance,
+    waypoints: THREE.Vector3[],
+    wpIndex: number,
+    speed: number,
+    dt: number,
+    spawnDust: boolean,
+  ): { wpIndex: number; done: boolean } {
+    const target = waypoints[wpIndex];
+    if (!target) {
+      npc.actor.setWalking(false);
+      return { wpIndex, done: true };
+    }
+    const cur = npc.actor.anchor.position;
+    const dx = target.x - cur.x;
+    const dz = target.z - cur.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist <= 0.14) {
+      cur.set(target.x, terrainHeight(target.x, target.z), target.z);
+      const nextIdx = wpIndex + 1;
+      if (nextIdx >= waypoints.length) {
+        npc.actor.setWalking(false);
+        return { wpIndex: nextIdx, done: true };
+      }
+      return { wpIndex: nextIdx, done: false };
+    }
+    const step = Math.min(dist, speed * dt);
+    const nx = cur.x + (dx / dist) * step;
+    const nz = cur.z + (dz / dist) * step;
+    cur.set(nx, terrainHeight(nx, nz), nz);
+    npc.actor.setFacing(Math.atan2(dx, dz));
+    npc.actor.setWalking(true);
+    if (spawnDust) {
+      this.vfx.spawnDustPuff(cur, 0xead8b5);
+    }
+    return { wpIndex, done: false };
+  }
+
   private triggerSouthGateRivalIntro() {
-    if (!this.state) return;
+    if (!this.state || this.activeRivalIntro) return;
     if (this.state.storyFlags.includes("town_rival_intro_done")) return;
     // Optimistically mark flag so it only ever triggers once
     this.state = {
@@ -1528,26 +1610,15 @@ export class MonsterGame {
       })
       .catch(() => {});
 
-    // Stop movement cleanly right where the player walked (zero teleport!)
+    // Classic Pokemon freeze + exclamation pop! Player stays right where they walked.
     this.keys.clear();
     this.tamerVel.set(0, 0, 0);
-    this.tamerYaw = 0;
+    this.sound.playUiPop(1.48);
 
     const lead = getPartyMonsters(this.state)[0] ?? this.state.monsters[0];
     const leadName = lead ? monsterDisplayName(lead) : "partner";
     const leadSpeciesId: MonsterSpeciesId = lead?.speciesId ?? "emberfox";
     const rivalNpc = this.npcs.find((n) => n.id === "tr_r1_rival1") ?? null;
-
-    if (rivalNpc) {
-      const rx = THREE.MathUtils.clamp(this.tamerPos.x + 0.55, -2.2, 2.2);
-      const rz = this.tamerPos.z + 3.4;
-      rivalNpc.actor.anchor.position.set(rx, terrainHeight(rx, rz), rz);
-      rivalNpc.actor.setFacing(
-        Math.atan2(this.tamerPos.x - rx, this.tamerPos.z - rz),
-      );
-      rivalNpc.actor.playEmote("cheer");
-      this.vfx.spawnDustPuff(rivalNpc.actor.anchor.position, 0xead8b5);
-    }
 
     // Quietly stage the first meadow Puffowl along the road outside the gate so it is naturally
     // perched ahead when you step outside into Sunmeadow Valley!
@@ -1568,20 +1639,42 @@ export class MonsterGame {
       }
     }
 
-    const rivalBeat = getTownRivalIntroDialogue(this.state, leadName, leadSpeciesId);
-    this.ui.showDialogue({
-      speaker: rivalBeat.speaker,
-      role: rivalBeat.role ?? "Rival Explorer",
-      portraitId: rivalBeat.portraitId,
-      lines: rivalBeat.lines,
-      onClose: () => {
-        if (rivalNpc) {
-          this.vfx.spawnDustPuff(rivalNpc.actor.anchor.position, 0xead8b5);
-          rivalNpc.actor.anchor.position.copy(rivalNpc.pos);
-          rivalNpc.actor.setFacing(rivalNpc.baseYaw);
-        }
-      },
-    });
+    if (!rivalNpc) {
+      const rivalBeat = getTownRivalIntroDialogue(this.state, leadName, leadSpeciesId);
+      this.ui.showDialogue({
+        speaker: rivalBeat.speaker,
+        role: rivalBeat.role ?? "Rival Explorer",
+        portraitId: rivalBeat.portraitId,
+        lines: rivalBeat.lines,
+      });
+      return;
+    }
+
+    // Start Flint/Briar tucked completely around the outer east corner of the South Gatehouse wall
+    // so they sprint into view around the corner instead of appearing out of thin air!
+    const startX = 9.4;
+    const startZ = -18.8;
+    const cornerX = 2.8;
+    const cornerZ = -18.8;
+    const stopX = THREE.MathUtils.clamp(this.tamerPos.x + 0.45, -2.0, 2.0);
+    const stopZ = Math.max(this.tamerPos.z + 3.2, -21.2);
+    rivalNpc.actor.anchor.position.set(startX, terrainHeight(startX, startZ), startZ);
+    rivalNpc.actor.setFacing(Math.atan2(cornerX - startX, cornerZ - startZ));
+    rivalNpc.actor.setWalking(false);
+
+    this.activeRivalIntro = {
+      phase: "alert",
+      elapsed: 0,
+      rivalNpc,
+      waypoints: [
+        new THREE.Vector3(cornerX, terrainHeight(cornerX, cornerZ), cornerZ),
+        new THREE.Vector3(stopX, terrainHeight(stopX, stopZ), stopZ),
+      ],
+      wpIndex: 0,
+      dustTimer: 0,
+      leadName,
+      leadSpeciesId,
+    };
   }
 
   private beginFirstHuntTutorial(aresNpc: WorldNpcInstance | null) {
@@ -1593,7 +1686,7 @@ export class MonsterGame {
     if (!tutWild) return;
 
     // ZERO teleporting of the player! You keep your exact spot outside the gate while
-    // Prof. Ares jogs smoothly out of Beacon Town's archway to stand right beside you!
+    // Prof. Ares jogs out from around the inner gatehouse archway to stand right beside you!
     this.keys.clear();
     this.tamerVel.set(0, 0, 0);
 
@@ -1617,25 +1710,28 @@ export class MonsterGame {
     );
 
     if (aresNpc) {
-      const startX = THREE.MathUtils.clamp(this.tamerPos.x - 2.3, -4.5, 4.5);
-      const startZ = this.tamerPos.z - 6.8;
+      this.npcWalks = this.npcWalks.filter((w) => w.npc !== aresNpc);
+      // Start tucked around the inner west corner of the South Gatehouse wall so she runs
+      // smoothly through the open gate archway instead of popping into existence!
+      const startX = -7.6;
+      const startZ = -24.5;
+      const gateX = -1.6;
+      const gateZ = -21.8;
       const targetX = this.tamerPos.x - 2.1;
       const targetZ = this.tamerPos.z - 0.5;
-      const aresStart = new THREE.Vector3(startX, terrainHeight(startX, startZ), startZ);
-      const aresTarget = new THREE.Vector3(targetX, terrainHeight(targetX, targetZ), targetZ);
-      aresNpc.actor.anchor.position.copy(aresStart);
-      aresNpc.actor.setFacing(
-        Math.atan2(aresTarget.x - aresStart.x, aresTarget.z - aresStart.z),
-      );
+      aresNpc.actor.anchor.position.set(startX, terrainHeight(startX, startZ), startZ);
+      aresNpc.actor.setFacing(Math.atan2(gateX - startX, gateZ - startZ));
       aresNpc.actor.setWalking(true);
       this.firstHuntTutorial = {
         stage: "ares_approaching",
         targetWildId: tutWild.spec.id,
         aresNpc,
-        aresStart,
-        aresTarget,
-        approachElapsed: 0,
-        approachDur: 0.95,
+        aresWaypoints: [
+          new THREE.Vector3(gateX, terrainHeight(gateX, gateZ), gateZ),
+          new THREE.Vector3(targetX, terrainHeight(targetX, targetZ), targetZ),
+        ],
+        aresWpIndex: 0,
+        dustTimer: 0,
       };
       return;
     }
@@ -2643,8 +2739,19 @@ export class MonsterGame {
           lines: celeb.lines,
           onClose: () => {
             if (aresNpc) {
-              aresNpc.actor.anchor.position.copy(aresNpc.pos);
-              aresNpc.actor.setFacing(aresNpc.baseYaw);
+              // Prof. Ares walks smoothly back through Beacon Town's gate instead of vanishing!
+              this.queueNpcWalk(
+                aresNpc,
+                [
+                  new THREE.Vector3(-1.4, terrainHeight(-1.4, -22.0), -22.0),
+                  new THREE.Vector3(-7.6, terrainHeight(-7.6, -24.8), -24.8),
+                ],
+                5.2,
+                () => {
+                  aresNpc.actor.anchor.position.copy(aresNpc.pos);
+                  aresNpc.actor.setFacing(aresNpc.baseYaw);
+                },
+              );
             }
           },
         });
@@ -4791,6 +4898,9 @@ export class MonsterGame {
     }
 
     if (this.mode === "explore") {
+      if (this.activeRivalIntro || this.firstHuntTutorial?.stage === "ares_approaching") {
+        return;
+      }
       if (this.firstHuntTutorial?.stage === "lead_out") {
         if (code === "KeyF") {
           const tutWild =
@@ -5100,6 +5210,7 @@ export class MonsterGame {
     let inZ = 0;
     const overlayBlocking =
       this.ui.isAnyOverlayOpen() ||
+      Boolean(this.activeRivalIntro) ||
       this.firstHuntTutorial?.stage === "ares_approaching" ||
       this.firstHuntTutorial?.stage === "lead_out";
     if (!overlayBlocking) {
@@ -5171,6 +5282,98 @@ export class MonsterGame {
       }
     }
 
+    // Step smooth background NPC exit walks (Flint sprinting off south, Prof. Ares walking back to town!)
+    for (let i = this.npcWalks.length - 1; i >= 0; i--) {
+      const w = this.npcWalks[i];
+      w.dustTimer += dt;
+      const emitDust = w.dustTimer >= 0.22;
+      if (emitDust) w.dustTimer = 0;
+      const res = this.stepNpcPath(w.npc, w.waypoints, w.wpIndex, w.speed, dt, emitDust);
+      w.wpIndex = res.wpIndex;
+      if (res.done) {
+        this.npcWalks.splice(i, 1);
+        w.onDone?.();
+      }
+    }
+
+    // Classic Pokemon South Gate Rival cutscene: freeze + '!' pop -> Flint/Briar sprints around the gate corner!
+    if (this.activeRivalIntro) {
+      const cut = this.activeRivalIntro;
+      cut.elapsed += dt;
+      if (cut.phase === "alert") {
+        // Project crisp '!' bubble right above the player's head!
+        const headWorld = new THREE.Vector3(
+          this.tamerPos.x,
+          this.tamerPos.y + 2.25,
+          this.tamerPos.z,
+        );
+        const screenPos = this.projectWorldToScreen(headWorld);
+        this.ui.setWorldAlertBubble(screenPos, "!");
+        if (cut.elapsed >= 0.48) {
+          cut.phase = "run_in";
+          cut.elapsed = 0;
+          this.ui.setWorldAlertBubble(null);
+        }
+      } else if (cut.phase === "run_in") {
+        this.ui.setWorldAlertBubble(null);
+        cut.dustTimer += dt;
+        const emitDust = cut.dustTimer >= 0.16;
+        if (emitDust) cut.dustTimer = 0;
+        const res = this.stepNpcPath(
+          cut.rivalNpc,
+          cut.waypoints,
+          cut.wpIndex,
+          7.6,
+          dt,
+          emitDust,
+        );
+        cut.wpIndex = res.wpIndex;
+        // Player naturally turns head/body to watch rival sprint around the corner!
+        const rPos = cut.rivalNpc.actor.anchor.position;
+        const lookYaw = Math.atan2(rPos.x - this.tamerPos.x, rPos.z - this.tamerPos.z);
+        this.tamerYaw = wrapAngle(
+          this.tamerYaw + wrapAngle(lookYaw - this.tamerYaw) * Math.min(1, dt * 10),
+        );
+        if (res.done && this.state) {
+          cut.phase = "talking";
+          cut.rivalNpc.actor.setFacing(
+            Math.atan2(this.tamerPos.x - rPos.x, this.tamerPos.z - rPos.z),
+          );
+          cut.rivalNpc.actor.playEmote("cheer");
+          const rivalBeat = getTownRivalIntroDialogue(
+            this.state,
+            cut.leadName,
+            cut.leadSpeciesId,
+          );
+          this.ui.showDialogue({
+            speaker: rivalBeat.speaker,
+            role: rivalBeat.role ?? "Rival Explorer",
+            portraitId: rivalBeat.portraitId,
+            lines: rivalBeat.lines,
+            onClose: () => {
+              const rivalNpc = cut.rivalNpc;
+              this.activeRivalIntro = null;
+              // Rival sprints away south down Sunmeadow road instead of vanishing!
+              this.queueNpcWalk(
+                rivalNpc,
+                [
+                  new THREE.Vector3(1.2, terrainHeight(1.2, -10.5), -10.5),
+                  new THREE.Vector3(4.5, terrainHeight(4.5, 16.0), 16.0),
+                ],
+                8.4,
+                () => {
+                  rivalNpc.actor.anchor.position.copy(rivalNpc.pos);
+                  rivalNpc.actor.setFacing(rivalNpc.baseYaw);
+                },
+              );
+            },
+          });
+        }
+      }
+    } else {
+      this.ui.setWorldAlertBubble(null);
+    }
+
     // Rival intercepts you right as you walk out of Beacon Town's South Gate for the first time!
     if (
       hasStarter &&
@@ -5178,6 +5381,7 @@ export class MonsterGame {
       this.activeZoneId === "r1_sunmeadow" &&
       this.tamerPos.z > -25.2 &&
       !this.state.storyFlags.includes("town_rival_intro_done") &&
+      !this.activeRivalIntro &&
       !this.firstHuntTutorial &&
       !this.ui.isDialogueOpen() &&
       !this.ui.isAnyOverlayOpen()
@@ -5194,6 +5398,7 @@ export class MonsterGame {
       this.state.storyFlags.includes("town_rival_intro_done") &&
       !this.state.storyFlags.includes("first_capture_tutorial_done") &&
       this.state.monsters.length === 1 &&
+      !this.activeRivalIntro &&
       !this.firstHuntTutorial &&
       !this.ui.isDialogueOpen() &&
       !this.ui.isAnyOverlayOpen()
@@ -5202,26 +5407,26 @@ export class MonsterGame {
       this.beginFirstHuntTutorial(aresNpc);
     }
 
-    // First-Hunt Tutorial: animate Prof. Ares jogging smoothly up beside you, then show pulsing [F]!
+    // First-Hunt Tutorial: animate Prof. Ares jogging smoothly around the gatehouse corner up beside you!
     if (this.firstHuntTutorial?.stage === "ares_approaching") {
       const tut = this.firstHuntTutorial;
       const ares = tut.aresNpc;
-      const dur = tut.approachDur ?? 0.95;
-      tut.approachElapsed = (tut.approachElapsed ?? 0) + dt;
-      const u = THREE.MathUtils.clamp(tut.approachElapsed / dur, 0, 1);
-      const ease = 1 - Math.pow(1 - u, 2);
-      if (ares && tut.aresStart && tut.aresTarget) {
-        const ax = THREE.MathUtils.lerp(tut.aresStart.x, tut.aresTarget.x, ease);
-        const az = THREE.MathUtils.lerp(tut.aresStart.z, tut.aresTarget.z, ease);
-        ares.actor.anchor.position.set(ax, terrainHeight(ax, az), az);
-        ares.actor.setFacing(
-          Math.atan2(tut.aresTarget.x - tut.aresStart.x, tut.aresTarget.z - tut.aresStart.z),
+      if (ares && tut.aresWaypoints) {
+        tut.dustTimer = (tut.dustTimer ?? 0) + dt;
+        const emitDust = tut.dustTimer >= 0.22;
+        if (emitDust) tut.dustTimer = 0;
+        const res = this.stepNpcPath(
+          ares,
+          tut.aresWaypoints,
+          tut.aresWpIndex ?? 0,
+          6.8,
+          dt,
+          emitDust,
         );
-      }
-      if (u >= 1) {
-        tut.stage = "lead_out";
-        const tutWild = this.wilds.find((w) => w.spec.id === tut.targetWildId);
-        if (ares) {
+        tut.aresWpIndex = res.wpIndex;
+        if (res.done) {
+          tut.stage = "lead_out";
+          const tutWild = this.wilds.find((w) => w.spec.id === tut.targetWildId);
           ares.actor.setWalking(false);
           if (tutWild) {
             ares.actor.setFacing(
@@ -5232,15 +5437,15 @@ export class MonsterGame {
             );
           }
           ares.actor.playEmote("cheer");
-        }
-        if (this.state) {
-          const leadOut = getFirstHuntTutorialDialogue(this.state, "lead_out");
-          this.ui.showDialogue({
-            speaker: leadOut.speaker,
-            role: leadOut.role ?? "Head of the Institute Frontier Survey",
-            portraitId: leadOut.portraitId ?? "prof_ares",
-            lines: leadOut.lines,
-          });
+          if (this.state) {
+            const leadOut = getFirstHuntTutorialDialogue(this.state, "lead_out");
+            this.ui.showDialogue({
+              speaker: leadOut.speaker,
+              role: leadOut.role ?? "Head of the Institute Frontier Survey",
+              portraitId: leadOut.portraitId ?? "prof_ares",
+              lines: leadOut.lines,
+            });
+          }
         }
       }
       this.ui.setExploreTutorialOverlay(null);

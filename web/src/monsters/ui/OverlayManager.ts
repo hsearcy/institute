@@ -273,6 +273,7 @@ export class OverlayManager {
   private worldStrip: HTMLDivElement;
   private promptChip: HTMLButtonElement;
   private tutorialExploreEl: HTMLDivElement;
+  private worldAlertEl: HTMLDivElement;
   private exploreTutorialOnClick: (() => void) | null = null;
   private lastExploreTutorialKey: string | null = null;
 
@@ -320,6 +321,9 @@ export class OverlayManager {
       "Aim Capture Orb: Release [Q] or Right-Click to Throw!",
     );
     this.root.appendChild(this.aimBadgeEl);
+
+    this.worldAlertEl = el("div", "iw-world-alert iw-hidden", "!");
+    this.root.appendChild(this.worldAlertEl);
 
     // Overworld HUD layer
     this.exploreLayer = el("div", "iw-ui-root");
@@ -425,6 +429,22 @@ export class OverlayManager {
     btn.onclick = () => this.exploreTutorialOnClick?.();
     this.tutorialExploreEl.appendChild(btn);
     this.tutorialExploreEl.classList.remove("iw-hidden");
+  }
+
+  setWorldAlertBubble(pos: { x: number; y: number } | null, symbol = "!") {
+    if (!pos) {
+      this.worldAlertEl.classList.add("iw-hidden");
+      return;
+    }
+    const wasHidden = this.worldAlertEl.classList.contains("iw-hidden");
+    this.worldAlertEl.textContent = symbol;
+    this.worldAlertEl.style.left = `${Math.round(pos.x)}px`;
+    this.worldAlertEl.style.top = `${Math.round(pos.y)}px`;
+    if (wasHidden) {
+      this.worldAlertEl.classList.remove("iw-hidden", "is-pop");
+      void this.worldAlertEl.offsetWidth;
+      this.worldAlertEl.classList.add("is-pop");
+    }
   }
 
   setModeVisibility(

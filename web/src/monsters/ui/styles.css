@@ -4595,3 +4595,55 @@ body,
     height: 360px;
   }
 }
+
+/* Classic Pokemon-style exclamation alert bubble above character head */
+.iw-world-alert {
+  position: fixed;
+  z-index: 42;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #fffdf6 0%, #fff1cc 100%);
+  border: 3px solid var(--iw-outline);
+  box-shadow: 0 5px 0 rgba(56, 43, 35, 0.32), 0 10px 20px rgba(0, 0, 0, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--iw-font-display);
+  font-size: 27px;
+  font-weight: 800;
+  color: #dc2626;
+  line-height: 1;
+}
+
+.iw-world-alert::after {
+  content: "";
+  position: absolute;
+  bottom: -9px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-top: 9px solid var(--iw-outline);
+}
+
+.iw-world-alert.is-pop {
+  animation: iw-world-alert-pop 0.34s cubic-bezier(0.22, 1.4, 0.36, 1) forwards;
+}
+
+@keyframes iw-world-alert-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -65%) scale(0.35);
+  }
+  65% {
+    opacity: 1;
+    transform: translate(-50%, -114%) scale(1.16);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -100%) scale(1);
+  }
+}

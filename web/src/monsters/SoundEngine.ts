@@ -820,11 +820,110 @@ export class SoundEngine {
   }
 
   playOrbWiggle(index: number) {
+    if (this.muted || this.disposed) return;
+    const step = Math.max(1, Math.min(3, Math.round(index)));
+    this.duckAmbience(0.5, 0.38, 0.45);
     this.playSample("orb-wiggle", {
       group: "sfx",
-      vol: 0.68,
-      rate: 0.96 + index * 0.06,
+      vol: 0.62,
+      rate: 0.92 + step * 0.09,
     });
+
+    // Crisp resonant "wub-tock" synth layer with rising suspense pitch across shakes 1, 2, 3
+    const ctx = this.ensureContext();
+    const out = this.groups.sfx ?? this.master;
+    if (!ctx || !out) return;
+
+    const now = ctx.currentTime;
+    const baseFreq = step === 1 ? 220 : step === 2 ? 256 : 298;
+
+    // Syllable 1: resonant hollow "wub" swell
+    const wubOsc = ctx.createOscillator();
+    const wubGain = ctx.createGain();
+    wubOsc.type = "triangle";
+    wubOsc.frequency.setValueAtTime(baseFreq * 0.84, now);
+    wubOsc.frequency.exponentialRampToValueAtTime(baseFreq * 1.24, now + 0.13);
+    wubGain.gain.setValueAtTime(0.0001, now);
+    wubGain.gain.exponentialRampToValueAtTime(0.18, now + 0.035);
+    wubGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+    wubOsc.connect(wubGain).connect(out);
+    wubOsc.start(now);
+    wubOsc.stop(now + 0.17);
+
+    // Syllable 2: crisp metallic "tock" settle knock
+    const tockStart = now + 0.17;
+    const tockOsc = ctx.createOscillator();
+    const tockGain = ctx.createGain();
+    tockOsc.type = "sine";
+    tockOsc.frequency.setValueAtTime(baseFreq * 2.05, tockStart);
+    tockOsc.frequency.exponentialRampToValueAtTime(baseFreq * 1.15, tockStart + 0.085);
+    tockGain.gain.setValueAtTime(0.0001, tockStart);
+    tockGain.gain.exponentialRampToValueAtTime(0.22, tockStart + 0.008);
+    tockGain.gain.exponentialRampToValueAtTime(0.0001, tockStart + 0.1);
+    tockOsc.connect(tockGain).connect(out);
+    tockOsc.start(tockStart);
+    tockOsc.stop(tockStart + 0.11);
+  }
+
+  playOrbClick() {
+    if (this.muted || this.disposed) return;
+    this.duckAmbience(0.65, 0.25, 0.5);
+
+    const ctx = this.ensureContext();
+    const out = this.groups.sfx ?? this.master;
+    if (!ctx || !out) return;
+
+    const now = ctx.currentTime;
+
+    // 1. Crisp metallic latch transient #1 ("ka-")
+    const latch1 = ctx.createOscillator();
+    const latch1Gain = ctx.createGain();
+    latch1.type = "triangle";
+    latch1.frequency.setValueAtTime(1760, now);
+    latch1.frequency.exponentialRampToValueAtTime(1180, now + 0.032);
+    latch1Gain.gain.setValueAtTime(0.0001, now);
+    latch1Gain.gain.exponentialRampToValueAtTime(0.24, now + 0.003);
+    latch1Gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.038);
+    latch1.connect(latch1Gain).connect(out);
+    latch1.start(now);
+    latch1.stop(now + 0.042);
+
+    // 2. Sharp mechanical lock snap #2 ("-CLICK!")
+    const snapTime = now + 0.036;
+    const latch2 = ctx.createOscillator();
+    const latch2Gain = ctx.createGain();
+    latch2.type = "square";
+    const latch2Filter = ctx.createBiquadFilter();
+    latch2Filter.type = "bandpass";
+    latch2Filter.frequency.setValueAtTime(2650, snapTime);
+    latch2Filter.Q.value = 2.4;
+    latch2.frequency.setValueAtTime(2520, snapTime);
+    latch2.frequency.exponentialRampToValueAtTime(1840, snapTime + 0.042);
+    latch2Gain.gain.setValueAtTime(0.0001, snapTime);
+    latch2Gain.gain.exponentialRampToValueAtTime(0.26, snapTime + 0.0025);
+    latch2Gain.gain.exponentialRampToValueAtTime(0.0001, snapTime + 0.052);
+    latch2.connect(latch2Filter).connect(latch2Gain).connect(out);
+    latch2.start(snapTime);
+    latch2.stop(snapTime + 0.056);
+
+    // 3. Tiny crystalline sparkle chime right as the stars burst
+    const chimes: Array<{ freq: number; delay: number; gain: number }> = [
+      { freq: 1318.5, delay: 0.08, gain: 0.14 },
+      { freq: 1975.5, delay: 0.135, gain: 0.12 },
+    ];
+    for (const c of chimes) {
+      const t0 = now + c.delay;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(c.freq, t0);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(c.gain, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.24);
+      osc.connect(g).connect(out);
+      osc.start(t0);
+      osc.stop(t0 + 0.25);
+    }
   }
 
   playCatchFanfare() {

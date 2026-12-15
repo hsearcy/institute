@@ -1158,6 +1158,8 @@ export const MonsterProfileSchema = z.object({
   monsterCount: z.number().int().min(0),
   leadSpeciesId: z.enum(MONSTER_SPECIES_IDS).nullable(),
   badgesCount: z.number().int().min(0).default(0),
+  legacyMasteredCount: z.number().int().min(0).optional(),
+  legacyAttemptCount: z.number().int().min(0).optional(),
 });
 export type MonsterProfile = z.infer<typeof MonsterProfileSchema>;
 

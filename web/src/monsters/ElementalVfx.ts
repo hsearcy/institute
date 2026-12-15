@@ -36,6 +36,7 @@ export interface CaptureSequenceOpts {
   willCatch: boolean;
   onAbsorb?: () => void;
   onWiggle?: (index: number) => void;
+  onClick?: () => void;
   onResult?: (caught: boolean) => void;
 }
 
@@ -2553,117 +2554,333 @@ export function createElementalVfx(
     }
   }
 
+  function spawnCaptureLockRing(pos: THREE.Vector3) {
+    const geo = new THREE.RingGeometry(0.16, 0.32, 32);
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xfff3b0,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const ring = new THREE.Mesh(geo, mat);
+    ring.rotation.x = -Math.PI * 0.5;
+    ring.position.set(pos.x, pos.y + 0.24, pos.z);
+    vfxGroup.add(ring);
+
+    const haloGeo = new THREE.RingGeometry(0.12, 0.2, 28);
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const halo = new THREE.Mesh(haloGeo, haloMat);
+    halo.position.set(pos.x, pos.y + 0.28, pos.z);
+    vfxGroup.add(halo);
+
+    active.push({
+      age: 0,
+      duration: 0.44,
+      update: (u) => {
+        const ease = 1 - (1 - u) * (1 - u);
+        const sc = 0.7 + ease * 4.4;
+        ring.scale.set(sc, sc, 1);
+        mat.opacity = (1 - u) * (1 - u) * 0.96;
+
+        const hSc = 0.6 + ease * 3.1;
+        halo.scale.set(hSc, hSc, 1);
+        if (view) halo.quaternion.copy(view.quaternion);
+        haloMat.opacity = (1 - u) * 0.92;
+      },
+      cleanup: () => {
+        vfxGroup.remove(ring);
+        vfxGroup.remove(halo);
+        geo.dispose();
+        mat.dispose();
+        haloGeo.dispose();
+        haloMat.dispose();
+      },
+    });
+  }
+
   function spawnCaptureOrb(opts: CaptureSequenceOpts) {
     const orbGroup = (orbTemplate ?? fallbackOrb).clone(true);
-    let orbPower = 3.6;
+    let orbPower = 3.4;
+    let orbLightColor = 0x78f4e8;
     vfxGroup.add(orbGroup);
     const landPos = new THREE.Vector3(
       opts.targetPos.x,
       terrainHeight(opts.targetPos.x, opts.targetPos.z),
       opts.targetPos.z,
     );
+    const hoverHeight = 1.55;
     const hoverPos = new THREE.Vector3(
       opts.targetPos.x,
-      landPos.y + 1.4,
+      landPos.y + hoverHeight,
       opts.targetPos.z,
     );
 
+    const roll = Math.random();
+    const breakoutWiggles = roll < 0.25 ? 1 : roll < 0.7 ? 2 : 3;
+    const maxWiggles = opts.willCatch ? 3 : breakoutWiggles;
+
+    const throwEnd = 0.65;
+    const absorbEnd = 1.25;
+    const dropEnd = 1.85;
+    const wiggleEnd = dropEnd + maxWiggles * 1.0;
+    const clickTime = wiggleEnd + 0.35; // 5.20s for a 3-wiggle catch
+    const resultTime = opts.willCatch ? clickTime + 0.35 : wiggleEnd; // 5.55s catch or breakout right after pause
+    const duration = opts.willCatch ? resultTime + 0.05 : wiggleEnd + 0.12;
+
     let absorbed = false;
+    let absorbSwirl = false;
+    let bounce1Dust = false;
+    let bounce2Dust = false;
     let wiggled = 0;
+    let clicked = false;
     let finished = false;
-    const duration = 3.15;
 
     active.push({
       age: 0,
       duration,
       update: (t, dt) => {
         const sec = t * duration;
-        if (sec < 0.62) {
-          const u = sec / 0.62;
+
+        if (sec < throwEnd) {
+          // Phase 1 (0.00s - 0.65s): High spinning arc throw to hover over the target
+          const u = sec / throwEnd;
           orbGroup.position.lerpVectors(opts.fromPos, hoverPos, u);
-          orbGroup.position.y += Math.sin(u * Math.PI) * 1.9;
-          orbGroup.rotation.x += dt * 11;
-          orbGroup.rotation.z += dt * 4;
-        } else if (sec < 1.1) {
+          orbGroup.position.y += Math.sin(u * Math.PI) * 2.15;
+          orbGroup.rotation.x += dt * 13;
+          orbGroup.rotation.z += dt * 5;
+          orbPower = 3.4;
+          orbLightColor = 0x78f4e8;
+        } else if (sec < absorbEnd) {
+          // Phase 2 (0.65s - 1.25s): Bright flash + swirl beam absorbing the Wildling
           if (!absorbed) {
             absorbed = true;
             opts.onAbsorb?.();
-            spawnGroundSeal(landPos, "starlight", 1.15, 0.72);
-            spawnParticles(opts.targetPos, 22, {
+            spawnGroundSeal(landPos, "starlight", 1.28, 0.88);
+            spawnParticles(opts.targetPos, 24, {
               tex: "star",
               color: 0x7ef8ea,
-              speed: 3.4,
-              startSize: 0.42,
-              life: 0.65,
+              speed: 3.6,
+              upBias: 3.2,
+              startSize: 0.44,
+              life: 0.68,
             });
+            spawnParticles(
+              new THREE.Vector3(opts.targetPos.x, landPos.y + 0.55, opts.targetPos.z),
+              12,
+              {
+                tex: "glow",
+                color: 0xffffff,
+                speed: 2.2,
+                upBias: 3.8,
+                startSize: 0.56,
+                life: 0.48,
+              },
+            );
             worldHooks.triggerGrassBlast(landPos, 1.0);
           }
-          const u = (sec - 0.62) / 0.48;
+          const u = (sec - throwEnd) / (absorbEnd - throwEnd);
+          if (!absorbSwirl && u >= 0.35) {
+            absorbSwirl = true;
+            spawnParticles(
+              new THREE.Vector3(landPos.x, landPos.y + 0.9, landPos.z),
+              14,
+              {
+                tex: "spark",
+                color: 0xaefcf4,
+                speed: 2.6,
+                upBias: 2.8,
+                startSize: 0.34,
+                life: 0.46,
+                gravity: 1.5,
+              },
+            );
+          }
           orbGroup.position.copy(hoverPos);
-          orbGroup.position.y += Math.sin(u * Math.PI * 3) * 0.08;
-          orbGroup.rotation.set(0, u * Math.PI * 2, 0);
-          orbPower = 4.8;
-        } else if (sec < 1.48) {
-          const u = (sec - 1.1) / 0.38;
-          const drop = Math.abs(Math.cos(u * Math.PI * 1.5)) * (1 - u) * 1.4;
-          orbGroup.position.set(landPos.x, landPos.y + drop, landPos.z);
+          orbGroup.position.y += Math.sin(u * Math.PI * 3.5) * 0.09;
+          orbGroup.rotation.set(0, u * Math.PI * 3.2, 0);
+          orbPower = 5.4 + Math.sin(u * Math.PI) * 2.2;
+          orbLightColor = 0x9cfcf4;
+        } else if (sec < dropEnd) {
+          // Phase 3 (1.25s - 1.85s): Heavy gravity drop with 2 crisp ground bounces + brief settle pause
+          const d = sec - absorbEnd; // 0.00s - 0.60s
+          let h = 0;
+          if (d < 0.2) {
+            const u = d / 0.2;
+            h = hoverHeight * (1 - u * u);
+          } else if (d < 0.38) {
+            if (!bounce1Dust) {
+              bounce1Dust = true;
+              spawnDustPuff(landPos, 0xd8cca8);
+            }
+            const u = (d - 0.2) / 0.18;
+            h = Math.sin(u * Math.PI) * 0.56;
+          } else if (d < 0.5) {
+            if (!bounce2Dust) {
+              bounce2Dust = true;
+              spawnDustPuff(landPos, 0xd8cca8);
+            }
+            const u = (d - 0.38) / 0.12;
+            h = Math.sin(u * Math.PI) * 0.18;
+          } else {
+            h = 0; // crisp 0.10s settle pause before wiggle 1
+          }
+          orbGroup.position.set(landPos.x, landPos.y + h, landPos.z);
           orbGroup.rotation.set(0, 0, 0);
-        } else if (sec < 2.75) {
-          orbGroup.position.copy(landPos);
-          const wu = (sec - 1.48) / 1.27;
-          const wiggleIdx = Math.floor(wu * 3);
-          const local = (wu * 3) % 1;
-          if (wiggleIdx + 1 > wiggled && wiggleIdx < 3) {
+          orbPower = 2.4;
+          orbLightColor = 0x78f4e8;
+        } else if (sec < wiggleEnd) {
+          // Phase 4 (1.85s - 4.85s): Up to 3 dramatic wobbles spaced 1.00s apart
+          const phaseSec = sec - dropEnd;
+          const wiggleIdx = Math.min(maxWiggles - 1, Math.floor(phaseSec));
+          const cycleSec = phaseSec - wiggleIdx; // 0.00s - 1.00s
+
+          if (wiggleIdx + 1 > wiggled) {
             wiggled = wiggleIdx + 1;
             opts.onWiggle?.(wiggled);
             spawnParticles(
-              new THREE.Vector3(landPos.x, landPos.y + 0.35, landPos.z),
-              6,
+              new THREE.Vector3(landPos.x, landPos.y + 0.38, landPos.z),
+              8,
               {
                 tex: "star",
                 color: 0xffe478,
-                speed: 2.0,
-                startSize: 0.26,
-                life: 0.38,
+                speed: 2.3,
+                upBias: 2.2,
+                startSize: 0.28,
+                life: 0.42,
               },
             );
           }
-          const rock = Math.sin(local * Math.PI * 2) * (1 - local) * 0.52;
-          orbGroup.rotation.set(0, 0, rock);
-          orbPower = 2.4 + Math.abs(rock) * 4.5;
-        } else if (!finished) {
-          finished = true;
-          if (opts.willCatch) {
-            spawnGroundSeal(landPos, "starlight", 1.5, 0.9);
-            spawnParticles(
-              new THREE.Vector3(landPos.x, landPos.y + 0.5, landPos.z),
-              36,
-              {
-                tex: "star",
-                color: 0xffe46a,
-                speed: 5.0,
-                startSize: 0.48,
-                life: 0.92,
-              },
+
+          if (cycleSec < 0.44) {
+            // Sharp left-right-center rock + glow pulse
+            const u = cycleSec / 0.44;
+            const rock = Math.sin(u * Math.PI * 2.2) * (1 - u) * 0.62;
+            orbGroup.position.set(
+              landPos.x + rock * 0.14,
+              landPos.y + Math.abs(rock) * 0.06,
+              landPos.z,
             );
+            orbGroup.rotation.set(0, 0, -rock);
+            orbPower = 2.8 + Math.abs(rock) * 5.6;
+            orbLightColor = 0xffe478;
           } else {
-            spawnParticles(
-              new THREE.Vector3(landPos.x, landPos.y + 0.5, landPos.z),
-              18,
-              {
-                tex: "spark",
-                color: 0xff8064,
-                speed: 4.0,
-                startSize: 0.4,
-                life: 0.58,
-              },
-            );
+            // 0.44s - 1.00s: Tense dead-still silence on the ground
+            orbGroup.position.copy(landPos);
+            orbGroup.rotation.set(0, 0, 0);
+            orbPower = 1.5;
+            orbLightColor = 0x78f4e8;
           }
-          opts.onResult?.(opts.willCatch);
+        } else if (opts.willCatch) {
+          // Phase 5 (Catch success): 0.35s breath-holding stillness -> lock click + 3 golden star bursts -> onResult(true)
+          orbGroup.position.copy(landPos);
+          orbGroup.rotation.set(0, 0, 0);
+
+          if (sec < clickTime) {
+            orbPower = 1.35;
+            orbLightColor = 0x78f4e8;
+          } else {
+            if (!clicked) {
+              clicked = true;
+              opts.onClick?.();
+              spawnCaptureLockRing(landPos);
+              spawnGroundSeal(landPos, "starlight", 1.75, 1.05);
+              // 3 big golden star bursts radiating from the locked Orb
+              spawnParticles(
+                new THREE.Vector3(landPos.x, landPos.y + 0.48, landPos.z),
+                22,
+                {
+                  tex: "star",
+                  color: 0xffe46a,
+                  speed: 5.4,
+                  upBias: 3.8,
+                  startSize: 0.54,
+                  life: 0.96,
+                },
+              );
+              spawnParticles(
+                new THREE.Vector3(landPos.x - 0.24, landPos.y + 0.56, landPos.z + 0.12),
+                16,
+                {
+                  tex: "star",
+                  color: 0xfff6be,
+                  speed: 4.5,
+                  upBias: 4.4,
+                  startSize: 0.48,
+                  life: 0.9,
+                },
+              );
+              spawnParticles(
+                new THREE.Vector3(landPos.x + 0.24, landPos.y + 0.56, landPos.z - 0.12),
+                16,
+                {
+                  tex: "star",
+                  color: 0xffc83d,
+                  speed: 4.8,
+                  upBias: 4.1,
+                  startSize: 0.5,
+                  life: 0.92,
+                },
+              );
+            }
+            const beatU = Math.min(1, (sec - clickTime) / Math.max(0.01, resultTime - clickTime));
+            const pop = 1 + Math.sin(beatU * Math.PI) * 0.14;
+            orbGroup.scale.setScalar(pop);
+            orbPower = 7.6 * (1 - beatU * 0.45);
+            orbLightColor = 0xffe46a;
+
+            if (sec >= resultTime && !finished) {
+              finished = true;
+              opts.onResult?.(true);
+            }
+          }
+        } else if (!finished) {
+          // Breakout right after the selected wiggle's suspense pause
+          finished = true;
+          orbGroup.visible = false;
+          spawnParticles(
+            new THREE.Vector3(landPos.x, landPos.y + 0.45, landPos.z),
+            24,
+            {
+              tex: "spark",
+              color: 0xff5a4a,
+              speed: 5.4,
+              upBias: 3.4,
+              startSize: 0.46,
+              life: 0.62,
+            },
+          );
+          spawnParticles(
+            new THREE.Vector3(landPos.x, landPos.y + 0.48, landPos.z),
+            14,
+            {
+              tex: "glow",
+              color: 0xffffff,
+              speed: 3.6,
+              upBias: 2.6,
+              startSize: 0.56,
+              life: 0.46,
+            },
+          );
+          worldHooks.triggerGrassBlast(landPos, 1.2);
+          orbPower = 6.2;
+          orbLightColor = 0xff5a4a;
+          opts.onResult?.(false);
         }
+
         illuminate(
           orbGroup.position.clone().add(new V(0, 0.3, 0)),
-          0x78f4e8,
+          orbLightColor,
           orbPower,
         );
       },

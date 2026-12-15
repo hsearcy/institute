@@ -17,11 +17,14 @@ import {
   getActiveMonsterMoves,
   getActiveObjectiveSummary,
   getArrivalIntroDialogue,
+  getFirstHuntTutorialDialogue,
   getFriendlyNpcDialogue,
+  getGateNoStarterDialogue,
   getMilestoneDialogue,
   getMonsterMoves,
   getPartyMonsters,
   getStarterCeremonyDialogue,
+  getTownRivalIntroDialogue,
   getTrainerStoryScript,
   guardianUnlocked,
   isRegionUnlocked,
@@ -31,14 +34,17 @@ import {
   resolveTrainerName,
   resolveTrainerPortrait,
   resolveTrainerVisual,
+  type CloakColorId,
   type FriendlyNpcDef,
   type MonsterMove,
+  type MonsterProfile,
   type MonsterSaveState,
   type MonsterSpeciesId,
   type MonsterStatusKind,
   type OwnedMonster,
   type PlayableZoneId,
   type PlayerGender,
+  type Problem,
   type SanctumSwitchDef,
   type TrainerDef,
   type TrainerTeamMember,
@@ -73,6 +79,7 @@ import {
   OverlayManager,
   type BattleVictoryBanner,
   type DialogueAction,
+  type MathGateResult,
 } from "./ui/OverlayManager";
 import { ParentDashboardHost } from "./ui/ParentDashboardHost";
 
@@ -165,6 +172,7 @@ interface BattleState {
   wildStatus?: MonsterStatusKind;
   pendingCounterTimer?: number;
   trainer?: TrainerBattleContext;
+  tutorialLock?: "attack_only" | "orb_only" | null;
 }
 
 const WILD_SPAWN_SPECS_BY_ZONE: Record<PlayableZoneId, WildSpawnSpec[]> = {
@@ -342,6 +350,11 @@ export class MonsterGame {
     camTargetDist: number;
     focusSpeciesId: MonsterSpeciesId;
   } | null = null;
+  private firstHuntTutorial: {
+    stage: "lead_out" | "battle_orb";
+    targetWildId: string;
+    aresNpc: WorldNpcInstance | null;
+  } | null = null;
 
   private bestiaryActor: CreatureActor | null = null;
   private bestiarySpeciesId: MonsterSpeciesId | null = null;
@@ -488,6 +501,7 @@ export class MonsterGame {
     this.ui = new OverlayManager(mount, {
       onSelectProfile: (pid) => void this.selectProfile(pid),
       onCreateProfile: (inp) => void this.createProfile(inp),
+      onCustomizeProfile: (prof, updates) => void this.customizeProfile(prof, updates),
       onInspectStarter: (sp) => this.focusStarter(sp),
       onConfirmStarter: (sp, nick) => void this.confirmStarter(sp, nick),
       onSwapLead: (mid) => void this.swapLead(mid),
@@ -1261,6 +1275,8 @@ export class MonsterGame {
 
   private async openProfilePicker() {
     this.mode = "profile";
+    this.firstHuntTutorial = null;
+    this.ui.setExploreTutorialOverlay(null);
     this.syncStudioBounceLight();
     this.clearStarterShowcase();
     this.clearBestiaryActor();
@@ -1282,6 +1298,44 @@ export class MonsterGame {
   }) {
     const created = await this.client.createProfile(input);
     await this.enterProfile(created.state);
+  }
+
+  private async customizeProfile(
+    profile: MonsterProfile,
+    updates: { name: string; cloakColor: CloakColorId; gender: PlayerGender },
+  ) {
+    try {
+      const current = await this.client.loadState(profile.profileId);
+      await this.client.sendAction(current, {
+        type: "update_profile",
+        name: updates.name,
+        cloakColor: updates.cloakColor,
+        gender: updates.gender,
+      });
+      const refreshed = await this.client.listProfiles();
+      if (this.mode === "profile") {
+        this.ui.showProfilePicker(refreshed);
+      }
+      this.ui.toast(`Updated ${updates.name}!`, 2000);
+    } catch {
+      this.ui.toast("Could not save profile changes right now.", 2400);
+    }
+  }
+
+  private mathGateTutorHooks() {
+    return {
+      onSpeak: (t: string) => void this.client.speakText(t),
+      onFetchDemo: (topicId: string) => this.client.fetchDemo(topicId),
+      onFetchExplain: (p: Problem) => this.client.fetchExplain(p),
+      onFetchWalkthrough: (p: Problem) => this.client.fetchWalkthrough(p),
+      onRecordSkip: (p: Problem) => void this.client.recordSkip(p),
+    };
+  }
+
+  private recordMathGateResult(problem: Problem, res: MathGateResult) {
+    // If skipped via "I don't know" on try 0, onRecordSkip already recorded it!
+    if (res.usedWalkthrough && res.answer === -1) return;
+    void this.client.recordAttempt(problem, res.firstTry, res.solveMs, res.aided);
   }
 
   private async enterProfile(st: MonsterSaveState) {
@@ -1453,18 +1507,109 @@ export class MonsterGame {
 
     const pName = nickname || MONSTER_SPECIES[speciesId].name;
     const afterPick = getStarterCeremonyDialogue(this.state, "after_pick", pName, speciesId);
+    const rivalNpc = this.npcs.find((n) => n.id === "tr_r1_rival1") ?? null;
     this.ui.showDialogue({
       speaker: afterPick.speaker,
       role: afterPick.role ?? "Head of the Institute Frontier Survey",
       portraitId: afterPick.portraitId ?? "prof_ares",
       lines: afterPick.lines,
       onClose: () => {
-        // Return Professor Ares cleanly to her Survey Hall research post once the ceremony wraps!
-        if (aresNpc) {
-          aresNpc.actor.anchor.position.copy(aresNpc.pos);
-          aresNpc.actor.setFacing(aresNpc.baseYaw);
+        if (!this.state) return;
+        // Rival crashes the end of the ceremony in Beacon Town with cocky competitive swagger!
+        if (rivalNpc) {
+          const rx = 2.1;
+          const rz = -38.6;
+          rivalNpc.actor.anchor.position.set(rx, terrainHeight(rx, rz), rz);
+          rivalNpc.actor.setFacing(
+            Math.atan2(this.tamerPos.x - rx, this.tamerPos.z - rz),
+          );
+          rivalNpc.actor.playEmote("cheer");
+          this.vfx.spawnDustPuff(rivalNpc.actor.anchor.position, 0xead8b5);
         }
+        const rivalBeat = getTownRivalIntroDialogue(this.state, pName, speciesId);
+        this.ui.showDialogue({
+          speaker: rivalBeat.speaker,
+          role: rivalBeat.role ?? "Rival Explorer",
+          portraitId: rivalBeat.portraitId,
+          lines: rivalBeat.lines,
+          onClose: () => {
+            if (rivalNpc) {
+              this.vfx.spawnDustPuff(rivalNpc.actor.anchor.position, 0xead8b5);
+              rivalNpc.actor.anchor.position.copy(rivalNpc.pos);
+              rivalNpc.actor.setFacing(rivalNpc.baseYaw);
+            }
+            if (!this.state) return;
+            const tutorialDone =
+              this.state.storyFlags.includes("first_capture_tutorial_done") ||
+              this.state.monsters.length > 1;
+            if (!tutorialDone) {
+              this.beginFirstHuntTutorial(aresNpc);
+            } else if (aresNpc) {
+              aresNpc.actor.anchor.position.copy(aresNpc.pos);
+              aresNpc.actor.setFacing(aresNpc.baseYaw);
+            }
+          },
+        });
       },
+    });
+  }
+
+  private beginFirstHuntTutorial(aresNpc: WorldNpcInstance | null) {
+    if (!this.state) return;
+    // Step right outside Beacon Town's south gate with Prof. Ares so your first wild hunt & catch is guided!
+    const tutWild =
+      this.wilds.find((w) => w.spec.id === "r1-puffowl-1" && w.active) ??
+      this.wilds.find((w) => w.active) ??
+      null;
+    if (!tutWild) {
+      if (aresNpc) {
+        aresNpc.actor.anchor.position.copy(aresNpc.pos);
+        aresNpc.actor.setFacing(aresNpc.baseYaw);
+      }
+      return;
+    }
+
+    const px = -1.6;
+    const pz = -13.5;
+    this.tamerPos.set(px, terrainHeight(px, pz), pz);
+    this.tamerYaw = 0;
+    this.partnerPos.set(px + 1.45, terrainHeight(px + 1.45, pz + 0.6), pz + 0.6);
+    this.partnerYaw = 0;
+    this.camYaw = Math.PI;
+    this.camPitch = 0.3;
+    this.camDist = 9.0;
+    this.camSnapClear = true;
+
+    // Position the wild Puffowl right in front of us in the meadow grass so [F] locks on immediately
+    const wx = -2.0;
+    const wz = -3.4;
+    tutWild.pos.set(wx, terrainHeight(wx, wz), wz);
+    tutWild.target.copy(tutWild.pos);
+    tutWild.waitTimer = 60;
+    tutWild.actor.anchor.position.copy(tutWild.pos);
+    tutWild.yaw = Math.PI;
+    tutWild.actor.anchor.rotation.y = Math.PI;
+
+    if (aresNpc) {
+      const ax = -3.8;
+      const az = -12.8;
+      aresNpc.actor.anchor.position.set(ax, terrainHeight(ax, az), az);
+      aresNpc.actor.setFacing(Math.atan2(wx - ax, wz - az));
+      aresNpc.actor.playEmote("cheer");
+    }
+
+    this.firstHuntTutorial = {
+      stage: "lead_out",
+      targetWildId: tutWild.spec.id,
+      aresNpc,
+    };
+
+    const leadOut = getFirstHuntTutorialDialogue(this.state, "lead_out");
+    this.ui.showDialogue({
+      speaker: leadOut.speaker,
+      role: leadOut.role ?? "Head of the Institute Frontier Survey",
+      portraitId: leadOut.portraitId ?? "prof_ares",
+      lines: leadOut.lines,
     });
   }
 
@@ -2265,7 +2410,7 @@ export class MonsterGame {
     this.tamer?.playAction("cheer");
     this.partner?.playAction("cheer");
     this.sound.playHeal();
-    this.ui.toast("Campfire warmth restored your team's HP and Capture Orbs!");
+    this.ui.toast("Campfire warmth restored your team's HP!");
     this.syncExploreHud();
   }
 
@@ -2276,25 +2421,25 @@ export class MonsterGame {
       actionLabel: `Unlock ${chest.label}`,
       problem,
       streak: 0,
-      onSpeak: (t) => void this.client.speakText(t),
+      ...this.mathGateTutorHooks(),
       onCancel: () => {},
-      onResolve: async ({ correct, solveMs }) => {
-        void this.client.recordAttempt(problem, correct, solveMs);
-        if (!correct) {
+      onResolve: async (res) => {
+        this.recordMathGateResult(problem, res);
+        if (!res.correct) {
           this.sound.playMathWrong();
           this.ui.toast("The lock clicked shut, try again anytime!");
           return;
         }
         this.sound.playVictory();
         const coinReward = chest.coinReward ?? 25;
-        const res = await this.client.sendAction(this.state!, {
+        const opened = await this.client.sendAction(this.state!, {
           type: "open_chest",
           chestId: chest.id,
           orbReward: chest.orbReward,
           berryReward: chest.berryReward,
           coinReward,
         });
-        this.state = res.state;
+        this.state = opened.state;
         this.world.markChestOpened(chest.id);
         this.vfx.spawnHealBurst(
           new THREE.Vector3(chest.x, terrainHeight(chest.x, chest.z), chest.z),
@@ -2312,7 +2457,7 @@ export class MonsterGame {
   private async executeSneakThrow(target: WildInstance) {
     if (!this.state || this.sneakBusy || !target.active) return;
     if (this.state.orbs <= 0) {
-      this.ui.toast("Out of Capture Orbs! Rest at a Campfire or visit Pippa's Cart.");
+      this.ui.toast("Out of Capture Orbs! Buy more from Pippa's Supply Cart or earn them from quests and chests.");
       return;
     }
     this.sneakBusy = true;
@@ -2323,13 +2468,13 @@ export class MonsterGame {
       actionLabel: `Sneak Catch ${sp.name}!`,
       problem,
       streak: 1,
-      onSpeak: (t) => void this.client.speakText(t),
+      ...this.mathGateTutorHooks(),
       onCancel: () => {
         this.sneakBusy = false;
       },
-      onResolve: async ({ correct, solveMs }) => {
-        void this.client.recordAttempt(problem, correct, solveMs);
-        if (!correct) {
+      onResolve: async (res) => {
+        this.recordMathGateResult(problem, res);
+        if (!res.correct) {
           this.sound.playMathWrong();
           this.sneakBusy = false;
           this.ui.toast(`Oops! ${sp.name} spotted you! Battle time!`);
@@ -2365,6 +2510,7 @@ export class MonsterGame {
                 target.actor.setCaptured(true);
               },
               onWiggle: (idx) => this.sound.playOrbWiggle(idx),
+              onClick: () => this.sound.playOrbClick(),
               onResult: async (success) => {
                 this.sneakBusy = false;
                 if (success) {
@@ -2373,12 +2519,12 @@ export class MonsterGame {
                 } else {
                   this.sound.playOrbBreakout();
                   target.actor.setCaptured(false);
-                  const res = await this.client.sendAction(this.state!, {
+                  const synced = await this.client.sendAction(this.state!, {
                     type: "sync_hp",
                     orbsDelta: -1,
                   });
-                  this.state = res.state;
-                  this.ui.toast(`${sp.name} popped out! Get ready to battle!`);
+                  this.state = synced.state;
+                  this.ui.toast(`${sp.name} broke free! Battle time!`);
                   this.startBattle(target);
                 }
               },
@@ -2410,6 +2556,7 @@ export class MonsterGame {
     this.tamer?.playAction("cheer");
     this.partner?.playAction("cheer");
 
+    const activeTutorial = this.firstHuntTutorial;
     this.ui.showCatchNicknameModal(newMon, async (nickname) => {
       if (nickname && this.state) {
         const renamed = await this.client.sendAction(this.state, {
@@ -2419,12 +2566,48 @@ export class MonsterGame {
         });
         this.state = renamed.state;
       }
+      if (this.state && !this.state.storyFlags.includes("first_capture_tutorial_done")) {
+        const flagged = await this.client.sendAction(this.state, {
+          type: "set_flag",
+          flag: "first_capture_tutorial_done",
+        });
+        this.state = flagged.state;
+      }
+      this.firstHuntTutorial = null;
+      this.ui.setExploreTutorialOverlay(null);
       await this.enterExploreMode();
       await this.refreshMeadowPasture();
       this.ui.toast(
         `${nickname || MONSTER_SPECIES[newMon.speciesId].name} was added to your Bestiary!`,
         3000,
       );
+      if (activeTutorial && this.state) {
+        const aresNpc = activeTutorial.aresNpc ?? this.npcs.find((n) => n.id === "prof_ares") ?? null;
+        if (aresNpc) {
+          const ax = this.tamerPos.x - 2.1;
+          const az = this.tamerPos.z - 0.8;
+          aresNpc.actor.anchor.position.set(ax, terrainHeight(ax, az), az);
+          aresNpc.actor.setFacing(
+            Math.atan2(this.tamerPos.x - ax, this.tamerPos.z - az),
+          );
+          aresNpc.actor.playEmote("cheer");
+          this.vfx.spawnHealBurst(this.tamerPos);
+          this.sound.playVictory();
+        }
+        const celeb = getFirstHuntTutorialDialogue(this.state, "caught");
+        this.ui.showDialogue({
+          speaker: celeb.speaker,
+          role: celeb.role ?? "Head of the Institute Frontier Survey",
+          portraitId: celeb.portraitId ?? "prof_ares",
+          lines: celeb.lines,
+          onClose: () => {
+            if (aresNpc) {
+              aresNpc.actor.anchor.position.copy(aresNpc.pos);
+              aresNpc.actor.setFacing(aresNpc.baseYaw);
+            }
+          },
+        });
+      }
     });
   }
 
@@ -2630,7 +2813,10 @@ export class MonsterGame {
       w.actor.setHighlight(false);
     }
     for (const n of this.npcs) {
-      n.actor.anchor.visible = trainer ? n === trainer.npc : false;
+      const keepAresForTutorial = Boolean(
+        this.firstHuntTutorial && !trainer && n === this.firstHuntTutorial.aresNpc,
+      );
+      n.actor.anchor.visible = trainer ? n === trainer.npc : keepAresForTutorial;
     }
     for (const p of this.pastureActors) {
       p.actor.anchor.visible = false;
@@ -3117,6 +3303,19 @@ export class MonsterGame {
     const trainerLabel = trainer && this.state
       ? resolveTrainerName(trainer.def, this.state.gender)
       : null;
+    const isTutorialBattle = Boolean(
+      this.firstHuntTutorial && !trainer && wild.spec.id === this.firstHuntTutorial.targetWildId,
+    );
+    if (isTutorialBattle && this.firstHuntTutorial) {
+      this.firstHuntTutorial.stage = "battle_orb";
+      this.ui.setExploreTutorialOverlay(null);
+    }
+    const tutorialLock: "attack_only" | "orb_only" | null = isTutorialBattle
+      ? startWildHp < wildStats.maxHp
+        ? "orb_only"
+        : "attack_only"
+      : null;
+
     this.battle = {
       wild,
       playerMonsterId: activeLead.id,
@@ -3126,9 +3325,11 @@ export class MonsterGame {
       busy: false,
       statusText: trainerLabel
         ? `${trainerLabel} sent out ${MONSTER_SPECIES[wild.spec.speciesId].name}! Choose your move!`
-        : ambush
-          ? `Ambush! ${ambush.attackerName}'s ${ambush.ambushMoveName} dealt ${ambush.ambushDamage} damage! Your turn!`
-          : `A wild ${MONSTER_SPECIES[wild.spec.speciesId].name} appeared! Choose your move!`,
+        : tutorialLock === "orb_only"
+          ? `Nice ambush! ${MONSTER_SPECIES[wild.spec.speciesId].name} is weakened! Throw your Capture Orb now!`
+          : ambush
+            ? `Ambush! ${ambush.attackerName}'s ${ambush.ambushMoveName} dealt ${ambush.ambushDamage} damage! Your turn!`
+            : `A wild ${MONSTER_SPECIES[wild.spec.speciesId].name} appeared! Choose your move!`,
       savedTamerPos,
       savedPartnerPos,
       center,
@@ -3138,6 +3339,7 @@ export class MonsterGame {
       wildAtkStage: 0,
       wildDefStage: 0,
       trainer,
+      tutorialLock,
     };
     if (ambush) {
       this.ui.pulseBattleCard("wild");
@@ -3220,14 +3422,16 @@ export class MonsterGame {
         ? this.battle.trainer.team.length - this.battle.trainer.teamIndex
         : undefined,
       canCatch: !isTrainer,
-      canRun: !isTrainer,
+      canRun: !isTrainer && !this.battle.tutorialLock,
       playerStatusBadges: pBadges,
       wildStatusBadges: wBadges,
+      tutorialLock: this.battle.tutorialLock ?? null,
     });
   }
 
   private async triggerBattleMove(move: MonsterMove) {
     if (!this.battle || this.battle.busy) return;
+    if (this.battle.tutorialLock === "orb_only") return;
     const player = this.getBattlePlayer();
     if (!player) return;
 
@@ -3239,27 +3443,30 @@ export class MonsterGame {
       actionLabel: `Cast ${move.name}!`,
       problem,
       streak: this.battle.streak,
-      onSpeak: (t) => void this.client.speakText(t),
+      ...this.mathGateTutorHooks(),
       onCancel: () => {
         if (this.battle) {
           this.battle.busy = false;
           this.renderBattleHud();
         }
       },
-      onResolve: ({ correct, solveMs }) => {
-        void this.client.recordAttempt(problem, correct, solveMs);
+      onResolve: (res) => {
+        this.recordMathGateResult(problem, res);
         if (!this.battle) return;
-        if (correct) {
+        if (res.correct) {
           this.battle.streak += 1;
           this.sound.playMathCorrect(this.battle.streak);
           this.executePlayerAttack(player, move);
         } else {
-          // High-stakes Prodigy rule: wrong answer misses turn & wild monster strikes back!
+          // Wrong after all tries or walkthrough: move fizzles & opponent strikes back!
           this.battle.streak = 0;
           this.sound.playMathWrong();
-          this.battle.statusText = `${move.name} fizzled! Wild ${MONSTER_SPECIES[this.battle.wild.spec.speciesId].name} strikes back!`;
+          const foeLabel = this.battle.trainer
+            ? `Foe ${MONSTER_SPECIES[this.battle.wild.spec.speciesId].name}`
+            : `Wild ${MONSTER_SPECIES[this.battle.wild.spec.speciesId].name}`;
+          this.battle.statusText = `${move.name} fizzled! ${foeLabel} strikes back!`;
           this.renderBattleHud();
-          window.setTimeout(() => this.executeWildCounterattack(), 520);
+          window.setTimeout(() => this.executeWildCounterattack(), 650);
         }
       },
     });
@@ -3450,7 +3657,8 @@ export class MonsterGame {
         damage: calc.damage,
         side: "wild",
       });
-      this.battle.wildHp = Math.max(0, this.battle.wildHp - calc.damage);
+      const minTutorialHp = this.battle.tutorialLock === "attack_only" ? 1 : 0;
+      this.battle.wildHp = Math.max(minTutorialHp, this.battle.wildHp - calc.damage);
       const extraNotes: string[] = [];
       if (eff?.drainRatio && calc.damage > 0) {
         const curP = this.getBattlePlayer() ?? player;
@@ -3493,6 +3701,11 @@ export class MonsterGame {
 
       if (this.battle.wildHp <= 0) {
         window.setTimeout(() => void this.handleBattleVictory(), 1150);
+      } else if (this.battle.tutorialLock === "attack_only") {
+        this.battle.tutorialLock = "orb_only";
+        this.battle.busy = false;
+        this.battle.statusText = `Nice hit! ${MONSTER_SPECIES[wild.spec.speciesId].name} is weakened! Throw a Capture Orb now!`;
+        this.renderBattleHud();
       } else {
         // Simulation-time (+1.35s) impact-aftermath beat so VFX & hop-back settle cleanly before wild counter-attack!
         this.battle.pendingCounterTimer = 1.35;
@@ -3756,6 +3969,7 @@ export class MonsterGame {
 
   private async triggerBattleOrb() {
     if (!this.battle || this.battle.busy || !this.state || this.state.orbs <= 0) return;
+    if (this.battle.tutorialLock === "attack_only") return;
     if (this.battle.trainer) {
       this.ui.toast("You cannot use a Capture Orb on another trainer's Wildling!");
       return;
@@ -3766,27 +3980,36 @@ export class MonsterGame {
     const wild = this.battle.wild;
     const sp = MONSTER_SPECIES[wild.spec.speciesId];
     const problem = await this.client.nextProblem();
+    const isTutorialCatch = this.battle.tutorialLock === "orb_only";
 
     this.ui.showMathGate({
       actionLabel: `Throw Capture Orb at ${sp.name}!`,
       problem,
       streak: this.battle.streak,
-      onSpeak: (t) => void this.client.speakText(t),
-      onCancel: () => {
-        if (this.battle) {
-          this.battle.busy = false;
-          this.renderBattleHud();
-        }
-      },
-      onResolve: ({ correct, solveMs }) => {
-        void this.client.recordAttempt(problem, correct, solveMs);
+      ...this.mathGateTutorHooks(),
+      onCancel: isTutorialCatch
+        ? undefined
+        : () => {
+            if (this.battle) {
+              this.battle.busy = false;
+              this.renderBattleHud();
+            }
+          },
+      onResolve: (res) => {
+        this.recordMathGateResult(problem, res);
         if (!this.battle || !this.state) return;
-        if (!correct) {
+        if (!res.correct) {
           this.battle.streak = 0;
           this.sound.playMathWrong();
-          this.battle.statusText = `The Capture Orb missed! Wild ${sp.name} counterattacks!`;
+          if (isTutorialCatch) {
+            this.battle.busy = false;
+            this.battle.statusText = "Almost! Tap Capture Orb and try the next problem to catch it!";
+            this.renderBattleHud();
+            return;
+          }
+          this.battle.statusText = `The Capture Orb missed! Wild ${sp.name} strikes back!`;
           this.renderBattleHud();
-          window.setTimeout(() => this.executeWildCounterattack(), 550);
+          window.setTimeout(() => this.executeWildCounterattack(), 650);
           return;
         }
 
@@ -3798,7 +4021,7 @@ export class MonsterGame {
           isSneak: false,
           streak: this.battle.streak,
         });
-        const caught = Math.random() < odds;
+        const caught = isTutorialCatch ? true : Math.random() < odds;
         this.battle.statusText = "Capture Orb away...";
         this.renderBattleHud();
 
@@ -3819,7 +4042,19 @@ export class MonsterGame {
               onWiggle: (idx) => {
                 this.sound.playOrbWiggle(idx);
                 if (this.battle) {
-                  this.battle.statusText = `Wiggle ${".".repeat(idx)}`;
+                  this.battle.statusText =
+                    idx === 1
+                      ? "The Capture Orb wobbles..."
+                      : idx === 2
+                        ? "It wobbles again..."
+                        : "Hold your breath...";
+                  this.renderBattleHud();
+                }
+              },
+              onClick: () => {
+                this.sound.playOrbClick();
+                if (this.battle) {
+                  this.battle.statusText = `Click! Gotcha! ${sp.name} was caught!`;
                   this.renderBattleHud();
                 }
               },
@@ -3836,13 +4071,12 @@ export class MonsterGame {
                   });
                   this.state = synced.state;
                   const targetWild = this.battle.wild;
-                  // Restore trainer NPC back to their overworld spot when battle ends!
-    if (this.battle?.trainer) {
-      const n = this.battle.trainer.npc;
-      n.actor.anchor.position.copy(n.pos);
-      n.actor.setFacing(n.baseYaw);
-    }
-    this.battle = null;
+                  if (this.battle?.trainer) {
+                    const n = this.battle.trainer.npc;
+                    n.actor.anchor.position.copy(n.pos);
+                    n.actor.setFacing(n.baseYaw);
+                  }
+                  this.battle = null;
                   await this.completeCatch(targetWild, true);
                 } else {
                   this.sound.playOrbBreakout();
@@ -3854,7 +4088,7 @@ export class MonsterGame {
                   this.state = synced.state;
                   this.battle.statusText = `So close! ${sp.name} broke free!`;
                   this.renderBattleHud();
-                  window.setTimeout(() => this.executeWildCounterattack(), 750);
+                  window.setTimeout(() => this.executeWildCounterattack(), 1100);
                 }
               },
             });
@@ -4309,6 +4543,7 @@ export class MonsterGame {
 
   private async fleeBattle() {
     if (!this.battle || !this.state) return;
+    if (this.battle.tutorialLock) return;
     const partyHp = Object.fromEntries(this.state.monsters.map((m) => [m.id, m.hp]));
     const res = await this.client.sendAction(this.state, {
       type: "sync_hp",
@@ -4515,6 +4750,16 @@ export class MonsterGame {
     }
 
     if (this.mode === "explore") {
+      if (this.firstHuntTutorial?.stage === "lead_out") {
+        if (code === "KeyF") {
+          const tutWild =
+            this.wilds.find(
+              (w) => w.spec.id === this.firstHuntTutorial?.targetWildId && w.active,
+            ) ?? this.findBestWildCombatTarget(16);
+          if (tutWild) this.launchOverworldAmbush(tutWild);
+        }
+        return;
+      }
       if (code === "Space" && !this.tamerAirborne) {
         this.tamerAirborne = true;
         this.tamerJumpVel = 6.2;
@@ -4812,7 +5057,8 @@ export class MonsterGame {
     // 1. Tamer WASD + Sprint + Jump locomotion with post-collision velocity derivation
     let inX = 0;
     let inZ = 0;
-    const overlayBlocking = this.ui.isAnyOverlayOpen();
+    const overlayBlocking =
+      this.ui.isAnyOverlayOpen() || this.firstHuntTutorial?.stage === "lead_out";
     if (!overlayBlocking) {
       if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) inZ -= 1;
       if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) inZ += 1;
@@ -4868,20 +5114,43 @@ export class MonsterGame {
       this.tamerPos.z = -24.1;
       this.tamerPos.y = terrainHeight(this.tamerPos.x, this.tamerPos.z);
       this.tamerVel.set(0, 0, 0);
-      if (this.gateGuardCooldown <= 0 && !this.ui.isDialogueOpen()) {
+      if (this.gateGuardCooldown <= 0 && !this.ui.isDialogueOpen() && this.state) {
         this.gateGuardCooldown = 2.8;
         this.keys.clear();
         this.sound.playUiPop(0.95);
+        const gateBlock = getGateNoStarterDialogue(this.state);
         this.ui.showDialogue({
-          speaker: "South Gate Scout",
-          role: "Beacon Town Watch",
-          portraitId: "prof_ares",
-          lines: [
-            "Hold on, young explorer! Wild Wildlings roam the tall grass outside Beacon Town.",
-            "Walk back into town and speak with Professor Ares outside Survey Hall to receive your first Wildling partner!",
-          ],
+          speaker: gateBlock.speaker,
+          role: gateBlock.role ?? "Head of the Institute Frontier Survey",
+          portraitId: gateBlock.portraitId ?? "prof_ares",
+          lines: gateBlock.lines,
         });
       }
+    }
+
+    // First-Hunt Tutorial: lock onto the meadow Puffowl and display the big pulsing [F] callout!
+    if (this.firstHuntTutorial?.stage === "lead_out") {
+      const tut = this.firstHuntTutorial;
+      const tutWild = this.wilds.find((w) => w.spec.id === tut.targetWildId && w.active);
+      if (tutWild && !this.ambushTarget) {
+        tutWild.waitTimer = 60;
+        if (this.ui.isDialogueOpen()) {
+          this.ui.setExploreTutorialOverlay(null);
+        } else {
+          this.ui.setExploreTutorialOverlay({
+            keyLabel: "F",
+            title: "Press F to Attack!",
+            subtitle: `Ambush Wild ${MONSTER_SPECIES[tutWild.spec.speciesId].name} to start your first capture`,
+            onClick: () => {
+              if (tutWild.active) this.launchOverworldAmbush(tutWild);
+            },
+          });
+        }
+      } else {
+        this.ui.setExploreTutorialOverlay(null);
+      }
+    } else {
+      this.ui.setExploreTutorialOverlay(null);
     }
 
     // Keep Pokémon-style zone music synced smoothly as the player crosses between Beacon Town, Sunmeadow Valley, and Driftglass Coast
@@ -4893,6 +5162,7 @@ export class MonsterGame {
     if (
       this.storyBeatCheckTimer <= 0 &&
       this.state &&
+      !this.firstHuntTutorial &&
       !this.ui.isDialogueOpen() &&
       !this.ui.isPartyOpen() &&
       !this.sneakBusy &&
@@ -5473,7 +5743,7 @@ export class MonsterGame {
     } else if (nearCampfire) {
       nextWorldInteract = {
         kind: "campfire",
-        label: `[E] Warm up at ${nearCampfire.label} Campfire (Full Heal + Refill Orbs)`,
+        label: `[E] Warm up at ${nearCampfire.label} Campfire (Full HP Heal)`,
         run: () => void this.healAtCampfire(),
       };
     } else if (dShrine < 3.6) {
@@ -5500,6 +5770,10 @@ export class MonsterGame {
         label: `[F] / Click: Strike Wild ${sp.name} (Lv ${target.spec.level}) into Battle · Hold [Q] Sneak Orb`,
         run: () => this.launchOverworldAmbush(target),
       };
+    }
+
+    if (this.firstHuntTutorial?.stage === "lead_out") {
+      nextCtx = null;
     }
 
     this.contextAction = nextCtx;

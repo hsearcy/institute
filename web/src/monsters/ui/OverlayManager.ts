@@ -34,6 +34,7 @@ import {
   type PlayableZoneId,
   type PlayerGender,
   type Problem,
+  type ProblemVisual,
   type QuestDef,
   type RegionId,
 } from "@institute/shared";
@@ -46,13 +47,40 @@ import {
   portraitUrl,
 } from "./icons";
 
+export interface MathGateDemo {
+  kidLabel: string;
+  name: string;
+  example: { prompt: string; spoken: string; answer: number; hint?: string };
+  script: string;
+}
+
+export interface MathGateResult {
+  correct: boolean;
+  firstTry: boolean;
+  aided: boolean;
+  usedWalkthrough: boolean;
+  solveMs: number;
+  answer: number;
+}
+
 export interface MathGatePromptOpts {
   actionLabel: string;
   problem: Problem;
   streak: number;
   onSpeak: (text: string) => void;
-  onResolve: (result: { correct: boolean; solveMs: number; answer: number }) => void;
+  onResolve: (result: MathGateResult) => void;
   onCancel?: () => void;
+  onFetchDemo?: (topicId: string) => Promise<MathGateDemo | null>;
+  onFetchExplain?: (problem: Problem) => Promise<string | null>;
+  onFetchWalkthrough?: (problem: Problem) => Promise<string | null>;
+  onRecordSkip?: (problem: Problem) => void;
+}
+
+export interface ExploreTutorialOverlayOpts {
+  keyLabel: string;
+  title: string;
+  subtitle: string;
+  onClick?: () => void;
 }
 
 export interface BattleVictoryBanner {
@@ -90,6 +118,7 @@ export interface BattleHudState {
   canRun?: boolean;
   playerStatusBadges?: string[];
   wildStatusBadges?: string[];
+  tutorialLock?: "attack_only" | "orb_only" | null;
 }
 
 export interface DialogueAction {
@@ -123,6 +152,10 @@ export interface OverlayCallbacks {
     gradeBand: GradeBand;
     gender: PlayerGender;
   }) => void;
+  onCustomizeProfile?: (
+    profile: MonsterProfile,
+    updates: { name: string; cloakColor: CloakColorId; gender: PlayerGender },
+  ) => void;
   onInspectStarter: (speciesId: MonsterSpeciesId) => void;
   onConfirmStarter: (speciesId: MonsterSpeciesId, nickname: string) => void;
   onSwapLead: (monsterId: string) => void;
@@ -210,6 +243,23 @@ function formatContextPromptHtml(prompt: string): string {
   );
 }
 
+function renderVisualLadder(v: ProblemVisual | undefined): HTMLDivElement | null {
+  if (!v || v.kind !== "fact_ladder") return null;
+  const ladder = el("div", "iw-fact-ladder");
+  const rows = [
+    ...v.rows.map((r) => ({
+      factor: r.factor,
+      text: `${v.table}×${r.factor}=${r.product}`,
+      target: false,
+    })),
+    { factor: v.target, text: `${v.table}×${v.target}=?`, target: true },
+  ].sort((a, b) => a.factor - b.factor);
+  for (const r of rows) {
+    ladder.appendChild(el("span", r.target ? "is-target" : "", r.text));
+  }
+  return ladder;
+}
+
 export class OverlayManager {
   readonly root: HTMLDivElement;
   private cb: OverlayCallbacks;
@@ -222,6 +272,9 @@ export class OverlayManager {
   private topRightPills: HTMLDivElement;
   private worldStrip: HTMLDivElement;
   private promptChip: HTMLButtonElement;
+  private tutorialExploreEl: HTMLDivElement;
+  private exploreTutorialOnClick: (() => void) | null = null;
+  private lastExploreTutorialKey: string | null = null;
 
   private modalLayer: HTMLDivElement;
   private partyLayer: HTMLDivElement;
@@ -235,6 +288,9 @@ export class OverlayManager {
   private battleLayer: HTMLDivElement;
   private mathLayer: HTMLDivElement;
   private bestiaryLayer: HTMLDivElement;
+
+  private seenDemoTopics = new Set<string>();
+  private mathGateSeq = 0;
 
   private selectedStarter: MonsterSpeciesId = "emberfox";
   private selectedBestiaryId: string | null = null;
@@ -274,10 +330,11 @@ export class OverlayManager {
     topbar.append(this.topLeftPills, this.topRightPills, this.worldStrip);
 
     const bottomWrap = el("div", "iw-bottom-wrap");
+    this.tutorialExploreEl = el("div", "iw-explore-tutorial-wrap iw-hidden");
     this.promptChip = el("button", "iw-prompt-chip iw-interactive iw-hidden");
     this.promptChip.type = "button";
     this.promptChip.onclick = () => this.cb.onContextPromptClick();
-    bottomWrap.append(this.promptChip);
+    bottomWrap.append(this.tutorialExploreEl, this.promptChip);
 
     const controls = el("div", "iw-controls-hint");
     controls.innerHTML =
@@ -332,6 +389,44 @@ export class OverlayManager {
     this.aimBadgeEl.classList.remove("iw-hidden");
   }
 
+  resetSeenDemoTopics() {
+    this.seenDemoTopics.clear();
+  }
+
+  setExploreTutorialOverlay(opts: ExploreTutorialOverlayOpts | null) {
+    if (!opts) {
+      if (this.lastExploreTutorialKey !== null) {
+        this.lastExploreTutorialKey = null;
+        this.exploreTutorialOnClick = null;
+        this.tutorialExploreEl.innerHTML = "";
+        this.tutorialExploreEl.classList.add("iw-hidden");
+      }
+      return;
+    }
+    this.exploreTutorialOnClick = opts.onClick ?? null;
+    const key = `${opts.keyLabel}||${opts.title}||${opts.subtitle}`;
+    if (this.lastExploreTutorialKey === key) return;
+    this.lastExploreTutorialKey = key;
+
+    this.tutorialExploreEl.innerHTML = "";
+    const btn = el(
+      "button",
+      "iw-explore-tutorial-btn iw-tutorial-pulse iw-interactive",
+    );
+    btn.type = "button";
+    btn.setAttribute("data-explore-tutorial", "true");
+    btn.innerHTML = `
+      <span class="iw-explore-tutorial-row">
+        <span class="iw-explore-tutorial-keycap">${escapeHtml(opts.keyLabel)}</span>
+        <span class="iw-explore-tutorial-title">${escapeHtml(opts.title)}</span>
+      </span>
+      ${opts.subtitle ? `<span class="iw-explore-tutorial-sub">${escapeHtml(opts.subtitle)}</span>` : ""}
+    `;
+    btn.onclick = () => this.exploreTutorialOnClick?.();
+    this.tutorialExploreEl.appendChild(btn);
+    this.tutorialExploreEl.classList.remove("iw-hidden");
+  }
+
   setModeVisibility(
     mode: "profile" | "starter" | "explore" | "battle" | "bestiary",
   ) {
@@ -364,8 +459,9 @@ export class OverlayManager {
       for (const p of profiles) {
         const swatch =
           CLOAK_COLORS.find((c) => c.id === p.cloakColor)?.hex ?? "#4d7c5d";
-        const card = el("button", "iw-profile-card");
-        card.type = "button";
+        const card = el("div", "iw-profile-card");
+        card.setAttribute("role", "button");
+        card.tabIndex = 0;
         card.setAttribute("data-profile-id", p.profileId);
         const leadName = p.leadSpeciesId
           ? MONSTER_SPECIES[p.leadSpeciesId].name
@@ -374,6 +470,21 @@ export class OverlayManager {
           ? portraitHtml(p.leadSpeciesId, "iw-profile-avatar")
           : `<div class="iw-bestiary-locked-thumb" style="width:46px;height:46px;background:${swatch}28;border-color:${swatch};color:${swatch};">${UI_ICONS.orb(24)}</div>`;
         const badgesStr = (p.badgesCount ?? 0) > 0 ? ` · ${p.badgesCount} Badge${p.badgesCount === 1 ? "" : "s"}` : "";
+        const legacy = p as MonsterProfile & {
+          legacyMasteredCount?: number;
+          legacyAttemptCount?: number;
+        };
+        const legacyAttempts = legacy.legacyAttemptCount ?? 0;
+        const legacyMastered = legacy.legacyMasteredCount ?? 0;
+        const legacyBadgeHtml =
+          legacyAttempts > 0
+            ? `<div class="iw-legacy-badge">${UI_ICONS.sparkle(11)}<span>${escapeHtml(
+                legacyMastered > 0
+                  ? `Institute Progress · ${legacyMastered} mastered`
+                  : `Institute Progress · ${legacyAttempts} solved`,
+              )}</span></div>`
+            : "";
+
         card.innerHTML = `
           ${avatarHtml}
           <div style="min-width:0;flex:1;">
@@ -387,11 +498,32 @@ export class OverlayManager {
             <div style="font-size:11.5px;color:#c95218;margin-top:2px;font-weight:800;">
               ${p.monsterCount > 0 ? `${p.monsterCount} Wildlings · ${escapeHtml(leadName)}${badgesStr}` : "New Adventure"}
             </div>
+            ${legacyBadgeHtml}
           </div>
         `;
-        card.onclick = () => {
+
+        const editBtn = el("button", "iw-profile-edit-btn", "Edit");
+        editBtn.type = "button";
+        editBtn.title = `Customize ${p.name}`;
+        editBtn.setAttribute("data-edit-profile", p.profileId);
+        editBtn.onclick = (e) => {
+          e.stopPropagation();
+          this.showCustomizeProfilePopover(p, profiles);
+        };
+        card.appendChild(editBtn);
+
+        const selectThisProfile = () => {
+          this.seenDemoTopics.clear();
           this.modalLayer.classList.add("iw-hidden");
           this.cb.onSelectProfile(p.profileId);
+        };
+        card.onclick = selectThisProfile;
+        card.onkeydown = (e) => {
+          if (e.target !== card) return;
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            selectThisProfile();
+          }
         };
         grid.appendChild(card);
       }
@@ -405,7 +537,7 @@ export class OverlayManager {
     const nameField = el("div", "iw-field");
     nameField.appendChild(el("label", "", "Explorer Name"));
     const nameInput = el("input", "iw-input") as HTMLInputElement;
-    nameInput.placeholder = "e.g. Pax or Virginia";
+    nameInput.placeholder = "e.g. Alex or Maya";
     nameInput.maxLength = 24;
     nameField.appendChild(nameInput);
     formBox.appendChild(nameField);
@@ -489,6 +621,7 @@ export class OverlayManager {
     createBtn.style.width = "100%";
     createBtn.onclick = () => {
       const name = nameInput.value.trim() || "Explorer";
+      this.seenDemoTopics.clear();
       this.modalLayer.classList.add("iw-hidden");
       this.cb.onCreateProfile({
         name,
@@ -501,6 +634,127 @@ export class OverlayManager {
     modal.appendChild(formBox);
 
     this.modalLayer.appendChild(modal);
+  }
+
+  private showCustomizeProfilePopover(
+    profile: MonsterProfile,
+    allProfiles: MonsterProfile[],
+  ) {
+    const existing = this.modalLayer.querySelector(".iw-customize-backdrop");
+    if (existing) existing.remove();
+
+    const backdrop = el("div", "iw-customize-backdrop");
+    backdrop.setAttribute("data-customize-popover", "true");
+    const box = el("div", "iw-customize-card");
+
+    const head = el("div", "iw-customize-head");
+    head.appendChild(el("h3", "iw-section-heading", "Customize Explorer"));
+    const closeX = el("button", "iw-math-mini-btn", "Close");
+    closeX.type = "button";
+    closeX.onclick = () => backdrop.remove();
+    head.appendChild(closeX);
+    box.appendChild(head);
+
+    const nameField = el("div", "iw-field");
+    nameField.appendChild(el("label", "", "Explorer Name"));
+    const nameInput = el("input", "iw-input") as HTMLInputElement;
+    nameInput.value = profile.name;
+    nameInput.placeholder = "Explorer name";
+    nameInput.maxLength = 24;
+    nameInput.setAttribute("data-customize-name", "true");
+    nameInput.onkeydown = (e) => e.stopPropagation();
+    nameField.appendChild(nameInput);
+    box.appendChild(nameField);
+
+    let chosenGender: PlayerGender = profile.gender === "girl" ? "girl" : "boy";
+    const genderField = el("div", "iw-field");
+    genderField.appendChild(el("label", "", "Explorer Style"));
+    const genderRow = el("div", "iw-gender-row");
+    const boyBtn = el(
+      "button",
+      `iw-gender-btn${chosenGender === "boy" ? " is-selected" : ""}`,
+    );
+    boyBtn.type = "button";
+    boyBtn.setAttribute("data-customize-gender", "boy");
+    boyBtn.innerHTML = `<span class="iw-gender-title">Boy</span>`;
+    const girlBtn = el(
+      "button",
+      `iw-gender-btn${chosenGender === "girl" ? " is-selected" : ""}`,
+    );
+    girlBtn.type = "button";
+    girlBtn.setAttribute("data-customize-gender", "girl");
+    girlBtn.innerHTML = `<span class="iw-gender-title">Girl</span>`;
+    boyBtn.onclick = () => {
+      chosenGender = "boy";
+      boyBtn.classList.add("is-selected");
+      girlBtn.classList.remove("is-selected");
+    };
+    girlBtn.onclick = () => {
+      chosenGender = "girl";
+      girlBtn.classList.add("is-selected");
+      boyBtn.classList.remove("is-selected");
+    };
+    genderRow.append(boyBtn, girlBtn);
+    genderField.appendChild(genderRow);
+    box.appendChild(genderField);
+
+    let chosenColor: CloakColorId = profile.cloakColor;
+    const colorField = el("div", "iw-field");
+    colorField.appendChild(el("label", "", "Cloak Color"));
+    const swatchRow = el("div", "iw-swatch-picker");
+    for (const c of CLOAK_COLORS) {
+      const btn = el(
+        "button",
+        `iw-swatch-btn${c.id === chosenColor ? " is-selected" : ""}`,
+      );
+      btn.type = "button";
+      btn.title = c.label;
+      btn.setAttribute("data-customize-cloak", c.id);
+      btn.style.background = c.hex;
+      btn.onclick = () => {
+        chosenColor = c.id;
+        swatchRow
+          .querySelectorAll(".iw-swatch-btn")
+          .forEach((b) => b.classList.remove("is-selected"));
+        btn.classList.add("is-selected");
+      };
+      swatchRow.appendChild(btn);
+    }
+    colorField.appendChild(swatchRow);
+    box.appendChild(colorField);
+
+    const actions = el("div", "iw-customize-actions");
+    const cancelBtn = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Cancel");
+    cancelBtn.type = "button";
+    cancelBtn.onclick = () => backdrop.remove();
+
+    const saveBtn = el("button", "iw-btn iw-btn-emerald iw-btn-sm", "Save Changes");
+    saveBtn.type = "button";
+    saveBtn.setAttribute("data-customize-save", "true");
+    saveBtn.onclick = () => {
+      const updates = {
+        name: nameInput.value.trim() || profile.name,
+        cloakColor: chosenColor,
+        gender: chosenGender,
+      };
+      backdrop.remove();
+      const updatedList = allProfiles.map((item) =>
+        item.profileId === profile.profileId
+          ? { ...item, ...updates }
+          : item,
+      );
+      this.showProfilePicker(updatedList);
+      this.cb.onCustomizeProfile?.(profile, updates);
+    };
+    actions.append(cancelBtn, saveBtn);
+    box.appendChild(actions);
+
+    backdrop.onclick = (e) => {
+      if (e.target === backdrop) backdrop.remove();
+    };
+    backdrop.appendChild(box);
+    this.modalLayer.appendChild(backdrop);
+    window.setTimeout(() => nameInput.focus(), 20);
   }
 
   showStarterShrine(
@@ -1062,18 +1316,42 @@ export class OverlayManager {
         bottomCol.appendChild(banner);
       }
 
+      if (b.tutorialLock === "attack_only") {
+        const callout = el(
+          "div",
+          "iw-tutorial-callout",
+          "Step 1: Tap your move to weaken the wild Wildling!",
+        );
+        callout.setAttribute("data-tutorial-callout", "attack_only");
+        bottomCol.appendChild(callout);
+      } else if (b.tutorialLock === "orb_only") {
+        const callout = el(
+          "div",
+          "iw-tutorial-callout",
+          "Step 2: Now throw a Capture Orb to catch it!",
+        );
+        callout.setAttribute("data-tutorial-callout", "orb_only");
+        bottomCol.appendChild(callout);
+      }
+
       const actions = el("div", "iw-battle-actions iw-interactive");
       const knownMoves = getActiveMonsterMoves(b.player);
       const moveGrid = el(
         "div",
         `iw-move-grid${knownMoves.length >= 3 ? " is-quad" : ""}`,
       );
-      for (const mv of knownMoves) {
+      knownMoves.forEach((mv, idx) => {
         const th = ELEMENT_THEMES[mv.element];
         const isPower = mv.slot === "power";
-        const btn = el("button", `iw-move-btn${isPower ? " is-power" : ""}`);
+        const moveLockedByTutorial = b.tutorialLock === "orb_only";
+        const moveSpotlit =
+          b.tutorialLock === "attack_only" && idx === 0 && !b.busy;
+        const btn = el(
+          "button",
+          `iw-move-btn${isPower ? " is-power" : ""}${moveSpotlit ? " iw-tutorial-pulse" : ""}${moveLockedByTutorial ? " iw-tutorial-dimmed" : ""}`,
+        );
         btn.type = "button";
-        btn.disabled = b.busy;
+        btn.disabled = b.busy || moveLockedByTutorial;
         btn.title = mv.description;
         btn.setAttribute("data-move-id", mv.id);
         btn.style.setProperty("--btn-top", isPower ? th.powerTop : th.btnTop);
@@ -1095,16 +1373,22 @@ export class OverlayManager {
         `;
         btn.onclick = () => this.cb.onBattleMove(mv);
         moveGrid.appendChild(btn);
-      }
+      });
       actions.appendChild(moveGrid);
 
       const utilRow = el("div", "iw-battle-utility");
 
       // Round glossy Capture Orb button (only for wild Wildlings, never trainer battles!)
       if (b.canCatch !== false) {
-        const orbBtn = el("button", "iw-orb-btn");
+        const orbLockedByTutorial = b.tutorialLock === "attack_only";
+        const orbSpotlit =
+          b.tutorialLock === "orb_only" && !b.busy && b.orbs > 0;
+        const orbBtn = el(
+          "button",
+          `iw-orb-btn${orbSpotlit ? " iw-tutorial-pulse iw-tutorial-orb-spotlight" : ""}${orbLockedByTutorial ? " iw-tutorial-dimmed" : ""}`,
+        );
         orbBtn.type = "button";
-        orbBtn.disabled = b.busy || b.orbs <= 0;
+        orbBtn.disabled = b.busy || b.orbs <= 0 || orbLockedByTutorial;
         orbBtn.title = `Throw Capture Orb (${b.orbs} left)`;
         orbBtn.setAttribute("aria-label", `Capture Orb (${b.orbs})`);
         orbBtn.setAttribute("data-battle-orb", "true");
@@ -1117,9 +1401,15 @@ export class OverlayManager {
         (m) => m.id !== b.player.id && m.hp > 0,
       );
       if (b.party.length > 1) {
-        const partyBtn = el("button", "iw-run-btn iw-swap-btn");
+        const partyLockedByTutorial =
+          b.tutorialLock === "attack_only" || b.tutorialLock === "orb_only";
+        const partyBtn = el(
+          "button",
+          `iw-run-btn iw-swap-btn${partyLockedByTutorial ? " iw-tutorial-dimmed" : ""}`,
+        );
         partyBtn.type = "button";
-        partyBtn.disabled = b.busy || aliveAlternates.length === 0;
+        partyBtn.disabled =
+          b.busy || aliveAlternates.length === 0 || partyLockedByTutorial;
         partyBtn.setAttribute("data-battle-party", "true");
         partyBtn.title = "Switch Wildling from your party";
         partyBtn.innerHTML = `${UI_ICONS.party(20)}<span>Party</span>`;
@@ -1128,9 +1418,14 @@ export class OverlayManager {
       }
 
       if (b.canRun !== false) {
-        const runBtn = el("button", "iw-run-btn");
+        const runLockedByTutorial =
+          b.tutorialLock === "attack_only" || b.tutorialLock === "orb_only";
+        const runBtn = el(
+          "button",
+          `iw-run-btn${runLockedByTutorial ? " iw-tutorial-dimmed" : ""}`,
+        );
         runBtn.type = "button";
-        runBtn.disabled = b.busy;
+        runBtn.disabled = b.busy || runLockedByTutorial;
         runBtn.innerHTML = `${UI_ICONS.run(18)}<span>Run</span>`;
         runBtn.onclick = () => this.cb.onBattleRun();
         utilRow.appendChild(runBtn);
@@ -1327,179 +1622,463 @@ export class OverlayManager {
   }
 
   showMathGate(opts: MathGatePromptOpts) {
+    const gateId = ++this.mathGateSeq;
+    const isStale = () => this.mathGateSeq !== gateId;
+
     this.mathLayer.innerHTML = "";
     this.mathLayer.classList.remove("iw-hidden");
     const battleBar = this.battleLayer.querySelector(".iw-battle-actions");
     if (battleBar) battleBar.classList.add("iw-hidden");
+    const tutorialCallout = this.battleLayer.querySelector(".iw-tutorial-callout");
+    if (tutorialCallout) tutorialCallout.classList.add("iw-hidden");
 
-    const startedAt = performance.now();
     let settled = false;
 
     const closeDock = () => {
       this.mathLayer.classList.add("iw-hidden");
       const bar = this.battleLayer.querySelector(".iw-battle-actions");
       if (bar) bar.classList.remove("iw-hidden");
+      const callout = this.battleLayer.querySelector(".iw-tutorial-callout");
+      if (callout) callout.classList.remove("iw-hidden");
     };
 
     const card = el("div", "iw-math-card");
-    const topMeta = el("div", "iw-math-top-row");
+    this.mathLayer.appendChild(card);
 
-    const actionPill = el("span", "iw-math-action-pill");
-    actionPill.innerHTML = `${UI_ICONS.sparkle(13)}<span>${escapeHtml(opts.actionLabel)}</span>`;
+    const renderProblemPhase = () => {
+      if (isStale() || settled) return;
+      card.innerHTML = "";
 
-    const rightMeta = el("div", "iw-math-meta-right");
-    const topicSpan = el(
-      "span",
-      "iw-math-topic",
-      `${opts.problem.topicLabel ?? opts.problem.skill}${opts.streak > 0 ? ` · Streak ×${opts.streak}` : ""}`,
-    );
-    rightMeta.appendChild(topicSpan);
+      const startedAt = performance.now();
+      let wrongCount = 0;
+      let aided = false;
+      let lastWrongNum = -1;
+      let hintFetchedText: string | null = null;
+      let hintLoading = false;
 
-    const speakBtn = el("button", "iw-math-mini-btn");
-    speakBtn.type = "button";
-    speakBtn.innerHTML = `${UI_ICONS.speaker(13)}<span>Read</span>`;
-    speakBtn.onclick = () => opts.onSpeak(opts.problem.spoken);
-    rightMeta.appendChild(speakBtn);
+      const topMeta = el("div", "iw-math-top-row");
 
-    const hintBox = el("div", "iw-math-hint iw-hidden");
+      const actionPill = el("span", "iw-math-action-pill");
+      actionPill.innerHTML = `${UI_ICONS.sparkle(13)}<span>${escapeHtml(opts.actionLabel)}</span>`;
 
-    if (opts.problem.hint) {
+      const rightMeta = el("div", "iw-math-meta-right");
+      const topicSpan = el(
+        "span",
+        "iw-math-topic",
+        `${opts.problem.topicLabel ?? opts.problem.skill}${opts.streak > 0 ? ` · Streak ×${opts.streak}` : ""}`,
+      );
+      rightMeta.appendChild(topicSpan);
+
+      const speakBtn = el("button", "iw-math-mini-btn");
+      speakBtn.type = "button";
+      speakBtn.innerHTML = `${UI_ICONS.speaker(13)}<span>Read</span>`;
+      speakBtn.onclick = () => opts.onSpeak(opts.problem.spoken);
+      rightMeta.appendChild(speakBtn);
+
+      const visualSlot = el("div", "iw-math-visual-slot");
+      const setVisual = (v: ProblemVisual | undefined) => {
+        visualSlot.innerHTML = "";
+        const ladder = renderVisualLadder(v);
+        if (ladder) visualSlot.appendChild(ladder);
+      };
+      setVisual(opts.problem.visual);
+
+      const hintBox = el("div", "iw-math-hint iw-hidden");
+
+      const expandHelpVisual = () => {
+        if (!opts.problem.helpVisual) return false;
+        setVisual(opts.problem.helpVisual);
+        aided = true;
+        return true;
+      };
+
       const hintBtn = el("button", "iw-math-mini-btn", "Hint");
       hintBtn.type = "button";
+      hintBtn.setAttribute("data-math-hint", "true");
       hintBtn.onclick = () => {
-        hintBox.textContent = opts.problem.hint ?? "";
+        if (settled || hintLoading) return;
+        aided = true;
+        const expanded = expandHelpVisual();
+
+        if (expanded && opts.problem.hint) {
+          hintFetchedText = opts.problem.hint;
+          hintBox.textContent = opts.problem.hint;
+          hintBox.classList.remove("iw-hidden");
+          opts.onSpeak(opts.problem.hint);
+          return;
+        }
+
+        if (hintFetchedText) {
+          hintBox.textContent = hintFetchedText;
+          hintBox.classList.remove("iw-hidden");
+          opts.onSpeak(hintFetchedText);
+          return;
+        }
+
+        const fallback =
+          opts.problem.hint ??
+          "Take a breath and break the numbers into smaller pieces.";
+        if (!opts.onFetchExplain) {
+          hintFetchedText = fallback;
+          hintBox.textContent = fallback;
+          hintBox.classList.remove("iw-hidden");
+          opts.onSpeak(fallback);
+          return;
+        }
+
+        hintLoading = true;
+        hintBtn.disabled = true;
+        hintBox.textContent = "Thinking of a helpful clue...";
         hintBox.classList.remove("iw-hidden");
+        void opts
+          .onFetchExplain(opts.problem)
+          .catch(() => null)
+          .then((fetched) => {
+            if (isStale() || settled) return;
+            hintLoading = false;
+            hintBtn.disabled = false;
+            const text = fetched && fetched.trim() ? fetched.trim() : fallback;
+            hintFetchedText = text;
+            hintBox.textContent = text;
+            hintBox.classList.remove("iw-hidden");
+            opts.onSpeak(text);
+          });
       };
       rightMeta.appendChild(hintBtn);
-    }
 
-    if (opts.onCancel) {
-      const cancelBtn = el("button", "iw-math-mini-btn", "Back");
-      cancelBtn.type = "button";
-      cancelBtn.onclick = () => {
-        if (settled) return;
+      const enterWalkthrough = (fromSkipButton: boolean) => {
+        if (settled || isStale()) return;
         settled = true;
-        closeDock();
-        opts.onCancel?.();
-      };
-      rightMeta.appendChild(cancelBtn);
-    }
+        const solveMs = Math.round(performance.now() - startedAt);
+        if (fromSkipButton && wrongCount === 0) {
+          opts.onRecordSkip?.(opts.problem);
+        }
 
-    topMeta.append(actionPill, rightMeta);
-    card.appendChild(topMeta);
+        card.innerHTML = "";
+        const wrap = el("div", "iw-math-teach-view");
+        wrap.setAttribute("data-math-walkthrough", "true");
 
-    const mainRow = el("div", "iw-math-main-row");
-    const rawPrompt = opts.problem.prompt.trim();
-    const formattedPrompt =
-      rawPrompt.includes("=") || rawPrompt.includes("?")
-        ? rawPrompt
-        : `${rawPrompt} = ?`;
-    const promptEl = el("div", "iw-math-prompt", formattedPrompt);
+        const eyebrow = el("div", "iw-math-eyebrow is-walkthrough", "LET'S WORK IT OUT");
+        const title = el(
+          "div",
+          "iw-math-teach-title",
+          opts.problem.topicLabel ?? "Step by step",
+        );
+        const eq = el(
+          "div",
+          "iw-math-teach-equation",
+          `${opts.problem.prompt} = ${opts.problem.answer}`,
+        );
+        wrap.append(eyebrow, title, eq);
 
-    const inputRow = el("div", "iw-math-input-row");
-    const input = el("input", "iw-math-answer") as HTMLInputElement;
-    input.type = "text";
-    input.inputMode = "numeric";
-    input.autocomplete = "off";
-    input.placeholder = "?";
-    input.setAttribute("data-math-input", "true");
+        const walkLadder = renderVisualLadder(
+          opts.problem.helpVisual ?? opts.problem.visual,
+        );
+        if (walkLadder) wrap.appendChild(walkLadder);
 
-    const goBtn = el("button", "iw-btn iw-btn-emerald", "Cast!");
-    goBtn.type = "button";
-    goBtn.style.height = "46px";
-    goBtn.style.padding = "0 20px";
-    goBtn.setAttribute("data-math-submit", "true");
-    inputRow.append(input, goBtn);
+        const scriptEl = el(
+          "p",
+          "iw-math-teach-script",
+          "Working out the steps...",
+        );
+        wrap.appendChild(scriptEl);
 
-    mainRow.append(promptEl, inputRow);
-    card.appendChild(mainRow);
+        const actRow = el("div", "iw-math-teach-actions");
+        const hearBtn = el("button", "iw-btn iw-btn-secondary iw-btn-sm");
+        hearBtn.type = "button";
+        hearBtn.disabled = true;
+        hearBtn.innerHTML = `${UI_ICONS.speaker(14)}<span>Hear it again</span>`;
 
-    if (opts.problem.visual?.kind === "fact_ladder") {
-      const ladder = el("div", "iw-fact-ladder");
-      const v = opts.problem.visual;
-      const rows = [
-        ...v.rows.map((r) => ({
-          factor: r.factor,
-          text: `${v.table}×${r.factor}=${r.product}`,
-          target: false,
-        })),
-        { factor: v.target, text: `${v.table}×${v.target}=?`, target: true },
-      ].sort((a, b) => a.factor - b.factor);
-      for (const r of rows) {
-        ladder.appendChild(el("span", r.target ? "is-target" : "", r.text));
-      }
-      card.appendChild(ladder);
-    }
-
-    card.appendChild(hintBox);
-
-    // Compact single-row 1-9-0 + backspace tactile keycap numpad
-    const numpad = el("div", "iw-numpad");
-    const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
-    for (const k of keys) {
-      const kb = el("button", "iw-num-key", k);
-      kb.type = "button";
-      kb.onclick = () => {
-        if (settled) return;
-        if (input.value.length < 4) input.value += k;
-        input.focus();
-      };
-      numpad.appendChild(kb);
-    }
-    const backKey = el("button", "iw-num-key is-back", "⌫");
-    backKey.type = "button";
-    backKey.title = "Backspace";
-    backKey.onclick = () => {
-      if (settled) return;
-      input.value = input.value.slice(0, -1);
-      input.focus();
-    };
-    numpad.appendChild(backKey);
-    card.appendChild(numpad);
-
-    const feedback = el("div", "iw-math-feedback iw-hidden");
-    card.appendChild(feedback);
-
-    const submit = () => {
-      if (settled) return;
-      const raw = input.value.trim();
-      if (!/^\d+$/.test(raw)) {
-        input.focus();
-        return;
-      }
-      settled = true;
-      const num = Number(raw);
-      const correct = num === opts.problem.answer;
-      const solveMs = Math.round(performance.now() - startedAt);
-      input.disabled = true;
-      goBtn.disabled = true;
-
-      feedback.classList.remove("iw-hidden");
-      if (correct) {
-        feedback.classList.add("is-right");
-        feedback.textContent = `Spot on! ${opts.problem.prompt} = ${opts.problem.answer}!`;
-      } else {
-        feedback.classList.add("is-wrong");
-        feedback.textContent = `Close! The answer is ${opts.problem.answer}. Watch out, the wild creature strikes back!`;
-      }
-
-      window.setTimeout(
-        () => {
+        const contBtn = el("button", "iw-btn iw-btn-emerald iw-btn-sm", "Continue");
+        contBtn.type = "button";
+        contBtn.setAttribute("data-math-walkthrough-continue", "true");
+        contBtn.onclick = () => {
           closeDock();
-          opts.onResolve({ correct, solveMs, answer: num });
-        },
-        correct ? 560 : 1350,
+          opts.onResolve({
+            correct: false,
+            firstTry: false,
+            aided: true,
+            usedWalkthrough: true,
+            solveMs,
+            answer: wrongCount > 0 ? lastWrongNum : -1,
+          });
+        };
+
+        actRow.append(hearBtn, contBtn);
+        wrap.appendChild(actRow);
+        card.appendChild(wrap);
+
+        const fallback = `The answer is ${opts.problem.answer}. ${opts.problem.hint ?? "Let's try the next one!"}`;
+        const finishWalkthroughText = (text: string) => {
+          if (isStale()) return;
+          scriptEl.textContent = text;
+          hearBtn.disabled = false;
+          hearBtn.onclick = () => opts.onSpeak(text);
+          opts.onSpeak(text);
+        };
+
+        if (opts.onFetchWalkthrough) {
+          void opts
+            .onFetchWalkthrough(opts.problem)
+            .catch(() => null)
+            .then((fetched) => {
+              const text = fetched && fetched.trim() ? fetched.trim() : fallback;
+              finishWalkthroughText(text);
+            });
+        } else {
+          finishWalkthroughText(fallback);
+        }
+      };
+
+      const skipBtn = el("button", "iw-math-mini-btn", "I don't know");
+      skipBtn.type = "button";
+      skipBtn.setAttribute("data-math-skip", "true");
+      skipBtn.onclick = () => enterWalkthrough(true);
+      rightMeta.appendChild(skipBtn);
+
+      if (opts.onCancel) {
+        const cancelBtn = el("button", "iw-math-mini-btn", "Back");
+        cancelBtn.type = "button";
+        cancelBtn.onclick = () => {
+          if (settled) return;
+          settled = true;
+          closeDock();
+          opts.onCancel?.();
+        };
+        rightMeta.appendChild(cancelBtn);
+      }
+
+      topMeta.append(actionPill, rightMeta);
+      card.appendChild(topMeta);
+
+      const mainRow = el("div", "iw-math-main-row");
+      const rawPrompt = opts.problem.prompt.trim();
+      const formattedPrompt =
+        rawPrompt.includes("=") || rawPrompt.includes("?")
+          ? rawPrompt
+          : `${rawPrompt} = ?`;
+      const promptEl = el("div", "iw-math-prompt", formattedPrompt);
+
+      const inputRow = el("div", "iw-math-input-row");
+      const input = el("input", "iw-math-answer") as HTMLInputElement;
+      input.type = "text";
+      input.inputMode = "numeric";
+      input.autocomplete = "off";
+      input.placeholder = "?";
+      input.setAttribute("data-math-input", "true");
+
+      const goBtn = el("button", "iw-btn iw-btn-emerald", "Cast!");
+      goBtn.type = "button";
+      goBtn.style.height = "46px";
+      goBtn.style.padding = "0 20px";
+      goBtn.setAttribute("data-math-submit", "true");
+      inputRow.append(input, goBtn);
+
+      mainRow.append(promptEl, inputRow);
+      card.appendChild(mainRow);
+      card.appendChild(visualSlot);
+      card.appendChild(hintBox);
+
+      // Compact single-row 1-9-0 + backspace tactile keycap numpad
+      const numpad = el("div", "iw-numpad");
+      const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
+      for (const k of keys) {
+        const kb = el("button", "iw-num-key", k);
+        kb.type = "button";
+        kb.onclick = () => {
+          if (settled) return;
+          if (input.value.length < 4) input.value += k;
+          input.focus();
+        };
+        numpad.appendChild(kb);
+      }
+      const backKey = el("button", "iw-num-key is-back", "⌫");
+      backKey.type = "button";
+      backKey.title = "Backspace";
+      backKey.onclick = () => {
+        if (settled) return;
+        input.value = input.value.slice(0, -1);
+        input.focus();
+      };
+      numpad.appendChild(backKey);
+      card.appendChild(numpad);
+
+      const feedback = el("div", "iw-math-feedback iw-hidden");
+      card.appendChild(feedback);
+
+      const shakeInput = () => {
+        input.classList.remove("iw-math-shake");
+        void input.offsetWidth;
+        input.classList.add("iw-math-shake");
+      };
+
+      const submit = () => {
+        if (settled) return;
+        const raw = input.value.trim();
+        if (!/^\d+$/.test(raw)) {
+          input.focus();
+          return;
+        }
+        const num = Number(raw);
+        const correct = num === opts.problem.answer;
+        const solveMs = Math.round(performance.now() - startedAt);
+
+        if (correct) {
+          settled = true;
+          input.disabled = true;
+          goBtn.disabled = true;
+          hintBtn.disabled = true;
+          skipBtn.disabled = true;
+
+          feedback.className = "iw-math-feedback is-right";
+          feedback.textContent = `Spot on! ${opts.problem.prompt} = ${opts.problem.answer}!`;
+
+          window.setTimeout(() => {
+            if (isStale()) return;
+            closeDock();
+            opts.onResolve({
+              correct: true,
+              firstTry: wrongCount === 0,
+              aided,
+              usedWalkthrough: false,
+              solveMs,
+              answer: num,
+            });
+          }, 560);
+          return;
+        }
+
+        wrongCount += 1;
+        lastWrongNum = num;
+
+        if (wrongCount === 1) {
+          shakeInput();
+          input.value = "";
+          input.focus();
+          feedback.className = "iw-math-feedback is-retry";
+          feedback.textContent = opts.problem.hint
+            ? "Not quite! Give it another try (2 tries left). Tap Hint if you want a clue."
+            : "Not quite! Give it another try (2 tries left).";
+          return;
+        }
+
+        if (wrongCount === 2) {
+          shakeInput();
+          input.value = "";
+          input.focus();
+          expandHelpVisual();
+          feedback.className = "iw-math-feedback is-retry";
+          feedback.textContent =
+            "One more try! Check the visual or tap Hint for a clue.";
+          return;
+        }
+
+        enterWalkthrough(false);
+      };
+
+      goBtn.onclick = submit;
+      input.onkeydown = (e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") submit();
+      };
+
+      window.setTimeout(() => {
+        if (!isStale() && !settled) input.focus();
+      }, 30);
+    };
+
+    const topicId = opts.problem.topicId;
+    const shouldShowDemo =
+      Boolean(opts.problem.newTopic) &&
+      Boolean(topicId) &&
+      !this.seenDemoTopics.has(topicId!) &&
+      Boolean(opts.onFetchDemo);
+
+    if (shouldShowDemo && topicId && opts.onFetchDemo) {
+      const loadingWrap = el("div", "iw-math-teach-view");
+      loadingWrap.append(
+        el("div", "iw-math-eyebrow is-demo", "NEW MATH SKILL"),
+        el("div", "iw-math-teach-title", opts.problem.topicLabel ?? "New Skill"),
+        el("p", "iw-math-teach-script", "Preparing a quick example..."),
       );
-    };
+      if (opts.onCancel) {
+        const backBtn = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Back");
+        backBtn.type = "button";
+        backBtn.onclick = () => {
+          if (settled) return;
+          settled = true;
+          closeDock();
+          opts.onCancel?.();
+        };
+        const row = el("div", "iw-math-teach-actions");
+        row.appendChild(backBtn);
+        loadingWrap.appendChild(row);
+      }
+      card.appendChild(loadingWrap);
 
-    goBtn.onclick = submit;
-    input.onkeydown = (e) => {
-      e.stopPropagation();
-      if (e.key === "Enter") submit();
-    };
+      void opts
+        .onFetchDemo(topicId)
+        .catch(() => null)
+        .then((demo) => {
+          if (isStale() || settled) return;
+          if (!demo) {
+            renderProblemPhase();
+            return;
+          }
 
-    this.mathLayer.appendChild(card);
-    window.setTimeout(() => input.focus(), 30);
+          card.innerHTML = "";
+          const wrap = el("div", "iw-math-teach-view");
+          wrap.setAttribute("data-math-demo", "true");
+
+          const top = el("div", "iw-math-top-row");
+          top.appendChild(el("div", "iw-math-eyebrow is-demo", "NEW MATH SKILL"));
+          if (opts.onCancel) {
+            const backBtn = el("button", "iw-math-mini-btn", "Back");
+            backBtn.type = "button";
+            backBtn.onclick = () => {
+              if (settled) return;
+              settled = true;
+              closeDock();
+              opts.onCancel?.();
+            };
+            top.appendChild(backBtn);
+          }
+
+          const title = el("div", "iw-math-teach-title", demo.kidLabel);
+          const eq = el(
+            "div",
+            "iw-math-teach-equation",
+            `${demo.example.prompt} = ${demo.example.answer}`,
+          );
+          const scriptEl = el("p", "iw-math-teach-script", demo.script);
+
+          const actions = el("div", "iw-math-teach-actions");
+          const hearBtn = el("button", "iw-btn iw-btn-secondary iw-btn-sm");
+          hearBtn.type = "button";
+          hearBtn.innerHTML = `${UI_ICONS.speaker(14)}<span>Hear it again</span>`;
+          hearBtn.onclick = () => opts.onSpeak(demo.script);
+
+          const tryBtn = el(
+            "button",
+            "iw-btn iw-btn-emerald iw-btn-sm",
+            "Got it, let me try!",
+          );
+          tryBtn.type = "button";
+          tryBtn.setAttribute("data-math-demo-go", "true");
+          tryBtn.onclick = () => {
+            this.seenDemoTopics.add(topicId);
+            renderProblemPhase();
+          };
+
+          actions.append(hearBtn, tryBtn);
+          wrap.append(top, title, eq, scriptEl, actions);
+          card.appendChild(wrap);
+          opts.onSpeak(demo.script);
+        });
+      return;
+    }
+
+    renderProblemPhase();
   }
 
   showCatchNicknameModal(

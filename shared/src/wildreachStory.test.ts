@@ -5,9 +5,12 @@ import {
   STORY_DISCOVERY_BEATS,
   findNextStoryDiscoveryBeat,
   getArrivalIntroDialogue,
+  getFirstHuntTutorialDialogue,
   getFriendlyNpcDialogue,
+  getGateNoStarterDialogue,
   getMilestoneDialogue,
   getStarterCeremonyDialogue,
+  getTownRivalIntroDialogue,
   getTrainerStoryScript,
   type StoryDialoguePayload,
   type StoryMilestoneId,
@@ -17,8 +20,8 @@ const ANY_DASH = /[-–—]/;
 
 function makeState(overrides: Partial<MonsterSaveState> = {}): MonsterSaveState {
   return normalizeMonsterSave({
-    profileId: "pax",
-    name: "Pax",
+    profileId: "hero_boy",
+    name: "Alex",
     gender: "boy",
     starterChosen: true,
     ...overrides,
@@ -42,18 +45,18 @@ function assertCleanPayload(payload: StoryDialoguePayload, label: string) {
 
 describe("wildreachStory", () => {
   test("arrival intro and starter ceremony adapt to player name, gender, and starter species", () => {
-    const boyState = makeState({ name: "Pax", gender: "boy", starterChosen: false });
-    const girlState = makeState({ name: "Virginia", gender: "girl", starterChosen: false });
+    const boyState = makeState({ name: "Alex", gender: "boy", starterChosen: false });
+    const girlState = makeState({ name: "Maya", gender: "girl", starterChosen: false });
 
     const arrival = getArrivalIntroDialogue(boyState);
     assertCleanPayload(arrival, "arrival");
-    expect(arrival.lines.join(" ")).toContain("Pax");
+    expect(arrival.lines.join(" ")).toContain("Alex");
     expect(arrival.lines.join(" ")).toContain("Veil");
 
     const invite = getStarterCeremonyDialogue(girlState, "invite");
     assertCleanPayload(invite, "starter_invite");
     expect(invite.portraitId).toBe("prof_ares");
-    expect(invite.lines.join(" ")).toContain("Virginia");
+    expect(invite.lines.join(" ")).toContain("Maya");
     expect(invite.lines.join(" ")).toContain("Field Atlas");
 
     const afterBoy = getStarterCeremonyDialogue(boyState, "after_pick", "Emberfox", "emberfox");
@@ -95,7 +98,7 @@ describe("wildreachStory", () => {
         label: "sunleaf_earned",
         state: makeState({
           gender: "girl",
-          name: "Virginia",
+          name: "Maya",
           badges: ["badge_sunleaf"],
           storyFlags: ["r1_mill_cleared"],
           claimedQuests: ["q_pippa_satchel", "q_sunberries", "q_silent_windmill"],
@@ -153,8 +156,8 @@ describe("wildreachStory", () => {
   });
 
   test("covers every single trainer in wildreach.ts with multi-line dash-free scripts", () => {
-    const boyState = makeState({ name: "Pax", gender: "boy" });
-    const girlState = makeState({ name: "Virginia", gender: "girl" });
+    const boyState = makeState({ name: "Alex", gender: "boy" });
+    const girlState = makeState({ name: "Maya", gender: "girl" });
 
     for (const trainer of TRAINERS) {
       for (const st of [boyState, girlState]) {
@@ -276,10 +279,112 @@ describe("wildreachStory", () => {
     ];
 
     for (const id of milestones) {
-      const boyPayload = getMilestoneDialogue(id, makeState({ gender: "boy", name: "Pax" }));
-      const girlPayload = getMilestoneDialogue(id, makeState({ gender: "girl", name: "Virginia" }));
+      const boyPayload = getMilestoneDialogue(id, makeState({ gender: "boy", name: "Alex" }));
+      const girlPayload = getMilestoneDialogue(id, makeState({ gender: "girl", name: "Maya" }));
       assertCleanPayload(boyPayload, `milestone:${id}:boy`);
       assertCleanPayload(girlPayload, `milestone:${id}:girl`);
+    }
+  });
+
+  test("new Beacon Town gate, rival intro, and first hunt tutorial helpers cover boy/girl and starters with zero dashes", () => {
+    const boyState = makeState({ name: "Alex", gender: "boy", starterChosen: false });
+    const girlState = makeState({ name: "Nova", gender: "girl", starterChosen: false });
+
+    // Gate stop before choosing a starter
+    for (const [label, st] of [
+      ["boy", boyState],
+      ["girl", girlState],
+    ] as const) {
+      const gate = getGateNoStarterDialogue(st);
+      assertCleanPayload(gate, `gate_no_starter:${label}`);
+      expect(gate.speaker).toBe("Professor Ares");
+      expect(gate.portraitId).toBe("prof_ares");
+      const joined = gate.lines.join(" ");
+      expect(joined).toContain(st.name);
+      expect(joined).toContain("Survey Hall");
+      expect(joined).toContain("partner");
+    }
+
+    // Town rival intro across boy/girl and all three starters
+    const starters = [
+      { id: "emberfox", name: "Emberfox" },
+      { id: "twigkin", name: "Twigkin" },
+      { id: "dewshell", name: "Dewshell" },
+    ] as const;
+
+    for (const st of [boyState, girlState]) {
+      const expectedSpeaker = st.gender === "girl" ? "Briar" : "Flint";
+      const expectedPortrait = st.gender === "girl" ? "rival_briar" : "rival_flint";
+      for (const starter of starters) {
+        const rivalIntro = getTownRivalIntroDialogue(st, starter.name, starter.id);
+        assertCleanPayload(rivalIntro, `town_rival:${st.gender}:${starter.id}`);
+        expect(rivalIntro.speaker).toBe(expectedSpeaker);
+        expect(rivalIntro.role).toBe("Rival Explorer");
+        expect(rivalIntro.portraitId).toBe(expectedPortrait);
+        const joined = rivalIntro.lines.join(" ");
+        expect(joined).toContain(st.name);
+        expect(joined).toContain(starter.name);
+        expect(joined).toContain("Sunmeadow Valley");
+        expect(joined).toContain("Sunleaf Badge");
+      }
+    }
+
+    // First hunt tutorial: lead_out & caught across boy/girl
+    for (const st of [boyState, girlState]) {
+      const leadOut = getFirstHuntTutorialDialogue(st, "lead_out");
+      assertCleanPayload(leadOut, `first_hunt:lead_out:${st.gender}`);
+      expect(leadOut.speaker).toBe("Professor Ares");
+      expect(leadOut.portraitId).toBe("prof_ares");
+      expect(leadOut.lines.join(" ")).toContain("Puffowl");
+      expect(leadOut.lines.join(" ")).toContain("[F]");
+
+      const caught = getFirstHuntTutorialDialogue(st, "caught");
+      assertCleanPayload(caught, `first_hunt:caught:${st.gender}`);
+      expect(caught.speaker).toBe("Professor Ares");
+      expect(caught.portraitId).toBe("prof_ares");
+      const caughtText = caught.lines.join(" ");
+      expect(caughtText).toContain("Capture Orbs");
+      expect(caughtText).toContain("Pippa");
+      expect(caughtText).toContain("Campfires");
+      expect(caughtText).toContain(st.gender === "girl" ? "Briar" : "Flint");
+      expect(caughtText).toContain("Sunleaf Badge");
+    }
+  });
+
+  test("story tone avoids overly soft phrasing across trainers and NPCs", () => {
+    const bannedPhrases = [
+      "friendly rival",
+      "friendly Wildling match",
+      "friendly cliffside duel",
+      "sweet XP Berries",
+    ];
+    const st = makeState({ name: "Alex", gender: "boy" });
+    const allLines: string[] = [];
+
+    for (const trainer of TRAINERS) {
+      allLines.push(
+        trainer.introLine,
+        trainer.victoryLine,
+        trainer.defeatLine,
+        trainer.postDefeatLine,
+      );
+      const script = getTrainerStoryScript(trainer.id, st);
+      if (script) {
+        allLines.push(
+          ...script.introLines,
+          ...script.victoryLines,
+          ...script.defeatLines,
+          ...script.postDefeatLines,
+        );
+      }
+    }
+    for (const npc of FRIENDLY_NPCS) {
+      allLines.push(...getFriendlyNpcDialogue(npc.id, st).lines);
+    }
+
+    const corpus = allLines.join("\n").toLowerCase();
+    for (const phrase of bannedPhrases) {
+      expect(corpus.includes(phrase.toLowerCase()), `found banned phrase: ${phrase}`).toBe(false);
     }
   });
 });

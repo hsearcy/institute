@@ -17,6 +17,7 @@ import {
   getPartyMonsters,
   normalizeMonsterSave,
   replaceMonsterMove,
+  topicById,
   type CloakColorId,
   type GradeBand,
   type MonsterMove,
@@ -92,6 +93,31 @@ function saveMonsterState(db: Database, state: MonsterSaveState): MonsterSaveSta
   return next;
 }
 
+function hasTable(db: Database, name: string): boolean {
+  return Boolean(
+    db
+      .query(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`)
+      .get(name),
+  );
+}
+
+function inferLegacyGradeBand(db: Database, profileId: string): GradeBand {
+  if (!hasTable(db, "topic_mastery")) return "k1";
+  const masteredRows = db
+    .query(`SELECT topic_id FROM topic_mastery WHERE profile_id = ? AND state = 'mastered'`)
+    .all(profileId) as { topic_id: string }[];
+  let maxAge = 0;
+  for (const row of masteredRows) {
+    const topic = topicById(row.topic_id);
+    if (topic && topic.ageRange[1] > maxAge) {
+      maxAge = topic.ageRange[1];
+    }
+  }
+  if (maxAge >= 10) return "g45";
+  if (maxAge >= 8) return "g23";
+  return "k1";
+}
+
 /** Seed starting topic mastery for brand-new higher-grade profiles ONLY when
  *  the profile has zero prior attempts or topic_mastery rows. */
 export function seedGradeBandTopics(
@@ -103,13 +129,14 @@ export function seedGradeBandTopics(
   if (meta.maxSeedAge <= 0) return 0;
 
   // Never alter a profile that already has learning history.
-  const hasAttempts = db
-    .query(`SELECT 1 FROM attempts WHERE profile_id = ? LIMIT 1`)
-    .get(profileId);
-  const hasTopics = db
-    .query(`SELECT 1 FROM topic_mastery WHERE profile_id = ? LIMIT 1`)
-    .get(profileId);
+  const hasAttempts = hasTable(db, "attempts")
+    ? db.query(`SELECT 1 FROM attempts WHERE profile_id = ? LIMIT 1`).get(profileId)
+    : null;
+  const hasTopics = hasTable(db, "topic_mastery")
+    ? db.query(`SELECT 1 FROM topic_mastery WHERE profile_id = ? LIMIT 1`).get(profileId)
+    : null;
   if (hasAttempts || hasTopics) return 0;
+  if (!hasTable(db, "topic_mastery")) return 0;
 
   const now = Date.now();
   const stmt = db.query(
@@ -117,30 +144,38 @@ export function seedGradeBandTopics(
      (profile_id, topic_id, attempts, correct, last_difficulty, state, updated_at, mastery_difficulty)
      VALUES (?, ?, 3, 3, 0.7, 'mastered', ?, 0.7)`,
   );
-  const demoStmt = db.query(
-    `INSERT OR IGNORE INTO topic_demos (profile_id, topic_id, seen_at) VALUES (?, ?, ?)`,
-  );
+  const demoStmt = hasTable(db, "topic_demos")
+    ? db.query(
+        `INSERT OR IGNORE INTO topic_demos (profile_id, topic_id, seen_at) VALUES (?, ?, ?)`,
+      )
+    : null;
 
   let seeded = 0;
   for (const t of TOPICS) {
     if (t.ageRange[1] <= meta.maxSeedAge) {
       stmt.run(profileId, t.id, now);
-      demoStmt.run(profileId, t.id, now);
+      demoStmt?.run(profileId, t.id, now);
       seeded += 1;
     }
   }
   return seeded;
 }
 
-/** Ensure any existing Institute math profile_id (e.g. "default") shows up in the picker. */
+/** Ensure any existing Institute math profile_id (e.g. "default") shows up in the picker.
+ *  Strictly read-only against legacy math tables; never seeds or alters mastery rows. */
 function syncLegacyProfiles(db: Database): void {
+  const sourceTables = ["attempts", "profile_state", "topic_mastery", "topic_demos"].filter(
+    (t) => hasTable(db, t),
+  );
+  if (sourceTables.length === 0) return;
+
+  const unionSql = sourceTables
+    .map((t) => `SELECT profile_id FROM ${t}`)
+    .join(" UNION ");
   const rows = db
     .query(
-      `SELECT DISTINCT profile_id FROM (
-         SELECT profile_id FROM attempts
-         UNION SELECT profile_id FROM profile_state
-         UNION SELECT profile_id FROM topic_mastery
-       ) WHERE profile_id IS NOT NULL AND profile_id != ''`,
+      `SELECT DISTINCT profile_id FROM (${unionSql})
+       WHERE profile_id IS NOT NULL AND profile_id != ''`,
     )
     .all() as { profile_id: string }[];
 
@@ -153,10 +188,11 @@ function syncLegacyProfiles(db: Database): void {
         r.profile_id === "default"
           ? "Explorer"
           : r.profile_id.charAt(0).toUpperCase() + r.profile_id.slice(1, 20);
+      const gradeBand = inferLegacyGradeBand(db, r.profile_id);
       db.query(
-        `INSERT OR IGNORE INTO monster_profiles (profile_id, name, cloak_color, grade_band, created_at)
-         VALUES (?, ?, 'sage', 'g23', ?)`,
-      ).run(r.profile_id, displayName, Date.now());
+        `INSERT OR IGNORE INTO monster_profiles (profile_id, name, cloak_color, grade_band, gender, created_at)
+         VALUES (?, ?, 'sage', ?, 'boy', ?)`,
+      ).run(r.profile_id, displayName, gradeBand, Date.now());
     }
   }
 }
@@ -180,6 +216,15 @@ export function listMonsterProfiles(db: Database): MonsterProfile[] {
     state_json: string | null;
   }[];
 
+  const masteredStmt = hasTable(db, "topic_mastery")
+    ? db.query(
+        `SELECT COUNT(*) AS c FROM topic_mastery WHERE profile_id = ? AND state = 'mastered'`,
+      )
+    : null;
+  const attemptStmt = hasTable(db, "attempts")
+    ? db.query(`SELECT COUNT(*) AS c FROM attempts WHERE profile_id = ?`)
+    : null;
+
   return rows.map((row) => {
     const save = row.state_json
       ? normalizeMonsterSave(JSON.parse(row.state_json) as MonsterSaveState)
@@ -191,7 +236,16 @@ export function listMonsterProfiles(db: Database): MonsterProfile[] {
     const gradeBand = GRADE_BANDS.includes(row.grade_band as GradeBand)
       ? (row.grade_band as GradeBand)
       : "k1";
-    const gender: PlayerGender = row.gender === "girl" || save?.gender === "girl" ? "girl" : "boy";
+    const gender: PlayerGender =
+      row.gender === "girl" || row.gender === "boy"
+        ? row.gender
+        : save?.gender === "girl"
+          ? "girl"
+          : "boy";
+    const legacyMasteredCount =
+      (masteredStmt?.get(row.profile_id) as { c: number } | null)?.c ?? 0;
+    const legacyAttemptCount =
+      (attemptStmt?.get(row.profile_id) as { c: number } | null)?.c ?? 0;
     return {
       profileId: row.profile_id,
       name: row.name,
@@ -203,6 +257,8 @@ export function listMonsterProfiles(db: Database): MonsterProfile[] {
       monsterCount: save?.monsters.length ?? 0,
       leadSpeciesId: party[0]?.speciesId ?? save?.monsters[0]?.speciesId ?? null,
       badgesCount: save?.badges.length ?? 0,
+      legacyMasteredCount,
+      legacyAttemptCount,
     };
   });
 }
@@ -287,7 +343,7 @@ export function getMonsterState(
     : "sage";
   const gradeBand = GRADE_BANDS.includes(prof?.grade_band as GradeBand)
     ? (prof!.grade_band as GradeBand)
-    : "k1";
+    : inferLegacyGradeBand(db, profileId);
   const gender: PlayerGender = prof?.gender === "girl" ? "girl" : "boy";
 
   const row = db
@@ -308,13 +364,19 @@ export function getMonsterState(
   }
 
   const parsed = JSON.parse(row.state_json) as Partial<MonsterSaveState>;
+  const resolvedGender: PlayerGender =
+    prof?.gender === "girl" || prof?.gender === "boy"
+      ? prof.gender
+      : parsed.gender === "girl"
+        ? "girl"
+        : "boy";
   return normalizeMonsterSave({
     ...parsed,
     profileId,
     name,
     cloakColor,
     gradeBand,
-    gender: prof?.gender === "girl" || parsed.gender === "girl" ? "girl" : "boy",
+    gender: resolvedGender,
   });
 }
 
@@ -454,6 +516,7 @@ const ActionSchema = z.discriminatedUnion("type", [
     profileId: z.string().min(1),
     name: z.string().min(1).max(24).optional(),
     cloakColor: z.enum(CLOAK_COLOR_IDS).optional(),
+    gradeBand: z.enum(GRADE_BANDS).optional(),
     gender: z.enum(["boy", "girl"]).optional(),
   }),
 ]);
@@ -602,9 +665,8 @@ export function applyMonsterAction(
 
     case "heal_campfire": {
       const monsters = state.monsters.map((m) => ({ ...m, hp: m.maxHp }));
-      const orbs = Math.max(state.orbs, 6);
       return {
-        state: saveMonsterState(db, { ...state, monsters, orbs }),
+        state: saveMonsterState(db, { ...state, monsters }),
         meta: { healed: true },
       };
     }
@@ -919,12 +981,19 @@ export function applyMonsterAction(
     case "update_profile": {
       const name = action.name?.trim().slice(0, 24) || state.name;
       const cloakColor = action.cloakColor ?? state.cloakColor;
+      const gradeBand = action.gradeBand ?? state.gradeBand;
       const gender = action.gender ?? state.gender;
       db.query(
-        `UPDATE monster_profiles SET name = ?, cloak_color = ?, gender = ? WHERE profile_id = ?`,
-      ).run(name, cloakColor, gender, action.profileId);
+        `INSERT INTO monster_profiles (profile_id, name, cloak_color, grade_band, gender, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(profile_id) DO UPDATE SET
+           name = excluded.name,
+           cloak_color = excluded.cloak_color,
+           grade_band = excluded.grade_band,
+           gender = excluded.gender`,
+      ).run(action.profileId, name, cloakColor, gradeBand, gender, Date.now());
       return {
-        state: saveMonsterState(db, { ...state, name, cloakColor, gender }),
+        state: saveMonsterState(db, { ...state, name, cloakColor, gradeBand, gender }),
       };
     }
   }

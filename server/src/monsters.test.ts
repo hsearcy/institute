@@ -46,49 +46,200 @@ function makeTestDb(): Database {
 }
 
 describe("server monsters persistence & multi-kid profiles", () => {
-  test("surfaces existing legacy profile without modifying its mastery", () => {
+  test("surfaces existing legacy profiles with counts, inferred gradeBand, customization, and zero math mutation", () => {
     const db = makeTestDb();
+    // Pre-existing legacy "default" profile with attempts, mastery (including an age 8-9 topic), and profile_state
+    db.query(`INSERT INTO profile_state (profile_id) VALUES ('default')`).run();
     db.query(
       `INSERT INTO attempts (profile_id, problem_id, skill, correct, solve_ms, created_at)
-       VALUES ('son-existing', 'p1', 'add_within_20', 1, 2000, 1000)`,
+       VALUES
+         ('default', 'p1', 'add_within_20', 1, 2000, 1000),
+         ('default', 'p2', 'multiplication', 1, 2400, 2000),
+         ('default', 'p3', 'multiplication', 0, 3100, 3000)`,
+    ).run();
+    db.query(
+      `INSERT INTO topic_mastery (profile_id, topic_id, attempts, correct, last_difficulty, state, updated_at, mastery_difficulty)
+       VALUES
+         ('default', 'mt_M5PPDJStGm', 5, 5, 0.8, 'mastered', 1000, 0.8),
+         ('default', 'mt_K5jM7vlVhA', 6, 6, 0.85, 'mastered', 2000, 0.85),
+         ('default', 'mt_p-nbe0w_lf', 2, 1, 0.5, 'practicing', 3000, NULL)`,
     ).run();
 
-    const profiles = listMonsterProfiles(db);
-    expect(profiles.some((p) => p.profileId === "son-existing")).toBe(true);
+    // Another legacy profile present only in topic_demos + g45 mastered profile
+    db.query(
+      `INSERT INTO topic_demos (profile_id, topic_id, seen_at)
+       VALUES ('demo-scout', 'mt_M5PPDJStGm', 1500)`,
+    ).run();
+    db.query(
+      `INSERT INTO topic_mastery (profile_id, topic_id, attempts, correct, last_difficulty, state, updated_at, mastery_difficulty)
+       VALUES ('champ-legacy', 'mt_p-nbe0w_lf', 4, 4, 0.9, 'mastered', 2500, 0.9)`,
+    ).run();
 
-    // Creating a separate daughter profile seeds only her own profile_id
-    const daughter = createMonsterProfile(db, {
-      name: "Luna",
+    const snapshotBefore = {
+      attempts: db.query(`SELECT * FROM attempts WHERE profile_id = 'default' ORDER BY id`).all(),
+      mastery: db
+        .query(`SELECT * FROM topic_mastery WHERE profile_id = 'default' ORDER BY topic_id`)
+        .all(),
+      profileState: db.query(`SELECT * FROM profile_state WHERE profile_id = 'default'`).all(),
+    };
+
+    const profiles = listMonsterProfiles(db);
+    const legacyDefault = profiles.find((p) => p.profileId === "default");
+    expect(legacyDefault).toBeDefined();
+    expect(legacyDefault!.name).toBe("Explorer");
+    expect(legacyDefault!.starterChosen).toBe(false);
+    expect(legacyDefault!.gradeBand).toBe("g23");
+    expect(legacyDefault!.legacyMasteredCount).toBe(2);
+    expect(legacyDefault!.legacyAttemptCount).toBe(3);
+
+    const demoScout = profiles.find((p) => p.profileId === "demo-scout");
+    expect(demoScout).toBeDefined();
+    expect(demoScout!.gradeBand).toBe("k1");
+    expect(demoScout!.legacyMasteredCount).toBe(0);
+    expect(demoScout!.legacyAttemptCount).toBe(0);
+
+    const champLegacy = profiles.find((p) => p.profileId === "champ-legacy");
+    expect(champLegacy).toBeDefined();
+    expect(champLegacy!.gradeBand).toBe("g45");
+    expect(champLegacy!.legacyMasteredCount).toBe(1);
+
+    // Ensure monster_saves does not exist yet for "default" before customization
+    const saveBeforeUpdate = db
+      .query(`SELECT 1 FROM monster_saves WHERE profile_id = 'default'`)
+      .get();
+    expect(saveBeforeUpdate).toBeNull();
+
+    // Customize legacy "default" profile straight from profile picker before choosing a starter
+    const updated = applyMonsterAction(db, {
+      type: "update_profile",
+      profileId: "default",
+      name: "Hero",
+      cloakColor: "cobalt",
+      gender: "girl",
+      gradeBand: "g45",
+    });
+    expect(updated.state.profileId).toBe("default");
+    expect(updated.state.name).toBe("Hero");
+    expect(updated.state.cloakColor).toBe("cobalt");
+    expect(updated.state.gender).toBe("girl");
+    expect(updated.state.gradeBand).toBe("g45");
+    expect(updated.state.starterChosen).toBe(false);
+
+    const refreshedDefault = listMonsterProfiles(db).find((p) => p.profileId === "default")!;
+    expect(refreshedDefault.profileId).toBe("default");
+    expect(refreshedDefault.name).toBe("Hero");
+    expect(refreshedDefault.cloakColor).toBe("cobalt");
+    expect(refreshedDefault.gender).toBe("girl");
+    expect(refreshedDefault.gradeBand).toBe("g45");
+    expect(refreshedDefault.starterChosen).toBe(false);
+    expect(refreshedDefault.legacyMasteredCount).toBe(2);
+    expect(refreshedDefault.legacyAttemptCount).toBe(3);
+
+    // Switching gender back to boy also persists cleanly
+    applyMonsterAction(db, {
+      type: "update_profile",
+      profileId: "default",
+      gender: "boy",
+    });
+    expect(listMonsterProfiles(db).find((p) => p.profileId === "default")!.gender).toBe("boy");
+
+    // Pick a starter and play Wildreach on the ported legacy profile
+    const picked = applyMonsterAction(db, {
+      type: "pick_starter",
+      profileId: "default",
+      speciesId: "emberfox",
+      nickname: "Cinder",
+    });
+    expect(picked.state.starterChosen).toBe(true);
+    applyMonsterAction(db, {
+      type: "battle_victory",
+      profileId: "default",
+      leadMonsterId: picked.state.monsters[0].id,
+      xpGain: 45,
+      orbReward: 0,
+    });
+
+    // All historical math rows for "default" remain 100% untouched
+    expect(
+      db.query(`SELECT * FROM attempts WHERE profile_id = 'default' ORDER BY id`).all(),
+    ).toEqual(snapshotBefore.attempts);
+    expect(
+      db.query(`SELECT * FROM topic_mastery WHERE profile_id = 'default' ORDER BY topic_id`).all(),
+    ).toEqual(snapshotBefore.mastery);
+    expect(db.query(`SELECT * FROM profile_state WHERE profile_id = 'default'`).all()).toEqual(
+      snapshotBefore.profileState,
+    );
+
+    // Creating a separate new K-1 profile seeds only its own profile_id
+    const sprout = createMonsterProfile(db, {
+      name: "Scout",
       cloakColor: "plum",
       gradeBand: "k1",
     });
-    expect(daughter.profile.profileId).toBe("luna");
+    expect(sprout.profile.profileId).toBe("scout");
     const seededRows = db
       .query(`SELECT COUNT(*) AS c FROM topic_mastery WHERE profile_id = ?`)
-      .get(daughter.profile.profileId) as { c: number };
+      .get(sprout.profile.profileId) as { c: number };
     expect(seededRows.c).toBe(0);
 
     // Creating an older g23 profile seeds K-1 mastery for THAT profile only
-    const older = createMonsterProfile(db, {
-      name: "Max",
+    const ranger = createMonsterProfile(db, {
+      name: "Ranger",
       cloakColor: "cobalt",
       gradeBand: "g23",
     });
-    const olderSeeded = db
+    const rangerSeeded = db
       .query(`SELECT COUNT(*) AS c FROM topic_mastery WHERE profile_id = ?`)
-      .get(older.profile.profileId) as { c: number };
-    expect(olderSeeded.c).toBeGreaterThan(0);
+      .get(ranger.profile.profileId) as { c: number };
+    expect(rangerSeeded.c).toBeGreaterThan(0);
 
-    const legacyTopics = db
-      .query(`SELECT COUNT(*) AS c FROM topic_mastery WHERE profile_id = 'son-existing'`)
+    // Legacy "default" mastery row count is still exactly 3 (2 mastered + 1 practicing)
+    const legacyTopicCount = db
+      .query(`SELECT COUNT(*) AS c FROM topic_mastery WHERE profile_id = 'default'`)
       .get() as { c: number };
-    expect(legacyTopics.c).toBe(0);
+    expect(legacyTopicCount.c).toBe(3);
+  });
+
+  test("syncLegacyProfiles works safely when topic_demos table does not exist", () => {
+    const db = new Database(":memory:");
+    db.exec(`
+      CREATE TABLE attempts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        profile_id TEXT NOT NULL,
+        problem_id TEXT NOT NULL,
+        skill TEXT NOT NULL,
+        correct INTEGER NOT NULL,
+        solve_ms INTEGER NOT NULL,
+        difficulty REAL NOT NULL DEFAULT 0.5,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE profile_state (profile_id TEXT PRIMARY KEY);
+      CREATE TABLE topic_mastery (
+        profile_id TEXT NOT NULL,
+        topic_id TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        correct INTEGER NOT NULL DEFAULT 0,
+        last_difficulty REAL NOT NULL DEFAULT 0.4,
+        state TEXT NOT NULL DEFAULT 'practicing',
+        updated_at INTEGER NOT NULL,
+        mastery_difficulty REAL,
+        PRIMARY KEY (profile_id, topic_id)
+      );
+    `);
+    ensureMonsterSchema(db);
+    db.query(`INSERT INTO profile_state (profile_id) VALUES ('default')`).run();
+
+    const profiles = listMonsterProfiles(db);
+    expect(profiles.length).toBe(1);
+    expect(profiles[0].profileId).toBe("default");
+    expect(profiles[0].legacyMasteredCount).toBe(0);
+    expect(profiles[0].legacyAttemptCount).toBe(0);
   });
 
   test("starter pick, catch, nickname, party swap, chest, and campfire heal persist", () => {
     const db = makeTestDb();
     const { profile } = createMonsterProfile(db, {
-      name: "Sam",
+      name: "Explorer",
       cloakColor: "amber",
       gradeBand: "k1",
     });
@@ -130,19 +281,20 @@ describe("server monsters persistence & multi-kid profiles", () => {
     expect(zappy.nickname).toBe("Zappy");
     expect(zappy.partySlot).toBe(0);
 
-    // Damage and heal at campfire
-    applyMonsterAction(db, {
+    // Damage and reduce orbs to 2, then heal at campfire: HP restores without refilling orbs
+    const lowered = applyMonsterAction(db, {
       type: "sync_hp",
       profileId: profile.profileId,
       partyHp: { [voltId]: 5 },
-      orbsDelta: -8,
+      orbsDelta: -7,
     });
+    expect(lowered.state.orbs).toBe(2);
     const healed = applyMonsterAction(db, {
       type: "heal_campfire",
       profileId: profile.profileId,
     });
     expect(healed.state.monsters.find((m) => m.id === voltId)!.hp).toBe(zappy.maxHp);
-    expect(healed.state.orbs).toBeGreaterThanOrEqual(6);
+    expect(healed.state.orbs).toBe(2);
 
     // Chest open is idempotent
     const c1 = applyMonsterAction(db, {
@@ -167,7 +319,7 @@ describe("server monsters persistence & multi-kid profiles", () => {
   test("party holds up to 6 wildlings and battle victory levels up into 4-move learnset", () => {
     const db = makeTestDb();
     const { profile } = createMonsterProfile(db, {
-      name: "Maya",
+      name: "Tamer",
       cloakColor: "cobalt",
       gradeBand: "g23",
     });
@@ -230,7 +382,7 @@ describe("server monsters persistence & multi-kid profiles", () => {
   test("Wildreach gender, trainers, badges, flags, collectibles, quests, shop, tonics, and zone travel persist", () => {
     const db = makeTestDb();
     const { profile } = createMonsterProfile(db, {
-      name: "Virginia",
+      name: "Hero",
       cloakColor: "teal",
       gradeBand: "k1",
       gender: "girl",

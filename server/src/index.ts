@@ -42,7 +42,8 @@ import { ensureTopicTimelineSchema, topicTimelineState } from "./topicTimeline.t
 
 const PORT = Number(process.env.PORT ?? 8787);
 const TUTOR_MODEL = process.env.TUTOR_MODEL ?? "claude-sonnet-5-5";
-const ELEVEN_VOICE = process.env.ELEVENLABS_VOICE_ID ?? "0T1vZaJAzLvhFnhCwAAh";
+const ELEVEN_VOICE = process.env.ELEVENLABS_VOICE_ID ?? "SOYHLrjzK2X1ezoPC6cr";
+const ELEVEN_MODEL = process.env.ELEVENLABS_MODEL_ID ?? "eleven_v4";
 
 // ---- DB --------------------------------------------------------------------
 const db = new Database(process.env.DB_PATH ?? "data/institute.db", { create: true });
@@ -908,7 +909,7 @@ if (process.env.NODE_ENV !== "test" && process.env.INSTITUTE_SUGGESTIONS_WEBHOOK
   startSuggestionDelivery(db);
 }
 
-app.get("/health", (c) => c.json({ ok: true, model: TUTOR_MODEL, voice: ELEVEN_VOICE }));
+app.get("/health", (c) => c.json({ ok: true, model: TUTOR_MODEL, voice: ELEVEN_VOICE, ttsModel: ELEVEN_MODEL }));
 
 app.post("/tutor/first", async (c) => {
   const { profileId } = StartRequestSchema.parse(await c.req.json());
@@ -1407,17 +1408,18 @@ app.post("/tts", async (c) => {
     `https://api.elevenlabs.io/v1/text-to-speech/${ELEVEN_VOICE}/stream?output_format=mp3_44100_128`,
     {
       method: "POST",
-      headers: { "xi-api-key": key, "Content-Type": "application/json" },
-      // Warm + expressive for an encouraging kid tutor; slower so a 6-year-old can follow.
-      // stability lower = more emotional range; style adds warmth; speed 0.7–1.2 (1.0 default).
-      // turbo_v2_5 is multilingual: short punctuation-heavy lines (em dashes
-      // especially) can flip it into another language — pin English and swap
-      // dashes for commas before synthesis.
+      headers: {
+        "xi-api-key": key,
+        "Content-Type": "application/json",
+        Accept: "audio/mpeg",
+      },
+      // ElevenLabs v4 API (eleven_v4): expressive kid-friendly tutor pacing with English pinned.
+      // Note: eleven_v4 uses stability, similarity_boost, and speed (legacy `style` is omitted).
       body: JSON.stringify({
         text: ttsText(text),
-        model_id: "eleven_turbo_v2_5",
+        model_id: ELEVEN_MODEL,
         language_code: "en",
-        voice_settings: { stability: 0.4, similarity_boost: 0.8, style: 0.35, use_speaker_boost: true, speed: 0.82 },
+        voice_settings: { stability: 0.5, similarity_boost: 0.78, speed: 0.88 },
       }),
     },
   );

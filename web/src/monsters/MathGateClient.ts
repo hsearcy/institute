@@ -241,12 +241,20 @@ export interface ParentJournalData {
   dailyStreak?: number;
 }
 
+export interface TutorDemo {
+  kidLabel: string;
+  name: string;
+  example: { prompt: string; spoken: string; answer: number; hint?: string };
+  script: string;
+}
+
 export class MathGateClient {
   online = true;
   private profileId = "default";
   private gradeBand: GradeBand = "k1";
   private nextRight: Problem | null = null;
   private nextWrong: Problem | null = null;
+  private lastOutcome: "right" | "wrong" | undefined = undefined;
   private currentAudio: HTMLAudioElement | null = null;
 
   setProfile(profileId: string, gradeBand: GradeBand) {
@@ -254,6 +262,7 @@ export class MathGateClient {
     this.gradeBand = gradeBand;
     this.nextRight = null;
     this.nextWrong = null;
+    this.lastOutcome = undefined;
   }
 
   getParentDashboardUrl(): string {
@@ -622,7 +631,6 @@ export class MathGateClient {
       return {
         state: {
           ...state,
-          orbs: Math.max(state.orbs, 6),
           monsters: state.monsters.map((m) => ({ ...m, hp: m.maxHp })),
           updatedAt: Date.now(),
         },
@@ -904,14 +912,15 @@ export class MathGateClient {
 
   /** Fetch the next adaptive math problem for the active kid profile. */
   async nextProblem(lastOutcome?: "right" | "wrong"): Promise<Problem> {
-    if (lastOutcome === "right" && this.nextRight) {
+    const outcome = lastOutcome ?? this.lastOutcome;
+    if (outcome === "right" && this.nextRight) {
       const p = this.nextRight;
       this.nextRight = null;
       this.nextWrong = null;
       void this.prefetchBranches(p);
       return p;
     }
-    if (lastOutcome === "wrong" && this.nextWrong) {
+    if (outcome === "wrong" && this.nextWrong) {
       const p = this.nextWrong;
       this.nextRight = null;
       this.nextWrong = null;
@@ -951,7 +960,13 @@ export class MathGateClient {
     }
   }
 
-  async recordAttempt(problem: Problem, correct: boolean, solveMs: number): Promise<void> {
+  async recordAttempt(
+    problem: Problem,
+    correct: boolean,
+    solveMs: number,
+    aided = false,
+  ): Promise<void> {
+    this.lastOutcome = correct ? "right" : "wrong";
     if (!this.online) return;
     try {
       await fetchJson("/tutor/attempt", {
@@ -963,6 +978,77 @@ export class MathGateClient {
           topicId: problem.topicId,
           correct,
           solveMs: Math.max(0, Math.round(solveMs)),
+          difficulty: problem.difficulty,
+          aided,
+        }),
+      });
+    } catch {
+      /* non-fatal */
+    }
+  }
+
+  async fetchDemo(topicId: string): Promise<TutorDemo | null> {
+    if (!this.online) return null;
+    try {
+      return await fetchJson<TutorDemo>(
+        "/tutor/demo",
+        {
+          method: "POST",
+          body: JSON.stringify({ profileId: this.profileId, topicId }),
+        },
+        12000,
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  async fetchExplain(problem: Problem): Promise<string | null> {
+    if (!this.online) return null;
+    try {
+      const res = await fetchJson<{ text: string }>(
+        "/tutor/explain",
+        {
+          method: "POST",
+          body: JSON.stringify({ profileId: this.profileId, problem }),
+        },
+        12000,
+      );
+      return res.text;
+    } catch {
+      return null;
+    }
+  }
+
+  async fetchWalkthrough(problem: Problem): Promise<string | null> {
+    if (!this.online) return null;
+    try {
+      const res = await fetchJson<{ text: string }>(
+        "/tutor/walkthrough",
+        {
+          method: "POST",
+          body: JSON.stringify({ profileId: this.profileId, problem }),
+        },
+        12000,
+      );
+      return res.text;
+    } catch {
+      return null;
+    }
+  }
+
+  async recordSkip(problem: Problem): Promise<void> {
+    this.lastOutcome = "wrong";
+    if (!this.online) return;
+    try {
+      await fetchJson("/tutor/skip", {
+        method: "POST",
+        body: JSON.stringify({
+          profileId: this.profileId,
+          problemId: problem.id,
+          skill: problem.skill,
+          topicId: problem.topicId,
+          difficulty: problem.difficulty,
         }),
       });
     } catch {

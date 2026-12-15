@@ -1401,15 +1401,15 @@ export class MonsterGame {
       ? aresNpc.actor.anchor.position.clone()
       : new THREE.Vector3(-12, terrainHeight(-12, -43), -43);
     const aresTarget = new THREE.Vector3(
-      sh.x - 3.65,
-      terrainHeight(sh.x - 3.65, sh.z + 0.65),
-      sh.z + 0.65,
+      sh.x - 3.95,
+      terrainHeight(sh.x - 3.95, sh.z + 0.2),
+      sh.z + 0.2,
     );
     const tamerStart = this.tamerPos.clone();
     const tamerTarget = new THREE.Vector3(
-      sh.x - 2.35,
-      terrainHeight(sh.x - 2.35, sh.z + 2.85),
-      sh.z + 2.85,
+      sh.x,
+      terrainHeight(sh.x, sh.z + 3.2),
+      sh.z + 3.2,
     );
 
     const walkDist = Math.max(aresStart.distanceTo(aresTarget), tamerStart.distanceTo(tamerTarget));
@@ -1507,49 +1507,80 @@ export class MonsterGame {
 
     const pName = nickname || MONSTER_SPECIES[speciesId].name;
     const afterPick = getStarterCeremonyDialogue(this.state, "after_pick", pName, speciesId);
-    const rivalNpc = this.npcs.find((n) => n.id === "tr_r1_rival1") ?? null;
     this.ui.showDialogue({
       speaker: afterPick.speaker,
       role: afterPick.role ?? "Head of the Institute Frontier Survey",
       portraitId: afterPick.portraitId ?? "prof_ares",
       lines: afterPick.lines,
       onClose: () => {
-        if (!this.state) return;
-        // Rival crashes the end of the ceremony in Beacon Town with cocky competitive swagger!
-        if (rivalNpc) {
-          const rx = 2.1;
-          const rz = -38.6;
-          rivalNpc.actor.anchor.position.set(rx, terrainHeight(rx, rz), rz);
-          rivalNpc.actor.setFacing(
-            Math.atan2(this.tamerPos.x - rx, this.tamerPos.z - rz),
-          );
-          rivalNpc.actor.playEmote("cheer");
-          this.vfx.spawnDustPuff(rivalNpc.actor.anchor.position, 0xead8b5);
+        // Return Prof. Ares to her Survey Hall post; Flint intercepts you as you head out the south gate!
+        if (aresNpc) {
+          aresNpc.actor.anchor.position.copy(aresNpc.pos);
+          aresNpc.actor.setFacing(aresNpc.baseYaw);
         }
-        const rivalBeat = getTownRivalIntroDialogue(this.state, pName, speciesId);
-        this.ui.showDialogue({
-          speaker: rivalBeat.speaker,
-          role: rivalBeat.role ?? "Rival Explorer",
-          portraitId: rivalBeat.portraitId,
-          lines: rivalBeat.lines,
-          onClose: () => {
-            if (rivalNpc) {
-              this.vfx.spawnDustPuff(rivalNpc.actor.anchor.position, 0xead8b5);
-              rivalNpc.actor.anchor.position.copy(rivalNpc.pos);
-              rivalNpc.actor.setFacing(rivalNpc.baseYaw);
-            }
-            if (!this.state) return;
-            const tutorialDone =
-              this.state.storyFlags.includes("first_capture_tutorial_done") ||
-              this.state.monsters.length > 1;
-            if (!tutorialDone) {
-              this.beginFirstHuntTutorial(aresNpc);
-            } else if (aresNpc) {
-              aresNpc.actor.anchor.position.copy(aresNpc.pos);
-              aresNpc.actor.setFacing(aresNpc.baseYaw);
-            }
-          },
-        });
+      },
+    });
+  }
+
+  private triggerSouthGateRivalIntro() {
+    if (!this.state) return;
+    if (this.state.storyFlags.includes("town_rival_intro_done")) return;
+    // Optimistically mark flag so it only ever triggers once
+    this.state = {
+      ...this.state,
+      storyFlags: [...this.state.storyFlags, "town_rival_intro_done"],
+    };
+    void this.client
+      .sendAction(this.state, { type: "set_flag", flag: "town_rival_intro_done" })
+      .then((res) => {
+        this.state = res.state;
+      })
+      .catch(() => {});
+
+    this.keys.clear();
+    this.tamerVel.set(0, 0, 0);
+    this.tamerYaw = 0;
+    this.camYaw = Math.PI;
+    this.camPitch = 0.28;
+    this.camDist = 8.8;
+    this.camSnapClear = true;
+
+    const lead = getPartyMonsters(this.state)[0] ?? this.state.monsters[0];
+    const leadName = lead ? monsterDisplayName(lead) : "partner";
+    const leadSpeciesId: MonsterSpeciesId = lead?.speciesId ?? "emberfox";
+    const rivalNpc = this.npcs.find((n) => n.id === "tr_r1_rival1") ?? null;
+    const aresNpc = this.npcs.find((n) => n.id === "prof_ares") ?? null;
+
+    if (rivalNpc) {
+      const rx = THREE.MathUtils.clamp(this.tamerPos.x + 0.55, -2.2, 2.2);
+      const rz = this.tamerPos.z + 3.4;
+      rivalNpc.actor.anchor.position.set(rx, terrainHeight(rx, rz), rz);
+      rivalNpc.actor.setFacing(
+        Math.atan2(this.tamerPos.x - rx, this.tamerPos.z - rz),
+      );
+      rivalNpc.actor.playEmote("cheer");
+      this.vfx.spawnDustPuff(rivalNpc.actor.anchor.position, 0xead8b5);
+    }
+
+    const rivalBeat = getTownRivalIntroDialogue(this.state, leadName, leadSpeciesId);
+    this.ui.showDialogue({
+      speaker: rivalBeat.speaker,
+      role: rivalBeat.role ?? "Rival Explorer",
+      portraitId: rivalBeat.portraitId,
+      lines: rivalBeat.lines,
+      onClose: () => {
+        if (rivalNpc) {
+          this.vfx.spawnDustPuff(rivalNpc.actor.anchor.position, 0xead8b5);
+          rivalNpc.actor.anchor.position.copy(rivalNpc.pos);
+          rivalNpc.actor.setFacing(rivalNpc.baseYaw);
+        }
+        if (!this.state) return;
+        const tutorialDone =
+          this.state.storyFlags.includes("first_capture_tutorial_done") ||
+          this.state.monsters.length > 1;
+        if (!tutorialDone) {
+          this.beginFirstHuntTutorial(aresNpc);
+        }
       },
     });
   }
@@ -5126,6 +5157,20 @@ export class MonsterGame {
           lines: gateBlock.lines,
         });
       }
+    }
+
+    // Rival intercepts you right as you walk out of Beacon Town's South Gate for the first time!
+    if (
+      hasStarter &&
+      this.state &&
+      this.activeZoneId === "r1_sunmeadow" &&
+      this.tamerPos.z > -25.2 &&
+      !this.state.storyFlags.includes("town_rival_intro_done") &&
+      !this.firstHuntTutorial &&
+      !this.ui.isDialogueOpen() &&
+      !this.ui.isAnyOverlayOpen()
+    ) {
+      this.triggerSouthGateRivalIntro();
     }
 
     // First-Hunt Tutorial: lock onto the meadow Puffowl and display the big pulsing [F] callout!

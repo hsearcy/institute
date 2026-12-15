@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { normalizeMonsterSave, type MonsterSaveState } from "./monsters";
-import { FRIENDLY_NPCS, TRAINERS } from "./wildreach";
+import {
+  FRIENDLY_NPCS,
+  TRAINERS,
+  WILDREACH_QUESTS,
+  getActiveObjectiveSummary,
+} from "./wildreach";
 import {
   STORY_DISCOVERY_BEATS,
   findNextStoryDiscoveryBeat,
@@ -191,7 +196,7 @@ describe("wildreachStory", () => {
       makeState({ gender: "boy" }),
       makeState({
         gender: "girl",
-        name: "Virginia",
+        name: "Maya",
         badges: ["badge_sunleaf"],
         storyFlags: ["r1_mill_cleared", "r2_prism_recovered"],
       }),
@@ -288,7 +293,7 @@ describe("wildreachStory", () => {
 
   test("new Beacon Town gate, rival intro, and first hunt tutorial helpers cover boy/girl and starters with zero dashes", () => {
     const boyState = makeState({ name: "Alex", gender: "boy", starterChosen: false });
-    const girlState = makeState({ name: "Nova", gender: "girl", starterChosen: false });
+    const girlState = makeState({ name: "Maya", gender: "girl", starterChosen: false });
 
     // Gate stop before choosing a starter
     for (const [label, st] of [
@@ -325,7 +330,10 @@ describe("wildreachStory", () => {
         expect(joined).toContain(st.name);
         expect(joined).toContain(starter.name);
         expect(joined).toContain("Sunmeadow Valley");
-        expect(joined).toContain("Sunleaf Badge");
+        expect(joined).toContain("ruins");
+        expect(joined).not.toContain("Sunleaf");
+        expect(joined).not.toContain("Warden");
+        expect(joined).not.toContain("Rowan");
       }
     }
 
@@ -347,7 +355,10 @@ describe("wildreachStory", () => {
       expect(caughtText).toContain("Pippa");
       expect(caughtText).toContain("Campfires");
       expect(caughtText).toContain(st.gender === "girl" ? "Briar" : "Flint");
-      expect(caughtText).toContain("Sunleaf Badge");
+      expect(caughtText).toContain("help exploring");
+      expect(caughtText).not.toContain("Sunleaf");
+      expect(caughtText).not.toContain("Warden");
+      expect(caughtText).not.toContain("Rowan");
     }
   });
 
@@ -386,5 +397,132 @@ describe("wildreachStory", () => {
     for (const phrase of bannedPhrases) {
       expect(corpus.includes(phrase.toLowerCase()), `found banned phrase: ${phrase}`).toBe(false);
     }
+  });
+
+  test("before discovering the Sanctum, Professor Ares and rival never spoil Wardens or Badges and emphasize exploring", () => {
+    const bannedEarly = ["warden", "rowan", "coral", "mara", "sunleaf", "sanctum"];
+    const boyPreStarter = makeState({ name: "Alex", gender: "boy", starterChosen: false });
+    const girlEarly = makeState({ name: "Maya", gender: "girl", starterChosen: true });
+    const midAtlas = makeState({
+      name: "Alex",
+      gender: "boy",
+      starterChosen: true,
+      discoveredSpecies: ["emberfox", "twigkin", "dewshell", "puffowl", "voltkit"],
+    });
+    const millCleared = makeState({
+      name: "Maya",
+      gender: "girl",
+      starterChosen: true,
+      storyFlags: ["r1_mill_cleared"],
+    });
+
+    const earlyPayloads: Array<{ label: string; payload: StoryDialoguePayload }> = [
+      { label: "arrival_boy", payload: getArrivalIntroDialogue(boyPreStarter) },
+      { label: "arrival_girl", payload: getArrivalIntroDialogue(girlEarly) },
+      { label: "ceremony_invite", payload: getStarterCeremonyDialogue(boyPreStarter, "invite") },
+      {
+        label: "ceremony_after_pick",
+        payload: getStarterCeremonyDialogue(girlEarly, "after_pick", "Emberfox", "emberfox"),
+      },
+      { label: "first_hunt_lead", payload: getFirstHuntTutorialDialogue(boyPreStarter, "lead_out") },
+      { label: "first_hunt_caught", payload: getFirstHuntTutorialDialogue(girlEarly, "caught") },
+      { label: "ares_pre_starter", payload: getFriendlyNpcDialogue("prof_ares", boyPreStarter) },
+      { label: "ares_early_valley", payload: getFriendlyNpcDialogue("prof_ares", girlEarly) },
+      { label: "ares_mid_atlas", payload: getFriendlyNpcDialogue("prof_ares", midAtlas) },
+      { label: "ares_mill_cleared", payload: getFriendlyNpcDialogue("prof_ares", millCleared) },
+      {
+        label: "rival_intro_flint",
+        payload: getTownRivalIntroDialogue(boyPreStarter, "Emberfox", "emberfox"),
+      },
+      {
+        label: "rival_intro_briar",
+        payload: getTownRivalIntroDialogue(girlEarly, "Dewshell", "dewshell"),
+      },
+      { label: "milestone_mill", payload: getMilestoneDialogue("mill_cleared", millCleared) },
+    ];
+
+    const birchlightBeat = STORY_DISCOVERY_BEATS.find((b) => b.id === "beat_r1_birchlight_arrival");
+    expect(birchlightBeat).toBeDefined();
+    earlyPayloads.push({ label: "beat_birchlight", payload: birchlightBeat!.build(girlEarly) });
+
+    for (const { label, payload } of earlyPayloads) {
+      assertCleanPayload(payload, `no_early_spoiler:${label}`);
+      const text = payload.lines.join(" ").toLowerCase();
+      for (const word of bannedEarly) {
+        expect(text.includes(word), `${label} leaked "${word}": ${text}`).toBe(false);
+      }
+    }
+
+    // Prof. Ares's early story emphasizes urgent exploration
+    expect(getStarterCeremonyDialogue(boyPreStarter, "invite").lines.join(" ").toLowerCase()).toContain(
+      "we really need your help exploring",
+    );
+    expect(getFriendlyNpcDialogue("prof_ares", girlEarly).lines.join(" ").toLowerCase()).toContain(
+      "we really need your help exploring",
+    );
+    expect(getFirstHuntTutorialDialogue(girlEarly, "caught").lines.join(" ").toLowerCase()).toContain(
+      "we really need your help exploring",
+    );
+
+    // Early main quest & early active objectives also avoid spoiling Warden Rowan / Sunleaf Badge
+    const sunleafQuest = WILDREACH_QUESTS.find((q) => q.id === "q_main_sunleaf")!;
+    const questText = `${sunleafQuest.title} ${sunleafQuest.description}`.toLowerCase();
+    for (const word of bannedEarly) {
+      expect(questText.includes(word), `q_main_sunleaf leaked "${word}"`).toBe(false);
+    }
+
+    const earlyObj = getActiveObjectiveSummary({
+      starterChosen: true,
+      badges: [],
+      defeatedTrainers: ["tr_r1_milo", "tr_r1_owen"],
+      storyFlags: ["r1_mill_cleared"],
+      currentZoneId: "r1_sunmeadow",
+    });
+    const earlyObjText = `${earlyObj.title} ${earlyObj.detail}`.toLowerCase();
+    for (const word of bannedEarly) {
+      expect(earlyObjText.includes(word), `early objective leaked "${word}"`).toBe(false);
+    }
+
+    // Discovering the Moss Courtyard (flag_found_sanctum_r1 or story_beat_moss_courtyard) triggers astonishment
+    for (const flagId of ["flag_found_sanctum_r1", "story_beat_moss_courtyard"]) {
+      const aresAfterDiscovery = getFriendlyNpcDialogue(
+        "prof_ares",
+        makeState({ storyFlags: ["r1_mill_cleared", flagId] }),
+      );
+      assertCleanPayload(aresAfterDiscovery, `ares_after_${flagId}`);
+      const discoveredText = aresAfterDiscovery.lines.join(" ").toLowerCase();
+      expect(discoveredText).toContain("rowan");
+      expect(discoveredText).toContain("sanctum");
+      expect(discoveredText).not.toContain("coral");
+      expect(discoveredText).not.toContain("mara");
+    }
+
+    // After earning badge_sunleaf (before badge_tidecrest), Ares celebrates the discovery
+    // and sends the player to explore the coast WITHOUT spoiling the coastal Warden by name
+    const sunleafState = makeState({ badges: ["badge_sunleaf"], storyFlags: ["r1_mill_cleared"] });
+    const aresAfterSunleaf = getFriendlyNpcDialogue("prof_ares", sunleafState);
+    assertCleanPayload(aresAfterSunleaf, "ares_after_sunleaf");
+    const sunleafText = aresAfterSunleaf.lines.join(" ").toLowerCase();
+    expect(sunleafText).toContain("sunleaf badge");
+    expect(sunleafText).toContain("warden");
+    expect(sunleafText).not.toContain("coral");
+    expect(sunleafText).not.toContain("mara");
+    expect(sunleafText).not.toContain("tidecrest");
+
+    const wayArchUnlocked = getMilestoneDialogue("way_arch_unlocked", sunleafState);
+    assertCleanPayload(wayArchUnlocked, "way_arch_unlocked_no_spoiler");
+    const wayArchText = wayArchUnlocked.lines.join(" ").toLowerCase();
+    expect(wayArchText).not.toContain("coral");
+    expect(wayArchText).not.toContain("mara");
+    expect(wayArchText).not.toContain("lighthouse");
+
+    // Only after earning badge_tidecrest does Prof. Ares celebrate Captain Mara & the Leaning Lighthouse
+    const aresAfterTidecrest = getFriendlyNpcDialogue(
+      "prof_ares",
+      makeState({ badges: ["badge_sunleaf", "badge_tidecrest"] }),
+    );
+    assertCleanPayload(aresAfterTidecrest, "ares_after_tidecrest");
+    expect(aresAfterTidecrest.lines.join(" ")).toContain("Leaning Lighthouse");
+    expect(aresAfterTidecrest.lines.join(" ")).toContain("Captain Mara");
   });
 });

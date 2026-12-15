@@ -232,16 +232,25 @@ function bridgeY(x: number) {
   return 0.35 + 1.85 * sin((PI * (x - 48)) / 28) ** 2;
 }
 
+const plazaFloor = 0.35;
+const compassPlaza = { z: -52, radius: 5.55 };
+const atlasPlaza = { z: -40, radius: 5.4 };
+
 export function terrainHeight(x: number, z: number, zoneId: PlayableZoneId = activeZone): number {
   if (zoneId === COAST) {
     if (onDeck(x, z)) return 1.12;
     if ((x - 54) ** 2 + (z + 47) ** 2 <= 16) return 2.67;
     return coastFloor(x, z);
   }
-  if (abs(x) < 5.65 && z < -34) {
-    if (x * x + (z + 40) ** 2 <= 4) return 0.49;
-    if (x * x + (z + 40) ** 2 <= 31.9) return 0.42;
-    if (x * x + (z + 52) ** 2 <= 31.9) return 0.47;
+  if (abs(x) < compassPlaza.radius && z < -34 && z > -58) {
+    const plaza = z < -46 ? compassPlaza : atlasPlaza;
+    const r = hypot(x, z - plaza.z);
+    if (r <= plaza.radius) {
+      // Follow the 0.52-unit curb slope and the shallow relief of the central jewel.
+      const rise = 0.14 * min(1, (plaza.radius - r) / 0.52);
+      const boss = plaza === compassPlaza ? 0.05 * max(0, 1 - r / 0.84) : 0.025 * max(0, 1 - r / 0.435);
+      return plazaFloor + rise + boss;
+    }
   }
   if (z < -64 && (x - 172) ** 2 + (z + 70) ** 2 < 20) return 3.48;
   if (x >= 48 && x <= 76 && abs(z - 142) <= 3.5) return bridgeY(x);
@@ -1479,7 +1488,7 @@ function fence(zone: Zone, x: number, z: number, dx: number, dz: number, n: numb
 
 function beaconTown(zone: Zone) {
   const {
-    kit: { at, box, part, round, ring, line, glb, halo, moving },
+    kit: { box, part, round, ring, line, glb, halo, moving },
     art,
     height,
     story,
@@ -1623,43 +1632,20 @@ function beaconTown(zone: Zone) {
     });
     block(px, pz, 0.9 * sc);
   }
-  for (const z of [-52, -40]) {
-    round(stone, 0, 0.31, z, 5.65, 0.16, art.stone, "disc");
-    for (let j = 1; j <= 5; j++)
-      for (let i = 0; i < j * 6; i++) {
-        const a = ((i + 0.5 * (j % 2)) * TAU) / (j * 6);
-        box(
-          (i + j) % 3 ? 0xffebc2 : 0xe0cba3,
-          j * sin(a),
-          0.397,
-          z + j * cos(a),
-          j * 0.002 + 1,
-          0.05,
-          0.94,
-          art.stone,
-          0,
-          a,
-        );
-      }
-    ring(0xaa7242, 0, 0.43, z, 5.36);
-  }
-  round(0x346568, 0, 0.428, -52, 3.28, 0.05, art.stone, "disc");
-  ring(gold, 0, 0.47, -52, 3.06);
-  for (let i = 0; i < 8; i++) {
-    at(0, 0.484, -52, (i * PI) / 4, () => {
-      const r = i % 2 ? 1.75 : 2.76;
-      part("gem", art.paint, i % 2 ? 0xf79648 : ivory, 0, 0, r * 0.52, 0.53, 0.045, r * 0.53);
-    });
-  }
+  glb("/assets/world/grand-compass-plaza.glb", {
+    x: 0, y: plazaFloor, z: compassPlaza.z, targetWidth: 2 * compassPlaza.radius,
+  });
+  glb("/assets/world/field-atlas-plaza.glb", {
+    x: 0, y: plazaFloor, z: atlasPlaza.z, targetWidth: 2 * atlasPlaza.radius,
+  });
   BADGE_ORDER.forEach((id, i) => {
     const a = (i * TAU) / 5,
       x = sin(a) * 4.35,
-      z = -52 - cos(a) * 4.35,
+      z = compassPlaza.z - cos(a) * 4.35,
       c = new THREE.Color(BADGES[id].accentHex).getHex();
-    round(stone, x, 0.64, z, 0.73, 0.44, art.stone, "taper");
-    round(dark, x, 0.87, z, 0.5, 0.08, art.stone);
-    ring(gold, x, 0.91, z, 0.47);
-    const pillar = moving(id, x, 0.91, z, () => {
+    block(x, z, 0.64);
+    // The crystal sits just below the 0.92-unit brass lip.
+    const pillar = moving(id, x, plazaFloor + 0.901, z, () => {
       round(c, 0, 2, 0, 0.42, 4, art.beam, "taper");
       round(c, 0, 1.74, 0, 0.12, 3.48, art.jewel);
       part("gem", art.jewel, c, 0, 3.84, 0, 0.4, 0.72, 0.4);
@@ -1669,15 +1655,9 @@ function beaconTown(zone: Zone) {
     story.push((p) => (pillar.visible = p.badges.includes(id)));
     ticks.push((_, t) => (pillar.rotation.y = t));
   });
-  round(ivory, 0, 0.43, -40, 2, 0.12, art.stone, "disc");
-  ring(gold, 0, 0.51, -40, 1.81);
   for (let i = 0; i < 3; i++) {
-    const a = (i * TAU) / 3,
-      x = sin(a) * 2.82,
-      z = -40 - cos(a) * 2.82;
-    round(stone, x, 0.68, z, 0.61, 0.58, art.stone, "taper");
-    ring(gold, x, 0.96, z, 0.43);
-    round([0xff9864, 0x76eab3, 0x74c8ff][i], x, 0.99, z, 0.36, 0.054, art.jewel);
+    const a = (i * TAU) / 3;
+    block(sin(a) * 3.15, atlasPlaza.z - cos(a) * 3.15, 0.6);
   }
   for (const s of [-1, 1])
     for (const z of [-44, -36, -29]) {
@@ -2963,7 +2943,7 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
     get campfires() {
       return camps[current];
     },
-    shrinePos: new THREE.Vector3(0, terrainHeight(0, -40, VALLEY), -40),
+    shrinePos: new THREE.Vector3(0, terrainHeight(0, atlasPlaza.z, VALLEY), atlasPlaza.z),
     envPropsGroup,
     studioStageGroup,
     setZone,

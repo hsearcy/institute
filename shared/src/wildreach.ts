@@ -514,9 +514,9 @@ export const TRAINERS: TrainerDef[] = [
     lineOfSightRadius: 6.2,
     grantsFlag: "rival_r1_done",
     introLine: "Took you long enough! I crushed Bridgekeeper Owen ten minutes ago. Those Stray Crown raiders are messing with the Old Windmill, so let me warm up on your rookie squad first!",
-    victoryLine: "Tch! Lucky hit, nothing more! Enjoy your win while it lasts. I am still taking the Sunleaf Badge before you even reach the Sanctum!",
+    victoryLine: "Tch! Lucky hit, nothing more! Enjoy your win while it lasts. I am still reaching the hidden northern ridge ruins before you!",
     defeatLine: "Hah! Not even close! Heal up at camp and train a real team before you chase me again.",
-    postDefeatLine: "The Old Windmill is east up the hill. Clear out those Stray Crown raiders if you can handle them. I am already heading for Warden Rowan.",
+    postDefeatLine: "The Old Windmill is east up the hill. Clear out those Stray Crown raiders if you can handle them. I am already racing straight for the northern cliffs.",
     team: [
       { speciesId: "voltkit", level: 7 },
       { speciesId: "puffowl", level: 8 },
@@ -562,7 +562,7 @@ export const TRAINERS: TrainerDef[] = [
     introLine: "Bram and Trix of the Stray Crown! Captain Rook wants this glowing Sunstone Key, and no fresh Institute rookie is stopping us!",
     victoryLine: "Tch! Fall back, Bram! Drop the Sunstone Key for now. Next target is Driftglass Coast, and next time we will not hold back!",
     defeatLine: "Hah! The Stray Crown always takes the prize! Come back once your squad recovers if you want another beating.",
-    postDefeatLine: "Do not celebrate yet, rookie. Warden Rowan up on Sunstone Ridge will show you real power.",
+    postDefeatLine: "Do not celebrate yet, rookie. Whatever guards the ancient ruins up on Sunstone Ridge will show you real power.",
     team: [
       { speciesId: "voltkit", level: 9 },
       { speciesId: "pebblit", level: 9 },
@@ -581,10 +581,10 @@ export const TRAINERS: TrainerDef[] = [
     x: 124,
     z: 30,
     yaw: 0.4,
-    introLine: "Tough climb up Sunstone Ridge! Let us test our teams on the overlook before you face the Sanctum.",
+    introLine: "Tough climb up Sunstone Ridge! Let us test our teams on the overlook before you push toward the ancient ruins up north.",
     victoryLine: "Strong match! Keep an eye out for three glowing Sunberries along the ridge ledges.",
     defeatLine: "My ridge squad held firm! Patch up your team and climb back up for a rematch.",
-    postDefeatLine: "Ranger Cole guards the stairs to the Moss Courtyard just north of here. Bring your best team.",
+    postDefeatLine: "Ranger Cole guards the stone steps further north. Bring your best team if you want to see what waits up there.",
     team: [{ speciesId: "puffowl", level: 9 }],
     rewardCoins: 60,
   },
@@ -1305,8 +1305,8 @@ export const WILDREACH_QUESTS: QuestDef[] = [
     id: "q_main_sunleaf",
     type: "sanctum_trial",
     regionId: "r1_sunmeadow",
-    title: "The Sunleaf Badge",
-    description: "Cross Pebblebrook Bridge, step on both mossy rune plates in the Moss Courtyard, and defeat Warden Rowan.",
+    title: "Chart the Heart of Sunmeadow",
+    description: "Explore deep into Sunmeadow Valley beyond the Old Windmill and uncover what waits in the hidden northern ruins.",
     giverNpcId: "prof_ares",
     objective: { kind: "earn_badge", badgeId: "badge_sunleaf" },
     rewardCoins: 120,
@@ -1317,7 +1317,7 @@ export const WILDREACH_QUESTS: QuestDef[] = [
     type: "main_story",
     regionId: "r1_sunmeadow",
     title: "Trouble at the Old Mill",
-    description: "Head east of Pebblebrook Bridge and chase Bram and Trix out of the Old Windmill.",
+    description: "Head east of Pebblebrook Bridge, investigate why the Old Windmill stopped turning, and clear the path north.",
     giverNpcId: "prof_ares",
     objective: { kind: "flag", flagId: "r1_mill_cleared" },
     rewardCoins: 80,
@@ -1383,8 +1383,8 @@ export const WILDREACH_QUESTS: QuestDef[] = [
     id: "q_main_tidecrest",
     type: "sanctum_trial",
     regionId: "r2_driftglass",
-    title: "The Tidecrest Badge",
-    description: "Light both crystal mirror pedestals at the Leaning Lighthouse and defeat Captain Mara.",
+    title: "Secrets of Driftglass Coast",
+    description: "Explore past Saltpray Post and the Sea Stack Causeway to uncover what guardian waits on the northern headland.",
     giverNpcId: "prof_ares",
     objective: { kind: "earn_badge", badgeId: "badge_tidecrest" },
     rewardCoins: 200,
@@ -1551,19 +1551,22 @@ export function getActiveObjectiveSummary(state: {
 
   if (!badge("badge_sunleaf")) {
     if (!has("tr_r1_milo")) {
-      return { title: "Explore Sunmeadow Valley", detail: "Head south from Beacon Town and meet Scout Milo" };
+      return { title: "Explore Sunmeadow Valley", detail: "Head south from Beacon Town and chart the uncharted valley" };
     }
     if (!has("tr_r1_owen")) {
-      return { title: "Cross Pebblebrook Creek", detail: "Challenge Bridgekeeper Owen at Pebblebrook Bridge" };
+      return { title: "Cross Pebblebrook Creek", detail: "Push south and challenge Bridgekeeper Owen at Pebblebrook Bridge" };
     }
     if (!flag("r1_mill_cleared")) {
-      return { title: "Trouble at the Old Mill", detail: "Chase Bram and Trix out of the Old Windmill to the east" };
+      return { title: "Trouble at the Old Mill", detail: "Head east of Pebblebrook Bridge and clear the Old Windmill" };
     }
     if (!has("tr_r1_cole")) {
-      return { title: "Climb Sunstone Ridge", detail: "Head north to the Moss Courtyard steps and face Ranger Cole" };
+      return { title: "Climb Sunstone Ridge", detail: "Follow the high trail north to uncover the hidden ridge ruins" };
     }
     if (!flag("plate_r1_1") || !flag("plate_r1_2")) {
-      return { title: "The Moss Courtyard", detail: "Step on both glowing mossy rune plates to reach Warden Rowan" };
+      const foundSanctum = flag("story_beat_moss_courtyard") || flag("flag_found_sanctum_r1");
+      return foundSanctum
+        ? { title: "The Moss Courtyard", detail: "Step on both glowing mossy rune plates to reach Warden Rowan" }
+        : { title: "Uncover the Northern Ruins", detail: "Step into the ancient stone courtyard north of Ranger Cole" };
     }
     return { title: "Challenge Warden Rowan", detail: "Defeat Warden Rowan on the Moss Courtyard dais for the Sunleaf Badge" };
   }
@@ -1574,19 +1577,22 @@ export function getActiveObjectiveSummary(state: {
 
   if (!badge("badge_tidecrest")) {
     if (!has("tr_r2_sammy")) {
-      return { title: "Saltpray Post", detail: "Challenge Fisher Kid Sammy on the boardwalk jetty" };
+      return { title: "Explore Saltpray Post", detail: "Talk to the locals and challenge Fisher Kid Sammy on the jetty" };
     }
     if (!has("tr_r2_juno")) {
       return { title: "Sea Stack Causeway", detail: "Battle Sailor Scout Juno across the causeway bridges" };
     }
     if (!flag("r2_prism_recovered")) {
-      return { title: "The Tidecave Blockade", detail: "Defeat Lieutenant Trix in Smuggler's Tidecave for the Lighthouse Prism" };
+      return { title: "The Tidecave Blockade", detail: "Defeat Lieutenant Trix in Smuggler's Tidecave for the stolen Prism" };
     }
     if (!has("tr_r2_nadia")) {
-      return { title: "The Leaning Lighthouse", detail: "Bring the Prism north to Lookout Nadia at Lighthouse Point" };
+      return { title: "The Northern Headland", detail: "Bring the Prism north to Lookout Nadia at Lighthouse Point" };
     }
     if (!flag("mirror_r2_1") || !flag("mirror_r2_2")) {
-      return { title: "Align the Lighthouse", detail: "Activate both crystal mirror pedestals to face Captain Mara" };
+      const foundLighthouse = flag("story_beat_leaning_lighthouse") || flag("flag_found_sanctum_r2");
+      return foundLighthouse
+        ? { title: "Align the Lighthouse", detail: "Activate both crystal mirror pedestals to face Captain Mara" }
+        : { title: "The Leaning Lighthouse", detail: "Step onto the lighthouse plaza and activate both crystal mirrors" };
     }
     return { title: "Challenge Captain Mara", detail: "Defeat Captain Mara on the Lighthouse deck for the Tidecrest Badge" };
   }

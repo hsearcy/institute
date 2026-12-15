@@ -103,10 +103,10 @@ export function getArrivalIntroDialogue(state: MonsterSaveState): StoryDialogueP
     speaker: "The Wildreach",
     role: "Frontier Chronicle",
     lines: [
-      "Long ago, a vast frontier called the Wildreach glowed with ancient stone Way Arches, all tuned to the Grand Compass at the heart of the land.",
-      "Then came the Starfall. The Grand Compass shattered, and a shimmering silver mist called the Veil sealed the outer regions away.",
-      "Now, after generations of silence, the Veil is finally pulling back. Wildlings are stirring in the tall grass, and the Frontier Institute has built Beacon Town right at the edge of the unknown.",
-      `Today is your first morning as a Junior Explorer, ${player}! Walk over to Survey Hall in Beacon Town to meet Professor Ares and begin your expedition.`,
+      "Long ago, a vast frontier called the Wildreach shimmered with ancient stone arches, all linked to the giant stone ring at the heart of the land.",
+      "Then came the Starfall. The stone ring shattered, and a wall of silver mist called the Veil sealed the outer valleys away for generations.",
+      "Now, without warning, the Veil is pulling back from the southern hills. Wild Wildlings are stirring in the tall grass, and the Frontier Institute has built Beacon Town right at the edge of the unknown.",
+      `Today is your first morning as a Junior Explorer, ${player}! Walk over to Survey Hall in Beacon Town to meet Professor Ares. The Institute has almost no maps of what lies past the wall, and she really needs your help exploring!`,
     ],
   };
 }
@@ -127,10 +127,10 @@ export function getStarterCeremonyDialogue(
       portraitId: "prof_ares",
       lines: [
         `There you are, ${player}! Welcome to Beacon Town, the official launchpad for the Frontier Institute.`,
-        "See that giant stone ring in the plaza? That is the Grand Compass. When the Starfall shattered it, the silver Veil hid five whole regions beyond our hills.",
-        "Now the Veil is thinning, and my map is embarrassingly blank! Your mission is to explore each region, catch and train roaming Wildlings, and challenge each Sanctum Warden for their Frontier Badge.",
-        "Every Warden guards a Way Key that lights a Way Arch and pulls back the Veil. Light all five Badges on the Grand Compass, and the Grand Arch right here in town will open the road to the legendary Starfall Citadel!",
-        "First, take this Field Atlas to log every Wildling you catch. Now for the moment that counts: choose your first partner Wildling!",
+        "The silver Veil just lifted off the southern valley beyond our gate, and our maps are completely blank! Nobody knows what wild Wildlings roam out there, or what ancient ruins are waking up in those hills.",
+        "We really need your help exploring! See that giant shattered stone ring in the plaza? We call it the Grand Compass, and we still have no idea what powers it or what waits past the mists.",
+        "Take this Field Atlas to log every uncharted Wildling and landmark you find, and report back whatever you uncover out there.",
+        "You cannot step past the wall alone, though. Now for the moment that counts: choose your first partner Wildling!",
       ],
     };
   }
@@ -156,8 +156,8 @@ export function getStarterCeremonyDialogue(
       bondLine,
       "Quick field briefing before you step out. Stalk roaming Wildlings in the tall grass to strike first, weaken them in battle, and lock them in with a Capture Orb.",
       "Once a fight starts, sharp thinking powers every move your Wildling unleashes. Trust your head and your squad!",
-      "Head south through the Beacon Town gate into Sunmeadow Valley when you are ready. Warden Rowan awaits at the Moss Courtyard!",
-      `One warning before you go. Another rookie named ${rival.name} grabbed a partner five minutes ago and bolted out bragging. Do not let ${rival.obj} beat you to the first Badge!`,
+      "Head south through the Beacon Town gate into Sunmeadow Valley when you are ready. Catch uncharted Wildlings, map every landmark, and tell me whatever you uncover beyond the hills!",
+      `One warning before you go. Another rookie named ${rival.name} grabbed a partner five minutes ago and bolted out bragging that ${rival.subj} would chart the whole valley first. Do not let ${rival.obj} beat you to whatever is hiding out there!`,
     ],
   };
 }
@@ -201,7 +201,7 @@ export function getTownRivalIntroDialogue(
     lines: [
       `Well, well, ${player}! Finally finished picking your partner up at Survey Hall?`,
       sizeUpLine,
-      "I already claimed my partner and loaded my belt. While you are still figuring out how to aim a Capture Orb, I am heading straight into Sunmeadow Valley to take Warden Rowan's Sunleaf Badge before you can even catch a second Wildling!",
+      "I already claimed my partner and loaded my belt. While you are still fumbling with your first Capture Orb, I am tearing deep into Sunmeadow Valley to catch stronger Wildlings and uncover whatever big secret hides past the old ruins before you can!",
       `Try keeping up if you think you have got what it takes, ${player}. See you in the dust!`,
     ],
   };
@@ -234,7 +234,7 @@ export function getFirstHuntTutorialDialogue(
     lines: [
       `Boom! Clean capture, ${player}! Your very first wild Wildling is locked into your Field Atlas!`,
       "Remember that Capture Orbs are precious field gear. Campfires heal your Wildlings' HP only, so buy more Capture Orbs from Pippa's Supply Cart or earn them from quests, chests, and trainer battles.",
-      `You are officially field ready now! Conquer Sunmeadow Valley, build an unstoppable team, and beat ${rival.name} to Warden Rowan's Sunleaf Badge!`,
+      `We really need your help exploring the rest of Sunmeadow Valley now! Chart the uncharted trails, build an unstoppable team, and beat ${rival.name} to whatever ancient mystery waits deep in the hills!`,
     ],
   };
 }
@@ -255,7 +255,7 @@ export function getFriendlyNpcDialogue(
           role: "Lead Field Researcher",
           portraitId: "prof_ares",
           lines: [
-            `Ready to pick your very first Wildling partner, ${player}?`,
+            `We really need your help exploring what lies beyond the Veil, ${player}! Ready to pick your very first Wildling partner?`,
             "Step right up here at Survey Hall whenever you are set, and we will launch your expedition into Sunmeadow Valley!",
           ],
         };
@@ -274,7 +274,7 @@ export function getFriendlyNpcDialogue(
           role: "Lead Field Researcher",
           portraitId: "prof_ares",
           lines: [
-            `Two Frontier Badges gleaming on your coat, ${player}! Warden Rowan and Captain Mara both sent glowing reports back to Beacon Town.`,
+            `Two Frontier Badges gleaming on your coat, ${player}! First the Moss Courtyard and now Captain Mara's Leaning Lighthouse! Both Wardens sent glowing reports back to Beacon Town.`,
             "Look north from the Leaning Lighthouse. The Canopy Way Arch is humming, and the silver Veil is thinning over the giant redwoods of Whispering Canopy!",
             atlasNote,
           ],
@@ -288,8 +288,8 @@ export function getFriendlyNpcDialogue(
             role: "Lead Field Researcher",
             portraitId: "prof_ares",
             lines: [
-              `Word travels fast across the Way Arch, ${player}! You chased Lieutenant Trix right out of Smuggler's Tidecave and rescued the Lighthouse Prism!`,
-              "Head up to the Leaning Lighthouse on Driftglass Coast, align both crystal mirrors, and challenge Captain Mara for the Tidecrest Badge!",
+              `Word travels fast across the Way Arch, ${player}! You chased Lieutenant Trix right out of Smuggler's Tidecave and rescued that stolen Prism!`,
+              "Carry it north up the coastal cliffs and uncover what ancient tower or guardian is waiting by the sea. Report back the second you find out!",
             ],
           };
         }
@@ -297,24 +297,41 @@ export function getFriendlyNpcDialogue(
         const extraLine =
           discoveredCount >= 5 && !state.claimedQuests.includes("q_atlas_1")
             ? `Whoa, you also logged ${discoveredCount} unique Wildlings in your Field Atlas! Open your Quest Journal to claim your Atlas Check In reward!`
-            : "Step through the Coastline Way Arch east of the Moss Courtyard and introduce yourself to Ferryman Old Sal at Saltpray Post!";
+            : "Step through the newly awakened Driftglass Way Arch east of the Moss Courtyard, explore the uncharted coast, and find out whether another ancient guardian or secret waits by the sea!";
 
         return {
           speaker: "Professor Ares",
           role: "Lead Field Researcher",
           portraitId: "prof_ares",
           lines: [
+            `Wait, hold everything, ${player}! There really is an ancient Sanctum Warden out there guarding the Veil, and their Sunleaf Badge woke up the Driftglass Way Arch?! That changes everything!`,
             `Look at that Sunleaf Badge shining! ${rival.name} already ran past here bragging, by the way. I think you are about to ruin ${rival.poss} whole week.`,
-            "Carry your Tideglass Way Key to the eastern Way Arch, light the stone, and watch the Veil roll back from Driftglass Coast!",
             extraLine,
+          ],
+        };
+      }
+
+      const foundSanctumR1 =
+        hasFlag(state, "flag_found_sanctum_r1") ||
+        hasFlag(state, "story_beat_moss_courtyard");
+
+      if (foundSanctumR1) {
+        return {
+          speaker: "Professor Ares",
+          role: "Lead Field Researcher",
+          portraitId: "prof_ares",
+          lines: [
+            `Wait, hold everything, ${player}! You actually discovered an ancient hidden Sanctum up past Sunstone Ridge, with a real Warden named Rowan guarding the Veil?!`,
+            "Nobody at the Institute even dreamed the old ruins still had living guardians! If beating Warden Rowan unlocks a Way Key for that sealed eastern arch, that changes everything!",
+            "Rest up, sharpen your best squad, and go see if you can earn Warden Rowan's Sunleaf Badge!",
           ],
         };
       }
 
       if (hasFlag(state, "r1_mill_cleared")) {
         const lines = [
-          "Stray Crown raiders prying ancient relics out of the Old Windmill? That confirms it: Captain Rook's syndicate is hunting Way Stones across the Wildreach.",
-          `Strong work breaking their hold on the mill, ${player}! Climb north up Sunstone Ridge and test your squad against Warden Rowan at the Moss Courtyard.`,
+          "Stray Crown raiders prying an ancient glowing key out of the Old Windmill? That confirms it: Captain Rook's syndicate is hunting relics across the uncharted valley.",
+          `Strong work breaking their hold on the mill, ${player}! The trail north up Sunstone Ridge is finally open. Climb those cliffs and report back whatever ruins or secrets you uncover up there!`,
         ];
         if (discoveredCount >= 5 && !state.claimedQuests.includes("q_atlas_1")) {
           lines.push(
@@ -335,8 +352,8 @@ export function getFriendlyNpcDialogue(
           role: "Lead Field Researcher",
           portraitId: "prof_ares",
           lines: [
-            `Whoa, ${discoveredCount} unique Wildlings recorded in your Field Atlas already, ${player}? You have the instincts of a seasoned Frontier Scout!`,
-            "Follow the South Trail past Scout Milo, cross Pebblebrook Bridge, and climb toward Warden Rowan at the Moss Courtyard!",
+            `Whoa, ${discoveredCount} unique Wildlings recorded in your Field Atlas already, ${player}? Our blank maps are finally filling in!`,
+            "We still need your help exploring the deep valley. Follow the South Trail past Scout Milo, cross Pebblebrook Bridge, and chart whatever ancient mystery waits up in the high northern hills!",
           ],
         };
       }
@@ -346,8 +363,8 @@ export function getFriendlyNpcDialogue(
         role: "Lead Field Researcher",
         portraitId: "prof_ares",
         lines: [
-          `Sunmeadow Valley is waiting right down the South Trail, ${player}. Keep an eye out for Scout Milo along Birchlight Path and Bridgekeeper Owen at Pebblebrook Bridge.`,
-          "Hunt the tall grass and Pebble Pond for wild Wildlings to fill your Field Atlas, and remember that campfires restore your team's HP whenever you take heavy hits!",
+          `We really need your help exploring Sunmeadow Valley, ${player}! Head down the South Trail past Scout Milo and Bridgekeeper Owen at Pebblebrook Bridge to map what lies beyond the creek.`,
+          "Hunt the tall grass and Pebble Pond for uncharted Wildlings to fill your Field Atlas, report back anything strange you find in the hills, and remember that campfires restore your team's HP whenever you take heavy hits!",
         ],
       };
     }
@@ -473,7 +490,7 @@ export function getFriendlyNpcDialogue(
           role: "Windmill Keeper",
           lines: [
             `Listen to those wooden sails turning smoothly in the valley breeze again, ${player}! Sunmeadow feels alive once more.`,
-            "The trail north up Sunstone Ridge to the Moss Courtyard is wide open. Warden Rowan will be proud to meet your squad!",
+            "The trail north up Sunstone Ridge is wide open now. Folks say ancient mossy ruins sit at the very top of those cliffs!",
           ],
         };
       }
@@ -484,7 +501,7 @@ export function getFriendlyNpcDialogue(
           role: "Windmill Keeper",
           lines: [
             `Bless your boots, ${player}! You drove those Stray Crown raiders right off my hill and brought back the Sunstone Key!`,
-            "Listen to those sails turning again! The path north to Sunstone Ridge and the Moss Courtyard is clear, and I set aside a thank you reward for you!",
+            "Listen to those sails turning again! The path north up Sunstone Ridge is clear, and I set aside a thank you reward for you!",
           ],
         };
       }
@@ -651,7 +668,7 @@ export function getTrainerStoryScript(
         ],
         postDefeatLines: [
           "Bridgekeeper Owen holds Pebblebrook Bridge down south. He does not take it easy on anybody!",
-          "Keep hunting the tall grass too. You will want a full, balanced team before reaching the Sanctum.",
+          "Keep hunting the tall grass too. You will want a full, balanced team before pushing deeper into the uncharted valley.",
         ],
       };
 
@@ -704,7 +721,7 @@ export function getTrainerStoryScript(
         ],
         victoryLines: [
           "Tch! What?! Lucky hit, nothing more! My team was not even warmed up yet!",
-          `Do not get cocky over one fluke, ${player}. Clear the windmill if you can handle it, because I am still taking Warden Rowan's Sunleaf Badge before you!`,
+          `Do not get cocky over one fluke, ${player}. Clear the windmill if you can handle it, because I am still reaching the hidden northern ridge ruins before you!`,
         ],
         defeatLines: [
           "Hah! Not even close! Told you I am the strongest rookie out of Beacon Town!",
@@ -712,7 +729,7 @@ export function getTrainerStoryScript(
         ],
         postDefeatLines: [
           "The Old Windmill is right up the eastern hill. Clear out those Stray Crown raiders if you think you are tough enough.",
-          "Do not fall behind! I am already racing straight for Warden Rowan's Moss Courtyard!",
+          "Do not fall behind! I heard rumors of ancient ruins past the northern ridge, and I am claiming whatever waits up there first!",
         ],
       };
 
@@ -755,7 +772,7 @@ export function getTrainerStoryScript(
         ],
         postDefeatLines: [
           "Bram: Do not get smug just because you got the Sunstone Key back!",
-          "Trix: Quiet, Bram. Climb Sunstone Ridge and see if you can even survive Warden Rowan, kid!",
+          "Trix: Quiet, Bram. Climb Sunstone Ridge if you dare, kid. Something far tougher than us guards the old ruins up north!",
         ],
       };
 
@@ -763,7 +780,7 @@ export function getTrainerStoryScript(
       return {
         introLines: [
           "Steep climb up Sunstone Ridge! Thin air, tough Wildlings, and no room for weak teams.",
-          "Step up and test your squad against mine before you head for the Sanctum!",
+          "Step up and test your squad against mine before you push toward the ancient ruins up north!",
         ],
         victoryLines: [
           "Hard fought battle! Your Wildlings handle pressure like pros.",
@@ -775,7 +792,7 @@ export function getTrainerStoryScript(
         ],
         postDefeatLines: [
           "You can see Beacon Town's Grand Compass gleaming far below from up here!",
-          "Ranger Cole guards the steps north into the Moss Courtyard. Bring your A game.",
+          "Ranger Cole guards the stone steps further north. Bring your A game if you want to see what hides up there.",
         ],
       };
 
@@ -1108,9 +1125,9 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
         role: "Field Check In",
         portraitId: "prof_ares",
         lines: [
-          `You are out in Sunmeadow Valley now, ${player}! Stay sharp through the tall grass and birch groves.`,
+          `You are out in uncharted Sunmeadow Valley now, ${player}! We really need your help exploring every trail beyond the wall.`,
           "Watch for supply chests hidden behind trees and boulders, and remember that campfires heal your squad's HP only. Buy extra Capture Orbs from Pippa or earn them on the trail.",
-          "Push south past Scout Milo, cross Pebblebrook Bridge, and take on Warden Rowan at the Moss Courtyard!",
+          "Push south past Scout Milo, cross Pebblebrook Bridge, and map whatever landmarks or ancient ruins wait deeper in the hills!",
         ],
       };
     },
@@ -1131,14 +1148,18 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
       const statusLine =
         badgeCount > 0
           ? `Look! ${badgeCount} of the five ancient runes on the Grand Arch already shimmer in answer to your Badges!`
-          : "Five unlit star sockets curve around the ancient stone ring, waiting for five Frontier Badges to awaken them.";
+          : "Five unlit star sockets curve around the ancient stone ring, silent and completely mysterious.";
+      const closingLine =
+        badgeCount > 0
+          ? "Professor Ares suspects that when all five sockets shine together, this towering arch will open a road straight into the clouds!"
+          : "Professor Ares has been studying these markings for months, hoping explorers out in the valley will uncover whatever ancient power wakes them up!";
       return {
         speaker: "Grand Arch",
         role: "Ancient Monument",
         lines: [
           "A deep golden hum vibrates through the towering stone arch at the north edge of Beacon Town.",
           statusLine,
-          "Professor Ares says when all five Badges shine together, this arch will lift explorers straight into the clouds of Starfall Citadel!",
+          closingLine,
         ],
       };
     },
@@ -1234,7 +1255,7 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
       role: "Sunstone Ridge",
       lines: [
         "Whoa, look at that golden view from Sunstone Ridge! Wildflowers sway in the breeze above the whole valley.",
-        "Keep an eye out for glowing Sunberries for Camp Cook Bramwell, and follow the ridge north to the Moss Courtyard!",
+        "Keep an eye out for glowing Sunberries for Camp Cook Bramwell. Strange ancient stone pillars rise further north along the high ridge!",
       ],
     }),
   },
@@ -1254,8 +1275,8 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
       role: "The Moss Courtyard",
       portraitId: "warden_rowan",
       lines: [
-        "Welcome to the Moss Courtyard, young explorer! Ancient stone pillars frame this sunlit Sanctum garden.",
-        "Step onto both glowing mossy rune plates beside the apprentices to awaken the path to my central dais!",
+        "Halt, young explorer! Few outsiders have ever climbed this high to discover the Moss Courtyard, Sunmeadow's hidden Sanctum.",
+        "I am Warden Rowan, keeper of these ancient stones. Step onto both glowing mossy rune plates beside my apprentices to awaken the path to my central dais!",
       ],
     }),
   },
@@ -1281,12 +1302,17 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
           ],
         };
       }
+      const foundSanctumR1 =
+        hasFlag(state, "flag_found_sanctum_r1") ||
+        hasFlag(state, "story_beat_moss_courtyard");
       return {
         speaker: "Coastline Way Arch",
         role: "Ancient Way Arch",
         lines: [
           "A towering mossy stone arch stands right at the edge of the shimmering silver Veil, smelling faintly of ocean spray.",
-          "Its turquoise runes stay quiet for now. Earn the Sunleaf Badge and Tideglass Way Key from Warden Rowan to wake it up!",
+          foundSanctumR1
+            ? "Its turquoise runes stay quiet for now. Earn the Sunleaf Badge and Tideglass Way Key from Warden Rowan to wake it up!"
+            : "Its turquoise runes stay quiet for now, sealed tight against the mist. Something hidden in these high ridge ruins must hold the key to waking it up!",
         ],
       };
     },
@@ -1331,8 +1357,8 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
         role: "Coastal Discovery",
         portraitId: "prof_ares",
         lines: [
-          `Welcome to Driftglass Coast, ${player}! Turquoise tidepools, white sea stacks, and Saltpray Post right on the boardwalk!`,
-          "Nobody from the Institute has set foot on these sands in a hundred years. Go say hello to Ferryman Old Sal and find out what is happening at the Leaning Lighthouse!",
+          `Whoa, you made it through to Driftglass Coast, ${player}! Turquoise tidepools, white sea stacks, and a weathered boardwalk right ahead!`,
+          "Nobody from the Institute has set foot on these sands in a hundred years. Talk to the locals along the shore and uncover what secrets or guardians wait along this coast!",
         ],
       };
     },
@@ -1477,8 +1503,8 @@ export function getMilestoneDialogue(
         portraitId: "prof_ares",
         lines: [
           `You recovered the Sunstone Key and sent Bram and Trix running, ${player}!`,
-          "Stop by Old Miller Hale to see the windmill sails spinning again, then climb Sunstone Ridge toward Warden Rowan's Moss Courtyard.",
-          "If Captain Rook's Stray Crown is hunting Way Stones across the Wildreach, we are going to stay one step ahead of them!",
+          "Stop by Old Miller Hale to see the windmill sails spinning again, then climb Sunstone Ridge to explore whatever ancient ruins wait in the high northern hills.",
+          "If Captain Rook's Stray Crown is hunting relics across the Wildreach, we need to map these cliffs before they do!",
         ],
       };
 
@@ -1501,8 +1527,8 @@ export function getMilestoneDialogue(
         portraitId: "prof_ares",
         lines: [
           "The Tideglass Way Key resonates with the ancient stone! Turquoise starlight swirls through the entire arch!",
-          `Whoa, look at that glow, ${player}! The silver Veil just pulled all the way back from Driftglass Coast!`,
-          `Step straight through whenever you are ready. Good luck beating ${rival.name} to Captain Mara's Leaning Lighthouse!`,
+          `Whoa, look at that glow, ${player}! The silver Veil just pulled all the way back from an entire uncharted coastline!`,
+          `Step straight through whenever you are ready. Explore Driftglass Coast, beat ${rival.name} to whatever ancient guardian or secret waits by the sea, and report back what you find!`,
         ],
       };
 

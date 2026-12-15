@@ -10,6 +10,23 @@ import {
 } from "../../shared/src/wildreach";
 import { terrainHeight, terrainSlope } from "../src/monsters/WildreachWorld";
 
+test("Beacon Town plaza curbs meet the path and slope up to the flagstones", () => {
+  for (const [z, radius, boss] of [[-52, 5.55, 0.19], [-40, 5.4, 0.165]]) {
+    const check = (r: number, rise: number) => {
+      for (const [x, dz] of [[r, 0], [-r, 0], [0, r], [0, -r]]) {
+        const y = terrainHeight(x, z + dz, "r1_sunmeadow");
+        assert(Math.abs(y - (0.35 + rise)) < 1e-6, `Plaza at ${z}, radius ${r}, height ${y}`);
+      }
+    };
+    check(radius + 0.1, 0);
+    check(radius, 0);
+    check(radius - 0.26, 0.07);
+    check(radius - 0.52, 0.14);
+    check(1, 0.14);
+    check(0, boss);
+  }
+});
+
 test("Wildreach story locations have dry, walkable ground", () => {
   for (const { id, x, z, zoneId } of [
     ...FRIENDLY_NPCS,

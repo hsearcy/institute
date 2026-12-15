@@ -144,7 +144,7 @@ describe('authenticated parent scope and state machine', () => {
   });
   test('internal list paginates bounded results and builds require stored approval hash, not just status', async () => {
     const { db, app } = fixture({ ...adminConfig, rateLimit: 100 });
-    for (let i = 0; i < 53; i++) await add(app, childBody(`proposal ${i}`, i % 2 ? 'sam' : 'pax'));
+    for (let i = 0; i < 53; i++) await add(app, childBody(`proposal ${i}`, i % 2 ? 'sam' : 'alex'));
     const list = (query = '') => app.request('/rpg/suggestions/internal' + query, { headers: { Authorization: `Bearer ${token}` } });
     const first = await (await list('?notificationPending=true')).json();
     expect(first.suggestions).toHaveLength(50); expect(first.nextCursor).not.toBeNull();

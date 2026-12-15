@@ -26,15 +26,25 @@ import type { Mastery } from "../rpg/tutor";
 const LOCAL_PROFILES_KEY = "institute_wilds_profiles_v1";
 const LOCAL_SAVE_PREFIX = "institute_wilds_save_v1_";
 
-function apiBase(): string {
+export function resolveApiBase(): string {
   const env = (import.meta as unknown as { env?: Record<string, string> }).env;
-  if (env?.VITE_API_URL) return env.VITE_API_URL.replace(/\/$/, "");
+  const explicit = env?.VITE_TUTOR_URL || env?.VITE_API_URL;
+  if (explicit) return explicit.replace(/\/$/, "");
   if (typeof window !== "undefined") {
-    const host = window.location.hostname || "127.0.0.1";
-    if (window.location.port === "8787") return "";
-    return `http://${host}:8787`;
+    const port = window.location.port;
+    // Local Vite dev/preview runs on 5173/4173 alongside the local tutor server on 8787.
+    // Production / HTTPS reverse-proxy deployments (e.g. Ares) serve web + API same-origin!
+    if (port === "4173" || port === "5173") {
+      const host = window.location.hostname || "127.0.0.1";
+      return `http://${host}:8787`;
+    }
+    return "";
   }
   return "http://127.0.0.1:8787";
+}
+
+function apiBase(): string {
+  return resolveApiBase();
 }
 
 async function fetchJson<T>(

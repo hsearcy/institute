@@ -46,6 +46,7 @@ import {
   npcPortraitUrl,
   portraitUrl,
 } from "./icons";
+import { SuggestionPanel } from "../../rpg/SuggestionPanel";
 
 export interface MathGateDemo {
   kidLabel: string;
@@ -169,6 +170,7 @@ export interface OverlayCallbacks {
   onOpenMenu: () => void;
   onOpenQuestJournal: () => void;
   onOpenParent: () => void;
+  onOpenIdea?: () => void;
   onFastTravel: (zoneId: PlayableZoneId) => void;
   onClaimQuest: (questId: string) => void;
   onBuyShopItem: (itemId: "orb_pack" | "tonic" | "xp_berry") => void;
@@ -285,6 +287,8 @@ export class OverlayManager {
   private journalLayer: HTMLDivElement;
   private journalCleanup: (() => void) | null = null;
   private shopLayer: HTMLDivElement;
+  private ideaLayer: HTMLDivElement;
+  private activeSuggestionPanel: SuggestionPanel | null = null;
   private starterLayer: HTMLDivElement;
   private battleLayer: HTMLDivElement;
   private mathLayer: HTMLDivElement;
@@ -357,6 +361,7 @@ export class OverlayManager {
     this.mapLayer = el("div", "iw-modal-backdrop iw-interactive iw-hidden");
     this.journalLayer = el("div", "iw-modal-backdrop iw-interactive iw-hidden");
     this.shopLayer = el("div", "iw-modal-backdrop iw-interactive iw-hidden");
+    this.ideaLayer = el("div", "iw-modal-backdrop iw-interactive iw-hidden");
     this.mathLayer = el("div", "iw-math-dock iw-hidden");
 
     this.root.append(
@@ -370,6 +375,7 @@ export class OverlayManager {
       this.mapLayer,
       this.journalLayer,
       this.shopLayer,
+      this.ideaLayer,
       this.mathLayer,
     );
   }
@@ -887,6 +893,13 @@ export class OverlayManager {
     this.topLeftPills.append(profBtn, partyBtn, mapBtn, menuBtn);
 
     this.topRightPills.innerHTML = "";
+    const ideaBtn = el("button", "iw-ivory-pill iw-ivory-btn iw-icon-pill iw-idea-pill");
+    ideaBtn.type = "button";
+    ideaBtn.setAttribute("data-open-idea", "true");
+    ideaBtn.title = "Send an Idea to Dad and Ares";
+    ideaBtn.innerHTML = `${UI_ICONS.sparkle(17)}<span>Idea</span>`;
+    ideaBtn.onclick = () => this.cb.onOpenIdea?.();
+
     const musicBtn = el("button", "iw-ivory-pill iw-ivory-btn iw-icon-pill");
     musicBtn.type = "button";
     musicBtn.setAttribute("data-toggle-music", "true");
@@ -912,7 +925,7 @@ export class OverlayManager {
       renderSound(nextMuted);
     };
 
-    this.topRightPills.append(musicBtn, soundBtn);
+    this.topRightPills.append(ideaBtn, musicBtn, soundBtn);
 
     // Compact Sub-Area & Active Objective Strip
     this.worldStrip.innerHTML = "";
@@ -2596,6 +2609,13 @@ export class OverlayManager {
         onClick: () => this.cb.onOpenMap(),
       }),
       makeTile({
+        icon: UI_ICONS.sparkle(25),
+        title: "Send an Idea",
+        sub: "Tell Dad and Ares a New Wildling or Feature Idea",
+        attr: "data-menu-idea",
+        onClick: () => this.cb.onOpenIdea?.(),
+      }),
+      makeTile({
         icon: UI_ICONS.journal(25),
         title: "Parent Journal",
         sub: "Math Mastery Progress and Practice Stats",
@@ -2615,6 +2635,53 @@ export class OverlayManager {
     this.menuLayer.appendChild(modal);
   }
 
+  showIdeaModal(apiBase: string, profileId: string) {
+    this.closeIdeaModal();
+    this.closeExplorerMenu();
+    this.ideaLayer.innerHTML = "";
+    this.ideaLayer.classList.remove("iw-hidden");
+
+    const modal = el("div", "iw-modal iw-idea-modal");
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.setAttribute("aria-labelledby", "rpg-dialog-title");
+    modal.setAttribute("data-idea-modal", "true");
+
+    const topClose = el("button", "iw-btn iw-btn-secondary iw-btn-sm iw-idea-close", "Close");
+    topClose.type = "button";
+    topClose.onclick = () => this.closeIdeaModal();
+    modal.appendChild(topClose);
+
+    const mount = el("div", "iw-idea-mount");
+    modal.appendChild(mount);
+    this.ideaLayer.appendChild(modal);
+
+    this.activeSuggestionPanel = new SuggestionPanel(mount, apiBase, profileId);
+    mount.addEventListener("click", (e) => {
+      const closeBtn = (e.target as Element).closest('[data-action="close"]');
+      if (closeBtn) {
+        e.stopPropagation();
+        this.closeIdeaModal();
+      }
+    });
+    this.ideaLayer.onclick = (e) => {
+      if (e.target === this.ideaLayer) this.closeIdeaModal();
+    };
+  }
+
+  closeIdeaModal() {
+    if (this.activeSuggestionPanel) {
+      this.activeSuggestionPanel.dispose();
+      this.activeSuggestionPanel = null;
+    }
+    this.ideaLayer.classList.add("iw-hidden");
+    this.ideaLayer.innerHTML = "";
+  }
+
+  isIdeaOpen(): boolean {
+    return !this.ideaLayer.classList.contains("iw-hidden");
+  }
+
   isAnyOverlayOpen(): boolean {
     return (
       this.isPartyOpen() ||
@@ -2623,6 +2690,7 @@ export class OverlayManager {
       this.isWorldMapOpen() ||
       this.isQuestJournalOpen() ||
       this.isShopOpen() ||
+      this.isIdeaOpen() ||
       !this.modalLayer.classList.contains("iw-hidden")
     );
   }
@@ -2633,6 +2701,7 @@ export class OverlayManager {
     this.closeWorldMap();
     this.closeQuestJournal();
     this.closeShopModal();
+    this.closeIdeaModal();
     this.closePartyMenu();
   }
 

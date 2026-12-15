@@ -4647,3 +4647,171 @@ body,
     transform: translate(-50%, -100%) scale(1);
   }
 }
+
+/* Idea / Feedback Button & Wildreach Ivory Suggestion Modal */
+.iw-idea-pill {
+  background: linear-gradient(180deg, #fffdf4 0%, #fff0c7 100%) !important;
+  border-color: #c27816 !important;
+  color: #6b3b06 !important;
+}
+
+.iw-idea-pill:hover {
+  background: linear-gradient(180deg, #ffffff 0%, #ffe6a3 100%) !important;
+}
+
+.iw-idea-modal {
+  position: relative;
+  width: min(560px, 94vw);
+  max-height: 88vh;
+  overflow-y: auto;
+  padding: 24px 26px 26px;
+}
+
+.iw-idea-close {
+  position: absolute;
+  top: 16px;
+  right: 18px;
+  z-index: 2;
+}
+
+.iw-idea-modal .rpg-suggestions {
+  color: var(--iw-ink);
+  font-family: var(--iw-font-body);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.iw-idea-modal .rpg-suggestions h2 {
+  margin: 0;
+  padding-right: 72px;
+  font-family: var(--iw-font-display);
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--iw-ink);
+}
+
+.iw-idea-modal .rpg-suggestions p,
+.iw-idea-modal .rpg-suggestions label {
+  margin: 0;
+  color: var(--iw-ink-soft);
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.iw-idea-modal .rpg-suggestion-voice {
+  background: #fff9ec;
+  border: 2px solid rgba(75, 59, 49, 0.24);
+  border-radius: 16px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.iw-idea-modal .rpg-suggestions textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 14px;
+  border: 2.2px solid var(--iw-outline);
+  background: #ffffff;
+  color: var(--iw-ink);
+  font-family: var(--iw-font-body);
+  font-size: 15px;
+  font-weight: 700;
+  padding: 10px 12px;
+  resize: vertical;
+}
+
+.iw-idea-modal .rpg-suggestions textarea:focus {
+  outline: none;
+  border-color: #169873;
+  box-shadow: 0 0 0 3px rgba(22, 152, 115, 0.2);
+}
+
+.iw-idea-modal .rpg-suggestions button {
+  font-family: var(--iw-font-display);
+  font-weight: 700;
+  border-radius: 999px;
+  border: 2px solid var(--iw-outline);
+  padding: 8px 18px;
+  background: #ffffff;
+  color: var(--iw-ink);
+  box-shadow: 0 3px 0 rgba(56, 43, 35, 0.24);
+  cursor: pointer;
+}
+
+.iw-idea-modal .rpg-suggestions button.rpg-primary {
+  background: linear-gradient(180deg, #3fd07d 0%, #24a85e 100%);
+  border-color: #1c6b3f;
+  color: #ffffff;
+  box-shadow: 0 3px 0 #155130;
+}
+
+.iw-idea-modal .rpg-suggestions button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.iw-idea-modal .rpg-button-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.iw-idea-modal .rpg-suggestion-history {
+  margin-top: 6px;
+  background: #faf2e1;
+  border: 2px solid rgba(75, 59, 49, 0.24);
+  border-radius: 16px;
+  padding: 10px 14px;
+}
+
+.iw-idea-modal .rpg-suggestion-history summary {
+  cursor: pointer;
+  font-family: var(--iw-font-display);
+  font-weight: 700;
+  color: var(--iw-ink);
+}
+
+.iw-idea-modal .rpg-suggestion-history-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.iw-idea-modal .rpg-suggestion-history-heading h3 {
+  margin: 0;
+  font-family: var(--iw-font-display);
+  font-size: 16px;
+  color: var(--iw-ink);
+}
+
+.iw-idea-modal .rpg-suggestion-history ol {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.iw-idea-modal .rpg-suggestion-history li {
+  background: #ffffff;
+  border: 1.8px solid rgba(75, 59, 49, 0.22);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.iw-idea-modal .rpg-suggestion-words {
+  color: var(--iw-ink) !important;
+  margin-top: 4px !important;
+}
+
+.iw-idea-modal .rpg-suggestion-parent-note {
+  color: #167682 !important;
+  margin-top: 4px !important;
+}

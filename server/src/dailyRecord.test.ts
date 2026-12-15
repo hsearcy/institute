@@ -35,10 +35,10 @@ function freshDb(seedAttempts = false): Database {
   if (seedAttempts) {
     const ins = db.query(`INSERT INTO attempts (profile_id, problem_id, correct, created_at) VALUES (?, ?, ?, ?)`);
     // 3 right on Mar 1 (New York), 6 right on Mar 2, plus noise that must not count.
-    for (let i = 0; i < 3; i++) ins.run("pax", `a${i}`, 1, utc(2026, 3, 1, 15));
-    for (let i = 0; i < 6; i++) ins.run("pax", `b${i}`, 1, utc(2026, 3, 2, 23));
-    ins.run("pax", "b0", 1, utc(2026, 3, 3, 0, 30)); // same problem again — one count
-    ins.run("pax", "c0", 0, utc(2026, 3, 2, 23));    // wrong — never counts
+    for (let i = 0; i < 3; i++) ins.run("alex", `a${i}`, 1, utc(2026, 3, 1, 15));
+    for (let i = 0; i < 6; i++) ins.run("alex", `b${i}`, 1, utc(2026, 3, 2, 23));
+    ins.run("alex", "b0", 1, utc(2026, 3, 3, 0, 30)); // same problem again — one count
+    ins.run("alex", "c0", 0, utc(2026, 3, 2, 23));    // wrong — never counts
     ins.run("other", "z0", 1, utc(2026, 3, 2, 23));  // another profile stays separate
   }
   return db;
@@ -95,23 +95,23 @@ describe("counting solved problems", () => {
   test("only counts a problem once, however many times it is reported", () => {
     const db = freshDb();
     ensureDailyRecordSchema(db, utc(2026, 3, 2), TZ);
-    expect(recordDailySolve(db, "pax", "p1", utc(2026, 3, 2, 18), TZ).today).toBe(1);
-    expect(recordDailySolve(db, "pax", "p1", utc(2026, 3, 2, 18), TZ).today).toBe(1);
-    expect(recordDailySolve(db, "pax", "p2", utc(2026, 3, 2, 18), TZ).today).toBe(2);
-    expect(dailyRecordState(db, "pax", utc(2026, 3, 2, 18), TZ).today).toBe(2);
+    expect(recordDailySolve(db, "alex", "p1", utc(2026, 3, 2, 18), TZ).today).toBe(1);
+    expect(recordDailySolve(db, "alex", "p1", utc(2026, 3, 2, 18), TZ).today).toBe(1);
+    expect(recordDailySolve(db, "alex", "p2", utc(2026, 3, 2, 18), TZ).today).toBe(2);
+    expect(dailyRecordState(db, "alex", utc(2026, 3, 2, 18), TZ).today).toBe(2);
   });
 
   test("buckets by the player's day, and keeps profiles separate", () => {
     const db = freshDb();
     ensureDailyRecordSchema(db, utc(2026, 3, 1), TZ);
-    recordDailySolve(db, "pax", "p1", utc(2026, 3, 2, 2), TZ);  // 21:00 Mar 1 in NY
-    recordDailySolve(db, "pax", "p2", utc(2026, 3, 2, 18), TZ); // 13:00 Mar 2 in NY
+    recordDailySolve(db, "alex", "p1", utc(2026, 3, 2, 2), TZ);  // 21:00 Mar 1 in NY
+    recordDailySolve(db, "alex", "p2", utc(2026, 3, 2, 18), TZ); // 13:00 Mar 2 in NY
     recordDailySolve(db, "sam", "p3", utc(2026, 3, 2, 18), TZ);
 
-    const pax = dailyRecordState(db, "pax", utc(2026, 3, 2, 18), TZ);
-    expect(pax.today).toBe(1);
-    expect(pax.timeZone).toBe(TZ);
-    expect(pax.stats.trackedSolves).toBe(2);
+    const alex = dailyRecordState(db, "alex", utc(2026, 3, 2, 18), TZ);
+    expect(alex.today).toBe(1);
+    expect(alex.timeZone).toBe(TZ);
+    expect(alex.stats.trackedSolves).toBe(2);
     expect(dailyRecordState(db, "sam", utc(2026, 3, 2, 18), TZ).stats.trackedSolves).toBe(1);
   });
 });
@@ -119,7 +119,7 @@ describe("counting solved problems", () => {
 describe("the record moment", () => {
   const solveMany = (db: Database, at: number, n: number, tag: string) => {
     let last;
-    for (let i = 0; i < n; i++) last = recordDailySolve(db, "pax", `${tag}${i}`, at, TZ);
+    for (let i = 0; i < n; i++) last = recordDailySolve(db, "alex", `${tag}${i}`, at, TZ);
     return last!;
   };
   const day1 = utc(2026, 3, 1, 18);
@@ -129,12 +129,12 @@ describe("the record moment", () => {
     const db = freshDb();
     ensureDailyRecordSchema(db, day1, TZ);
     for (let i = 0; i < 20; i++) {
-      const p = recordDailySolve(db, "pax", `p${i}`, day1, TZ);
+      const p = recordDailySolve(db, "alex", `p${i}`, day1, TZ);
       expect(p.newRecord).toBe(false);
       expect(p.eventId).toBeNull();
     }
     // …but the day is still fully counted, and it becomes the benchmark.
-    expect(dailyRecordState(db, "pax", day1, TZ)).toMatchObject({
+    expect(dailyRecordState(db, "alex", day1, TZ)).toMatchObject({
       today: 20, record: 20, recordDay: "2026-03-01", isRecord: true,
     });
   });
@@ -143,11 +143,11 @@ describe("the record moment", () => {
     const db = freshDb();
     ensureDailyRecordSchema(db, day1, TZ);
     solveMany(db, day1, 1, "a");
-    const first = recordDailySolve(db, "pax", "b0", day2, TZ);
+    const first = recordDailySolve(db, "alex", "b0", day2, TZ);
     expect(first).toMatchObject({ today: 1, previousRecord: 1, newRecord: false });
-    const beats = recordDailySolve(db, "pax", "b1", day2, TZ);
+    const beats = recordDailySolve(db, "alex", "b1", day2, TZ);
     expect(beats).toMatchObject({ today: 2, previousRecord: 1, record: 2, newRecord: true });
-    expect(beats.eventId).toBe(recordEventId("pax", "2026-03-02", 2));
+    expect(beats.eventId).toBe(recordEventId("alex", "2026-03-02", 2));
   });
 
   test("breaking a record fires exactly once, on the answer that breaks it", () => {
@@ -157,10 +157,10 @@ describe("the record moment", () => {
 
     const fired: number[] = [];
     for (let i = 0; i < 12; i++) {
-      const p = recordDailySolve(db, "pax", `b${i}`, day2, TZ);
+      const p = recordDailySolve(db, "alex", `b${i}`, day2, TZ);
       if (p.newRecord) fired.push(p.today);
       // Re-report the SAME problem: nothing moves, nothing celebrates twice.
-      const repeat = recordDailySolve(db, "pax", `b${i}`, day2, TZ);
+      const repeat = recordDailySolve(db, "alex", `b${i}`, day2, TZ);
       expect(repeat.newRecord).toBe(false);
       expect(repeat.today).toBe(p.today);
     }
@@ -182,50 +182,50 @@ describe("durable record celebrations", () => {
   const setup = () => {
     const db = freshDb();
     ensureDailyRecordSchema(db, day1, TZ);
-    for (let i = 0; i < 3; i++) recordDailySolve(db, "pax", `a${i}`, day1, TZ);
-    for (let i = 0; i < 4; i++) recordDailySolve(db, "pax", `b${i}`, day2, TZ);
+    for (let i = 0; i < 3; i++) recordDailySolve(db, "alex", `a${i}`, day1, TZ);
+    for (let i = 0; i < 4; i++) recordDailySolve(db, "alex", `b${i}`, day2, TZ);
     return db;
   };
 
   test("the record event survives a lost response and keeps being offered", () => {
     const db = setup();
-    const id = recordEventId("pax", "2026-03-02", 4);
+    const id = recordEventId("alex", "2026-03-02", 4);
     // Repeated reads (the client retrying after a dropped response) keep it.
     for (let i = 0; i < 3; i++) {
-      expect(pendingRecordEvents(db, "pax", day2)).toEqual([
+      expect(pendingRecordEvents(db, "alex", day2)).toEqual([
         { id, day: "2026-03-02", count: 4, previousRecord: 3 },
       ]);
     }
-    expect(dailyRecordState(db, "pax", day2, TZ).pendingEvents).toHaveLength(1);
+    expect(dailyRecordState(db, "alex", day2, TZ).pendingEvents).toHaveLength(1);
   });
 
   test("acknowledging retires it, and acknowledging again is harmless", () => {
     const db = setup();
-    const id = recordEventId("pax", "2026-03-02", 4);
-    acknowledgeRecordEvent(db, "pax", id, day2);
-    expect(pendingRecordEvents(db, "pax", day2)).toEqual([]);
-    acknowledgeRecordEvent(db, "pax", id, day2);
-    acknowledgeRecordEvent(db, "pax", "never-existed", day2);
-    expect(pendingRecordEvents(db, "pax", day2)).toEqual([]);
+    const id = recordEventId("alex", "2026-03-02", 4);
+    acknowledgeRecordEvent(db, "alex", id, day2);
+    expect(pendingRecordEvents(db, "alex", day2)).toEqual([]);
+    acknowledgeRecordEvent(db, "alex", id, day2);
+    acknowledgeRecordEvent(db, "alex", "never-existed", day2);
+    expect(pendingRecordEvents(db, "alex", day2)).toEqual([]);
   });
 
   test("one profile cannot acknowledge another's celebration", () => {
     const db = setup();
-    acknowledgeRecordEvent(db, "sam", recordEventId("pax", "2026-03-02", 4), day2);
-    expect(pendingRecordEvents(db, "pax", day2)).toHaveLength(1);
+    acknowledgeRecordEvent(db, "sam", recordEventId("alex", "2026-03-02", 4), day2);
+    expect(pendingRecordEvents(db, "alex", day2)).toHaveLength(1);
     expect(pendingRecordEvents(db, "sam", day2)).toEqual([]);
   });
 
   test("a re-reported answer does not queue the party twice", () => {
     const db = setup();
-    recordDailySolve(db, "pax", "b3", day2, TZ); // same problem again
-    expect(pendingRecordEvents(db, "pax", day2)).toHaveLength(1);
+    recordDailySolve(db, "alex", "b3", day2, TZ); // same problem again
+    expect(pendingRecordEvents(db, "alex", day2)).toHaveLength(1);
   });
 
   test("an undelivered party goes stale instead of ambushing him days later", () => {
     const db = setup();
-    expect(pendingRecordEvents(db, "pax", day2 + PENDING_EVENT_TTL_MS - 1000)).toHaveLength(1);
-    expect(pendingRecordEvents(db, "pax", day2 + PENDING_EVENT_TTL_MS + 1000)).toEqual([]);
+    expect(pendingRecordEvents(db, "alex", day2 + PENDING_EVENT_TTL_MS - 1000)).toHaveLength(1);
+    expect(pendingRecordEvents(db, "alex", day2 + PENDING_EVENT_TTL_MS + 1000)).toEqual([]);
   });
 });
 
@@ -233,9 +233,9 @@ describe("the stats view", () => {
   test("history is zero-filled, oldest first, and ends today", () => {
     const db = freshDb();
     ensureDailyRecordSchema(db, utc(2026, 3, 1), TZ);
-    recordDailySolve(db, "pax", "p1", utc(2026, 3, 1, 18), TZ);
-    recordDailySolve(db, "pax", "p2", utc(2026, 3, 3, 18), TZ);
-    const state = dailyRecordState(db, "pax", utc(2026, 3, 3, 18), TZ);
+    recordDailySolve(db, "alex", "p1", utc(2026, 3, 1, 18), TZ);
+    recordDailySolve(db, "alex", "p2", utc(2026, 3, 3, 18), TZ);
+    const state = dailyRecordState(db, "alex", utc(2026, 3, 3, 18), TZ);
     expect(state.history).toHaveLength(HISTORY_DAYS);
     expect(state.history.at(-1)).toEqual({ day: "2026-03-03", count: 1 });
     expect(state.history.at(-2)).toEqual({ day: "2026-03-02", count: 0 }); // rest day
@@ -245,11 +245,11 @@ describe("the stats view", () => {
   test("summary stats cover the last 7 days, the best day, and the day streak", () => {
     const db = freshDb();
     ensureDailyRecordSchema(db, utc(2026, 3, 1), TZ);
-    for (let i = 0; i < 2; i++) recordDailySolve(db, "pax", `a${i}`, utc(2026, 3, 1, 18), TZ);
-    for (let i = 0; i < 10; i++) recordDailySolve(db, "pax", `b${i}`, utc(2026, 3, 2, 18), TZ);
-    for (let i = 0; i < 4; i++) recordDailySolve(db, "pax", `d${i}`, utc(2026, 3, 4, 18), TZ);
+    for (let i = 0; i < 2; i++) recordDailySolve(db, "alex", `a${i}`, utc(2026, 3, 1, 18), TZ);
+    for (let i = 0; i < 10; i++) recordDailySolve(db, "alex", `b${i}`, utc(2026, 3, 2, 18), TZ);
+    for (let i = 0; i < 4; i++) recordDailySolve(db, "alex", `d${i}`, utc(2026, 3, 4, 18), TZ);
 
-    const state = dailyRecordState(db, "pax", utc(2026, 3, 4, 18), TZ);
+    const state = dailyRecordState(db, "alex", utc(2026, 3, 4, 18), TZ);
     expect(state).toMatchObject({ today: 4, record: 10, recordDay: "2026-03-02", isRecord: false });
     expect(state.stats).toMatchObject({
       last7Total: 16,
@@ -264,8 +264,8 @@ describe("the stats view", () => {
   test("an unplayed morning still shows yesterday's run intact", () => {
     const db = freshDb();
     ensureDailyRecordSchema(db, utc(2026, 3, 1), TZ);
-    for (const d of [1, 2, 3]) recordDailySolve(db, "pax", `p${d}`, utc(2026, 3, d, 18), TZ);
-    const state = dailyRecordState(db, "pax", utc(2026, 3, 4, 12), TZ); // 07:00 in NY
+    for (const d of [1, 2, 3]) recordDailySolve(db, "alex", `p${d}`, utc(2026, 3, d, 18), TZ);
+    const state = dailyRecordState(db, "alex", utc(2026, 3, 4, 12), TZ); // 07:00 in NY
     expect(state.today).toBe(0);
     expect(state.stats.currentStreakDays).toBe(3);
     expect(state.isRecord).toBe(false); // 0 today never reads as "record day"
@@ -288,7 +288,7 @@ describe("migrating an existing database", () => {
   test("backfills what the attempt log can prove, deduped, correct-only", () => {
     const db = freshDb(true);
     ensureDailyRecordSchema(db, utc(2026, 3, 3, 18), TZ);
-    const state = dailyRecordState(db, "pax", utc(2026, 3, 2, 18), TZ);
+    const state = dailyRecordState(db, "alex", utc(2026, 3, 2, 18), TZ);
     expect(state).toMatchObject({ today: 6, record: 6, recordDay: "2026-03-02" });
     expect(state.stats).toMatchObject({ trackedSolves: 9, daysPlayed: 2 });
     expect(dailyRecordState(db, "other", utc(2026, 3, 2, 18), TZ).today).toBe(1);
@@ -298,7 +298,7 @@ describe("migrating an existing database", () => {
     const db = freshDb(true);
     ensureDailyRecordSchema(db, utc(2026, 3, 3, 18), TZ); // Mar 3 in New York
     expect(trackingInfo(db)).toEqual({ completeSince: "2026-03-04", backfilled: true });
-    expect(dailyRecordState(db, "pax", utc(2026, 3, 3, 18), TZ).tracking)
+    expect(dailyRecordState(db, "alex", utc(2026, 3, 3, 18), TZ).tracking)
       .toEqual({ completeSince: "2026-03-04", backfilled: true });
   });
 
@@ -312,21 +312,21 @@ describe("migrating an existing database", () => {
     const db = freshDb();
     db.query(
       `INSERT INTO attempts (profile_id, problem_id, correct, created_at) VALUES (?, ?, ?, ?)`,
-    ).run("pax", "legacy-wrong-first", 0, utc(2026, 3, 1, 18));
+    ).run("alex", "legacy-wrong-first", 0, utc(2026, 3, 1, 18));
 
     ensureDailyRecordSchema(db, utc(2026, 3, 3, 18), TZ);
 
     expect(trackingInfo(db)).toEqual({ completeSince: "2026-03-04", backfilled: true });
-    expect(dailyRecordState(db, "pax", utc(2026, 3, 3, 18), TZ).stats.trackedSolves).toBe(0);
+    expect(dailyRecordState(db, "alex", utc(2026, 3, 3, 18), TZ).stats.trackedSolves).toBe(0);
   });
 
   test("the backfill runs once — a restart never re-counts or wipes live rows", () => {
     const db = freshDb(true);
     ensureDailyRecordSchema(db, utc(2026, 3, 3, 18), TZ);
-    recordDailySolve(db, "pax", "live-1", utc(2026, 3, 3, 18), TZ);
+    recordDailySolve(db, "alex", "live-1", utc(2026, 3, 3, 18), TZ);
     ensureDailyRecordSchema(db, utc(2026, 3, 4, 18), TZ); // server restart, next day
     ensureDailyRecordSchema(db, utc(2026, 3, 5, 18), TZ);
-    const state = dailyRecordState(db, "pax", utc(2026, 3, 3, 18), TZ);
+    const state = dailyRecordState(db, "alex", utc(2026, 3, 3, 18), TZ);
     expect(state.stats.trackedSolves).toBe(10); // 9 backfilled + 1 live, no doubling
     expect(state.today).toBe(1);
     // The completeness marker is stamped once, at the FIRST migration.
@@ -342,12 +342,12 @@ describe("migrating an existing database", () => {
       profile_id TEXT NOT NULL, problem_id TEXT NOT NULL, day TEXT NOT NULL,
       solved_at INTEGER NOT NULL, PRIMARY KEY (profile_id, problem_id))`);
     db.query(`INSERT INTO daily_solves (profile_id, problem_id, day, solved_at) VALUES (?, ?, ?, ?)`)
-      .run("pax", "a0", "2026-03-01", utc(2026, 3, 1, 15));
+      .run("alex", "a0", "2026-03-01", utc(2026, 3, 1, 15));
     expect(trackingInfo(db).completeSince).toBeNull();
 
     // Table existence is NOT the marker: the next boot finishes the job.
     ensureDailyRecordSchema(db, utc(2026, 3, 3, 18), TZ);
-    const state = dailyRecordState(db, "pax", utc(2026, 3, 2, 18), TZ);
+    const state = dailyRecordState(db, "alex", utc(2026, 3, 2, 18), TZ);
     expect(state.stats.trackedSolves).toBe(9); // the partial row is not duplicated
     expect(trackingInfo(db)).toEqual({ completeSince: "2026-03-04", backfilled: true });
   });

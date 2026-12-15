@@ -72,7 +72,11 @@ import {
   createElementalVfx,
   type ElementalVfxSystem,
 } from "./ElementalVfx";
-import { MathGateClient, type DailyQuestSnapshot } from "./MathGateClient";
+import {
+  MathGateClient,
+  resolveApiBase,
+  type DailyQuestSnapshot,
+} from "./MathGateClient";
 import { SoundEngine } from "./SoundEngine";
 import {
   OverlayManager,
@@ -570,6 +574,7 @@ export class MonsterGame {
       onOpenMenu: () => this.openExplorerMenu(),
       onOpenQuestJournal: () => this.openQuestJournal(),
       onOpenParent: () => void this.openParentDashboard(),
+      onOpenIdea: () => this.openIdeaModal(),
       onFastTravel: (zoneId) => void this.travelToZone(zoneId),
       onClaimQuest: (questId) => void this.claimQuest(questId),
       onBuyShopItem: (itemId) => void this.buyShopItem(itemId),
@@ -2080,6 +2085,13 @@ export class MonsterGame {
     this.dailyQuests = snap;
     this.syncWorldStory();
     this.syncExploreHud();
+  }
+
+  private openIdeaModal() {
+    if (!this.state) return;
+    this.keys.clear();
+    this.sound.playUiPop(1.08);
+    this.ui.showIdeaModal(resolveApiBase(), this.state.profileId);
   }
 
   private openExplorerMenu() {
@@ -4949,6 +4961,10 @@ export class MonsterGame {
     }
     if (this.ui.isQuestJournalOpen()) {
       if (code === "Escape" || code === "KeyJ") this.ui.closeQuestJournal();
+      return;
+    }
+    if (this.ui.isIdeaOpen()) {
+      if (code === "Escape") this.ui.closeIdeaModal();
       return;
     }
     if (this.ui.isShopOpen()) {

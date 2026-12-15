@@ -2280,6 +2280,16 @@ function ways(zone: Zone) {
         portal.visible = open;
         if (!badge) veil.visible = false;
         if (!open) {
+          // The Citadel arch sits two units inside the north wall. Seal the
+          // veil and join both pillars to the wall so players cannot slip
+          // behind them. Story refreshes discard these temporary colliders.
+          if (grand) {
+            for (let dx = 1 - r; dx < r; dx++) block(x + dx, z, 0.92);
+            for (const side of [-1, 1]) {
+              block(x + side * (r + 0.5), z - 1, 0.92);
+              block(x + side * (r + 1), z - 2, 0.92);
+            }
+          }
           veil.visible = true;
           opening.value = 0;
         }

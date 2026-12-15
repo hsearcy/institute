@@ -1729,9 +1729,11 @@ export class OverlayManager {
       hintBtn.type = "button";
       hintBtn.setAttribute("data-math-hint", "true");
       hintBtn.onclick = () => {
-        if (settled || hintLoading) return;
+        if (settled || hintLoading || isStale()) return;
         aided = true;
         const expanded = expandHelpVisual();
+        // Keep typing during the request without stealing focus when it resolves.
+        input.focus({ preventScroll: true });
 
         if (expanded && opts.problem.hint) {
           hintFetchedText = opts.problem.hint;

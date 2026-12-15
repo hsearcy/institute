@@ -1484,9 +1484,14 @@ export class MonsterGame {
     }
   }
 
-  private async ensureLeadPartnerActor() {
+  private async ensureLeadPartnerActor(overrideMonsterId?: string) {
     if (!this.state) return;
-    const lead = getPartyMonsters(this.state)[0];
+    const party = getPartyMonsters(this.state);
+    const preferredId = overrideMonsterId ?? this.battle?.playerMonsterId;
+    const lead =
+      (preferredId ? party.find((m) => m.id === preferredId) : undefined) ??
+      party.find((m) => m.hp > 0) ??
+      party[0];
     if (!lead) return;
     if (this.partner && this.partnerSpeciesId === lead.speciesId) return;
 
@@ -1497,16 +1502,18 @@ export class MonsterGame {
     }
 
     const sp = MONSTER_SPECIES[lead.speciesId];
-    this.partnerPos.set(
-      this.tamerPos.x + 1.5,
-      terrainHeight(this.tamerPos.x + 1.5, this.tamerPos.z + 0.6),
-      this.tamerPos.z + 0.6,
-    );
+    if (this.mode !== "battle") {
+      this.partnerPos.set(
+        this.tamerPos.x + 1.5,
+        terrainHeight(this.tamerPos.x + 1.5, this.tamerPos.z + 0.6),
+        this.tamerPos.z + 0.6,
+      );
+    }
     this.partner = await createCreatureActor(sp.modelPath, {
       rigKind: sp.rigKind,
       targetHeight: this.wildlingTargetHeight(lead.speciesId, "world"),
       position: this.partnerPos,
-      yaw: this.tamerYaw,
+      yaw: this.mode === "battle" ? this.partnerYaw : this.tamerYaw,
       eyeLightHex: sp.accentHex,
       mass: massForSpecies(lead.speciesId),
     });
@@ -1729,6 +1736,7 @@ export class MonsterGame {
     });
     this.state = res.state;
     if (res.meta?.healed) {
+      await this.ensureLeadPartnerActor();
       const mon = this.state.monsters.find((m) => m.id === monsterId);
       this.sound.playHeal();
       this.ui.toast(
@@ -2249,6 +2257,7 @@ export class MonsterGame {
     if (!this.state) return;
     const res = await this.client.sendAction(this.state, { type: "heal_campfire" });
     this.state = res.state;
+    await this.ensureLeadPartnerActor();
     const camp = this.getActiveCampfirePos();
     this.vfx.spawnHealBurst(
       new THREE.Vector3(camp.x, terrainHeight(camp.x, camp.z), camp.z),
@@ -3858,13 +3867,13 @@ export class MonsterGame {
   private async triggerBattleSwap(monsterId: string, afterFaint = false) {
     if (!this.battle || !this.state) return;
     if (!afterFaint && this.battle.busy) return;
+    // Keep the player's saved party order intact (like Pokemon): swapping during battle
+    // only changes the active combatant for this fight so healing restores the original lead!
     this.battle.playerMonsterId = monsterId;
-    const res = await this.client.sendAction(this.state, {
-      type: "set_lead",
-      monsterId,
-    });
-    this.state = res.state;
-    await this.ensureLeadPartnerActor();
+    this.battle.playerAtkStage = 0;
+    this.battle.playerDefStage = 0;
+    this.battle.playerStatus = undefined;
+    await this.ensureLeadPartnerActor(monsterId);
     if (this.partner) {
       this.applyBattleStance(this.partner, this.partnerPos, this.partnerYaw);
       this.partner.playAction("cheer");

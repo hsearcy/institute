@@ -584,7 +584,7 @@ export class OverlayManager {
     profBtn.onclick = () => this.cb.onSwitchProfile();
 
     const party = getPartyMonsters(state);
-    const lead = party[0];
+    const lead = party.find((m) => m.hp > 0) ?? party[0];
     const partyBtn = el("button", "iw-ivory-pill iw-ivory-btn");
     partyBtn.type = "button";
     partyBtn.setAttribute("data-open-party", "true");

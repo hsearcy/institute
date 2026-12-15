@@ -86,11 +86,19 @@ export class ParentDashboardHost {
   }
 
   private adaptCopy(html: string): string {
-    let out = html;
+    let out = html.replaceAll(
+      "Days you mined at least one gem",
+      "Days you solved at least one problem",
+    );
     if (this.state.gender === "girl") {
       out = out
         .replaceAll("See what he knows, what he is practicing, and what comes next.", "See what she knows, what she is practicing, and what comes next.")
-        .replaceAll("<strong>Ask him</strong>", "<strong>Ask her</strong>");
+        .replaceAll("<strong>Ask him</strong>", "<strong>Ask her</strong>")
+        .replaceAll(
+          "See how long he has been on each topic, which days he practiced it, and how much active time he spent.",
+          "See how long she has been on each topic, which days she practiced it, and how much active time she spent.",
+        )
+        .replaceAll("Once he answers his first problem", "Once she answers her first problem");
     }
     return out;
   }
@@ -134,7 +142,9 @@ export class ParentDashboardHost {
 
     const cleanStatsHtml = `<div class="rpg-journal-stats"><span><b>${mastery ? masteredCount : "..."}</b>topics mastered</span><span><b>${mastery ? practicingCount : "..."}</b>practicing</span><span><b>${mastery ? readyCount : "..."}</b>ready next</span><span><b>${legacy ? solvedToday : "..."}</b>solved today</span><span><b>${legacy ? dayStreak : "..."}</b>day streak</span></div>`;
 
+    const closeHtml = `<button type="button" class="iw-btn iw-btn-secondary iw-btn-sm iw-parent-top-close" data-action="close">Close</button>`;
     const html = this.adaptCopy(rawHtml)
+      .replace('<header class="rpg-journal-heading">', `<header class="rpg-journal-heading">${closeHtml}`)
       .replace(/<div class="rpg-journal-stats">[\s\S]*?<\/div>/, cleanStatsHtml)
       .replace(/<details class="rpg-journal-rewards">[\s\S]*?<\/details>/, "")
       .replace(
@@ -167,12 +177,15 @@ export class ParentDashboardHost {
 
   private renderTopicTimeline() {
     if (this.disposed || this.panel !== "topic-timeline") return;
-    this.content.innerHTML = renderTopicTimelinePanel(
-      this.state.name,
-      this.timelineData,
-      this.timelineOptions,
-      this.timelineSelectedId,
-    );
+    const closeHtml = `<button type="button" class="iw-btn iw-btn-secondary iw-btn-sm iw-parent-top-close" data-action="close">Close</button>`;
+    this.content.innerHTML = this.adaptCopy(
+      renderTopicTimelinePanel(
+        this.state.name,
+        this.timelineData,
+        this.timelineOptions,
+        this.timelineSelectedId,
+      ),
+    ).replace('<header class="rpg-tl-heading">', `<header class="rpg-tl-heading">${closeHtml}`);
   }
 
   private selectTimelineTopic(id: string) {
@@ -207,7 +220,10 @@ export class ParentDashboardHost {
     if (this.disposed || this.panel !== "mastery-map") return;
 
     const voyage = mastery ? buildVoyage(mastery.topics) : null;
-    this.content.innerHTML = this.adaptCopy(renderVoyagePanel(this.state.name, voyage));
+    const closeHtml = `<button type="button" class="iw-btn iw-btn-secondary iw-btn-sm iw-parent-top-close" data-action="close">Close</button>`;
+    this.content.innerHTML = this.adaptCopy(
+      renderVoyagePanel(this.state.name, voyage),
+    ).replace('<header class="rpg-voyage-heading">', `<header class="rpg-voyage-heading">${closeHtml}`);
 
     const stage = this.content.querySelector<HTMLElement>("[data-voyage-stage]");
     if (!voyage || !stage) return;

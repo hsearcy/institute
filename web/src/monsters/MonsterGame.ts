@@ -176,26 +176,42 @@ interface BattleState {
 
 const WILD_SPAWN_SPECS_BY_ZONE: Record<PlayableZoneId, WildSpawnSpec[]> = {
   r1_sunmeadow: [
-    // Birchlight Meadow (Route 1, Lv 2-4): ONLY Puffowl & Twigkin right outside Beacon Town!
+    // Birchlight Meadow (Route 1, Lv 2-5): friendly early meadow Wildlings right outside Beacon Town!
     { id: "r1-puffowl-1", speciesId: "puffowl", level: 2, homeX: -22, homeZ: 6, roamRadius: 8.5 },
+    { id: "r1-cheeknut-1", speciesId: "cheeknut", level: 2, homeX: -14, homeZ: 18, roamRadius: 8.0 },
     { id: "r1-twigkin-1", speciesId: "twigkin", level: 3, homeX: 24, homeZ: 14, roamRadius: 8.5 },
+    { id: "r1-pipwool-1", speciesId: "pipwool", level: 3, homeX: -16, homeZ: 44, roamRadius: 8.0 },
+    { id: "r1-cheeknut-2", speciesId: "cheeknut", level: 3, homeX: 36, homeZ: 34, roamRadius: 8.5 },
     { id: "r1-puffowl-2", speciesId: "puffowl", level: 3, homeX: 18, homeZ: 54, roamRadius: 9.0 },
+    { id: "r1-burrpup-1", speciesId: "burrpup", level: 4, homeX: -8, homeZ: 60, roamRadius: 8.5 },
+    { id: "r1-mallowbun-1", speciesId: "mallowbun", level: 4, homeX: -46, homeZ: 16, roamRadius: 7.5 },
     { id: "r1-twigkin-2", speciesId: "twigkin", level: 4, homeX: -62, homeZ: 68, roamRadius: 9.0 },
+    { id: "r1-pipwool-2", speciesId: "pipwool", level: 4, homeX: 10, homeZ: 82, roamRadius: 8.5 },
+    { id: "r1-nappaw-1", speciesId: "nappaw", level: 5, homeX: -28, homeZ: 86, roamRadius: 6.5 },
     { id: "r1-puffowl-3", speciesId: "puffowl", level: 4, homeX: -94, homeZ: 18, roamRadius: 9.5 },
-    // Pebble Pond & Pebblebrook Crossing (Lv 5-7): introduces Dewshell by the water + Twigkin & Puffowl
+    // Pebble Pond & Pebblebrook Crossing (Lv 5-7): Dewshell by the water + Burrpup, Nappaw, Twigkin & Puffowl
     { id: "r1-dewshell-1", speciesId: "dewshell", level: 5, homeX: -34, homeZ: 38, roamRadius: 5.5 },
     { id: "r1-dewshell-2", speciesId: "dewshell", level: 6, homeX: 44, homeZ: 118, roamRadius: 6.5 },
     { id: "r1-dewshell-3", speciesId: "dewshell", level: 6, homeX: 46, homeZ: 176, roamRadius: 6.5 },
     { id: "r1-twigkin-3", speciesId: "twigkin", level: 6, homeX: 14, homeZ: 152, roamRadius: 9.0 },
+    { id: "r1-nappaw-2", speciesId: "nappaw", level: 6, homeX: 36, homeZ: 152, roamRadius: 6.5 },
+    { id: "r1-burrpup-2", speciesId: "burrpup", level: 6, homeX: 94, homeZ: 134, roamRadius: 8.0 },
     { id: "r1-puffowl-4", speciesId: "puffowl", level: 7, homeX: 98, homeZ: 168, roamRadius: 9.0 },
-    // Old Windmill Hill (Lv 7-9): introduces Voltkit in the breezy golden hills!
+    // Old Windmill Hill (Lv 7-10): Voltkit, rare Mallowbun, Galeblade & charging Brimhorn!
     { id: "r1-voltkit-1", speciesId: "voltkit", level: 7, homeX: 124, homeZ: 126, roamRadius: 8.5 },
+    { id: "r1-mallowbun-2", speciesId: "mallowbun", level: 8, homeX: 118, homeZ: 92, roamRadius: 7.5 },
+    { id: "r1-galeblade-1", speciesId: "galeblade", level: 9, homeX: 104, homeZ: 58, roamRadius: 7.5 },
+    { id: "r1-brimhorn-1", speciesId: "brimhorn", level: 9, homeX: 156, homeZ: 134, roamRadius: 7.5 },
     { id: "r1-voltkit-2", speciesId: "voltkit", level: 9, homeX: 186, homeZ: 114, roamRadius: 8.5 },
     { id: "r1-puffowl-5", speciesId: "puffowl", level: 8, homeX: 142, homeZ: 72, roamRadius: 8.5 },
-    // Sunstone Ridge (Lv 9-11): introduces Pebblit + rare Emberfox deep on the ridge!
+    // Sunstone Ridge (Lv 9-12): Pebblit, fierce Gritclaw, Brimhorn, Galeblade & rare Emberfox!
     { id: "r1-pebblit-1", speciesId: "pebblit", level: 9, homeX: 136, homeZ: 20, roamRadius: 8.0 },
+    { id: "r1-gritclaw-1", speciesId: "gritclaw", level: 10, homeX: 154, homeZ: 42, roamRadius: 7.5 },
+    { id: "r1-brimhorn-2", speciesId: "brimhorn", level: 10, homeX: 122, homeZ: 12, roamRadius: 7.0 },
     { id: "r1-pebblit-2", speciesId: "pebblit", level: 10, homeX: 166, homeZ: 6, roamRadius: 8.0 },
+    { id: "r1-galeblade-2", speciesId: "galeblade", level: 11, homeX: 174, homeZ: 24, roamRadius: 7.0 },
     { id: "r1-emberfox-1", speciesId: "emberfox", level: 11, homeX: 176, homeZ: -12, roamRadius: 7.5 },
+    { id: "r1-gritclaw-2", speciesId: "gritclaw", level: 11, homeX: 158, homeZ: -18, roamRadius: 7.0 },
     { id: "r1-twigkin-4", speciesId: "twigkin", level: 10, homeX: 134, homeZ: -24, roamRadius: 7.5 },
     // Guardian Briarstag in the hidden northern sanctum glade (unlocks once 3+ Wildlings befriended!)
     {
@@ -211,6 +227,7 @@ const WILD_SPAWN_SPECS_BY_ZONE: Record<PlayableZoneId, WildSpawnSpec[]> = {
   r2_driftglass: [
     // Shellwind Cove (Lv 13-15)
     { id: "r2-dewshell-1", speciesId: "dewshell", level: 13, homeX: -24, homeZ: 16, roamRadius: 4.2 },
+    { id: "r2-mallowbun-1", speciesId: "mallowbun", level: 13, homeX: -28, homeZ: 6, roamRadius: 3.8 },
     { id: "r2-puffowl-1", speciesId: "puffowl", level: 13, homeX: -20, homeZ: -14, roamRadius: 4.5 },
     { id: "r2-voltkit-1", speciesId: "voltkit", level: 14, homeX: -14, homeZ: -18, roamRadius: 4.0 },
     { id: "r2-pebblit-1", speciesId: "pebblit", level: 15, homeX: -36, homeZ: -18, roamRadius: 3.8 },
@@ -220,7 +237,10 @@ const WILD_SPAWN_SPECS_BY_ZONE: Record<PlayableZoneId, WildSpawnSpec[]> = {
     { id: "r2-voltkit-2", speciesId: "voltkit", level: 18, homeX: 30, homeZ: 16, roamRadius: 3.6 },
     // Tidecave & Lighthouse Cliffs (Lv 19-22)
     { id: "r2-pebblit-2", speciesId: "pebblit", level: 19, homeX: 34, homeZ: 28, roamRadius: 3.6 },
+    { id: "r2-brimhorn-1", speciesId: "brimhorn", level: 19, homeX: 42, homeZ: 24, roamRadius: 3.4 },
+    { id: "r2-gritclaw-1", speciesId: "gritclaw", level: 20, homeX: 46, homeZ: -6, roamRadius: 3.6 },
     { id: "r2-emberfox-1", speciesId: "emberfox", level: 20, homeX: 40, homeZ: -20, roamRadius: 3.8 },
+    { id: "r2-galeblade-1", speciesId: "galeblade", level: 21, homeX: 50, homeZ: -24, roamRadius: 3.4 },
     { id: "r2-briarstag-2", speciesId: "briarstag", level: 22, homeX: 60, homeZ: -22, roamRadius: 3.2 },
   ],
 };
@@ -1606,7 +1626,7 @@ export class MonsterGame {
       storyFlags: [...this.state.storyFlags, "town_rival_intro_done"],
     };
     void this.client
-      .sendAction(this.state, { type: "set_flag", flag: "town_rival_intro_done" })
+      .sendAction(this.state, { type: "set_flag", flagId: "town_rival_intro_done" })
       .then((res) => {
         this.state = res.state;
       })
@@ -2714,7 +2734,7 @@ export class MonsterGame {
       if (this.state && !this.state.storyFlags.includes("first_capture_tutorial_done")) {
         const flagged = await this.client.sendAction(this.state, {
           type: "set_flag",
-          flag: "first_capture_tutorial_done",
+          flagId: "first_capture_tutorial_done",
         });
         this.state = flagged.state;
       }
@@ -5385,6 +5405,8 @@ export class MonsterGame {
       this.activeZoneId === "r1_sunmeadow" &&
       this.tamerPos.z > -25.2 &&
       !this.state.storyFlags.includes("town_rival_intro_done") &&
+      !this.state.defeatedTrainers.includes("tr_r1_rival1") &&
+      this.state.badges.length === 0 &&
       !this.activeRivalIntro &&
       !this.firstHuntTutorial &&
       !this.ui.isDialogueOpen() &&

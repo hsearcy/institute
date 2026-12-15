@@ -16,7 +16,6 @@ import {
   findNextStoryDiscoveryBeat,
   getActiveMonsterMoves,
   getActiveObjectiveSummary,
-  getArrivalIntroDialogue,
   getFirstHuntTutorialDialogue,
   getFriendlyNpcDialogue,
   getGateNoStarterDialogue,
@@ -351,9 +350,13 @@ export class MonsterGame {
     focusSpeciesId: MonsterSpeciesId;
   } | null = null;
   private firstHuntTutorial: {
-    stage: "lead_out" | "battle_orb";
+    stage: "ares_approaching" | "lead_out" | "battle_orb";
     targetWildId: string;
     aresNpc: WorldNpcInstance | null;
+    aresStart?: THREE.Vector3;
+    aresTarget?: THREE.Vector3;
+    approachElapsed?: number;
+    approachDur?: number;
   } | null = null;
 
   private bestiaryActor: CreatureActor | null = null;
@@ -1370,13 +1373,6 @@ export class MonsterGame {
       this.camPitch = 0.28;
       this.camDist = 9.0;
       await this.enterExploreMode();
-      const arrival = getArrivalIntroDialogue(st);
-      this.ui.showDialogue({
-        speaker: arrival.speaker,
-        role: arrival.role ?? "Head of the Institute Frontier Survey",
-        portraitId: arrival.portraitId ?? "prof_ares",
-        lines: arrival.lines,
-      });
     } else {
       await this.enterExploreMode();
     }
@@ -1492,14 +1488,9 @@ export class MonsterGame {
     this.starterCeremony = null;
     this.clearStarterShowcase();
 
-    // Keep the explorer right in Welcome Plaza with their brand-new partner beside them!
-    this.tamerPos.set(0.25, terrainHeight(0.25, -36.1), -36.1);
-    this.tamerYaw = Math.PI;
+    // Keep the explorer right where they stood in Welcome Plaza with their new partner beside them (no teleport!)
     this.partnerPos.set(chosenSpot.x, terrainHeight(chosenSpot.x, chosenSpot.z), chosenSpot.z);
     this.partnerYaw = Math.atan2(this.tamerPos.x - chosenSpot.x, this.tamerPos.z - chosenSpot.z);
-    this.camYaw = 0.18;
-    this.camPitch = 0.24;
-    this.camDist = 8.4;
     await this.enterExploreMode();
     this.partner?.playAction("cheer");
     this.tamer?.playAction("cheer");
@@ -1513,7 +1504,7 @@ export class MonsterGame {
       portraitId: afterPick.portraitId ?? "prof_ares",
       lines: afterPick.lines,
       onClose: () => {
-        // Return Prof. Ares to her Survey Hall post; Flint intercepts you as you head out the south gate!
+        // Return Prof. Ares to Survey Hall; you walk out of Beacon Town on your own!
         if (aresNpc) {
           aresNpc.actor.anchor.position.copy(aresNpc.pos);
           aresNpc.actor.setFacing(aresNpc.baseYaw);
@@ -1537,19 +1528,15 @@ export class MonsterGame {
       })
       .catch(() => {});
 
+    // Stop movement cleanly right where the player walked (zero teleport!)
     this.keys.clear();
     this.tamerVel.set(0, 0, 0);
     this.tamerYaw = 0;
-    this.camYaw = Math.PI;
-    this.camPitch = 0.28;
-    this.camDist = 8.8;
-    this.camSnapClear = true;
 
     const lead = getPartyMonsters(this.state)[0] ?? this.state.monsters[0];
     const leadName = lead ? monsterDisplayName(lead) : "partner";
     const leadSpeciesId: MonsterSpeciesId = lead?.speciesId ?? "emberfox";
     const rivalNpc = this.npcs.find((n) => n.id === "tr_r1_rival1") ?? null;
-    const aresNpc = this.npcs.find((n) => n.id === "prof_ares") ?? null;
 
     if (rivalNpc) {
       const rx = THREE.MathUtils.clamp(this.tamerPos.x + 0.55, -2.2, 2.2);
@@ -1560,6 +1547,25 @@ export class MonsterGame {
       );
       rivalNpc.actor.playEmote("cheer");
       this.vfx.spawnDustPuff(rivalNpc.actor.anchor.position, 0xead8b5);
+    }
+
+    // Quietly stage the first meadow Puffowl along the road outside the gate so it is naturally
+    // perched ahead when you step outside into Sunmeadow Valley!
+    const tutorialDone =
+      this.state.storyFlags.includes("first_capture_tutorial_done") ||
+      this.state.monsters.length > 1;
+    if (!tutorialDone) {
+      const tutWild = this.wilds.find((w) => w.spec.id === "r1-puffowl-1" && w.active);
+      if (tutWild) {
+        const wx = -1.6;
+        const wz = -6.2;
+        tutWild.pos.set(wx, terrainHeight(wx, wz), wz);
+        tutWild.target.copy(tutWild.pos);
+        tutWild.waitTimer = 60;
+        tutWild.actor.anchor.position.copy(tutWild.pos);
+        tutWild.yaw = Math.PI;
+        tutWild.actor.anchor.rotation.y = Math.PI;
+      }
     }
 
     const rivalBeat = getTownRivalIntroDialogue(this.state, leadName, leadSpeciesId);
@@ -1574,67 +1580,71 @@ export class MonsterGame {
           rivalNpc.actor.anchor.position.copy(rivalNpc.pos);
           rivalNpc.actor.setFacing(rivalNpc.baseYaw);
         }
-        if (!this.state) return;
-        const tutorialDone =
-          this.state.storyFlags.includes("first_capture_tutorial_done") ||
-          this.state.monsters.length > 1;
-        if (!tutorialDone) {
-          this.beginFirstHuntTutorial(aresNpc);
-        }
       },
     });
   }
 
   private beginFirstHuntTutorial(aresNpc: WorldNpcInstance | null) {
     if (!this.state) return;
-    // Step right outside Beacon Town's south gate with Prof. Ares so your first wild hunt & catch is guided!
     const tutWild =
       this.wilds.find((w) => w.spec.id === "r1-puffowl-1" && w.active) ??
       this.wilds.find((w) => w.active) ??
       null;
-    if (!tutWild) {
-      if (aresNpc) {
-        aresNpc.actor.anchor.position.copy(aresNpc.pos);
-        aresNpc.actor.setFacing(aresNpc.baseYaw);
-      }
-      return;
+    if (!tutWild) return;
+
+    // ZERO teleporting of the player! You keep your exact spot outside the gate while
+    // Prof. Ares jogs smoothly out of Beacon Town's archway to stand right beside you!
+    this.keys.clear();
+    this.tamerVel.set(0, 0, 0);
+
+    // Ensure the wild Puffowl is in clean ambush sight just ahead of where the player walked
+    if (tutWild.pos.distanceTo(this.tamerPos) > 12.2 || tutWild.pos.z < this.tamerPos.z + 3.5) {
+      const wx = THREE.MathUtils.clamp(this.tamerPos.x - 0.5, -5.5, 5.5);
+      const wz = this.tamerPos.z + 9.2;
+      tutWild.pos.set(wx, terrainHeight(wx, wz), wz);
+      tutWild.target.copy(tutWild.pos);
+      tutWild.actor.anchor.position.copy(tutWild.pos);
     }
-
-    const px = -1.6;
-    const pz = -13.5;
-    this.tamerPos.set(px, terrainHeight(px, pz), pz);
-    this.tamerYaw = 0;
-    this.partnerPos.set(px + 1.45, terrainHeight(px + 1.45, pz + 0.6), pz + 0.6);
-    this.partnerYaw = 0;
-    this.camYaw = Math.PI;
-    this.camPitch = 0.3;
-    this.camDist = 9.0;
-    this.camSnapClear = true;
-
-    // Position the wild Puffowl right in front of us in the meadow grass so [F] locks on immediately
-    const wx = -2.0;
-    const wz = -3.4;
-    tutWild.pos.set(wx, terrainHeight(wx, wz), wz);
-    tutWild.target.copy(tutWild.pos);
     tutWild.waitTimer = 60;
-    tutWild.actor.anchor.position.copy(tutWild.pos);
-    tutWild.yaw = Math.PI;
-    tutWild.actor.anchor.rotation.y = Math.PI;
+    tutWild.yaw = Math.atan2(
+      this.tamerPos.x - tutWild.pos.x,
+      this.tamerPos.z - tutWild.pos.z,
+    );
+    tutWild.actor.anchor.rotation.y = tutWild.yaw;
+    this.tamerYaw = Math.atan2(
+      tutWild.pos.x - this.tamerPos.x,
+      tutWild.pos.z - this.tamerPos.z,
+    );
 
     if (aresNpc) {
-      const ax = -3.8;
-      const az = -12.8;
-      aresNpc.actor.anchor.position.set(ax, terrainHeight(ax, az), az);
-      aresNpc.actor.setFacing(Math.atan2(wx - ax, wz - az));
-      aresNpc.actor.playEmote("cheer");
+      const startX = THREE.MathUtils.clamp(this.tamerPos.x - 2.3, -4.5, 4.5);
+      const startZ = this.tamerPos.z - 6.8;
+      const targetX = this.tamerPos.x - 2.1;
+      const targetZ = this.tamerPos.z - 0.5;
+      const aresStart = new THREE.Vector3(startX, terrainHeight(startX, startZ), startZ);
+      const aresTarget = new THREE.Vector3(targetX, terrainHeight(targetX, targetZ), targetZ);
+      aresNpc.actor.anchor.position.copy(aresStart);
+      aresNpc.actor.setFacing(
+        Math.atan2(aresTarget.x - aresStart.x, aresTarget.z - aresStart.z),
+      );
+      aresNpc.actor.setWalking(true);
+      this.firstHuntTutorial = {
+        stage: "ares_approaching",
+        targetWildId: tutWild.spec.id,
+        aresNpc,
+        aresStart,
+        aresTarget,
+        approachElapsed: 0,
+        approachDur: 0.95,
+      };
+      return;
     }
 
     this.firstHuntTutorial = {
       stage: "lead_out",
       targetWildId: tutWild.spec.id,
-      aresNpc,
+      aresNpc: null,
     };
-
     const leadOut = getFirstHuntTutorialDialogue(this.state, "lead_out");
     this.ui.showDialogue({
       speaker: leadOut.speaker,
@@ -5089,7 +5099,9 @@ export class MonsterGame {
     let inX = 0;
     let inZ = 0;
     const overlayBlocking =
-      this.ui.isAnyOverlayOpen() || this.firstHuntTutorial?.stage === "lead_out";
+      this.ui.isAnyOverlayOpen() ||
+      this.firstHuntTutorial?.stage === "ares_approaching" ||
+      this.firstHuntTutorial?.stage === "lead_out";
     if (!overlayBlocking) {
       if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) inZ -= 1;
       if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) inZ += 1;
@@ -5173,8 +5185,66 @@ export class MonsterGame {
       this.triggerSouthGateRivalIntro();
     }
 
-    // First-Hunt Tutorial: lock onto the meadow Puffowl and display the big pulsing [F] callout!
-    if (this.firstHuntTutorial?.stage === "lead_out") {
+    // Once you walk out past Beacon Town's gate into Sunmeadow Valley, Prof. Ares walks up to join you!
+    if (
+      hasStarter &&
+      this.state &&
+      this.activeZoneId === "r1_sunmeadow" &&
+      this.tamerPos.z > -16.2 &&
+      this.state.storyFlags.includes("town_rival_intro_done") &&
+      !this.state.storyFlags.includes("first_capture_tutorial_done") &&
+      this.state.monsters.length === 1 &&
+      !this.firstHuntTutorial &&
+      !this.ui.isDialogueOpen() &&
+      !this.ui.isAnyOverlayOpen()
+    ) {
+      const aresNpc = this.npcs.find((n) => n.id === "prof_ares") ?? null;
+      this.beginFirstHuntTutorial(aresNpc);
+    }
+
+    // First-Hunt Tutorial: animate Prof. Ares jogging smoothly up beside you, then show pulsing [F]!
+    if (this.firstHuntTutorial?.stage === "ares_approaching") {
+      const tut = this.firstHuntTutorial;
+      const ares = tut.aresNpc;
+      const dur = tut.approachDur ?? 0.95;
+      tut.approachElapsed = (tut.approachElapsed ?? 0) + dt;
+      const u = THREE.MathUtils.clamp(tut.approachElapsed / dur, 0, 1);
+      const ease = 1 - Math.pow(1 - u, 2);
+      if (ares && tut.aresStart && tut.aresTarget) {
+        const ax = THREE.MathUtils.lerp(tut.aresStart.x, tut.aresTarget.x, ease);
+        const az = THREE.MathUtils.lerp(tut.aresStart.z, tut.aresTarget.z, ease);
+        ares.actor.anchor.position.set(ax, terrainHeight(ax, az), az);
+        ares.actor.setFacing(
+          Math.atan2(tut.aresTarget.x - tut.aresStart.x, tut.aresTarget.z - tut.aresStart.z),
+        );
+      }
+      if (u >= 1) {
+        tut.stage = "lead_out";
+        const tutWild = this.wilds.find((w) => w.spec.id === tut.targetWildId);
+        if (ares) {
+          ares.actor.setWalking(false);
+          if (tutWild) {
+            ares.actor.setFacing(
+              Math.atan2(
+                tutWild.pos.x - ares.actor.anchor.position.x,
+                tutWild.pos.z - ares.actor.anchor.position.z,
+              ),
+            );
+          }
+          ares.actor.playEmote("cheer");
+        }
+        if (this.state) {
+          const leadOut = getFirstHuntTutorialDialogue(this.state, "lead_out");
+          this.ui.showDialogue({
+            speaker: leadOut.speaker,
+            role: leadOut.role ?? "Head of the Institute Frontier Survey",
+            portraitId: leadOut.portraitId ?? "prof_ares",
+            lines: leadOut.lines,
+          });
+        }
+      }
+      this.ui.setExploreTutorialOverlay(null);
+    } else if (this.firstHuntTutorial?.stage === "lead_out") {
       const tut = this.firstHuntTutorial;
       const tutWild = this.wilds.find((w) => w.spec.id === tut.targetWildId && w.active);
       if (tutWild && !this.ambushTarget) {

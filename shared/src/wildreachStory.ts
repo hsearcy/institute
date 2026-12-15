@@ -127,8 +127,9 @@ export function getStarterCeremonyDialogue(
       portraitId: "prof_ares",
       lines: [
         `There you are, ${player}! Welcome to Beacon Town, the official launchpad for the Frontier Institute.`,
-        "The silver Veil just lifted off the southern valley beyond our gate, and our maps are completely blank! Nobody knows what wild Wildlings roam out there, or what ancient ruins are waking up in those hills.",
-        "We really need your help exploring! See that giant shattered stone ring in the plaza? We call it the Grand Compass, and we still have no idea what powers it or what waits past the mists.",
+        "Long ago, the Starfall shattered the ancient stone ring at the heart of the Wildreach, and a wall of silver mist called the Veil sealed the outer valleys away for generations.",
+        "Now the Veil just pulled back from the southern hills beyond our gate, and our maps are completely blank! Nobody knows what wild Wildlings roam out there, or what ancient ruins are waking up.",
+        "We really need your help exploring! See that giant compass stone ring in the plaza? We call it the Grand Compass, and we still have no idea what powers it or what waits past the mists.",
         "Take this Field Atlas to log every uncharted Wildling and landmark you find, and report back whatever you uncover out there.",
         "You cannot step past the wall alone, though. Now for the moment that counts: choose your first partner Wildling!",
       ],

@@ -43,7 +43,7 @@ import { ensureTopicTimelineSchema, topicTimelineState } from "./topicTimeline.t
 const PORT = Number(process.env.PORT ?? 8787);
 const TUTOR_MODEL = process.env.TUTOR_MODEL ?? "claude-sonnet-5-5";
 const ELEVEN_VOICE = process.env.ELEVENLABS_VOICE_ID ?? "SOYHLrjzK2X1ezoPC6cr";
-const ELEVEN_MODEL = process.env.ELEVENLABS_MODEL_ID ?? "eleven_v4";
+const ELEVEN_MODEL = process.env.ELEVENLABS_MODEL_ID ?? "eleven_v4_turbo";
 
 // ---- DB --------------------------------------------------------------------
 const db = new Database(process.env.DB_PATH ?? "data/institute.db", { create: true });
@@ -1413,8 +1413,8 @@ app.post("/tts", async (c) => {
         "Content-Type": "application/json",
         Accept: "audio/mpeg",
       },
-      // ElevenLabs v4 API (eleven_v4): expressive kid-friendly tutor pacing with English pinned.
-      // Note: eleven_v4 uses stability, similarity_boost, and speed (legacy `style` is omitted).
+      // ElevenLabs v4 Turbo API (eleven_v4_turbo): half credit cost + low latency, English pinned.
+      // Note: eleven_v4_turbo uses stability, similarity_boost, and speed (legacy `style` is omitted).
       body: JSON.stringify({
         text: ttsText(text),
         model_id: ELEVEN_MODEL,

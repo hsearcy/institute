@@ -375,6 +375,7 @@ export class MonsterGame {
     dustTimer: number;
     onDone?: () => void;
   }> = [];
+  private dialogueLookTarget: THREE.Vector3 | null = null;
 
   private bestiaryActor: CreatureActor | null = null;
   private bestiarySpeciesId: MonsterSpeciesId | null = null;
@@ -1518,6 +1519,7 @@ export class MonsterGame {
 
     const pName = nickname || MONSTER_SPECIES[speciesId].name;
     const afterPick = getStarterCeremonyDialogue(this.state, "after_pick", pName, speciesId);
+    this.faceNpcInDialogue(aresNpc);
     this.ui.showDialogue({
       speaker: afterPick.speaker,
       role: afterPick.role ?? "Head of the Institute Frontier Survey",
@@ -2179,15 +2181,23 @@ export class MonsterGame {
 
   // ---- Overworld Interactions (NPCs, Trainers, Puzzles, Collectibles, Way Arches, Campfire, Chests) ----
 
+  private faceNpcInDialogue(npc: WorldNpcInstance | null) {
+    if (!npc) {
+      this.dialogueLookTarget = null;
+      return;
+    }
+    const p = npc.actor.anchor.position;
+    this.dialogueLookTarget = p;
+    npc.actor.setFacing(Math.atan2(this.tamerPos.x - p.x, this.tamerPos.z - p.z));
+  }
+
   private interactWithFriendlyNpc(npc: WorldNpcInstance) {
     if (!this.state || !npc.friendly) return;
     const def = npc.friendly;
     this.keys.clear();
     this.sound.playUiPop(1.1);
     npc.actor.playEmote("wave");
-    npc.actor.setFacing(
-      Math.atan2(this.tamerPos.x - npc.pos.x, this.tamerPos.z - npc.pos.z),
-    );
+    this.faceNpcInDialogue(npc);
 
     const readyQuest = WILDREACH_QUESTS.find((q) => {
       if (q.giverNpcId !== def.id) return false;
@@ -2299,9 +2309,7 @@ export class MonsterGame {
     const defeated = this.state.defeatedTrainers.includes(def.id);
 
     this.keys.clear();
-    npc.actor.setFacing(
-      Math.atan2(this.tamerPos.x - npc.pos.x, this.tamerPos.z - npc.pos.z),
-    );
+    this.faceNpcInDialogue(npc);
 
     const trainerScript = getTrainerStoryScript(def.id, this.state);
 
@@ -2724,9 +2732,7 @@ export class MonsterGame {
           const ax = this.tamerPos.x - 2.1;
           const az = this.tamerPos.z - 0.8;
           aresNpc.actor.anchor.position.set(ax, terrainHeight(ax, az), az);
-          aresNpc.actor.setFacing(
-            Math.atan2(this.tamerPos.x - ax, this.tamerPos.z - az),
-          );
+          this.faceNpcInDialogue(aresNpc);
           aresNpc.actor.playEmote("cheer");
           this.vfx.spawnHealBurst(this.tamerPos);
           this.sound.playVictory();
@@ -5336,9 +5342,7 @@ export class MonsterGame {
         );
         if (res.done && this.state) {
           cut.phase = "talking";
-          cut.rivalNpc.actor.setFacing(
-            Math.atan2(this.tamerPos.x - rPos.x, this.tamerPos.z - rPos.z),
-          );
+          this.faceNpcInDialogue(cut.rivalNpc);
           cut.rivalNpc.actor.playEmote("cheer");
           const rivalBeat = getTownRivalIntroDialogue(
             this.state,
@@ -5438,6 +5442,7 @@ export class MonsterGame {
           }
           ares.actor.playEmote("cheer");
           if (this.state) {
+            this.faceNpcInDialogue(ares);
             const leadOut = getFirstHuntTutorialDialogue(this.state, "lead_out");
             this.ui.showDialogue({
               speaker: leadOut.speaker,
@@ -5575,6 +5580,18 @@ export class MonsterGame {
       }
     }
 
+    // Politely face whoever is speaking during dialogue (both explorer & partner!)
+    if (this.ui.isDialogueOpen() && this.dialogueLookTarget) {
+      const lookYaw = Math.atan2(
+        this.dialogueLookTarget.x - this.tamerPos.x,
+        this.dialogueLookTarget.z - this.tamerPos.z,
+      );
+      const diff = wrapAngle(lookYaw - this.tamerYaw);
+      this.tamerYaw = wrapAngle(this.tamerYaw + diff * Math.min(1, dt * 12));
+    } else if (!this.ui.isDialogueOpen() && !this.activeRivalIntro) {
+      this.dialogueLookTarget = null;
+    }
+
     if (this.tamer) {
       const tSlope = terrainSlope(this.tamerPos.x, this.tamerPos.z);
       const tFwdX = Math.sin(this.tamerYaw);
@@ -5635,6 +5652,14 @@ export class MonsterGame {
         const wantYaw = Math.atan2(dx, dz);
         this.partnerYaw = wrapAngle(
           this.partnerYaw + wrapAngle(wantYaw - this.partnerYaw) * Math.min(1, dt * 16),
+        );
+        this.partnerPos.y = terrainHeight(this.partnerPos.x, this.partnerPos.z);
+      } else if (this.ui.isDialogueOpen() && this.dialogueLookTarget) {
+        const dx = this.dialogueLookTarget.x - this.partnerPos.x;
+        const dz = this.dialogueLookTarget.z - this.partnerPos.z;
+        const wantYaw = Math.atan2(dx, dz);
+        this.partnerYaw = wrapAngle(
+          this.partnerYaw + wrapAngle(wantYaw - this.partnerYaw) * Math.min(1, dt * 10),
         );
         this.partnerPos.y = terrainHeight(this.partnerPos.x, this.partnerPos.z);
       } else {

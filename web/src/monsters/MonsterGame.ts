@@ -2476,7 +2476,9 @@ export class MonsterGame {
       leadMoves[0];
     this.ambushMeleeActive =
       move.vfx === "tackle" || move.vfx === "scratch" || move.vfx === "quick_dash";
-    const wildStats = monsterStatsForLevel(target.spec.speciesId, target.spec.level);
+    const wildStats = monsterStatsForLevel(target.spec.speciesId, target.spec.level, {
+      isWild: true,
+    });
     const calc = calculateMoveDamage({
       attackerSpeciesId: lead.speciesId,
       attackerLevel: lead.level,
@@ -2484,6 +2486,7 @@ export class MonsterGame {
       defenderLevel: target.spec.level,
       move,
       streak: 1,
+      defenderIsWild: true,
     });
     // Opening ambush deals real damage while leaving enough HP for a fun battle & catch!
     const maxAmbush = Math.max(4, Math.floor(wildStats.maxHp * 0.65));
@@ -3096,7 +3099,9 @@ export class MonsterGame {
     this.battleCamBiasHold = 0;
     this.exposureBoost = 0;
     this.exposureTarget = this.getBaseExposure();
-    const wildStats = monsterStatsForLevel(wild.spec.speciesId, wild.spec.level);
+    const wildStats = monsterStatsForLevel(wild.spec.speciesId, wild.spec.level, {
+      isWild: !trainer,
+    });
     const startWildHp = ambush
       ? Math.max(1, wildStats.maxHp - ambush.ambushDamage)
       : wildStats.maxHp;
@@ -3388,6 +3393,7 @@ export class MonsterGame {
       defenderLevel: wild.spec.level,
       move,
       streak: this.battle.streak,
+      defenderIsWild: !this.battle.trainer,
       attackerAtkStage: this.battle.playerAtkStage,
       defenderDefStage: this.battle.wildDefStage,
       attackerBurned: this.battle.playerStatus === "burn",
@@ -3535,19 +3541,25 @@ export class MonsterGame {
     const player = this.getBattlePlayer();
     if (!player) return;
 
-    const wild = this.battle.wild;
+    const activeBattle = this.battle;
+    const wild = activeBattle.wild;
     const wildSp = MONSTER_SPECIES[wild.spec.speciesId];
+    const isTrainerBattle = Boolean(activeBattle.trainer);
+    const foeLabel = isTrainerBattle ? `Foe ${wildSp.name}` : `Wild ${wildSp.name}`;
+    const yourTurnPrompt = isTrainerBattle
+      ? "Your turn! Pick a move!"
+      : "Your turn! Pick a move or toss a Capture Orb!";
 
     // Paralyzed foes have a 30% chance to skip their turn with a static crackle!
-    if (this.battle.wildStatus === "paralyze" && Math.random() < 0.3) {
-      this.battle.statusText = `${wildSp.name} is paralyzed and could not move!`;
+    if (activeBattle.wildStatus === "paralyze" && Math.random() < 0.3) {
+      activeBattle.statusText = `${foeLabel} is paralyzed and could not move!`;
       this.renderBattleHud();
       window.setTimeout(() => {
-        if (!this.battle) return;
-        this.battle.busy = false;
-        this.battle.statusText = "Your turn! Pick a move or toss a Capture Orb!";
+        if (this.battle !== activeBattle) return;
+        activeBattle.busy = false;
+        activeBattle.statusText = yourTurnPrompt;
         this.renderBattleHud();
-      }, 950);
+      }, 1750);
       return;
     }
 
@@ -3561,45 +3573,45 @@ export class MonsterGame {
     const wildEff = wildMove.effect;
 
     if (wildCategory !== "damage" || wildMove.power <= 0) {
-      this.battle.statusText = `Wild ${wildSp.name} used ${wildMove.name}!`;
+      activeBattle.statusText = `${foeLabel} used ${wildMove.name}!`;
       this.renderBattleHud();
       this.sound.playSpellCharge(wildMove.vfx);
       wild.actor.playAction("cast", {
         castStyle: "channel",
-        dur: 0.88,
+        dur: 0.96,
         onTrigger: () => {
-          if (!this.battle) return;
+          if (this.battle !== activeBattle) return;
           const notes: string[] = [];
           if (wildEff?.atkStageDelta) {
-            this.battle.wildAtkStage = Math.min(4, this.battle.wildAtkStage + wildEff.atkStageDelta);
+            activeBattle.wildAtkStage = Math.min(4, activeBattle.wildAtkStage + wildEff.atkStageDelta);
             notes.push(`${wildSp.name}'s Attack rose!`);
           }
           if (wildEff?.defStageDelta) {
-            this.battle.wildDefStage = Math.min(4, this.battle.wildDefStage + wildEff.defStageDelta);
+            activeBattle.wildDefStage = Math.min(4, activeBattle.wildDefStage + wildEff.defStageDelta);
             notes.push(`${wildSp.name}'s Defense rose!`);
           }
           if (wildEff?.healRatio) {
-            const healAmt = Math.max(5, Math.round(this.battle.wildMaxHp * wildEff.healRatio));
-            this.battle.wildHp = Math.min(this.battle.wildMaxHp, this.battle.wildHp + healAmt);
+            const healAmt = Math.max(5, Math.round(activeBattle.wildMaxHp * wildEff.healRatio));
+            activeBattle.wildHp = Math.min(activeBattle.wildMaxHp, activeBattle.wildHp + healAmt);
             this.vfx.spawnHealBurst(wild.pos);
             notes.push(`${wildSp.name} recovered HP!`);
           }
-          if (wildEff?.status && wildEff.target === "enemy" && !this.battle.playerStatus) {
-            this.battle.playerStatus = wildEff.status;
+          if (wildEff?.status && wildEff.target === "enemy" && !activeBattle.playerStatus) {
+            activeBattle.playerStatus = wildEff.status;
             notes.push(
               wildEff.status === "paralyze"
                 ? `${monsterDisplayName(player)} is paralyzed!`
                 : `${monsterDisplayName(player)} was burned!`,
             );
           }
-          this.battle.statusText = `Wild ${wildSp.name} used ${wildMove.name}! ${notes.join(" ")}`;
+          activeBattle.statusText = `${foeLabel} used ${wildMove.name}! ${notes.join(" ")}`.trim();
           this.renderBattleHud();
           window.setTimeout(() => {
-            if (!this.battle) return;
-            this.battle.busy = false;
-            this.battle.statusText = "Your turn! Pick a move or toss a Capture Orb!";
+            if (this.battle !== activeBattle) return;
+            activeBattle.busy = false;
+            activeBattle.statusText = yourTurnPrompt;
             this.renderBattleHud();
-          }, 820);
+          }, 2150);
         },
       });
       return;
@@ -3612,12 +3624,13 @@ export class MonsterGame {
       defenderLevel: player.level,
       move: wildMove,
       isWild: true,
-      attackerAtkStage: this.battle.wildAtkStage,
-      defenderDefStage: this.battle.playerDefStage,
-      attackerBurned: this.battle.wildStatus === "burn",
+      isTrainerOpponent: isTrainerBattle,
+      attackerAtkStage: activeBattle.wildAtkStage,
+      defenderDefStage: activeBattle.playerDefStage,
+      attackerBurned: activeBattle.wildStatus === "burn",
     });
 
-    this.battle.statusText = `Wild ${wildSp.name} used ${wildMove.name}!`;
+    activeBattle.statusText = `${foeLabel} used ${wildMove.name}!`;
     this.renderBattleHud();
 
     // Anticipation focus toward wild caster (keeps full partner & wild silhouettes inside frame!)
@@ -3633,7 +3646,7 @@ export class MonsterGame {
         effectiveness: calc.effectiveness,
         isCrit: calc.isCrit,
       });
-      if (!this.battle || !this.state) return;
+      if (this.battle !== activeBattle || !this.state) return;
       const isSuperHit = heavy || calc.isCrit || calc.effectiveness === "super";
       this.partner?.playAction("hit", {
         heavy: isSuperHit,
@@ -3659,18 +3672,27 @@ export class MonsterGame {
           m.id === player.id ? { ...m, hp: nextHp } : m,
         ),
       };
-      this.battle.statusText = `${monsterDisplayName(player)} took ${calc.damage} damage!`;
+      const effNote =
+        calc.effectiveness === "super"
+          ? " Super effective!"
+          : calc.effectiveness === "resist"
+            ? " Not very effective."
+            : "";
+      activeBattle.statusText = `${foeLabel} used ${wildMove.name}! ${monsterDisplayName(player)} took ${calc.damage} damage!${effNote}`;
       this.renderBattleHud();
 
       if (nextHp <= 0) {
-        window.setTimeout(() => void this.handlePlayerFaint(), 960);
+        window.setTimeout(() => {
+          if (this.battle !== activeBattle) return;
+          void this.handlePlayerFaint();
+        }, 1550);
       } else {
         window.setTimeout(() => {
-          if (!this.battle) return;
-          this.battle.busy = false;
-          this.battle.statusText = "Your turn! Pick a move or toss a Capture Orb!";
+          if (this.battle !== activeBattle) return;
+          activeBattle.busy = false;
+          activeBattle.statusText = yourTurnPrompt;
           this.renderBattleHud();
-        }, 720);
+        }, 1950);
       }
     };
 
@@ -3680,23 +3702,27 @@ export class MonsterGame {
       wildMove.vfx === "quick_dash";
     if (isWildMelee) {
       const meleeKind = wildMove.vfx as "tackle" | "scratch" | "quick_dash";
-      this.sound.playSpellCharge(meleeKind);
-      this.vfx.spawnDashDust(wild.pos);
-      wild.actor.playMeleeStrike({
-        homePos: wild.pos,
-        targetPos: this.partnerPos,
-        kind: meleeKind,
-        onImpact: () => {
-          const contact = this.partner
-            ? this.partner.getWorldCenter()
-            : this.partnerPos.clone().add(new THREE.Vector3(0, 1, 0));
-          this.vfx.spawnMeleeImpact(meleeKind, contact, wild.actor.anchor.position);
-          applyWildHit();
-        },
-        onComplete: () => {
-          this.vfx.spawnDashDust(wild.pos);
-        },
-      });
+      // Brief telegraph pause so the player can read the move announcement before the quick dash!
+      window.setTimeout(() => {
+        if (this.battle !== activeBattle || activeBattle.wildHp <= 0) return;
+        this.sound.playSpellCharge(meleeKind);
+        this.vfx.spawnDashDust(wild.pos);
+        wild.actor.playMeleeStrike({
+          homePos: wild.pos,
+          targetPos: this.partnerPos,
+          kind: meleeKind,
+          onImpact: () => {
+            const contact = this.partner
+              ? this.partner.getWorldCenter()
+              : this.partnerPos.clone().add(new THREE.Vector3(0, 1, 0));
+            this.vfx.spawnMeleeImpact(meleeKind, contact, wild.actor.anchor.position);
+            applyWildHit();
+          },
+          onComplete: () => {
+            this.vfx.spawnDashDust(wild.pos);
+          },
+        });
+      }, 450);
       return;
     }
 

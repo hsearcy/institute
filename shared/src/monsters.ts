@@ -1224,15 +1224,27 @@ export function normalizeMonsterSave(
 export function monsterStatsForLevel(
   speciesId: MonsterSpeciesId,
   level: number,
+  options?: { isWild?: boolean },
 ): { maxHp: number; attack: number; defense: number; speed: number } {
   const sp = MONSTER_SPECIES[speciesId];
   const lv = Math.max(1, Math.floor(level));
-  return {
+  const trained = {
     maxHp: Math.round(sp.baseHp + (lv - 1) * 7),
     attack: Math.round(sp.baseAtk + (lv - 1) * 2.4),
     defense: Math.round(sp.baseDef + (lv - 1) * 2.0),
     speed: Math.round(sp.baseSpd + (lv - 1) * 1.8),
   };
+  if (options?.isWild) {
+    // Untrained wild Wildlings have lower raw stats than a Tamer-bonded partner
+    // (mirroring Pokemon's EV/training edge so a trained partner beats wild foes a couple levels higher).
+    return {
+      maxHp: Math.max(18, Math.round(trained.maxHp * 0.78)),
+      attack: Math.max(6, Math.round(trained.attack * 0.8)),
+      defense: Math.max(6, Math.round(trained.defense * 0.8)),
+      speed: Math.max(6, Math.round(trained.speed * 0.88)),
+    };
+  }
+  return trained;
 }
 
 export function monsterXpForNextLevel(level: number): number {
@@ -1336,6 +1348,8 @@ export function calculateMoveDamage(input: {
   move: MonsterMove;
   streak?: number;
   isWild?: boolean;
+  defenderIsWild?: boolean;
+  isTrainerOpponent?: boolean;
   attackerAtkStage?: number;
   defenderDefStage?: number;
   attackerBurned?: boolean;
@@ -1343,15 +1357,27 @@ export function calculateMoveDamage(input: {
   if (input.move.power <= 0 || (input.move.category && input.move.category !== "damage")) {
     return { damage: 0, effectiveness: "normal", isCrit: false };
   }
-  const atk = monsterStatsForLevel(input.attackerSpeciesId, input.attackerLevel);
-  const def = monsterStatsForLevel(input.defenderSpeciesId, input.defenderLevel);
+  const attackerWild = Boolean(input.isWild && !input.isTrainerOpponent);
+  const defenderWild = Boolean(input.defenderIsWild);
+  const atk = monsterStatsForLevel(input.attackerSpeciesId, input.attackerLevel, {
+    isWild: attackerWild,
+  });
+  const def = monsterStatsForLevel(input.defenderSpeciesId, input.defenderLevel, {
+    isWild: defenderWild,
+  });
   const defSp = MONSTER_SPECIES[input.defenderSpeciesId];
   const mult = elementMultiplier(input.move.element, defSp.element);
   const streak = input.streak ?? 0;
   const isCrit = !input.isWild && streak >= 2 && streak % 2 === 0;
   const streakBonus = input.isWild ? 1.0 : 1 + Math.min(streak, 5) * 0.04;
   const critBonus = isCrit ? 1.25 : 1.0;
-  const wildTuning = input.isWild ? 0.56 : 0.72;
+  const combatTuning = input.isWild
+    ? input.isTrainerOpponent
+      ? 0.56
+      : 0.48
+    : defenderWild
+      ? 1.12
+      : 0.94;
   const atkMult =
     statStageMultiplier(input.attackerAtkStage ?? 0) * (input.attackerBurned ? 0.78 : 1.0);
   const defMult = statStageMultiplier(input.defenderDefStage ?? 0);
@@ -1362,7 +1388,7 @@ export function calculateMoveDamage(input: {
     mult *
     streakBonus *
     critBonus *
-    wildTuning;
+    combatTuning;
 
   return {
     damage: Math.max(4, Math.round(raw)),

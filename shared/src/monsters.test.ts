@@ -10,6 +10,7 @@ import {
   elementMultiplier,
   getActiveMonsterMoves,
   monsterDisplayName,
+  monsterStatsForLevel,
   replaceMonsterMove,
 } from "./monsters";
 
@@ -114,6 +115,37 @@ describe("monsters catalog & combat math", () => {
       streak: 3,
     });
     expect(lowHpSneak).toBeGreaterThan(fullHpCatch);
+  });
+
+  test("trained partner beats a wild Wildling a couple levels higher", () => {
+    const twigkinTackle = MONSTER_SPECIES.twigkin.moves[0];
+    const dewshellTackle = MONSTER_SPECIES.dewshell.moves[0];
+    const trainedLv3 = monsterStatsForLevel("twigkin", 3);
+    const wildLv5 = monsterStatsForLevel("dewshell", 5, { isWild: true });
+
+    const playerHit = calculateMoveDamage({
+      attackerSpeciesId: "twigkin",
+      attackerLevel: 3,
+      defenderSpeciesId: "dewshell",
+      defenderLevel: 5,
+      move: twigkinTackle,
+      defenderIsWild: true,
+    });
+    const wildHit = calculateMoveDamage({
+      attackerSpeciesId: "dewshell",
+      attackerLevel: 5,
+      defenderSpeciesId: "twigkin",
+      defenderLevel: 3,
+      move: dewshellTackle,
+      isWild: true,
+    });
+
+    const hitsToKoWild = Math.ceil(wildLv5.maxHp / playerHit.damage);
+    const hitsToKoPlayer = Math.ceil(trainedLv3.maxHp / wildHit.damage);
+    expect(trainedLv3.maxHp).toBeGreaterThan(wildLv5.maxHp);
+    expect(playerHit.damage).toBeGreaterThan(wildHit.damage);
+    expect(hitsToKoWild).toBeLessThan(hitsToKoPlayer);
+    expect(hitsToKoWild).toBeLessThanOrEqual(5);
   });
 
   test("monsterDisplayName prefers nickname over species name", () => {

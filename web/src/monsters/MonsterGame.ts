@@ -1638,8 +1638,8 @@ export class MonsterGame {
     this.sound.playUiPop(1.48);
 
     const lead = getPartyMonsters(this.state)[0] ?? this.state.monsters[0];
-    const leadName = lead ? monsterDisplayName(lead) : "partner";
     const leadSpeciesId: MonsterSpeciesId = lead?.speciesId ?? "emberfox";
+    const leadName = MONSTER_SPECIES[leadSpeciesId].name;
     const rivalNpc = this.npcs.find((n) => n.id === "tr_r1_rival1") ?? null;
 
     // Quietly stage the first meadow Puffowl along the road outside the gate so it is naturally

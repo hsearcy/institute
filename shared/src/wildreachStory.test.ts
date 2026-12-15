@@ -321,7 +321,7 @@ describe("wildreachStory", () => {
       const expectedSpeaker = st.gender === "girl" ? "Briar" : "Flint";
       const expectedPortrait = st.gender === "girl" ? "rival_briar" : "rival_flint";
       for (const starter of starters) {
-        const rivalIntro = getTownRivalIntroDialogue(st, starter.name, starter.id);
+        const rivalIntro = getTownRivalIntroDialogue(st, "Sparkles", starter.id);
         assertCleanPayload(rivalIntro, `town_rival:${st.gender}:${starter.id}`);
         expect(rivalIntro.speaker).toBe(expectedSpeaker);
         expect(rivalIntro.role).toBe("Rival Explorer");
@@ -329,6 +329,7 @@ describe("wildreachStory", () => {
         const joined = rivalIntro.lines.join(" ");
         expect(joined).toContain(st.name);
         expect(joined).toContain(starter.name);
+        expect(joined).not.toContain("Sparkles");
         expect(joined).toContain("Sunmeadow Valley");
         expect(joined).toContain("ruins");
         expect(joined).not.toContain("Sunleaf");

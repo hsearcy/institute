@@ -179,20 +179,21 @@ export function getGateNoStarterDialogue(state: MonsterSaveState): StoryDialogue
 
 export function getTownRivalIntroDialogue(
   state: MonsterSaveState,
-  starterName: string,
+  _starterName: string,
   speciesId: MonsterSpeciesId,
 ): StoryDialoguePayload {
   const player = getPlayerName(state);
   const rival = getRivalTokens(state.gender);
-  const resolvedName = starterName?.trim() || MONSTER_SPECIES[speciesId].name;
+  // The rival has not heard your starter's nickname yet, so they always refer to its species name!
+  const speciesName = MONSTER_SPECIES[speciesId].name;
 
-  let sizeUpLine = `Heh, so you picked ${resolvedName}? Not a bad start, for a rookie.`;
+  let sizeUpLine = `Heh, so you picked ${speciesName}? Not a bad start, for a rookie.`;
   if (speciesId === "emberfox") {
-    sizeUpLine = `Heh, so you picked ${resolvedName}? All spark and attitude. Let us see if it can actually take a hit when we clash.`;
+    sizeUpLine = `Heh, so you picked ${speciesName}? All spark and attitude. Let us see if it can actually take a hit when we clash.`;
   } else if (speciesId === "twigkin") {
-    sizeUpLine = `Heh, so you picked ${resolvedName}? Hope those sprouting twigs can hold up once the real battles start.`;
+    sizeUpLine = `Heh, so you picked ${speciesName}? Hope those sprouting twigs can hold up once the real battles start.`;
   } else if (speciesId === "dewshell") {
-    sizeUpLine = `Heh, so you picked ${resolvedName}? Hiding behind a water shell is not going to save you when my team comes knocking.`;
+    sizeUpLine = `Heh, so you picked ${speciesName}? Hiding behind a water shell is not going to save you when my team comes knocking.`;
   }
 
   return {

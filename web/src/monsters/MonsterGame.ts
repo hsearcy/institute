@@ -4805,24 +4805,36 @@ export class MonsterGame {
   }
 
   private async triggerBattleSwap(monsterId: string, afterFaint = false) {
-    if (!this.battle || !this.state) return;
-    if (!afterFaint && this.battle.busy) return;
-    // Keep the player's saved party order intact (like Pokemon): swapping during battle
-    // only changes the active combatant for this fight so healing restores the original lead!
-    this.battle.playerMonsterId = monsterId;
-    this.battle.playerAtkStage = 0;
-    this.battle.playerDefStage = 0;
-    this.battle.playerStatus = undefined;
+    const battle = this.battle;
+    if (!battle || !this.state || this.mode !== "battle" || battle.wildHp <= 0) return;
+    if (!afterFaint && battle.busy) return;
+    if (afterFaint && (this.getBattlePlayer()?.hp ?? 0) > 0) return;
+    const incoming = getPartyMonsters(this.state).find((m) => m.id === monsterId);
+    if (!incoming || incoming.hp <= 0 || monsterId === battle.playerMonsterId) return;
+
+    // Lock actions before loading the new actor. Keep the saved party order intact.
+    battle.busy = true;
+    battle.playerMonsterId = monsterId;
+    battle.playerAtkStage = 0;
+    battle.playerDefStage = 0;
+    battle.playerStatus = undefined;
+    battle.statusText = `Go, ${monsterDisplayName(incoming)}!`;
+    this.renderBattleHud();
     await this.ensureLeadPartnerActor(monsterId);
+    if (this.battle !== battle || this.mode !== "battle") return;
     if (this.partner) {
       this.applyBattleStance(this.partner, this.partnerPos, this.partnerYaw);
       this.partner.playAction("cheer");
     }
     this.vfx.spawnHealBurst(this.partnerPos);
-    const active = this.getBattlePlayer();
-    this.battle.busy = false;
-    this.battle.statusText = `Go, ${active ? monsterDisplayName(active) : "partner"}!`;
-    this.renderBattleHud();
+    if (afterFaint) {
+      battle.busy = false;
+      this.renderBattleHud();
+      return;
+    }
+
+    await this.waitMs(650);
+    if (this.battle === battle && this.mode === "battle") this.executeWildCounterattack();
   }
 
   private waitMs(ms: number): Promise<void> {

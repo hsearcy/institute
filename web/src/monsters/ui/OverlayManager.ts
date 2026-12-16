@@ -1040,7 +1040,7 @@ export class OverlayManager {
     const head = el("div", "iw-party-head");
     const headLeft = el("div");
     headLeft.innerHTML = `
-      <div class="iw-brand-badge">${UI_ICONS.party(16)}<span>${mode === "battle" ? "Choose Your Next Wildling" : `Active Party · ${party.length} / ${MAX_PARTY_SIZE}`}</span></div>
+      <div class="iw-brand-badge">${UI_ICONS.party(16)}<span>${mode === "battle" ? (opts?.mustChoose ? "Choose Your Next Wildling" : "Switching uses your turn") : `Active Party · ${party.length} / ${MAX_PARTY_SIZE}`}</span></div>
       <h2 class="iw-title" style="font-size:25px;">${mode === "battle" ? "Switch Wildling" : "Your Wildling Party"}</h2>
     `;
     head.appendChild(headLeft);

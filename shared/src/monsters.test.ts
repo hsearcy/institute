@@ -231,35 +231,38 @@ describe("monsters catalog & combat math", () => {
     expect(lowHpSneak).toBeGreaterThan(fullHpCatch);
   });
 
-  test("trained partner beats a wild Wildling a couple levels higher", () => {
-    const twigkinTackle = MONSTER_SPECIES.twigkin.moves[0];
-    const dewshellTackle = MONSTER_SPECIES.dewshell.moves[0];
-    const trainedLv3 = monsterStatsForLevel("twigkin", 3);
-    const wildLv5 = monsterStatsForLevel("dewshell", 5, { isWild: true });
+  test("training gives a small edge at parity, not a four level advantage", () => {
+    for (const species of ["twigkin", "emberfox", "dewshell", "burrpup"] as const) {
+      // Mirror the same basic move to isolate training from type and move choice.
+      const duel = (wildLevel: number) => {
+        const playerHp = monsterStatsForLevel(species, 7).maxHp;
+        const wildHp = monsterStatsForLevel(species, wildLevel, { isWild: true }).maxHp;
+        const hit = (isWild: boolean, streak = 0) => calculateMoveDamage({
+          attackerSpeciesId: species,
+          defenderSpeciesId: species,
+          attackerLevel: isWild ? wildLevel : 7,
+          defenderLevel: isWild ? 7 : wildLevel,
+          move: MONSTER_SPECIES[species].moves[0],
+          isWild,
+          defenderIsWild: !isWild,
+          streak,
+        }).damage;
+        return { playerHp, wildHp, hit };
+      };
+      const even = duel(7);
+      const advantage = (even.hit(false) * even.playerHp) / (even.hit(true) * even.wildHp);
+      expect(advantage).toBeGreaterThan(1);
+      expect(advantage).toBeLessThan(1.3);
 
-    const playerHit = calculateMoveDamage({
-      attackerSpeciesId: "twigkin",
-      attackerLevel: 3,
-      defenderSpeciesId: "dewshell",
-      defenderLevel: 5,
-      move: twigkinTackle,
-      defenderIsWild: true,
-    });
-    const wildHit = calculateMoveDamage({
-      attackerSpeciesId: "dewshell",
-      attackerLevel: 5,
-      defenderSpeciesId: "twigkin",
-      defenderLevel: 3,
-      move: dewshellTackle,
-      isWild: true,
-    });
-
-    const hitsToKoWild = Math.ceil(wildLv5.maxHp / playerHit.damage);
-    const hitsToKoPlayer = Math.ceil(trainedLv3.maxHp / wildHit.damage);
-    expect(trainedLv3.maxHp).toBeGreaterThan(wildLv5.maxHp);
-    expect(playerHit.damage).toBeGreaterThan(wildHit.damage);
-    expect(hitsToKoWild).toBeLessThan(hitsToKoPlayer);
-    expect(hitsToKoWild).toBeLessThanOrEqual(5);
+      const { playerHp, wildHp, hit } = duel(11);
+      expect(wildHp).toBeGreaterThan(playerHp);
+      expect(hit(true)).toBeGreaterThan(hit(false));
+      // Even with a perfect streak and the full normal opening hit, no easy win.
+      const playerTurns = Math.ceil(playerHp / hit(true));
+      let dealt = Math.round(wildHp * 0.18);
+      for (let turn = 1; turn <= playerTurns; turn++) dealt += hit(false, turn);
+      expect(dealt).toBeLessThan(wildHp);
+    }
   });
 
   test("monsterDisplayName prefers nickname over species name", () => {

@@ -4596,13 +4596,13 @@ export function monsterStatsForLevel(
     speed: Math.round(sp.baseSpd + (lv - 1) * 1.8),
   };
   if (options?.isWild) {
-    // Untrained wild Wildlings have lower raw stats than a Tamer-bonded partner
-    // (mirroring Pokemon's EV/training edge so a trained partner beats wild foes a couple levels higher).
+    // Training already compounds across HP, attack and defense.
+    const wildScale = 0.95;
     return {
-      maxHp: Math.max(18, Math.round(trained.maxHp * 0.78)),
-      attack: Math.max(6, Math.round(trained.attack * 0.8)),
-      defense: Math.max(6, Math.round(trained.defense * 0.8)),
-      speed: Math.max(6, Math.round(trained.speed * 0.88)),
+      maxHp: Math.max(18, Math.round(trained.maxHp * wildScale)),
+      attack: Math.max(6, Math.round(trained.attack * wildScale)),
+      defense: Math.max(6, Math.round(trained.defense * wildScale)),
+      speed: Math.max(6, Math.round(trained.speed * wildScale)),
     };
   }
   return trained;
@@ -4802,13 +4802,8 @@ export function calculateMoveDamage(input: {
   const isCrit = !input.isWild && streak >= 2 && streak % 2 === 0;
   const streakBonus = input.isWild ? 1.0 : 1 + Math.min(streak, 5) * 0.04;
   const critBonus = isCrit ? 1.25 : 1.0;
-  const combatTuning = input.isWild
-    ? input.isTrainerOpponent
-      ? 0.56
-      : 0.48
-    : defenderWild
-      ? 1.12
-      : 0.94;
+  // Use the same damage scale on both sides of wild encounters. Trainer duels keep their tuning.
+  const combatTuning = input.isWild && input.isTrainerOpponent ? 0.56 : 0.94;
   const atkMult =
     statStageMultiplier(input.attackerAtkStage ?? 0) * (input.attackerBurned ? 0.78 : 1.0);
   const defMult = statStageMultiplier(input.defenderDefStage ?? 0);

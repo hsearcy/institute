@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { HABITATS, SCRIPTED, rollWild, type HabitatSite, type WildSpawnSpec } from "./WildHabitats";
 import {
   BADGES,
   CLOAK_COLORS,
@@ -8,6 +9,7 @@ import {
   MONSTER_SPECIES,
   SANCTUM_SWITCHES,
   TRAINERS,
+  remainingApprentices,
   WAY_ARCHES,
   WILDREACH_QUESTS,
   WORLD_COLLECTIBLES,
@@ -80,6 +82,7 @@ import {
   type DailyQuestSnapshot,
 } from "./MathGateClient";
 import { SoundEngine } from "./SoundEngine";
+import { canManagePartyRoster } from "./partyLocation";
 import {
   OverlayManager,
   type BattleVictoryBanner,
@@ -133,16 +136,6 @@ interface PastureCreature {
   waitTimer: number;
 }
 
-interface WildSpawnSpec {
-  id: string;
-  speciesId: MonsterSpeciesId;
-  level: number;
-  homeX: number;
-  homeZ: number;
-  roamRadius: number;
-  guardianOnly?: boolean;
-}
-
 interface WildInstance {
   spec: WildSpawnSpec;
   actor: CreatureActor;
@@ -158,17 +151,8 @@ interface WildInstance {
   aggroTimer?: number;
   aggroCooldown?: number;
   aggroDustTimer?: number;
+  fled?: boolean;
 }
-
-/** Fiercer / higher-tier wild species that spot intruders and charge on sight (Arceus-style) */
-const TERRITORIAL_WILD_SPECIES = new Set<MonsterSpeciesId>([
-  "voltkit",
-  "pebblit",
-  "briarstag",
-  "gritclaw",
-  "brimhorn",
-  "galeblade",
-]);
 
 interface TrainerBattleContext {
   def: TrainerDef;
@@ -199,77 +183,6 @@ interface BattleState {
   trainer?: TrainerBattleContext;
   tutorialLock?: "attack_only" | "orb_only" | null;
 }
-
-const WILD_SPAWN_SPECS_BY_ZONE: Record<PlayableZoneId, WildSpawnSpec[]> = {
-  r1_sunmeadow: [
-    // Birchlight Meadow (Route 1, Lv 2-5): friendly early meadow Wildlings right outside Beacon Town!
-    { id: "r1-puffowl-1", speciesId: "puffowl", level: 2, homeX: -22, homeZ: 6, roamRadius: 8.5 },
-    { id: "r1-cheeknut-1", speciesId: "cheeknut", level: 2, homeX: -14, homeZ: 18, roamRadius: 8.0 },
-    { id: "r1-twigkin-1", speciesId: "twigkin", level: 3, homeX: 24, homeZ: 14, roamRadius: 8.5 },
-    { id: "r1-pipwool-1", speciesId: "pipwool", level: 3, homeX: -16, homeZ: 44, roamRadius: 8.0 },
-    { id: "r1-cheeknut-2", speciesId: "cheeknut", level: 3, homeX: 36, homeZ: 34, roamRadius: 8.5 },
-    { id: "r1-puffowl-2", speciesId: "puffowl", level: 3, homeX: 18, homeZ: 54, roamRadius: 9.0 },
-    { id: "r1-burrpup-1", speciesId: "burrpup", level: 4, homeX: -8, homeZ: 60, roamRadius: 8.5 },
-    { id: "r1-mallowbun-1", speciesId: "mallowbun", level: 4, homeX: -46, homeZ: 16, roamRadius: 7.5 },
-    { id: "r1-twigkin-2", speciesId: "twigkin", level: 4, homeX: -62, homeZ: 68, roamRadius: 9.0 },
-    { id: "r1-pipwool-2", speciesId: "pipwool", level: 4, homeX: 10, homeZ: 82, roamRadius: 8.5 },
-    { id: "r1-nappaw-1", speciesId: "nappaw", level: 5, homeX: -28, homeZ: 86, roamRadius: 6.5 },
-    { id: "r1-puffowl-3", speciesId: "puffowl", level: 4, homeX: -94, homeZ: 18, roamRadius: 9.5 },
-    // Pebble Pond & Pebblebrook Crossing (Lv 5-7): Dewshell by the water + Burrpup, Nappaw, Twigkin & Puffowl
-    { id: "r1-dewshell-1", speciesId: "dewshell", level: 5, homeX: -34, homeZ: 38, roamRadius: 5.5 },
-    { id: "r1-dewshell-2", speciesId: "dewshell", level: 6, homeX: 44, homeZ: 118, roamRadius: 6.5 },
-    { id: "r1-dewshell-3", speciesId: "dewshell", level: 6, homeX: 46, homeZ: 176, roamRadius: 6.5 },
-    { id: "r1-twigkin-3", speciesId: "twigkin", level: 6, homeX: 14, homeZ: 152, roamRadius: 9.0 },
-    { id: "r1-nappaw-2", speciesId: "nappaw", level: 6, homeX: 36, homeZ: 152, roamRadius: 6.5 },
-    { id: "r1-burrpup-2", speciesId: "burrpup", level: 6, homeX: 94, homeZ: 134, roamRadius: 8.0 },
-    { id: "r1-puffowl-4", speciesId: "puffowl", level: 7, homeX: 98, homeZ: 168, roamRadius: 9.0 },
-    // Old Windmill Hill (Lv 7-10): Voltkit, rare Mallowbun, Galeblade & charging Brimhorn!
-    { id: "r1-voltkit-1", speciesId: "voltkit", level: 7, homeX: 124, homeZ: 126, roamRadius: 8.5 },
-    { id: "r1-mallowbun-2", speciesId: "mallowbun", level: 8, homeX: 118, homeZ: 92, roamRadius: 7.5 },
-    { id: "r1-galeblade-1", speciesId: "galeblade", level: 9, homeX: 104, homeZ: 58, roamRadius: 7.5 },
-    { id: "r1-brimhorn-1", speciesId: "brimhorn", level: 9, homeX: 156, homeZ: 134, roamRadius: 7.5 },
-    { id: "r1-voltkit-2", speciesId: "voltkit", level: 9, homeX: 186, homeZ: 114, roamRadius: 8.5 },
-    { id: "r1-puffowl-5", speciesId: "puffowl", level: 8, homeX: 142, homeZ: 72, roamRadius: 8.5 },
-    // Sunstone Ridge (Lv 9-12): Pebblit, fierce Gritclaw, Brimhorn, Galeblade & rare Emberfox!
-    { id: "r1-pebblit-1", speciesId: "pebblit", level: 9, homeX: 136, homeZ: 20, roamRadius: 8.0 },
-    { id: "r1-gritclaw-1", speciesId: "gritclaw", level: 10, homeX: 154, homeZ: 42, roamRadius: 7.5 },
-    { id: "r1-brimhorn-2", speciesId: "brimhorn", level: 10, homeX: 122, homeZ: 12, roamRadius: 7.0 },
-    { id: "r1-pebblit-2", speciesId: "pebblit", level: 10, homeX: 166, homeZ: 6, roamRadius: 8.0 },
-    { id: "r1-galeblade-2", speciesId: "galeblade", level: 11, homeX: 174, homeZ: 24, roamRadius: 7.0 },
-    { id: "r1-emberfox-1", speciesId: "emberfox", level: 11, homeX: 176, homeZ: -12, roamRadius: 7.5 },
-    { id: "r1-gritclaw-2", speciesId: "gritclaw", level: 11, homeX: 158, homeZ: -18, roamRadius: 7.0 },
-    { id: "r1-twigkin-4", speciesId: "twigkin", level: 10, homeX: 134, homeZ: -24, roamRadius: 7.5 },
-    // Guardian Briarstag in the hidden northern sanctum glade (unlocks once 3+ Wildlings befriended!)
-    {
-      id: "r1-briarstag",
-      speciesId: "briarstag",
-      level: 15,
-      homeX: 116,
-      homeZ: -66,
-      roamRadius: 5.5,
-      guardianOnly: true,
-    },
-  ],
-  r2_driftglass: [
-    // Shellwind Cove (Lv 13-15)
-    { id: "r2-dewshell-1", speciesId: "dewshell", level: 13, homeX: -24, homeZ: 16, roamRadius: 4.2 },
-    { id: "r2-mallowbun-1", speciesId: "mallowbun", level: 13, homeX: -28, homeZ: 6, roamRadius: 3.8 },
-    { id: "r2-puffowl-1", speciesId: "puffowl", level: 13, homeX: -20, homeZ: -14, roamRadius: 4.5 },
-    { id: "r2-voltkit-1", speciesId: "voltkit", level: 14, homeX: -14, homeZ: -18, roamRadius: 4.0 },
-    { id: "r2-pebblit-1", speciesId: "pebblit", level: 15, homeX: -36, homeZ: -18, roamRadius: 3.8 },
-    // Sea Stack Causeway (Lv 16-18)
-    { id: "r2-dewshell-2", speciesId: "dewshell", level: 16, homeX: 2, homeZ: 14, roamRadius: 3.5 },
-    { id: "r2-puffowl-2", speciesId: "puffowl", level: 16, homeX: 22, homeZ: -4, roamRadius: 3.8 },
-    { id: "r2-voltkit-2", speciesId: "voltkit", level: 18, homeX: 30, homeZ: 16, roamRadius: 3.6 },
-    // Tidecave & Lighthouse Cliffs (Lv 19-22)
-    { id: "r2-pebblit-2", speciesId: "pebblit", level: 19, homeX: 34, homeZ: 28, roamRadius: 3.6 },
-    { id: "r2-brimhorn-1", speciesId: "brimhorn", level: 19, homeX: 42, homeZ: 24, roamRadius: 3.4 },
-    { id: "r2-gritclaw-1", speciesId: "gritclaw", level: 20, homeX: 46, homeZ: -6, roamRadius: 3.6 },
-    { id: "r2-emberfox-1", speciesId: "emberfox", level: 20, homeX: 40, homeZ: -20, roamRadius: 3.8 },
-    { id: "r2-galeblade-1", speciesId: "galeblade", level: 21, homeX: 50, homeZ: -24, roamRadius: 3.4 },
-    { id: "r2-briarstag-2", speciesId: "briarstag", level: 22, homeX: 60, homeZ: -22, roamRadius: 3.2 },
-  ],
-};
 
 function wrapAngle(a: number): number {
   let r = a;
@@ -400,6 +313,8 @@ export class MonsterGame {
   private partnerYaw = 0;
 
   private wilds: WildInstance[] = [];
+  private pendingSites = new Map<HabitatSite, number>();
+  private lastSpecies = new Map<string, MonsterSpeciesId>();
   private npcs: WorldNpcInstance[] = [];
   private pastureActors: PastureCreature[] = [];
   private trainerBattleActor: CreatureActor | null = null;
@@ -758,6 +673,7 @@ export class MonsterGame {
       w.actor.dispose();
     }
     this.wilds = [];
+    this.pendingSites.clear();
     for (const n of this.npcs) {
       this.scene.remove(n.actor.anchor);
       n.actor.dispose();
@@ -944,51 +860,96 @@ export class MonsterGame {
   }
 
   private async spawnWildEcosystem(zoneId: PlayableZoneId, seq: number) {
-    const specs = WILD_SPAWN_SPECS_BY_ZONE[zoneId] ?? [];
-    for (const spec of specs) {
+    for (const spec of SCRIPTED[zoneId]) {
       if (seq !== this.zoneLoadSeq) return;
-      const sp = MONSTER_SPECIES[spec.speciesId];
-      const pos = new THREE.Vector3(
-        spec.homeX,
-        terrainHeight(spec.homeX, spec.homeZ),
-        spec.homeZ,
-      );
-      try {
-        const actor = await createCreatureActor(sp.modelPath, {
-          rigKind: sp.rigKind,
-          targetHeight: this.wildlingTargetHeight(spec.speciesId, "world"),
-          position: pos,
-          yaw: Math.random() * Math.PI * 2,
-          eyeLightHex: sp.accentHex,
-          mass: massForSpecies(spec.speciesId),
-        });
-        if (seq !== this.zoneLoadSeq) {
+      await this.spawnWild(spec, seq);
+    }
+    for (const site of HABITATS[zoneId]) {
+      if (seq !== this.zoneLoadSeq) return;
+      await this.populateSite(site, seq);
+    }
+  }
+
+  private populateSite(site: HabitatSite, seq: number) {
+    const player = this.battle?.savedTamerPos ?? this.tamerPos;
+    if (Math.hypot(site.x - player.x, site.z - player.z) < 12) {
+      this.pendingSites.set(site, 3);
+      return;
+    }
+    return this.spawnWild(rollWild(site, this.lastSpecies.get(site.id)), seq);
+  }
+
+  private placeWild(site: HabitatSite, pos: THREE.Vector3): boolean {
+    const player = this.battle?.savedTamerPos ?? this.tamerPos;
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const angle = Math.random() * Math.PI * 2;
+      const radius = Math.sqrt(Math.random()) * site.roamRadius * 0.65;
+      pos.set(site.x + Math.cos(angle) * radius, 0, site.z + Math.sin(angle) * radius);
+      this.world.resolveWorldPosition(pos, 0.55);
+      if (pos.y < -0.1 || Math.hypot(pos.x - site.x, pos.z - site.z) > site.roamRadius) continue;
+      if (Math.hypot(pos.x - player.x, pos.z - player.z) < 12) continue;
+      if (this.wilds.some(w => w.active && w.pos.distanceTo(pos) < 3)) continue;
+      if (this.npcs.some(n => n.pos.distanceTo(pos) < 2)) continue;
+      return true;
+    }
+    return false;
+  }
+
+  private async spawnWild(spec: WildSpawnSpec, seq: number) {
+    const sp = MONSTER_SPECIES[spec.speciesId];
+    const pos = new THREE.Vector3(
+      spec.homeX,
+      terrainHeight(spec.homeX, spec.homeZ),
+      spec.homeZ,
+    );
+    try {
+      const actor = await createCreatureActor(sp.modelPath, {
+        rigKind: sp.rigKind,
+        targetHeight: this.wildlingTargetHeight(spec.speciesId, "world"),
+        position: pos,
+        yaw: Math.random() * Math.PI * 2,
+        eyeLightHex: sp.accentHex,
+        mass: massForSpecies(spec.speciesId),
+      });
+      if (seq !== this.zoneLoadSeq) {
+        actor.dispose();
+        return;
+      }
+      if (spec.site) {
+        // Re-check after loading: the player may have moved during the await.
+        if (!this.placeWild(spec.site, pos)) {
           actor.dispose();
+          this.pendingSites.set(spec.site, 3);
           return;
         }
-        const shouldShow =
-          !spec.guardianOnly || (this.state ? guardianUnlocked(this.state) : false);
-        actor.setMood(this.world.getMood());
-        actor.anchor.visible = shouldShow && this.mode === "explore";
-        this.wilds.push({
-          spec,
-          actor,
-          pos,
-          yaw: actor.anchor.rotation.y,
-          target: pos.clone(),
-          waitTimer: 1 + Math.random() * 2.5,
-          active: shouldShow,
-          respawnTimer: 0,
-          reactCooldown: 0,
-          wasNearTamer: false,
-        });
-        enqueueWorldMount(() => {
-          if (seq !== this.zoneLoadSeq) return;
-          this.scene.add(actor.anchor);
-        });
-      } catch (err) {
-        console.warn(`[MonsterGame] Failed to spawn ${spec.speciesId}:`, err);
+        spec.homeX = pos.x;
+        spec.homeZ = pos.z;
+        actor.anchor.position.copy(pos);
+        this.lastSpecies.set(spec.id, spec.speciesId);
       }
+      const shouldShow =
+        !spec.guardianOnly || (this.state ? guardianUnlocked(this.state) : false);
+      actor.setMood(this.world.getMood());
+      actor.anchor.visible = shouldShow && this.mode === "explore";
+      this.wilds.push({
+        spec,
+        actor,
+        pos,
+        yaw: actor.anchor.rotation.y,
+        target: pos.clone(),
+        waitTimer: 1 + Math.random() * 2.5,
+        active: shouldShow,
+        respawnTimer: 0,
+        reactCooldown: 0,
+        wasNearTamer: false,
+      });
+      enqueueWorldMount(() => {
+        if (seq !== this.zoneLoadSeq) return;
+        this.scene.add(actor.anchor);
+      });
+    } catch (err) {
+      if (spec.site && seq === this.zoneLoadSeq) this.pendingSites.set(spec.site, 10);
+      console.warn(`[MonsterGame] Failed to spawn ${spec.speciesId}:`, err);
     }
   }
 
@@ -1960,6 +1921,11 @@ export class MonsterGame {
 
   private async swapLead(monsterId: string) {
     if (!this.state) return;
+    const target = this.state.monsters.find((m) => m.id === monsterId);
+    if (target && !target.inParty && !this.canManageRoster()) {
+      this.ui.toast("Visit town or a campfire to change your party.");
+      return;
+    }
     const res = await this.client.sendAction(this.state, {
       type: "set_lead",
       monsterId,
@@ -1973,15 +1939,23 @@ export class MonsterGame {
     if (lead) this.ui.toast(`${monsterDisplayName(lead)} is now leading the way!`);
     this.syncExploreHud();
     if (this.ui.isPartyOpen()) {
-      this.ui.showPartyMenu(this.state, { mode: "explore" });
+      this.showExplorePartyMenu();
     }
+  }
+
+  private canManageRoster() {
+    return canManagePartyRoster(this.activeZoneId, this.tamerPos, this.world.campfires);
+  }
+
+  private showExplorePartyMenu() {
+    if (this.state) this.ui.showPartyMenu(this.state, { mode: "explore", canManageRoster: this.canManageRoster() });
   }
 
   private openPartyMenu() {
     if (!this.state || this.mode !== "explore") return;
     this.keys.clear();
     this.sound.playUiPop(1.08);
-    this.ui.showPartyMenu(this.state, { mode: "explore" });
+    this.showExplorePartyMenu();
   }
 
   private openBattlePartyPicker(mustChoose: boolean) {
@@ -2011,6 +1985,10 @@ export class MonsterGame {
 
   private async swapPartySlot(monsterId: string, slot: number | null) {
     if (!this.state) return;
+    if (this.mode !== "explore" || !this.canManageRoster()) {
+      this.ui.toast("Visit town or a campfire to change your party.");
+      return;
+    }
     const res = await this.client.sendAction(this.state, {
       type: "swap_party",
       monsterId,
@@ -2021,7 +1999,7 @@ export class MonsterGame {
     await this.refreshMeadowPasture();
     this.syncExploreHud();
     if (this.ui.isPartyOpen()) {
-      this.ui.showPartyMenu(this.state, { mode: "explore" });
+      this.showExplorePartyMenu();
     }
   }
 
@@ -2060,7 +2038,7 @@ export class MonsterGame {
       await this.promptPendingEvolution(pendingEvo);
     }
     if ((partyWasOpen || this.ui.isPartyOpen()) && this.state) {
-      this.ui.showPartyMenu(this.state, { mode: "explore" });
+      this.showExplorePartyMenu();
     }
   }
 
@@ -2074,7 +2052,7 @@ export class MonsterGame {
     if (partyWasOpen) this.ui.closePartyMenu();
     await this.promptPendingEvolution(pending);
     if (partyWasOpen && this.state) {
-      this.ui.showPartyMenu(this.state, { mode: "explore" });
+      this.showExplorePartyMenu();
     }
   }
 
@@ -2529,7 +2507,7 @@ export class MonsterGame {
     }
     this.syncExploreHud();
     if (this.ui.isPartyOpen()) {
-      this.ui.showPartyMenu(this.state, { mode: "explore" });
+      this.showExplorePartyMenu();
     }
   }
 
@@ -2832,7 +2810,16 @@ export class MonsterGame {
       return;
     }
 
-    // Sanctum Wardens check that both Sanctum switches are lit first!
+    const remaining = remainingApprentices(def.id, this.state.defeatedTrainers);
+    if (remaining.length) {
+      this.ui.showDialogue({
+        speaker: name, role: def.title, portraitId,
+        lines: [`Before we battle, defeat ${remaining.map(t => t.displayName).join(" and ")}. Then come back and challenge me!`],
+      });
+      return;
+    }
+
+    // Wardens also require both puzzle switches.
     if (def.id === "tr_r1_rowan") {
       const p1 = this.state.storyFlags.includes("plate_r1_1");
       const p2 = this.state.storyFlags.includes("plate_r1_2");
@@ -3050,6 +3037,21 @@ export class MonsterGame {
     }
   }
 
+  private openCampfireMenu(label: string) {
+    if (!this.state || this.mode !== "explore") return;
+    this.keys.clear();
+    this.ui.showDialogue({
+      speaker: `${label} Campfire`,
+      role: "A Place to Rest",
+      lines: ["Take a moment to rest or change your party."],
+      actions: [
+        { label: "Rest and Heal", onClick: () => void this.healAtCampfire() },
+        { label: "Manage Party", onClick: () => this.openPartyMenu() },
+        { label: "Leave", onClick: () => {} },
+      ],
+    });
+  }
+
   private async healAtCampfire() {
     if (!this.state) return;
     const res = await this.client.sendAction(this.state, { type: "heal_campfire" });
@@ -3190,7 +3192,7 @@ export class MonsterGame {
   private async completeCatch(target: WildInstance, usedOrb: boolean) {
     if (!this.state) return;
     target.active = false;
-    target.respawnTimer = 28;
+    target.respawnTimer = target.spec.site ? 35 + Math.random() * 30 : 28;
     target.actor.anchor.visible = false;
     target.actor.setCaptured(false);
 
@@ -3199,6 +3201,7 @@ export class MonsterGame {
       speciesId: target.spec.speciesId,
       level: target.spec.level,
       usedOrb,
+      sendToCamp: !this.canManageRoster(),
     });
     this.state = res.state;
     const newMon =
@@ -3232,7 +3235,9 @@ export class MonsterGame {
       await this.enterExploreMode();
       await this.refreshMeadowPasture();
       this.ui.toast(
-        `${nickname || MONSTER_SPECIES[newMon.speciesId].name} was added to your Bestiary!`,
+        newMon.inParty
+          ? `${nickname || MONSTER_SPECIES[newMon.speciesId].name} joined your party!`
+          : `${nickname || MONSTER_SPECIES[newMon.speciesId].name} is resting at camp!`,
         3000,
       );
       if (catchPendingEvo && this.state) {
@@ -4982,7 +4987,7 @@ export class MonsterGame {
 
     // 1. Opponent Wildling faints & vanishes while we stay right in the battle view!
     wild.active = false;
-    wild.respawnTimer = 26;
+    wild.respawnTimer = wild.spec.site ? 35 + Math.random() * 30 : 26;
     this.vfx.spawnDustPuff(wild.pos, 0xeee4cc);
     wild.actor.anchor.visible = false;
 
@@ -5279,7 +5284,8 @@ export class MonsterGame {
     // Give fled wildlings a generous cooldown so territorial species do not immediately re-charge!
     this.battle.wild.aggroState = "idle";
     this.battle.wild.aggroTimer = 0;
-    this.battle.wild.aggroCooldown = 6.5;
+    this.battle.wild.aggroCooldown = 18;
+    this.battle.wild.fled = true;
     this.tamerPos.copy(this.battle.savedTamerPos);
     this.partnerPos.copy(this.battle.savedPartnerPos);
     this.ui.toast("Got away safely!");
@@ -5373,6 +5379,10 @@ export class MonsterGame {
       return;
     }
     if (kind === "makeLead") {
+      if (!mon.inParty && !this.canManageRoster()) {
+        this.ui.toast("Visit town or a campfire to change your party.");
+        return;
+      }
       const res = await this.client.sendAction(this.state, {
         type: "set_lead",
         monsterId: mon.id,
@@ -6330,6 +6340,15 @@ export class MonsterGame {
       !(this.activeZoneId === "r1_sunmeadow" && this.tamerPos.z < -20);
     let chargingBattleTarget: WildInstance | null = null;
 
+    for (const [site, remaining] of this.pendingSites) {
+      if (remaining > dt) {
+        this.pendingSites.set(site, remaining - dt);
+      } else {
+        this.pendingSites.delete(site);
+        void this.populateSite(site, this.zoneLoadSeq);
+      }
+    }
+
     for (const w of this.wilds) {
       const unlocked =
         !w.spec.guardianOnly || (this.state ? guardianUnlocked(this.state) : false);
@@ -6337,6 +6356,13 @@ export class MonsterGame {
         if (unlocked && w.respawnTimer > 0) {
           w.respawnTimer -= dt;
           if (w.respawnTimer <= 0) {
+            if (w.spec.site) {
+              this.pendingSites.set(w.spec.site, 0);
+              this.scene.remove(w.actor.anchor);
+              w.actor.dispose();
+              this.wilds = this.wilds.filter(other => other !== w);
+              continue;
+            }
             w.active = true;
             w.pos.set(w.spec.homeX, terrainHeight(w.spec.homeX, w.spec.homeZ), w.spec.homeZ);
             w.actor.anchor.position.copy(w.pos);
@@ -6364,7 +6390,8 @@ export class MonsterGame {
       let wTurn = 0;
       let triedWalking = false;
 
-      const isTerritorial = TERRITORIAL_WILD_SPECIES.has(w.spec.speciesId);
+      if (distToTamer > 12) w.fled = false;
+      const isTerritorial = !w.fled && w.spec.temperament === "territorial";
       const distFromHome = Math.hypot(w.pos.x - w.spec.homeX, w.pos.z - w.spec.homeZ);
 
       if (isTerritorial && canWildAggro && (w.aggroCooldown ?? 0) <= 0) {
@@ -6438,6 +6465,12 @@ export class MonsterGame {
             this.vfx.spawnDustPuff(w.pos, 0xd9c39b);
           }
         }
+      } else if (w.spec.temperament === "skittish" && distToTamer < 5 && distFromHome < w.spec.roamRadius) {
+        w.yaw = Math.atan2(w.pos.x - this.tamerPos.x, w.pos.z - this.tamerPos.z);
+        w.pos.x += Math.sin(w.yaw) * 2.5 * dt;
+        w.pos.z += Math.cos(w.yaw) * 2.5 * dt;
+        triedWalking = true;
+        this.resolveActorMultiPass(w.pos, 0.5, 2);
       } else if (distToTamer < 3.8) {
         // Curious close-range acknowledgment: alert head/body turn + subtle playful hop or alert shift
         const lookYaw = Math.atan2(
@@ -6778,8 +6811,8 @@ export class MonsterGame {
     } else if (nearCampfire) {
       nextWorldInteract = {
         kind: "campfire",
-        label: `[E] Warm up at ${nearCampfire.label} Campfire (Full HP Heal)`,
-        run: () => void this.healAtCampfire(),
+        label: `[E] Rest at ${nearCampfire.label} Campfire`,
+        run: () => this.openCampfireMenu(nearCampfire.label),
       };
     } else if (dShrine < 3.6) {
       nextWorldInteract = {
@@ -7877,6 +7910,7 @@ export class MonsterGame {
   }
 
   dispose() {
+    ++this.zoneLoadSeq;
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
     window.removeEventListener("resize", this.onResize);

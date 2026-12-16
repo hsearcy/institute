@@ -12,6 +12,8 @@ import {
   STARTER_SPECIES_IDS,
   TOPICS,
   WILDREACH_QUESTS,
+  remainingApprentices,
+  TRAINERS,
   applyMonsterXp,
   createOwnedMonster,
   evolveMonster,
@@ -417,6 +419,7 @@ const ActionSchema = z.discriminatedUnion("type", [
     level: z.number().int().min(1).max(99).default(2),
     nickname: z.string().max(24).optional(),
     usedOrb: z.boolean().optional(),
+    sendToCamp: z.boolean().optional(),
   }),
   z.object({
     type: z.literal("nickname"),
@@ -561,7 +564,7 @@ export function applyMonsterAction(
       const party = getPartyMonsters(state);
       const usedSlots = new Set(party.map((m) => m.partySlot));
       let freeSlot: number | null = null;
-      for (let s = 0; s < MAX_PARTY_SIZE; s++) {
+      for (let s = 0; !action.sendToCamp && s < MAX_PARTY_SIZE; s++) {
         if (!usedSlots.has(s)) {
           freeSlot = s;
           break;
@@ -829,6 +832,11 @@ export function applyMonsterAction(
     }
 
     case "defeat_trainer": {
+      const trainer = TRAINERS.find(t => t.id === action.trainerId);
+      if ((action.badgeId && action.badgeId !== trainer?.rewardBadgeId) ||
+          remainingApprentices(action.trainerId, state.defeatedTrainers).length) {
+        return { state, meta: { locked: true } };
+      }
       const alreadyDefeated = state.defeatedTrainers.includes(action.trainerId);
       let leveledUp = false;
       let oldLevel = 1;

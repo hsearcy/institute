@@ -1024,6 +1024,7 @@ export class OverlayManager {
     state: MonsterSaveState,
     opts?: {
       mode?: "explore" | "battle";
+      canManageRoster?: boolean;
       activeBattleId?: string;
       mustChoose?: boolean;
       onBattlePick?: (monsterId: string) => void;
@@ -1053,6 +1054,9 @@ export class OverlayManager {
       head.appendChild(closeBtn);
     }
     modal.appendChild(head);
+    if (mode === "explore" && !opts?.canManageRoster) {
+      modal.appendChild(el("p", "iw-pill-subtag", "Visit town or a campfire to change your party."));
+    }
 
     const grid = el("div", "iw-party-grid");
     for (let slot = 0; slot < MAX_PARTY_SIZE; slot++) {
@@ -1159,7 +1163,7 @@ export class OverlayManager {
           evoBtn.onclick = () => this.cb.onEvolveFromParty(mon.id);
           actRow.appendChild(evoBtn);
         }
-        if (party.length > 1) {
+        if (opts?.canManageRoster && party.length > 1) {
           const campBtn = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Move to Camp");
           campBtn.type = "button";
           campBtn.onclick = () => this.cb.onSwapPartySlot(mon.id, null);
@@ -1202,6 +1206,8 @@ export class OverlayManager {
           freeSlot !== null ? "Add to Party" : "Swap Into Slot 6",
         );
         addBtn.type = "button";
+        addBtn.disabled = !opts?.canManageRoster;
+        if (addBtn.disabled) addBtn.title = "Visit town or a campfire to change your party.";
         addBtn.onclick = () =>
           this.cb.onSwapPartySlot(mon.id, freeSlot !== null ? freeSlot : MAX_PARTY_SIZE - 1);
         const campActs = el("div", "iw-party-card-actions");

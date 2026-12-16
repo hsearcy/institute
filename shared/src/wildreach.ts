@@ -451,6 +451,13 @@ export function resolveTrainerPortrait(
     : trainer.portraitId[gender];
 }
 
+export function remainingApprentices(leaderId: string, defeated: readonly string[]): TrainerDef[] {
+  const leader = TRAINERS.find(t => t.id === leaderId);
+  if (leader?.role !== "warden" || defeated.includes(leaderId)) return [];
+  return TRAINERS.filter(t => t.role === "sanctum_apprentice" && t.zoneId === leader.zoneId &&
+    t.subAreaId === leader.subAreaId && !defeated.includes(t.id));
+}
+
 export const TRAINERS: TrainerDef[] = [
   // ============ REGION 1: SUNMEADOW VALLEY ============
   {
@@ -1604,6 +1611,8 @@ export function getActiveObjectiveSummary(state: {
         ? { title: "The Moss Courtyard", detail: "Step on both glowing mossy rune plates to reach Warden Rowan" }
         : { title: "Uncover the Northern Ruins", detail: "Step into the ancient stone courtyard north of Ranger Cole" };
     }
+    const remaining = remainingApprentices("tr_r1_rowan", state.defeatedTrainers);
+    if (remaining.length) return { title: "Sanctum Trial", detail: `Defeat ${remaining.map(t => t.displayName).join(" and ")}` };
     return { title: "Challenge Warden Rowan", detail: "Defeat Warden Rowan on the Moss Courtyard dais for the Sunleaf Badge" };
   }
 
@@ -1630,6 +1639,8 @@ export function getActiveObjectiveSummary(state: {
         ? { title: "Align the Lighthouse", detail: "Activate both crystal mirror pedestals to face Captain Mara" }
         : { title: "The Leaning Lighthouse", detail: "Step onto the lighthouse plaza and activate both crystal mirrors" };
     }
+    const remaining = remainingApprentices("tr_r2_mara", state.defeatedTrainers);
+    if (remaining.length) return { title: "Sanctum Trial", detail: `Defeat ${remaining.map(t => t.displayName).join(" and ")}` };
     return { title: "Challenge Captain Mara", detail: "Defeat Captain Mara on the Lighthouse deck for the Tidecrest Badge" };
   }
 

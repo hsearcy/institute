@@ -236,6 +236,20 @@ describe("server monsters persistence & multi-kid profiles", () => {
     expect(profiles[0].legacyAttemptCount).toBe(0);
   });
 
+  test("field catches can be sent to camp even with a free party slot", () => {
+    const db = makeTestDb();
+    const { profile } = createMonsterProfile(db, {
+      name: "Explorer", cloakColor: "amber", gradeBand: "k1",
+    });
+    applyMonsterAction(db, { type: "pick_starter", profileId: profile.profileId, speciesId: "twigkin" });
+    const caught = applyMonsterAction(db, {
+      type: "catch", profileId: profile.profileId, speciesId: "voltkit", level: 2, sendToCamp: true,
+    });
+    expect(caught.state.monsters[1].inParty).toBe(false);
+    expect(caught.state.monsters[1].partySlot).toBeNull();
+    expect(getMonsterState(db, profile.profileId).monsters[1].inParty).toBe(false);
+  });
+
   test("starter pick, catch, nickname, party swap, chest, and campfire heal persist", () => {
     const db = makeTestDb();
     const { profile } = createMonsterProfile(db, {
@@ -399,6 +413,19 @@ describe("server monsters persistence & multi-kid profiles", () => {
     expect(picked.state.tonics).toBe(2);
 
     // Defeat Warden Rowan -> grants Sunleaf Badge + coins (idempotent on re-battle)
+    for (const trainerId of ["tr_r1_fern", "tr_r1_jasper"]) {
+      const locked = applyMonsterAction(db, {
+        type: "defeat_trainer", profileId: profile.profileId, trainerId: "tr_r1_rowan",
+        leadMonsterId: leadId, xpGain: 50, coinReward: 120, badgeId: "badge_sunleaf", partyHp: {},
+      });
+      expect(locked.state.badges).toEqual([]);
+      expect(locked.state.coins).toBe(50);
+      expect(locked.state.defeatedTrainers).not.toContain("tr_r1_rowan");
+      applyMonsterAction(db, {
+        type: "defeat_trainer", profileId: profile.profileId, trainerId,
+        leadMonsterId: leadId, xpGain: 1, coinReward: 0, partyHp: {},
+      });
+    }
     const winRowan = applyMonsterAction(db, {
       type: "defeat_trainer",
       profileId: profile.profileId,

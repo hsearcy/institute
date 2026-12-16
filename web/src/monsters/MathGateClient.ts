@@ -542,7 +542,7 @@ export class MathGateClient {
     if (type === "catch") {
       const sp = action.speciesId as MonsterSpeciesId;
       const used = new Set(getPartyMonsters(state).map((m) => m.partySlot));
-      const freeSlot =
+      const freeSlot = action.sendToCamp ? null :
         Array.from({ length: MAX_PARTY_SIZE }, (_, i) => i).find(
           (s) => !used.has(s),
         ) ?? null;

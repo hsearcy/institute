@@ -1538,6 +1538,7 @@ export function getMilestoneDialogue(
       return {
         speaker: "Ferryman Old Sal",
         role: "Saltpray Post",
+        portraitId: "old_sal",
         lines: [
           `Huzzah, ${player}! You rescued the Lighthouse Prism right out of Smuggler's Tidecave!`,
           "Lieutenant Trix and Bram scrambled onto their skiff and bolted north toward Whispering Canopy!",

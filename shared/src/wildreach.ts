@@ -51,7 +51,26 @@ export type NpcPortraitId =
   | "warden_rowan"
   | "warden_mara"
   | "stray_duo"
-  | "merchant_pippa";
+  | "stray_grunt"
+  | "stray_trix"
+  | "merchant_pippa"
+  | "camp_cook"
+  | "miller_hale"
+  | "old_sal"
+  | "scout_milo"
+  | "forager_nia"
+  | "bridgekeeper_owen"
+  | "hiker_tessa"
+  | "ranger_cole"
+  | "apprentice_fern"
+  | "apprentice_jasper"
+  | "fisher_sammy"
+  | "beachcomber_leo"
+  | "sailor_juno"
+  | "watcher_eli"
+  | "lookout_nadia"
+  | "deckhand_penn"
+  | "navigator_cora";
 
 export interface BadgeDef {
   id: BadgeId;
@@ -443,6 +462,7 @@ export const TRAINERS: TrainerDef[] = [
     displayName: "Scout Milo",
     title: "Institute Rookie",
     visualKind: "scout_rookie",
+    portraitId: "scout_milo",
     x: 6,
     z: 76,
     yaw: Math.PI,
@@ -464,6 +484,7 @@ export const TRAINERS: TrainerDef[] = [
     displayName: "Forager Nia",
     title: "Meadow Forager",
     visualKind: "hiker",
+    portraitId: "forager_nia",
     x: -82,
     z: 62,
     yaw: 0.7,
@@ -483,6 +504,7 @@ export const TRAINERS: TrainerDef[] = [
     displayName: "Bridgekeeper Owen",
     title: "Pebblebrook Guardian",
     visualKind: "hiker",
+    portraitId: "bridgekeeper_owen",
     x: 44,
     z: 142,
     yaw: -Math.PI * 0.5,
@@ -532,7 +554,7 @@ export const TRAINERS: TrainerDef[] = [
     displayName: "Stray Crown Scout",
     title: "Stray Crown",
     visualKind: "stray_grunt",
-    portraitId: "stray_duo",
+    portraitId: "stray_grunt",
     x: 132,
     z: 110,
     yaw: -Math.PI * 0.65,
@@ -578,6 +600,7 @@ export const TRAINERS: TrainerDef[] = [
     displayName: "Hiker Tessa",
     title: "Ridge Trail Hiker",
     visualKind: "hiker",
+    portraitId: "hiker_tessa",
     x: 124,
     z: 30,
     yaw: 0.4,
@@ -597,6 +620,7 @@ export const TRAINERS: TrainerDef[] = [
     displayName: "Ranger Cole",
     title: "Sanctum Trail Ranger",
     visualKind: "scout_rookie",
+    portraitId: "ranger_cole",
     x: 152,
     z: -26,
     yaw: 0.2,
@@ -621,6 +645,7 @@ export const TRAINERS: TrainerDef[] = [
     displayName: "Apprentice Fern",
     title: "Sanctum Apprentice",
     visualKind: "scout_rookie",
+    portraitId: "apprentice_fern",
     x: 164,
     z: -56,
     yaw: 0.3,
@@ -640,6 +665,7 @@ export const TRAINERS: TrainerDef[] = [
     displayName: "Apprentice Jasper",
     title: "Sanctum Apprentice",
     visualKind: "scout_rookie",
+    portraitId: "apprentice_jasper",
     x: 180,
     z: -56,
     yaw: -0.3,
@@ -690,6 +716,7 @@ export const TRAINERS: TrainerDef[] = [
     displayName: "Fisher Kid Sammy",
     title: "Boardwalk Angler",
     visualKind: "sailor",
+    portraitId: "fisher_sammy",
     x: -14,
     z: 6,
     yaw: -Math.PI * 0.5,
@@ -714,6 +741,7 @@ export const TRAINERS: TrainerDef[] = [
     displayName: "Beachcomber Leo",
     title: "Sea Glass Collector",
     visualKind: "villager",
+    portraitId: "beachcomber_leo",
     x: -26,
     z: -24,
     yaw: 0.4,
@@ -733,6 +761,7 @@ export const TRAINERS: TrainerDef[] = [
     displayName: "Sailor Scout Juno",
     title: "Causeway Navigator",
     visualKind: "sailor",
+    portraitId: "sailor_juno",
     x: 12,
     z: 4,
     yaw: -Math.PI * 0.5,
@@ -757,6 +786,7 @@ export const TRAINERS: TrainerDef[] = [
     displayName: "Tide Watcher Eli",
     title: "Cliffside Lookout",
     visualKind: "hiker",
+    portraitId: "watcher_eli",
     x: 22,
     z: -16,
     yaw: 0.5,
@@ -801,7 +831,7 @@ export const TRAINERS: TrainerDef[] = [
     displayName: "Stray Crown Sailor",
     title: "Stray Crown",
     visualKind: "stray_grunt",
-    portraitId: "stray_duo",
+    portraitId: "stray_grunt",
     x: 41,
     z: 22,
     yaw: -0.7,
@@ -826,7 +856,7 @@ export const TRAINERS: TrainerDef[] = [
     displayName: "Lieutenant Trix",
     title: "Stray Crown Lieutenant",
     visualKind: "stray_trix",
-    portraitId: "stray_duo",
+    portraitId: "stray_trix",
     x: 52,
     z: 30,
     yaw: -0.9,
@@ -850,6 +880,7 @@ export const TRAINERS: TrainerDef[] = [
     displayName: "Lookout Nadia",
     title: "Lighthouse Keeper",
     visualKind: "sailor",
+    portraitId: "lookout_nadia",
     x: 44,
     z: -12,
     yaw: 0.2,
@@ -875,6 +906,7 @@ export const TRAINERS: TrainerDef[] = [
     displayName: "Deckhand Penn",
     title: "Lighthouse Apprentice",
     visualKind: "sailor",
+    portraitId: "deckhand_penn",
     x: 49,
     z: -38,
     yaw: 0.3,
@@ -894,6 +926,7 @@ export const TRAINERS: TrainerDef[] = [
     displayName: "Navigator Cora",
     title: "Lighthouse Apprentice",
     visualKind: "sailor",
+    portraitId: "navigator_cora",
     x: 59,
     z: -38,
     yaw: -0.3,
@@ -983,6 +1016,7 @@ export const FRIENDLY_NPCS: FriendlyNpcDef[] = [
     name: "Camp Cook Bramwell",
     title: "Beacon Town Campfire",
     visualKind: "villager",
+    portraitId: "camp_cook",
     x: 8,
     z: -35,
     yaw: -0.35,
@@ -995,6 +1029,7 @@ export const FRIENDLY_NPCS: FriendlyNpcDef[] = [
     name: "Old Miller Hale",
     title: "Windmill Keeper",
     visualKind: "villager",
+    portraitId: "miller_hale",
     x: 154,
     z: 84,
     yaw: -0.8,
@@ -1007,6 +1042,7 @@ export const FRIENDLY_NPCS: FriendlyNpcDef[] = [
     name: "Ferryman Old Sal",
     title: "Saltpray Post",
     visualKind: "sailor",
+    portraitId: "old_sal",
     x: -36,
     z: -1,
     yaw: 0.5,

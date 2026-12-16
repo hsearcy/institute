@@ -2985,17 +2985,37 @@ export class OverlayManager {
     this.dialogueLayer.classList.remove("iw-hidden");
     this.root.classList.add("iw-dialogue-active");
 
-    const rivalPortraits = new Set<NpcPortraitId>(["rival_flint", "rival_briar", "stray_duo"]);
+    const friendlyLeftPortraits = new Set<NpcPortraitId>([
+      "prof_ares",
+      "merchant_pippa",
+      "camp_cook",
+      "miller_hale",
+      "old_sal",
+      "warden_rowan",
+      "warden_mara",
+    ]);
+    const warmThemePortraits = new Set<NpcPortraitId>([
+      "rival_flint",
+      "rival_briar",
+      "stray_duo",
+      "stray_grunt",
+      "stray_trix",
+    ]);
     const isRightSide =
       opts.side === "right" ||
-      (opts.side !== "left" && Boolean(opts.portraitId && rivalPortraits.has(opts.portraitId)));
+      (opts.side !== "left" &&
+        Boolean(opts.portraitId && !friendlyLeftPortraits.has(opts.portraitId)));
     const isWarmTheme =
-      isRightSide ||
+      Boolean(opts.portraitId && warmThemePortraits.has(opts.portraitId)) ||
       /rival|stray|challenger/i.test(opts.role);
-    // Face every character bust inward toward the dialogue copy
+    // Face every character bust inward toward the dialogue copy:
+    // prof_ares natively faces slightly left (flip on left); all other solo portraits face 3/4 right (flip on right)
     const flipBust =
       (opts.portraitId === "prof_ares" && !isRightSide) ||
-      ((opts.portraitId === "rival_flint" || opts.portraitId === "rival_briar") && isRightSide);
+      (Boolean(opts.portraitId) &&
+        opts.portraitId !== "prof_ares" &&
+        opts.portraitId !== "stray_duo" &&
+        isRightSide);
     const hasPortrait = Boolean(opts.portraitId);
     const reducedMotion =
       typeof window !== "undefined" &&

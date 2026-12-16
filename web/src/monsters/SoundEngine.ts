@@ -7,9 +7,7 @@ type AudioGroup = "sfx" | "ui" | "ambience";
 
 const AUDIO_MANIFEST: Record<string, string> = {
   // Ambience
-  "meadow-loop": "/assets/audio/ambience/meadow-loop.mp3",
   "campfire-crackle-loop": "/assets/audio/ambience/campfire-crackle-loop.mp3",
-  "pond-water-loop": "/assets/audio/ambience/pond-water-loop.mp3",
 
   // Physical & Starting Skill SFX
   "tackle-cast": "/assets/audio/sfx/tackle-cast.mp3",
@@ -143,12 +141,13 @@ export class SoundEngine {
   private campfirePanner: StereoPannerNode | null = null;
   private campfireTargetGain = 0;
   private campfirePan = 0;
-  private pondSource: AudioBufferSourceNode | null = null;
-  private pondGain: GainNode | null = null;
-  private pondPanner: StereoPannerNode | null = null;
+  private lastAppliedCampfireGain = -1;
+  private lastAppliedCampfirePan = -99;
+  private lastSpatialUpdateMs = 0;
   private pondTargetGain = 0;
   private pondPan = 0;
   private activeOneShots = 0;
+  private readonly maxConcurrentOneShots = 12;
   private spatialAmbienceRequested = false;
   private disposed = false;
   private preloadStarted = false;
@@ -174,9 +173,13 @@ export class SoundEngine {
   private onVisibilityChange = () => {
     if (!this.ctx) return;
     if (document.hidden && this.ctx.state === "running") {
+      this.music.setPaused(true);
       void this.ctx.suspend();
-    } else if (!document.hidden && !this.muted && this.ctx.state === "suspended") {
-      void this.ctx.resume();
+    } else if (!document.hidden && !this.muted) {
+      if (this.ctx.state !== "running") {
+        void this.ctx.resume();
+      }
+      this.music.setPaused(this.muted || this.musicMuted);
     }
   };
 
@@ -187,7 +190,13 @@ export class SoundEngine {
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
-      this.ctx = new AudioCtx();
+      // Use "playback" latencyHint for a larger hardware audio buffer (~30-50ms) so older
+      // laptops running 3D WebGL never suffer audio render-thread buffer underruns/cutouts.
+      try {
+        this.ctx = new AudioCtx({ latencyHint: "playback" });
+      } catch {
+        this.ctx = new AudioCtx();
+      }
 
       this.compressor = this.ctx.createDynamicsCompressor();
       this.compressor.threshold.value = -12;
@@ -217,6 +226,7 @@ export class SoundEngine {
       this.ambienceDuckGain.connect(this.compressor);
       this.compressor.connect(this.master).connect(this.ctx.destination);
 
+      this.music.setPaused(this.muted || this.musicMuted);
       this.music.attach(this.ctx, this.musicGain);
 
       this.groups = { sfx, ui, ambience };
@@ -227,9 +237,10 @@ export class SoundEngine {
   unlock() {
     const ctx = this.ensureContext();
     if (!ctx) return;
-    if (ctx.state === "suspended") {
+    if (ctx.state !== "running") {
       void ctx.resume();
     }
+    this.music.setPaused(this.muted || this.musicMuted);
     if (!this.preloadStarted) {
       this.preloadStarted = true;
       void this.preloadAll();
@@ -255,8 +266,44 @@ export class SoundEngine {
   async preloadAll(): Promise<number> {
     const ctx = this.ensureContext();
     if (!ctx) return 0;
-    const keys = Object.keys(AUDIO_MANIFEST);
-    await Promise.all(keys.map((k) => this.loadBuffer(k)));
+    // Load high-frequency SFX first and stagger decodes in small batches so older laptop CPUs
+    // don't stutter while decoding 50+ MP3s simultaneously on first interaction.
+    const priorityKeys = [
+      "ui-click",
+      "footstep-1",
+      "footstep-2",
+      "footstep-dirt-1",
+      "footstep-dirt-2",
+      "jump",
+      "land",
+      "math-correct",
+      "math-wrong",
+      "battle-start",
+      "tackle-cast",
+      "tackle-impact",
+      "scratch-cast",
+      "scratch-impact",
+      "orb-throw",
+      "orb-absorb",
+      "orb-wiggle",
+      "orb-catch",
+      "victory",
+    ];
+    const prioritySet = new Set(priorityKeys);
+    const orderedKeys = [
+      ...priorityKeys.filter((k) => k in AUDIO_MANIFEST),
+      ...Object.keys(AUDIO_MANIFEST).filter((k) => !prioritySet.has(k)),
+    ];
+
+    const BATCH_SIZE = 3;
+    for (let i = 0; i < orderedKeys.length; i += BATCH_SIZE) {
+      if (this.disposed) break;
+      const batch = orderedKeys.slice(i, i + BATCH_SIZE);
+      await Promise.all(batch.map((k) => this.loadBuffer(k)));
+      if (i + BATCH_SIZE < orderedKeys.length) {
+        await new Promise((r) => setTimeout(r, 24));
+      }
+    }
     return this.buffers.size;
   }
 
@@ -437,10 +484,8 @@ export class SoundEngine {
   private async startSpatialAmbienceLoops() {
     if (this.disposed || !this.ctx || !this.groups.ambience) return;
 
-    const [campfireBuf, pondBuf] = await Promise.all([
-      this.loadBuffer("campfire-crackle-loop"),
-      this.loadBuffer("pond-water-loop"),
-    ]);
+    // Only start the subtle campfire crackle loop (pond water loop is silenced and no longer decoded/spun).
+    const campfireBuf = await this.loadBuffer("campfire-crackle-loop");
 
     if (this.disposed || !this.ctx || !this.groups.ambience) return;
     const now = this.ctx.currentTime;
@@ -465,28 +510,8 @@ export class SoundEngine {
       src.start(now);
       this.campfireSource = src;
       this.campfireGain = gain;
-    }
-
-    if (pondBuf && !this.pondSource) {
-      const src = this.ctx.createBufferSource();
-      src.buffer = pondBuf;
-      src.loop = true;
-
-      const gain = this.ctx.createGain();
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.setTargetAtTime(this.pondTargetGain, now, 0.15);
-
-      if (typeof this.ctx.createStereoPanner === "function") {
-        const panner = this.ctx.createStereoPanner();
-        panner.pan.setValueAtTime(this.pondPan, now);
-        src.connect(gain).connect(panner).connect(this.groups.ambience);
-        this.pondPanner = panner;
-      } else {
-        src.connect(gain).connect(this.groups.ambience);
-      }
-      src.start(now);
-      this.pondSource = src;
-      this.pondGain = gain;
+      this.lastAppliedCampfireGain = this.campfireTargetGain;
+      this.lastAppliedCampfirePan = this.campfirePan;
     }
   }
 
@@ -537,23 +562,38 @@ export class SoundEngine {
       void this.startSpatialAmbienceLoops();
     }
 
+    const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+    if (nowMs - this.lastSpatialUpdateMs < 90) return;
+    this.lastSpatialUpdateMs = nowMs;
+
     const now = this.ctx.currentTime;
-    if (this.campfireGain) {
-      this.campfireGain.gain.setTargetAtTime(this.campfireTargetGain, now, 0.12);
+    if (this.campfireGain && Math.abs(this.campfireTargetGain - this.lastAppliedCampfireGain) > 0.004) {
+      this.lastAppliedCampfireGain = this.campfireTargetGain;
+      const g = this.campfireGain.gain;
+      if (typeof g.cancelAndHoldAtTime === "function") {
+        g.cancelAndHoldAtTime(now);
+      } else {
+        g.cancelScheduledValues(now);
+        g.setValueAtTime(g.value, now);
+      }
+      g.setTargetAtTime(this.campfireTargetGain, now, 0.12);
     }
-    if (this.campfirePanner) {
-      this.campfirePanner.pan.setTargetAtTime(this.campfirePan, now, 0.09);
-    }
-    if (this.pondGain) {
-      this.pondGain.gain.setTargetAtTime(this.pondTargetGain, now, 0.12);
-    }
-    if (this.pondPanner) {
-      this.pondPanner.pan.setTargetAtTime(this.pondPan, now, 0.09);
+    if (this.campfirePanner && Math.abs(this.campfirePan - this.lastAppliedCampfirePan) > 0.015) {
+      this.lastAppliedCampfirePan = this.campfirePan;
+      const p = this.campfirePanner.pan;
+      if (typeof p.cancelAndHoldAtTime === "function") {
+        p.cancelAndHoldAtTime(now);
+      } else {
+        p.cancelScheduledValues(now);
+        p.setValueAtTime(p.value, now);
+      }
+      p.setTargetAtTime(this.campfirePan, now, 0.09);
     }
   }
 
   setMuted(m: boolean) {
     this.muted = m;
+    this.music.setPaused(this.muted || this.musicMuted);
     if (this.master && this.ctx) {
       this.master.gain.setTargetAtTime(m ? 0 : 0.85, this.ctx.currentTime, 0.04);
     }
@@ -571,6 +611,7 @@ export class SoundEngine {
 
   setMusicMuted(m: boolean) {
     this.musicMuted = m;
+    this.music.setPaused(this.muted || this.musicMuted);
     if (typeof window !== "undefined") {
       try {
         window.localStorage.setItem("institute_music_muted", m ? "1" : "0");
@@ -617,7 +658,11 @@ export class SoundEngine {
     }
 
     const playNow = (buf: AudioBuffer | null) => {
-      if (!buf || this.muted || !this.ctx) return;
+      if (!buf || this.muted || !this.ctx || this.disposed) return;
+      if (this.activeOneShots >= this.maxConcurrentOneShots) return;
+      if (this.ctx.state !== "running" && typeof document !== "undefined" && !document.hidden) {
+        void this.ctx.resume();
+      }
       const groupNode = this.groups[opts?.group ?? "sfx"] ?? this.master;
       if (!groupNode) return;
       const src = this.ctx.createBufferSource();
@@ -638,8 +683,9 @@ export class SoundEngine {
       const vJit = opts?.volJitter ? 1 + (Math.random() * 2 - 1) * opts.volJitter : 1;
       gain.gain.value = Math.max(0.01, baseVol * vJit);
 
+      let lpf: BiquadFilterNode | null = null;
       if (opts?.filterFreq && opts.filterFreq > 0) {
-        const lpf = this.ctx.createBiquadFilter();
+        lpf = this.ctx.createBiquadFilter();
         lpf.type = "lowpass";
         const fJit = opts.filterJitter ? 1 + (Math.random() * 2 - 1) * opts.filterJitter : 1;
         lpf.frequency.value = Math.max(600, Math.min(18000, opts.filterFreq * fJit));
@@ -651,6 +697,13 @@ export class SoundEngine {
       this.activeOneShots += 1;
       src.onended = () => {
         this.activeOneShots = Math.max(0, this.activeOneShots - 1);
+        try {
+          src.disconnect();
+          lpf?.disconnect();
+          gain.disconnect();
+        } catch {
+          // ignore
+        }
       };
       src.start(this.ctx.currentTime + (opts?.delay ?? 0));
     };
@@ -819,6 +872,23 @@ export class SoundEngine {
     this.playSample("orb-absorb", { group: "sfx", vol: 0.78 });
   }
 
+  private disconnectOnEnd(src: AudioScheduledSourceNode, nodes: AudioNode[]) {
+    src.onended = () => {
+      try {
+        src.disconnect();
+      } catch {
+        // ignore
+      }
+      for (const n of nodes) {
+        try {
+          n.disconnect();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }
+
   playOrbWiggle(index: number) {
     if (this.muted || this.disposed) return;
     const step = Math.max(1, Math.min(3, Math.round(index)));
@@ -847,6 +917,7 @@ export class SoundEngine {
     wubGain.gain.exponentialRampToValueAtTime(0.18, now + 0.035);
     wubGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
     wubOsc.connect(wubGain).connect(out);
+    this.disconnectOnEnd(wubOsc, [wubGain]);
     wubOsc.start(now);
     wubOsc.stop(now + 0.17);
 
@@ -861,6 +932,7 @@ export class SoundEngine {
     tockGain.gain.exponentialRampToValueAtTime(0.22, tockStart + 0.008);
     tockGain.gain.exponentialRampToValueAtTime(0.0001, tockStart + 0.1);
     tockOsc.connect(tockGain).connect(out);
+    this.disconnectOnEnd(tockOsc, [tockGain]);
     tockOsc.start(tockStart);
     tockOsc.stop(tockStart + 0.11);
   }
@@ -885,6 +957,7 @@ export class SoundEngine {
     latch1Gain.gain.exponentialRampToValueAtTime(0.24, now + 0.003);
     latch1Gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.038);
     latch1.connect(latch1Gain).connect(out);
+    this.disconnectOnEnd(latch1, [latch1Gain]);
     latch1.start(now);
     latch1.stop(now + 0.042);
 
@@ -903,6 +976,7 @@ export class SoundEngine {
     latch2Gain.gain.exponentialRampToValueAtTime(0.26, snapTime + 0.0025);
     latch2Gain.gain.exponentialRampToValueAtTime(0.0001, snapTime + 0.052);
     latch2.connect(latch2Filter).connect(latch2Gain).connect(out);
+    this.disconnectOnEnd(latch2, [latch2Filter, latch2Gain]);
     latch2.start(snapTime);
     latch2.stop(snapTime + 0.056);
 
@@ -921,6 +995,7 @@ export class SoundEngine {
       g.gain.exponentialRampToValueAtTime(c.gain, t0 + 0.01);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.24);
       osc.connect(g).connect(out);
+      this.disconnectOnEnd(osc, [g]);
       osc.start(t0);
       osc.stop(t0 + 0.25);
     }
@@ -962,7 +1037,7 @@ export class SoundEngine {
 
   playXpTick(progress = 0.5) {
     const rate = 0.94 + Math.max(0, Math.min(1, progress)) * 0.42;
-    this.playSample("ui-click", { group: "ui", vol: 0.42, rate });
+    this.playSample("ui-click", { group: "ui", vol: 0.42, rate, cooldownMs: 42 });
   }
 
   playLevelUp() {
@@ -996,6 +1071,8 @@ export class SoundEngine {
     osc.connect(g);
     harm.connect(g);
     g.connect(out);
+    this.disconnectOnEnd(osc, [g]);
+    this.disconnectOnEnd(harm, []);
     osc.start(now);
     harm.start(now);
     osc.stop(now + 0.17);
@@ -1028,6 +1105,7 @@ export class SoundEngine {
       g.gain.exponentialRampToValueAtTime(n.gain, t0 + 0.014);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + n.dur);
       osc.connect(g).connect(out);
+      this.disconnectOnEnd(osc, [g]);
       osc.start(t0);
       osc.stop(t0 + n.dur + 0.02);
     }
@@ -1054,6 +1132,7 @@ export class SoundEngine {
       g.gain.exponentialRampToValueAtTime(0.14, t0 + 0.01);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + n.dur);
       osc.connect(g).connect(out);
+      this.disconnectOnEnd(osc, [g]);
       osc.start(t0);
       osc.stop(t0 + n.dur + 0.02);
     }
@@ -1068,7 +1147,7 @@ export class SoundEngine {
     if (typeof document !== "undefined") {
       document.removeEventListener("visibilitychange", this.onVisibilityChange);
     }
-    for (const src of [this.ambienceSource, this.campfireSource, this.pondSource]) {
+    for (const src of [this.ambienceSource, this.campfireSource]) {
       if (!src) continue;
       try {
         src.stop();
@@ -1080,9 +1159,6 @@ export class SoundEngine {
     this.campfireSource = null;
     this.campfireGain = null;
     this.campfirePanner = null;
-    this.pondSource = null;
-    this.pondGain = null;
-    this.pondPanner = null;
     this.music.dispose();
     this.musicGain = null;
     this.activeOneShots = 0;

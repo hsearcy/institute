@@ -471,52 +471,92 @@ function makeSamples(ctx: AudioContext) {
   };
 }
 
-function makeRoom(ctx: AudioContext, input: AudioNode, mix: AudioNode) {
-  const rate = ctx.sampleRate;
-  const impulse = ctx.createBuffer(2, Math.ceil(rate * 1.45), rate);
-  for (let channel = 0; channel < 2; channel++) {
-    const data = impulse.getChannelData(channel);
-    for (let i = Math.floor(rate * 0.017); i < data.length; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-5 * i / rate);
-    }
-  }
-  const room = ctx.createConvolver();
-  room.normalize = false;
-  room.buffer = impulse;
-  const wet = ctx.createGain();
-  wet.gain.value = 0.0045 * Math.sqrt(48000 / rate);
+// Lightweight zero-FFT damped stereo room (early reflections + warm cross-fed tail + 2 stereo taps).
+// Avoids continuous stereo ConvolverNode FFT work that causes audio cutouts on older laptop CPUs.
+function makeRoom(ctx: AudioContext, input: AudioNode, mix: AudioNode): AudioNode[] {
+  const nodes: AudioNode[] = [];
   const highPass = ctx.createBiquadFilter();
   highPass.type = "highpass";
   highPass.frequency.value = 240;
   const warmth = ctx.createBiquadFilter();
-  warmth.frequency.value = 3600;
-  input.connect(highPass).connect(warmth).connect(room).connect(wet).connect(mix);
+  warmth.type = "lowpass";
+  warmth.frequency.value = 3400;
+  input.connect(highPass).connect(warmth);
+  nodes.push(highPass, warmth);
 
-  // Two finite taps let the echoes decay across a change of tempo.
-  for (const [seconds, pan, level] of [[0.228, -0.65, 0.086], [0.456, 0.65, 0.046]]) {
-    const delay = ctx.createDelay();
-    delay.delayTime.value = seconds;
+  const canPan = typeof ctx.createStereoPanner === "function";
+  const connectPanned = (src: AudioNode, pan: number, level: number) => {
     const send = ctx.createGain();
     send.gain.value = level;
-    const stereo = ctx.createStereoPanner();
-    stereo.pan.value = pan;
-    warmth.connect(delay).connect(send).connect(stereo).connect(mix);
+    nodes.push(send);
+    if (canPan) {
+      const stereo = ctx.createStereoPanner();
+      stereo.pan.value = pan;
+      src.connect(send).connect(stereo).connect(mix);
+      nodes.push(stereo);
+    } else {
+      src.connect(send).connect(mix);
+    }
+  };
+
+  // Warm early reflections (prime-ish tap spacing prevents metallic comb ringing)
+  const tapA = ctx.createDelay(0.5);
+  tapA.delayTime.value = 0.043;
+  const tapB = ctx.createDelay(0.5);
+  tapB.delayTime.value = 0.071;
+  const tailL = ctx.createDelay(0.5);
+  tailL.delayTime.value = 0.113;
+  const tailR = ctx.createDelay(0.5);
+  tailR.delayTime.value = 0.167;
+  const dampL = ctx.createBiquadFilter();
+  dampL.type = "lowpass";
+  dampL.frequency.value = 2200;
+  const dampR = ctx.createBiquadFilter();
+  dampR.type = "lowpass";
+  dampR.frequency.value = 2100;
+  const fbLtoR = ctx.createGain();
+  fbLtoR.gain.value = 0.26;
+  const fbRtoL = ctx.createGain();
+  fbRtoL.gain.value = 0.24;
+
+  warmth.connect(tapA);
+  warmth.connect(tapB);
+  warmth.connect(tailL);
+  warmth.connect(tailR);
+
+  // Cross-coupled damped tail (loop gain ~0.062 per round trip -> smooth ~0.75s decay, zero FFT!)
+  tailL.connect(dampL).connect(fbLtoR).connect(tailR);
+  tailR.connect(dampR).connect(fbRtoL).connect(tailL);
+
+  connectPanned(tapA, -0.45, 0.052);
+  connectPanned(tapB, 0.45, 0.044);
+  connectPanned(dampL, -0.72, 0.056);
+  connectPanned(dampR, 0.72, 0.052);
+  nodes.push(tapA, tapB, tailL, tailR, dampL, dampR, fbLtoR, fbRtoL);
+
+  // Two finite musical echo taps let the phrases breathe across a change of tempo.
+  for (const [seconds, pan, level] of [[0.228, -0.65, 0.078], [0.456, 0.65, 0.042]]) {
+    const delay = ctx.createDelay(0.6);
+    delay.delayTime.value = seconds;
+    warmth.connect(delay);
+    connectPanned(delay, pan, level);
+    nodes.push(delay);
   }
+
+  return nodes;
 }
 
 class Ensemble {
   readonly input: GainNode;
   private readonly compressor: DynamicsCompressorNode;
+  private readonly roomNodes: AudioNode[];
   private readonly waves = new Map<Instrument, PeriodicWave>();
   private readonly samples: ReturnType<typeof makeSamples>;
   private readonly sources = new Set<AudioScheduledSourceNode>();
 
   constructor(readonly ctx: AudioContext, readonly dest: AudioNode) {
     this.samples = makeSamples(ctx);
-    for (const name of Object.keys(VOICES) as Instrument[]) {
-      const sine = new Float32Array([0, ...VOICES[name].harmonics]);
-      this.waves.set(name, ctx.createPeriodicWave(new Float32Array(sine.length), sine));
-    }
+
     this.input = ctx.createGain();
     this.compressor = ctx.createDynamicsCompressor();
     this.compressor.threshold.value = -13;
@@ -525,17 +565,35 @@ class Ensemble {
     this.compressor.attack.value = 0.006;
     this.compressor.release.value = 0.19;
     this.input.connect(this.compressor).connect(dest);
-    makeRoom(ctx, this.input, this.compressor);
+    this.roomNodes = makeRoom(ctx, this.input, this.compressor);
+
+    for (const name of Object.keys(VOICES) as Instrument[]) {
+      const sine = new Float32Array([0, ...VOICES[name].harmonics]);
+      this.waves.set(name, ctx.createPeriodicWave(new Float32Array(sine.length), sine));
+    }
   }
 
-  private schedule(source: AudioScheduledSourceNode, time: number, stop: number) {
+  private schedule(source: AudioScheduledSourceNode, time: number, stop: number, cleanupNodes?: AudioNode[]) {
     this.sources.add(source);
     source.onended = () => {
-      source.disconnect();
       this.sources.delete(source);
+      try {
+        source.disconnect();
+      } catch {
+        // ignore already disconnected
+      }
+      if (cleanupNodes) {
+        for (const node of cleanupNodes) {
+          try {
+            node.disconnect();
+          } catch {
+            // ignore already disconnected
+          }
+        }
+      }
     };
     source.start(time);
-    source.stop(stop);
+    source.stop(Math.max(time + 0.01, stop));
   }
 
   private sample(name: Drum | "air", time: number, volume: number, rate: number, dest: AudioNode) {
@@ -545,17 +603,17 @@ class Ensemble {
     const gain = this.ctx.createGain();
     gain.gain.value = volume;
     source.connect(gain).connect(dest);
-    this.schedule(source, time, time + source.buffer.duration / rate);
+    this.schedule(source, time, time + source.buffer.duration / rate, [gain]);
   }
 
-  private note(note: Step["notes"][number], time: number, dest: AudioNode) {
+  private note(note: Step["notes"][number], time: number, channel: GainNode) {
     const { ctx } = this;
     const { voice, midi, length, velocity } = note;
     const preset: Voice = VOICES[voice];
     const hz = 440 * 2 ** ((midi - 69) / 12);
-    const volume = preset.level * (preset.cents ? 0.74 : 1) * velocity * (0.94 + Math.random() * 0.06);
-    const gate = time + length * (length < 0.36 ? 0.82 : 0.94);
-    const peak = time + Math.min(preset.attack, length * 0.32);
+    const volume = Math.max(0.0005, preset.level * (preset.cents ? 0.74 : 1) * velocity * (0.94 + Math.random() * 0.06));
+    const peak = time + Math.min(preset.attack, Math.max(0.004, length * 0.32));
+    const gate = Math.max(peak + 0.015, time + length * (length < 0.36 ? 0.82 : 0.94));
     const end = gate + preset.release;
     const filter = ctx.createBiquadFilter();
     filter.Q.value = -2;
@@ -563,14 +621,17 @@ class Ensemble {
     filter.frequency.setTargetAtTime(Math.min(3100, hz * preset.warm), peak, Math.min(0.14, preset.decay * 0.3));
 
     const env = ctx.createGain();
-    env.gain.setValueAtTime(0, time);
+    env.gain.setValueAtTime(0.0001, time);
     env.gain.linearRampToValueAtTime(volume, peak);
-    const sustain = volume * (preset.sustain + (1 - preset.sustain) * Math.exp((peak - gate) / preset.decay));
+    const sustain = Math.max(
+      0.0001,
+      volume * (preset.sustain + (1 - preset.sustain) * Math.exp((peak - gate) / preset.decay)),
+    );
     env.gain.exponentialRampToValueAtTime(sustain, gate);
     env.gain.exponentialRampToValueAtTime(0.00001, end);
-    const stereo = ctx.createStereoPanner();
-    stereo.pan.value = preset.pan + (voice === "bass" ? 0 : (Math.random() - 0.5) * 0.1);
-    filter.connect(env).connect(stereo).connect(dest);
+
+    filter.connect(env).connect(channel);
+    const cleanupNodes: AudioNode[] = [filter, env];
 
     let depth: GainNode | undefined;
     if (preset.vibrato && length > 0.46) {
@@ -580,57 +641,153 @@ class Ensemble {
       depth.gain.setValueAtTime(0, time + 0.16);
       depth.gain.linearRampToValueAtTime(preset.vibrato, time + 0.41);
       lfo.connect(depth);
-      this.schedule(lfo, time + 0.16, end);
+      this.schedule(lfo, time + 0.16, end, [depth]);
     }
 
     const wave = this.waves.get(voice)!;
-    const oscillator = (detune: number, output: AudioNode) => {
-      const osc = ctx.createOscillator();
-      osc.setPeriodicWave(wave);
-      osc.frequency.value = hz;
-      osc.detune.value = detune;
-      depth?.connect(osc.detune);
-      osc.connect(output);
-      this.schedule(osc, time, end);
-    };
-    oscillator(0, filter);
+    const osc = ctx.createOscillator();
+    osc.setPeriodicWave(wave);
+    osc.frequency.value = hz;
+    depth?.connect(osc.detune);
+    osc.connect(filter);
+
     if (preset.cents) {
       // Unequal levels keep the fundamental audible when the oscillators drift out of phase.
       const chorus = ctx.createGain();
       chorus.gain.value = 0.43;
       chorus.connect(filter);
-      oscillator(preset.cents, chorus);
+      const osc2 = ctx.createOscillator();
+      osc2.setPeriodicWave(wave);
+      osc2.frequency.value = hz;
+      osc2.detune.value = preset.cents;
+      depth?.connect(osc2.detune);
+      osc2.connect(chorus);
+      this.schedule(osc2, time, end, [chorus]);
     }
-    if (voice === "flute") this.sample("air", time, velocity, 1, stereo);
+
+    this.schedule(osc, time, end, cleanupNodes);
+    if (voice === "flute") this.sample("air", time, velocity, 1, channel);
   }
 
-  play(step: Step, time: number, dest: AudioNode) {
+  createZoneChannels(): {
+    root: GainNode;
+    voices: Map<Instrument, GainNode>;
+    drums: Record<"center" | "left" | "right", GainNode>;
+    disconnectAll: () => void;
+  } {
+    const { ctx } = this;
+    const root = ctx.createGain();
+    root.gain.value = 0;
+
+    // Route through per-voice stereo buses into the single zone fade-in/fade-out root gain.
+    const canPan = typeof ctx.createStereoPanner === "function";
+    const voices = new Map<Instrument, GainNode>();
+    const toDisconnect: AudioNode[] = [root];
+
+    for (const name of Object.keys(VOICES) as Instrument[]) {
+      const bus = ctx.createGain();
+      bus.gain.value = 1;
+      if (canPan && VOICES[name].pan !== 0) {
+        const pan = ctx.createStereoPanner();
+        pan.pan.value = VOICES[name].pan;
+        bus.connect(pan).connect(root);
+        toDisconnect.push(bus, pan);
+      } else {
+        bus.connect(root);
+        toDisconnect.push(bus);
+      }
+      voices.set(name, bus);
+    }
+
+    const makeDrumBus = (panVal: number): GainNode => {
+      const bus = ctx.createGain();
+      bus.gain.value = 1;
+      if (canPan && panVal !== 0) {
+        const pan = ctx.createStereoPanner();
+        pan.pan.value = panVal;
+        bus.connect(pan).connect(root);
+        toDisconnect.push(bus, pan);
+      } else {
+        bus.connect(root);
+        toDisconnect.push(bus);
+      }
+      return bus;
+    };
+
+    const drums = {
+      center: makeDrumBus(0),
+      left: makeDrumBus(-0.19),
+      right: makeDrumBus(0.32),
+    };
+
+    root.connect(this.input);
+
+    return {
+      root,
+      voices,
+      drums,
+      disconnectAll: () => {
+        for (const node of toDisconnect) {
+          try {
+            node.disconnect();
+          } catch {
+            // ignore
+          }
+        }
+      },
+    };
+  }
+
+  play(
+    step: Step,
+    time: number,
+    zoneChannels: {
+      voices: Map<Instrument, GainNode>;
+      drums: Record<"center" | "left" | "right", GainNode>;
+    },
+  ) {
     for (const note of step.notes) {
-      this.note(note, time + Math.random() * 0.009, dest);
+      const bus = zoneChannels.voices.get(note.voice);
+      if (bus) this.note(note, time + Math.random() * 0.009, bus);
     }
     for (const { drum, velocity, rate } of step.hits) {
-      const stereo = this.ctx.createStereoPanner();
-      stereo.pan.value = drum === "kick" ? 0 : drum === "hat" || drum === "shaker" ? 0.32 : -0.19;
-      stereo.connect(dest);
-      this.sample(drum, time, velocity, rate * (0.98 + Math.random() * 0.04), stereo);
+      const panKey = drum === "kick" ? "center" : drum === "hat" || drum === "shaker" ? "right" : "left";
+      this.sample(drum, time, velocity, rate * (0.98 + Math.random() * 0.04), zoneChannels.drums[panKey]);
     }
   }
 
   dispose() {
-    this.input.disconnect();
-    this.compressor.disconnect();
     for (const source of this.sources) {
-      source.stop();
-      source.disconnect();
+      try {
+        source.stop();
+        source.disconnect();
+      } catch {
+        // ignore
+      }
     }
     this.sources.clear();
+    for (const node of this.roomNodes) {
+      try {
+        node.disconnect();
+      } catch {
+        // ignore
+      }
+    }
+    try {
+      this.input.disconnect();
+      this.compressor.disconnect();
+    } catch {
+      // ignore
+    }
   }
 }
 
 export class ZoneMusicSynth {
   private ensemble: Ensemble | null = null;
   private zone: MusicZone = "none";
-  private channel: GainNode | null = null;
+  private paused = false;
+  private activeChannels: ReturnType<Ensemble["createZoneChannels"]> | null = null;
+  private fadingTimers = new Set<ReturnType<typeof setTimeout>>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private disposed = false;
 
@@ -651,6 +808,25 @@ export class ZoneMusicSynth {
     return this.zone;
   }
 
+  /** Pause scheduling completely when music is muted or the tab is hidden to save laptop CPU. */
+  setPaused(paused: boolean): void {
+    if (this.disposed || paused === this.paused) return;
+    this.paused = paused;
+    this.transition();
+  }
+
+  private fadeOutActiveChannel(ctx: AudioContext) {
+    const prev = this.activeChannels;
+    if (!prev) return;
+    this.activeChannels = null;
+    prev.root.gain.setTargetAtTime(0, ctx.currentTime, 0.095);
+    const cleanupTimer = setTimeout(() => {
+      this.fadingTimers.delete(cleanupTimer);
+      prev.disconnectAll();
+    }, 650);
+    this.fadingTimers.add(cleanupTimer);
+  }
+
   private transition() {
     const ensemble = this.ensemble;
     if (!ensemble) return;
@@ -658,38 +834,43 @@ export class ZoneMusicSynth {
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
 
-    // A separate gain for each entrance also fades notes already in the lookahead.
-    this.channel?.gain.setTargetAtTime(0, ctx.currentTime, 0.095);
-    this.channel = null;
-    if (this.zone === "none") return;
+    // A separate gain tree per entrance fades notes already in the lookahead, then disconnects cleanly.
+    this.fadeOutActiveChannel(ctx);
+    if (this.zone === "none" || this.paused) return;
 
     const track = TRACKS[this.zone];
-    const channel = ctx.createGain();
-    this.channel = channel;
-    channel.gain.value = 0;
-    channel.gain.setTargetAtTime(1, ctx.currentTime, 0.075);
-    channel.connect(ensemble.input);
+    const channels = ensemble.createZoneChannels();
+    this.activeChannels = channels;
+    channels.root.gain.setTargetAtTime(1, ctx.currentTime, 0.075);
+
     let step = 0;
-    let next = ctx.currentTime + 0.025;
+    let next = ctx.currentTime + 0.04;
+    // Generous 0.75s lookahead lets Web Audio's C++ thread play seamlessly across main-thread frame hitches.
+    const LOOKAHEAD_SEC = 0.75;
     const tick = () => {
-      if (ctx.state !== "running") return;
+      if (this.disposed || this.paused || ctx.state !== "running") return;
       const now = ctx.currentTime;
-      // Resume the phrase after a stalled frame without replaying overdue notes.
-      if (next < now) next = now + 0.015;
-      while (next < now + 0.2) {
-        ensemble.play(track[step], next, channel);
+      // Resume the phrase after a long stall without bursting overdue notes.
+      if (next < now + 0.01) next = now + 0.03;
+      while (next < now + LOOKAHEAD_SEC) {
+        ensemble.play(track[step], next, channels);
         next += track[step].seconds;
         step = (step + 1) % track.length;
       }
     };
     tick();
-    this.timer = setInterval(tick, 40);
+    this.timer = setInterval(tick, 100);
   }
 
   private detach() {
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
-    this.channel = null;
+    for (const t of this.fadingTimers) clearTimeout(t);
+    this.fadingTimers.clear();
+    if (this.activeChannels) {
+      this.activeChannels.disconnectAll();
+      this.activeChannels = null;
+    }
     this.ensemble?.dispose();
     this.ensemble = null;
   }

@@ -149,6 +149,81 @@ export const ELEMENT_THEMES: Record<MonsterElement, ElementTheme> = {
     portraitRing: "#7fa832",
     portraitTint: "#f2fae8",
   },
+  dark: {
+    label: "DARK",
+    pillBg: "#574861",
+    pillBorder: "#32273b",
+    pillText: "#faf4ff",
+    btnTop: "#756182",
+    btnBottom: "#4f3e59",
+    btnShadow: "#2e2236",
+    btnRing: "#e5d9f2",
+    powerTop: "#6a4c7d",
+    powerBottom: "#412a52",
+    powerShadow: "#241630",
+    portraitRing: "#574861",
+    portraitTint: "#f3eef7",
+  },
+  fighting: {
+    label: "FIGHTING",
+    pillBg: "#c44b38",
+    pillBorder: "#8a2d1f",
+    pillText: "#fff7f2",
+    btnTop: "#de6854",
+    btnBottom: "#b53f2c",
+    btnShadow: "#782518",
+    btnRing: "#ffdcd4",
+    powerTop: "#d44b2c",
+    powerBottom: "#9e2d16",
+    powerShadow: "#661a0a",
+    portraitRing: "#c44b38",
+    portraitTint: "#fdf0ec",
+  },
+  ground: {
+    label: "GROUND",
+    pillBg: "#c48e47",
+    pillBorder: "#875c24",
+    pillText: "#fffaf0",
+    btnTop: "#dba863",
+    btnBottom: "#b07c38",
+    btnShadow: "#754e1d",
+    btnRing: "#fae8cc",
+    powerTop: "#c98532",
+    powerBottom: "#945a1a",
+    powerShadow: "#5e370c",
+    portraitRing: "#c48e47",
+    portraitTint: "#faf3e6",
+  },
+  fairy: {
+    label: "FAIRY",
+    pillBg: "#e07aa0",
+    pillBorder: "#a84a6e",
+    pillText: "#fff7fa",
+    btnTop: "#f099b9",
+    btnBottom: "#cf698f",
+    btnShadow: "#943e5f",
+    btnRing: "#ffe0ec",
+    powerTop: "#e36ca0",
+    powerBottom: "#b8467a",
+    powerShadow: "#7d2850",
+    portraitRing: "#e07aa0",
+    portraitTint: "#fdf0f5",
+  },
+  steel: {
+    label: "STEEL",
+    pillBg: "#748b9c",
+    pillBorder: "#485c6b",
+    pillText: "#f7fbff",
+    btnTop: "#94abbd",
+    btnBottom: "#667e91",
+    btnShadow: "#3f5261",
+    btnRing: "#e1edf5",
+    powerTop: "#6f8fa6",
+    powerBottom: "#466278",
+    powerShadow: "#2b4052",
+    portraitRing: "#748b9c",
+    portraitTint: "#eef4f8",
+  },
 };
 
 export function elementIconSvg(element: MonsterElement, size = 16): string {
@@ -170,6 +245,16 @@ export function elementIconSvg(element: MonsterElement, size = 16): string {
       return `<svg ${s}><path d="M20.5 5.2c-6.2.4-11.4 3.4-15.8 8.6 2.8-.2 5.2.1 7.1.8-2.4 1.3-4.6 3-6.4 5 5.6-.7 10.6-3.4 13.9-8.1 1-1.5 1.7-3.6 1.2-6.3Z" fill="currentColor"/><path d="M9.8 13.2c2.8-2 5.8-3.6 9-4.6" stroke="#eff7ff" stroke-width="1.7" stroke-linecap="round" opacity="0.85"/></svg>`;
     case "bug":
       return `<svg ${s}><path d="M9.2 4.2 7 2.4M14.8 4.2 17 2.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><ellipse cx="12" cy="13.5" rx="5.2" ry="6.6" fill="currentColor"/><path d="M12 7.2v12.6M7.2 11.4H4.2M7 14.8H4.5M16.8 11.4h3M17 14.8h2.5" stroke="#f2fae8" stroke-width="1.5" stroke-linecap="round"/><circle cx="12" cy="6.6" r="2.6" fill="currentColor"/></svg>`;
+    case "dark":
+      return `<svg ${s}><path d="M16.8 4.2a8.2 8.2 0 1 0 3.2 14.6A6.8 6.8 0 0 1 16.8 4.2Z" fill="currentColor"/><path d="M16.8 8.2 17.7 10.3 19.8 11.2 17.7 12.1 16.8 14.2 15.9 12.1 13.8 11.2 15.9 10.3Z" fill="#f3e8ff"/></svg>`;
+    case "fighting":
+      return `<svg ${s}><path d="M6.4 10.2c0-1.6 1.2-2.8 2.6-2.8h6.4c1.7 0 3.1 1.3 3.1 3v4.4c0 2.9-2.2 5.2-5.2 5.2h-2.2c-2.6 0-4.7-2-4.7-4.6v-5.2Z" fill="currentColor"/><path d="M9.4 7.4v4.1M12.3 7.4v4.1M15.2 7.4v4.1M7.6 14.2h7.6" stroke="#fff3ec" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+    case "ground":
+      return `<svg ${s}><path d="M3 18.2 9.4 7.2l3.8 6.4 2.4-3.6L21 18.2H3Z" fill="currentColor"/><path d="M9.4 7.2 11 11.2l-2.4 1.6" stroke="#fff4dc" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.8"/></svg>`;
+    case "fairy":
+      return `<svg ${s}><path d="M12 2.8 14.4 9.6 21.2 12l-6.8 2.4L12 21.2l-2.4-6.8L2.8 12l6.8-2.4L12 2.8Z" fill="currentColor"/><circle cx="12" cy="12" r="2.3" fill="#fff5f9"/></svg>`;
+    case "steel":
+      return `<svg ${s}><path d="M12 3 19.6 7.4v9.2L12 21 4.4 16.6V7.4L12 3Z" fill="currentColor"/><path d="M12 7.2 16 9.5v4.9L12 16.8 8 14.4V9.5L12 7.2Z" fill="#e8f3fa"/></svg>`;
   }
 }
 

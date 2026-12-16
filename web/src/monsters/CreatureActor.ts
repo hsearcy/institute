@@ -74,18 +74,54 @@ export function hitStyleForVfx(vfx: string): HitStyle {
 
 export function massForSpecies(speciesId: string): number {
   switch (speciesId) {
+    case "craghorn":
+      return 2.45;
+    case "abysshell":
+      return 2.4;
+    case "timbermaw":
+      return 2.35;
+    case "elderhorn":
+      return 2.1;
+    case "rendmane":
+      return 1.95;
     case "brimhorn":
       return 1.85;
+    case "wildhowl":
+      return 1.8;
+    case "infernyx":
+      return 1.78;
     case "pebblit":
       return 1.72;
+    case "grumbear":
+      return 1.65;
+    case "ramblewool":
+      return 1.62;
+    case "tideback":
+      return 1.56;
     case "briarstag":
       return 1.48;
+    case "nighttalon":
+      return 1.46;
+    case "glaivewing":
+      return 1.42;
     case "nappaw":
       return 1.38;
+    case "brambloon":
+      return 1.36;
+    case "flarefang":
+      return 1.32;
+    case "thornkin":
+      return 1.3;
+    case "trailbound":
+      return 1.28;
     case "gritclaw":
       return 1.24;
     case "dewshell":
       return 1.18;
+    case "screechwing":
+      return 1.16;
+    case "velvetail":
+      return 1.08;
     case "emberfox":
       return 0.96;
     case "galeblade":

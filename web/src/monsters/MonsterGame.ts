@@ -22,6 +22,7 @@ import {
   getMilestoneDialogue,
   getMonsterMoves,
   getPartyMonsters,
+  getPendingEvolution,
   getStarterCeremonyDialogue,
   getTownRivalIntroDialogue,
   getTrainerStoryScript,
@@ -41,6 +42,7 @@ import {
   type MonsterSpeciesId,
   type MonsterStatusKind,
   type OwnedMonster,
+  type PendingEvolution,
   type PlayableZoneId,
   type PlayerGender,
   type Problem,
@@ -86,7 +88,13 @@ import {
 } from "./ui/OverlayManager";
 import { ParentDashboardHost } from "./ui/ParentDashboardHost";
 
-type GameMode = "profile" | "starter" | "explore" | "battle" | "bestiary";
+type GameMode =
+  | "profile"
+  | "starter"
+  | "explore"
+  | "battle"
+  | "bestiary"
+  | "evolution";
 
 function terrainSlope(x: number, z: number): { hx: number; hz: number } {
   const eps = 0.45;
@@ -336,6 +344,32 @@ export class MonsterGame {
   private ui: OverlayManager;
 
   private mode: GameMode = "profile";
+  private evolutionStage: {
+    oldActor: CreatureActor;
+    newActor: CreatureActor;
+    oldMaterials: Map<THREE.Mesh, THREE.Material | THREE.Material[]>;
+    newMaterials: Map<THREE.Mesh, THREE.Material | THREE.Material[]>;
+    silhouetteMat: THREE.MeshBasicMaterial;
+    vfxGroup: THREE.Group;
+    ring1: THREE.Mesh;
+    ring2: THREE.Mesh;
+    floorGlow: THREE.Mesh;
+    glowLight: THREE.PointLight;
+    orbs: Array<{
+      mesh: THREE.Mesh;
+      angle: number;
+      radius: number;
+      y: number;
+      speed: number;
+      burstVel: THREE.Vector3;
+    }>;
+    phase: "intro" | "pulsing" | "revealed" | "canceled";
+    phaseTime: number;
+    pulseIntensity: number;
+    scalePulse: number;
+    targetDist: number;
+    lookY: number;
+  } | null = null;
   private savedExploreMood: WorldMood = "sunlitMeadow";
   private state: MonsterSaveState | null = null;
   private dailyQuests: DailyQuestSnapshot = {
@@ -568,6 +602,7 @@ export class MonsterGame {
       onSwapPartySlot: (mid, slot) => void this.swapPartySlot(mid, slot),
       onFeedBerryFromParty: (mid) => void this.feedBerryFromParty(mid),
       onUseTonicFromParty: (mid) => void this.useTonicFromParty(mid),
+      onEvolveFromParty: (mid) => void this.evolveFromParty(mid),
       onOpenBestiary: () => void this.openBestiary(),
       onCloseBestiary: () => this.closeBestiary(),
       onOpenMap: () => this.openWorldMap(),
@@ -706,7 +741,7 @@ export class MonsterGame {
   ): number {
     const sp = MONSTER_SPECIES[speciesId];
     if (context === "bestiary") {
-      return (speciesId === "briarstag" ? 1.95 : 1.38) * sp.scale;
+      return Math.min(2.15, (speciesId === "briarstag" ? 1.95 : 1.38) * sp.scale);
     }
     if (context === "pasture") {
       return (speciesId === "briarstag" ? 1.52 : 0.86) * sp.scale;
@@ -2001,6 +2036,8 @@ export class MonsterGame {
     const learned = (res.meta?.learnedMoves as MonsterMove[] | undefined) ?? [];
     const pendingMoves =
       (res.meta?.pendingMovesToLearn as MonsterMove[] | undefined) ?? [];
+    const pendingEvo =
+      (res.meta?.pendingEvolution as PendingEvolution | null | undefined) ?? null;
     if (res.meta?.leveledUp) {
       this.sound.playLevelUp();
       const moveNote =
@@ -2017,8 +2054,432 @@ export class MonsterGame {
     if (pendingMoves.length > 0 && updated) {
       await this.promptPendingMovesToLearn(updated.id, pendingMoves);
     }
-    if (this.ui.isPartyOpen() && this.state) {
+    const partyWasOpen = this.ui.isPartyOpen();
+    if (pendingEvo && this.state) {
+      if (partyWasOpen) this.ui.closePartyMenu();
+      await this.promptPendingEvolution(pendingEvo);
+    }
+    if ((partyWasOpen || this.ui.isPartyOpen()) && this.state) {
       this.ui.showPartyMenu(this.state, { mode: "explore" });
+    }
+  }
+
+  private async evolveFromParty(monsterId: string) {
+    if (!this.state) return;
+    const mon = this.state.monsters.find((m) => m.id === monsterId);
+    if (!mon) return;
+    const pending = getPendingEvolution(mon);
+    if (!pending) return;
+    const partyWasOpen = this.ui.isPartyOpen();
+    if (partyWasOpen) this.ui.closePartyMenu();
+    await this.promptPendingEvolution(pending);
+    if (partyWasOpen && this.state) {
+      this.ui.showPartyMenu(this.state, { mode: "explore" });
+    }
+  }
+
+  private async promptPendingEvolution(
+    pending: PendingEvolution | null | undefined,
+  ): Promise<void> {
+    if (!pending || !this.state) return;
+    const current = this.state.monsters.find((m) => m.id === pending.monsterId);
+    if (!current) return;
+    const verified = getPendingEvolution(current);
+    if (!verified) return;
+
+    const fromSp = MONSTER_SPECIES[verified.fromSpeciesId];
+    const toSp = MONSTER_SPECIES[verified.toSpeciesId];
+    const displayName = monsterDisplayName(current);
+    const hasCustomNickname =
+      Boolean(current.nickname?.trim()) &&
+      current.nickname!.trim().toLowerCase() !== fromSp.name.toLowerCase();
+
+    const prevMode = this.mode;
+    const wasBestiary = prevMode === "bestiary";
+    if (prevMode === "explore") {
+      this.savedExploreCam = {
+        yaw: this.camYaw,
+        pitch: this.camPitch,
+        dist: this.camDist,
+      };
+      this.exploreCamTransition = null;
+    }
+
+    this.keys.clear();
+    if (this.bestiaryActor) {
+      this.bestiaryActor.anchor.visible = false;
+    }
+    this.mode = "evolution";
+    this.syncStudioBounceLight();
+    this.setOverworldActorsVisible(false);
+    this.applyMood("slateStudio");
+    this.camYaw = 0.28;
+    this.camPitch = 0.16;
+    this.camDist = 4.4;
+
+    const oldHeight = this.wildlingTargetHeight(verified.fromSpeciesId, "bestiary");
+    const newHeight = this.wildlingTargetHeight(verified.toSpeciesId, "bestiary");
+    const [oldActor, newActor] = await Promise.all([
+      createCreatureActor(fromSp.modelPath, {
+        rigKind: fromSp.rigKind,
+        targetHeight: oldHeight,
+        position: new THREE.Vector3(0, 0, 0),
+        yaw: 0,
+        eyeLightHex: fromSp.accentHex,
+        mass: massForSpecies(verified.fromSpeciesId),
+      }),
+      createCreatureActor(toSp.modelPath, {
+        rigKind: toSp.rigKind,
+        targetHeight: newHeight,
+        position: new THREE.Vector3(0, 0, 0),
+        yaw: 0,
+        eyeLightHex: toSp.accentHex,
+        mass: massForSpecies(verified.toSpeciesId),
+      }),
+    ]);
+
+    oldActor.setMood("slateStudio");
+    newActor.setMood("slateStudio");
+    newActor.anchor.visible = false;
+    this.scene.add(oldActor.anchor);
+    this.scene.add(newActor.anchor);
+
+    const collectMats = (root: THREE.Object3D) => {
+      const map = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+      root.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const mesh = obj as THREE.Mesh;
+          map.set(mesh, mesh.material);
+        }
+      });
+      return map;
+    };
+    const oldMaterials = collectMats(oldActor.anchor);
+    const newMaterials = collectMats(newActor.anchor);
+    const silhouetteMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(2.15, 2.08, 1.88),
+      toneMapped: false,
+    });
+
+    const setSilhouette = (
+      mats: Map<THREE.Mesh, THREE.Material | THREE.Material[]>,
+      enabled: boolean,
+    ) => {
+      for (const [mesh, orig] of mats) {
+        mesh.material = enabled ? silhouetteMat : orig;
+      }
+    };
+
+    // Build luminous 3D evolution stage VFX (glowing pedestal, 2 energy rings, 48 spiraling light orbs)
+    const vfxGroup = new THREE.Group();
+    const floorGlow = new THREE.Mesh(
+      new THREE.RingGeometry(0.15, 1.55, 64),
+      new THREE.MeshBasicMaterial({
+        color: 0xffe99e,
+        transparent: true,
+        opacity: 0.42,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    floorGlow.rotation.x = -Math.PI / 2;
+    floorGlow.position.y = 0.015;
+    vfxGroup.add(floorGlow);
+
+    const ringMat1 = new THREE.MeshBasicMaterial({
+      color: 0xfff3c4,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ringMat2 = new THREE.MeshBasicMaterial({
+      color: 0x9ce3ff,
+      transparent: true,
+      opacity: 0.65,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ring1 = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.022, 12, 64), ringMat1);
+    ring1.rotation.x = Math.PI / 2;
+    ring1.position.y = 0.65;
+    const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.018, 12, 64), ringMat2);
+    ring2.rotation.x = Math.PI / 2;
+    ring2.position.y = 1.15;
+    vfxGroup.add(ring1, ring2);
+
+    const glowLight = new THREE.PointLight(0xffe9a3, 1.6, 8.5);
+    glowLight.position.set(0, 1.15, 0.35);
+    vfxGroup.add(glowLight);
+
+    const orbGeo = new THREE.SphereGeometry(0.042, 8, 8);
+    const orbMat = new THREE.MeshBasicMaterial({
+      color: 0xfff8d6,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const orbs: Array<{
+      mesh: THREE.Mesh;
+      angle: number;
+      radius: number;
+      y: number;
+      speed: number;
+      burstVel: THREE.Vector3;
+    }> = [];
+    for (let i = 0; i < 48; i++) {
+      const m = new THREE.Mesh(orbGeo, orbMat);
+      const angle = (i / 48) * Math.PI * 2 + (i % 3) * 0.4;
+      const radius = 0.7 + (i % 7) * 0.16;
+      const y = (i / 48) * 2.1;
+      m.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
+      const burstSpeed = 2.6 + (i % 5) * 0.65;
+      const elev = 0.15 + ((i % 9) / 9) * 1.1;
+      vfxGroup.add(m);
+      orbs.push({
+        mesh: m,
+        angle,
+        radius,
+        y,
+        speed: 1.5 + (i % 4) * 0.45,
+        burstVel: new THREE.Vector3(
+          Math.cos(angle) * burstSpeed,
+          elev * burstSpeed * 0.55,
+          Math.sin(angle) * burstSpeed,
+        ),
+      });
+    }
+    this.scene.add(vfxGroup);
+
+    this.evolutionStage = {
+      oldActor,
+      newActor,
+      oldMaterials,
+      newMaterials,
+      silhouetteMat,
+      vfxGroup,
+      ring1,
+      ring2,
+      floorGlow,
+      glowLight,
+      orbs,
+      phase: "intro",
+      phaseTime: 0,
+      pulseIntensity: 0,
+      scalePulse: 1,
+      targetDist: Math.max(3.8, oldHeight * 2.65),
+      lookY: Math.max(0.65, oldHeight * 0.5),
+    };
+
+    const outcome = await new Promise<{
+      evolved: boolean;
+      pendingMovesToLearn: MonsterMove[];
+    }>((resolve) => {
+      let canceled = false;
+      let committed = false;
+      const timers: number[] = [];
+
+      const clearTimers = () => {
+        for (const id of timers) window.clearTimeout(id);
+        timers.length = 0;
+      };
+
+      const onKey = (e: KeyboardEvent) => {
+        if (canceled || committed) return;
+        if (e.key === "Escape" || e.key.toLowerCase() === "b") {
+          e.preventDefault();
+          triggerCancel();
+        }
+      };
+      window.addEventListener("keydown", onKey);
+
+      const cleanupListeners = () => {
+        clearTimers();
+        window.removeEventListener("keydown", onKey);
+      };
+
+      const triggerCancel = () => {
+        if (canceled || committed) return;
+        canceled = true;
+        cleanupListeners();
+        this.sound.playEvolutionCancel();
+        setSilhouette(oldMaterials, false);
+        setSilhouette(newMaterials, false);
+        oldActor.anchor.visible = true;
+        oldActor.anchor.scale.setScalar(1);
+        newActor.anchor.visible = false;
+        if (this.evolutionStage) {
+          this.evolutionStage.phase = "canceled";
+          this.evolutionStage.phaseTime = 0;
+        }
+        this.ui.updateEvolutionHud({
+          badge: "Evolution Stopped",
+          headline: `Huh? ${displayName} stopped evolving!`,
+          subtitle: `${displayName} stayed as a ${fromSp.name}. You can evolve it anytime from your Party menu.`,
+          canCancel: false,
+          continueLabel: "Continue",
+          onContinue: () => resolve({ evolved: false, pendingMovesToLearn: [] }),
+        });
+      };
+
+      this.ui.showEvolutionHud({
+        headline: `What!? ${displayName} is evolving!`,
+        subtitle: `A brilliant frontier light wraps around ${displayName}...`,
+        canCancel: true,
+        onCancel: triggerCancel,
+      });
+
+      // Phase 1 -> Phase 2: turn the 3D Wildlings into glowing pure-white silhouettes!
+      timers.push(
+        window.setTimeout(() => {
+          if (canceled || !this.evolutionStage) return;
+          this.evolutionStage.phase = "pulsing";
+          this.evolutionStage.phaseTime = 0;
+          setSilhouette(oldMaterials, true);
+          setSilhouette(newMaterials, true);
+        }, 950),
+      );
+
+      // Classic accelerating 3D silhouette morph-flash rhythm (18 crisp swaps!)
+      const pulseIntervalsMs = [
+        440, 380, 320, 270, 225, 185, 155, 130, 110, 95, 84, 74, 66, 60, 55, 52, 48, 45,
+      ];
+      let elapsed = 1040;
+      pulseIntervalsMs.forEach((interval, idx) => {
+        const showNew = idx % 2 === 0;
+        const fireAt = elapsed;
+        elapsed += interval;
+        timers.push(
+          window.setTimeout(() => {
+            if (canceled || !this.evolutionStage) return;
+            oldActor.anchor.visible = !showNew;
+            newActor.anchor.visible = showNew;
+            const t = idx / Math.max(1, pulseIntervalsMs.length - 1);
+            this.evolutionStage.pulseIntensity = 0.35 + t * 0.65;
+            this.evolutionStage.scalePulse = showNew ? 1.07 + t * 0.05 : 0.94;
+            this.sound.playEvolutionPulse(idx, pulseIntervalsMs.length);
+          }, fireAt),
+        );
+      });
+
+      // Phase 3: Full-screen whiteout flash -> reveal full-color 3D evolved Wildling!
+      timers.push(
+        window.setTimeout(async () => {
+          if (canceled || !this.evolutionStage) return;
+          committed = true;
+          cleanupListeners();
+          this.ui.triggerEvolutionFlash();
+
+          let statGains = { maxHp: 0, attack: 0, defense: 0, speed: 0 };
+          let learnedMoves: MonsterMove[] = [];
+          let pendingMovesToLearn: MonsterMove[] = [];
+          let didEvolve = false;
+
+          if (this.state) {
+            const res = await this.client.sendAction(this.state, {
+              type: "evolve_monster",
+              monsterId: verified.monsterId,
+            });
+            this.state = res.state;
+            if (res.meta?.evolved) {
+              didEvolve = true;
+              statGains = (res.meta.statGains as typeof statGains) ?? statGains;
+              learnedMoves = (res.meta.learnedMoves as MonsterMove[]) ?? [];
+              pendingMovesToLearn =
+                (res.meta.pendingMovesToLearn as MonsterMove[]) ?? [];
+            }
+          }
+
+          setSilhouette(oldMaterials, false);
+          setSilhouette(newMaterials, false);
+          oldActor.anchor.visible = false;
+          newActor.anchor.visible = true;
+          newActor.anchor.scale.setScalar(1);
+          newActor.playAction("cheer");
+          this.vfx.spawnHealBurst(new THREE.Vector3(0, 0.4, 0));
+          this.sound.playEvolutionReveal();
+
+          if (this.evolutionStage) {
+            this.evolutionStage.phase = "revealed";
+            this.evolutionStage.phaseTime = 0;
+            this.evolutionStage.targetDist = Math.max(4.3, newHeight * 2.55);
+            this.evolutionStage.lookY = Math.max(0.75, newHeight * 0.48);
+          }
+          // Snap camera under cover of the whiteout flash to 2 o'clock (+60 deg) so reveal sweeps: side profile -> face -> other profile -> back
+          this.camYaw = 1.05;
+          this.camPitch = 0.14;
+
+          const congratsTarget = hasCustomNickname ? displayName : fromSp.name;
+          this.ui.updateEvolutionHud({
+            badge: "Evolution Complete!",
+            headline: `Congratulations! Your ${congratsTarget} evolved into ${toSp.name}!`,
+            subtitle: `${toSp.title} · Registered in your Field Bestiary!`,
+            canCancel: false,
+            revealedSpeciesId: verified.toSpeciesId,
+            statGains,
+            learnedMoves,
+            continueLabel: "Awesome!",
+            onContinue: () =>
+              resolve({ evolved: didEvolve, pendingMovesToLearn }),
+          });
+        }, elapsed + 90),
+      );
+    });
+
+    // Clean up temporary 3D evolution stage
+    this.ui.closeEvolutionHud();
+    if (this.evolutionStage) {
+      const st = this.evolutionStage;
+      this.scene.remove(st.oldActor.anchor);
+      this.scene.remove(st.newActor.anchor);
+      this.scene.remove(st.vfxGroup);
+      st.oldActor.dispose();
+      st.newActor.dispose();
+      st.silhouetteMat.dispose();
+      st.vfxGroup.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) {
+          const mesh = o as THREE.Mesh;
+          mesh.geometry.dispose();
+          if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
+          else mesh.material.dispose();
+        }
+      });
+      this.evolutionStage = null;
+    }
+
+    // Restore world or bestiary mode with updated 3D partner
+    if (wasBestiary && this.state) {
+      this.mode = "bestiary";
+      if (this.bestiaryActor) {
+        this.bestiaryActor.anchor.visible = true;
+      }
+      const postEvo = this.state.monsters.find((m) => m.id === verified.monsterId) ?? current;
+      await this.showBestiaryActor(postEvo);
+      this.ui.showBestiary(this.state, postEvo);
+    } else {
+      await this.ensureLeadPartnerActor();
+      await this.refreshMeadowPasture();
+      await this.enterExploreMode();
+      if (outcome.evolved) {
+        this.partner?.playAction("cheer");
+        this.vfx.spawnHealBurst(this.partnerPos);
+      }
+    }
+
+    if (outcome.evolved && this.state) {
+      if (outcome.pendingMovesToLearn.length > 0) {
+        await this.promptPendingMovesToLearn(
+          verified.monsterId,
+          outcome.pendingMovesToLearn,
+        );
+      }
+      const latest = this.state.monsters.find((m) => m.id === verified.monsterId);
+      const nextEvo = latest ? getPendingEvolution(latest) : null;
+      if (nextEvo) {
+        await this.promptPendingEvolution(nextEvo);
+      }
     }
   }
 
@@ -2743,6 +3204,8 @@ export class MonsterGame {
     const newMon =
       (res.meta?.monster as OwnedMonster | undefined) ??
       this.state.monsters[this.state.monsters.length - 1];
+    const catchPendingEvo =
+      (res.meta?.pendingEvolution as PendingEvolution | null | undefined) ?? null;
 
     this.tamer?.playAction("cheer");
     this.partner?.playAction("cheer");
@@ -2772,6 +3235,9 @@ export class MonsterGame {
         `${nickname || MONSTER_SPECIES[newMon.speciesId].name} was added to your Bestiary!`,
         3000,
       );
+      if (catchPendingEvo && this.state) {
+        await this.promptPendingEvolution(catchPendingEvo);
+      }
       if (activeTutorial && this.state) {
         const aresNpc = activeTutorial.aresNpc ?? this.npcs.find((n) => n.id === "prof_ares") ?? null;
         if (aresNpc) {
@@ -4531,6 +4997,8 @@ export class MonsterGame {
       (res.meta?.learnedMoves as MonsterMove[] | undefined) ?? [];
     const pendingMovesToLearn =
       (res.meta?.pendingMovesToLearn as MonsterMove[] | undefined) ?? [];
+    const pendingEvolution =
+      (res.meta?.pendingEvolution as PendingEvolution | null | undefined) ?? null;
     const coinsWon = Number(res.meta?.coinReward ?? 0);
     const earnedBadgeId = (res.meta?.earnedBadge as string | null | undefined) ?? null;
 
@@ -4702,6 +5170,11 @@ export class MonsterGame {
     // If our lead already knew 4 moves and unlocked new moves, show the classic Pokemon move replacement prompt!
     if (pendingMovesToLearn.length > 0 && this.state) {
       await this.promptPendingMovesToLearn(leadId, pendingMovesToLearn);
+    }
+
+    // Trigger iconic Pokemon style evolution ceremony if our lead crossed its evolution level!
+    if (pendingEvolution && this.state) {
+      await this.promptPendingEvolution(pendingEvolution);
     }
 
     // Show post-battle dialogue & celebrate unlocked gates / Badges right after returning to the world!
@@ -4898,12 +5371,27 @@ export class MonsterGame {
       this.bestiaryActor?.playAction("cheer");
       this.sound.playHeal();
       const updated = this.state.monsters.find((m) => m.id === mon.id) ?? mon;
+      const pendingMoves =
+        (res.meta?.pendingMovesToLearn as MonsterMove[] | undefined) ?? [];
+      const pendingEvo =
+        (res.meta?.pendingEvolution as PendingEvolution | null | undefined) ?? null;
       this.ui.showBestiary(this.state, updated);
       this.ui.toast(
         res.meta?.leveledUp
           ? `${monsterDisplayName(updated)} leveled up to Lv ${updated.level}!`
-          : `Yum! ${monsterDisplayName(updated)} gained +22 XP!`,
+          : `Yum! ${monsterDisplayName(updated)} gained +35 XP!`,
       );
+      if (pendingMoves.length > 0 && this.state) {
+        await this.promptPendingMovesToLearn(updated.id, pendingMoves);
+      }
+      if (pendingEvo && this.state) {
+        await this.promptPendingEvolution(pendingEvo);
+        if (this.mode === "bestiary" && this.state) {
+          const postEvo = this.state.monsters.find((m) => m.id === mon.id) ?? updated;
+          await this.showBestiaryActor(postEvo);
+          this.ui.showBestiary(this.state, postEvo);
+        }
+      }
     }
   }
 
@@ -5211,7 +5699,11 @@ export class MonsterGame {
     this.post.setImpactPulse(this.impactPulse);
 
     this.world.update(dt, this.elapsed);
-    if (this.mode !== "bestiary" && this.world.getMood() !== "slateStudio") {
+    if (
+      this.mode !== "bestiary" &&
+      this.mode !== "evolution" &&
+      this.world.getMood() !== "slateStudio"
+    ) {
       const dn = this.world.getDayNightState();
       this.post.setDayNight(dn.nightFactor, dn.sunsetFactor);
     }
@@ -5225,6 +5717,8 @@ export class MonsterGame {
       this.updateBattle(dt, rawDt);
     } else if (this.mode === "bestiary") {
       this.updateBestiary(dt);
+    } else if (this.mode === "evolution") {
+      this.updateEvolution(dt);
     } else {
       // Gentle scenic flyover over Beacon Town Welcome Plaza & Grand Compass behind Profile Picker!
       this.camYaw += dt * 0.14;
@@ -6565,6 +7059,91 @@ export class MonsterGame {
     this.positionOrbitCamera(look, this.camDist, this.camPitch);
   }
 
+  private updateEvolution(dt: number) {
+    const st = this.evolutionStage;
+    if (!st) return;
+    st.phaseTime += dt;
+    st.oldActor.update(dt, this.elapsed);
+    st.newActor.update(dt, this.elapsed);
+
+    if (st.phase === "intro" || st.phase === "pulsing") {
+      const speedMult = st.phase === "pulsing" ? 2.4 + st.pulseIntensity * 3.8 : 1.0;
+      st.ring1.rotation.z += dt * 1.4 * speedMult;
+      st.ring1.position.y = 0.55 + Math.sin(this.elapsed * 3.1) * 0.35;
+      st.ring2.rotation.z -= dt * 1.8 * speedMult;
+      st.ring2.position.y = 1.15 + Math.cos(this.elapsed * 2.6) * 0.35;
+      st.ring1.scale.setScalar(1 + st.pulseIntensity * 0.16);
+      st.ring2.scale.setScalar(1 - st.pulseIntensity * 0.12);
+      st.glowLight.intensity = 1.8 + st.pulseIntensity * 5.2;
+
+      // Spiraling 3D golden light orbs orbiting up around the silhouette!
+      for (const orb of st.orbs) {
+        orb.angle += dt * orb.speed * speedMult;
+        orb.y = (orb.y + dt * (0.85 + st.pulseIntensity * 1.6)) % 2.4;
+        const r = orb.radius * (1 - st.pulseIntensity * 0.32);
+        orb.mesh.position.set(
+          Math.cos(orb.angle) * r,
+          orb.y,
+          Math.sin(orb.angle) * r,
+        );
+      }
+
+      if (st.phase === "pulsing") {
+        st.scalePulse = THREE.MathUtils.damp(st.scalePulse, 1.0, 12, dt);
+        st.oldActor.anchor.scale.setScalar(st.scalePulse);
+        st.newActor.anchor.scale.setScalar(st.scalePulse);
+        this.camYaw += dt * (0.45 + st.pulseIntensity * 0.65);
+        this.camDist = THREE.MathUtils.damp(this.camDist, st.targetDist * 0.86, 3.2, dt);
+      } else {
+        this.camYaw += dt * 0.25;
+        this.camDist = THREE.MathUtils.damp(this.camDist, st.targetDist, 3.5, dt);
+      }
+    } else if (st.phase === "revealed") {
+      // Celebratory 3D starburst explosion & smooth hero orbit around the evolved Wildling!
+      for (const orb of st.orbs) {
+        orb.mesh.position.addScaledVector(orb.burstVel, dt);
+        orb.mesh.scale.setScalar(Math.max(0.001, 1 - st.phaseTime * 0.85));
+      }
+      st.ring1.scale.setScalar(1 + st.phaseTime * 2.8);
+      st.ring2.scale.setScalar(1 + st.phaseTime * 2.2);
+      (st.ring1.material as THREE.MeshBasicMaterial).opacity = Math.max(
+        0,
+        0.72 - st.phaseTime * 1.1,
+      );
+      (st.ring2.material as THREE.MeshBasicMaterial).opacity = Math.max(
+        0,
+        0.65 - st.phaseTime * 1.1,
+      );
+      st.glowLight.intensity = THREE.MathUtils.damp(st.glowLight.intensity, 1.1, 4.5, dt);
+      if (!this.dragging) {
+        this.camYaw -= dt * 0.34;
+      }
+      this.camDist = THREE.MathUtils.damp(this.camDist, st.targetDist, 4.0, dt);
+    } else {
+      // Canceled: gently calm the rings and keep orbiting the original Wildling
+      (st.ring1.material as THREE.MeshBasicMaterial).opacity = THREE.MathUtils.damp(
+        (st.ring1.material as THREE.MeshBasicMaterial).opacity,
+        0,
+        6,
+        dt,
+      );
+      (st.ring2.material as THREE.MeshBasicMaterial).opacity = THREE.MathUtils.damp(
+        (st.ring2.material as THREE.MeshBasicMaterial).opacity,
+        0,
+        6,
+        dt,
+      );
+      st.glowLight.intensity = THREE.MathUtils.damp(st.glowLight.intensity, 0.5, 5, dt);
+      for (const orb of st.orbs) orb.mesh.visible = false;
+      if (!this.dragging) {
+        this.camYaw += dt * 0.18;
+      }
+    }
+
+    const look = new THREE.Vector3(0, st.lookY, 0);
+    this.positionOrbitCamera(look, this.camDist, this.camPitch);
+  }
+
   private positionOrbitCamera(target: THREE.Vector3, dist: number, pitch: number) {
     const sinY = Math.sin(this.camYaw);
     const cosY = Math.cos(this.camYaw);
@@ -6576,7 +7155,9 @@ export class MonsterGame {
     const desiredZ = target.z + cosY * horiz;
     const groundPad = this.mode === "battle" ? 0.62 : 0.75;
     const desiredMinGround =
-      this.mode === "bestiary" ? 0.35 : terrainHeight(desiredX, desiredZ) + groundPad;
+      this.mode === "bestiary" || this.mode === "evolution"
+        ? 0.35
+        : terrainHeight(desiredX, desiredZ) + groundPad;
     const desiredY = Math.max(desiredMinGround, target.y + sinP * dist);
 
     let clearTargetDist = dist;
@@ -6649,7 +7230,9 @@ export class MonsterGame {
     const x = target.x + sinY * useHoriz;
     const z = target.z + cosY * useHoriz;
     const minGround =
-      this.mode === "bestiary" ? 0.35 : terrainHeight(x, z) + groundPad;
+      this.mode === "bestiary" || this.mode === "evolution"
+        ? 0.35
+        : terrainHeight(x, z) + groundPad;
     const y = Math.max(minGround, target.y + sinP * useDist);
 
     let sx = 0;

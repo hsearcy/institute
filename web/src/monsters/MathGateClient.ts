@@ -6,7 +6,9 @@ import {
   WILDREACH_QUESTS,
   applyMonsterXp,
   createOwnedMonster,
+  evolveMonster,
   getPartyMonsters,
+  getPendingEvolution,
   normalizeMonsterSave,
   replaceMonsterMove,
   type CloakColorId,
@@ -15,6 +17,7 @@ import {
   type MonsterProfile,
   type MonsterSaveState,
   type MonsterSpeciesId,
+  type PendingEvolution,
   type PlayerGender,
   type PlayableZoneId,
   type Problem,
@@ -548,6 +551,19 @@ export class MathGateClient {
         inParty: freeSlot !== null,
         partySlot: freeSlot,
       });
+      let leadLeveledUp = false;
+      let leadPendingEvolution: PendingEvolution | null = null;
+      const updatedMonsters = state.monsters.map((m) => {
+        if (m.inParty && m.partySlot === 0) {
+          const r = applyMonsterXp(m, 10);
+          if (r.leveledUp) {
+            leadLeveledUp = true;
+            leadPendingEvolution = getPendingEvolution(r.monster);
+          }
+          return r.monster;
+        }
+        return m;
+      });
       return {
         state: {
           ...state,
@@ -555,10 +571,14 @@ export class MathGateClient {
           discoveredSpecies: state.discoveredSpecies.includes(sp)
             ? state.discoveredSpecies
             : [...state.discoveredSpecies, sp],
-          monsters: [...state.monsters, mon],
+          monsters: [...updatedMonsters, mon],
           updatedAt: Date.now(),
         },
-        meta: { monster: mon },
+        meta: {
+          monster: mon,
+          leadLeveledUp,
+          pendingEvolution: leadPendingEvolution,
+        },
       };
     }
 
@@ -655,6 +675,7 @@ export class MathGateClient {
       let statGains = { maxHp: 0, attack: 0, defense: 0, speed: 0 };
       let learnedMoves: MonsterMove[] = [];
       let pendingMovesToLearn: MonsterMove[] = [];
+      let pendingEvolution: PendingEvolution | null = null;
       const monsters = state.monsters.map((m) => {
         const base =
           partyHp[m.id] !== undefined ? { ...m, hp: Math.max(0, partyHp[m.id]) } : m;
@@ -666,6 +687,9 @@ export class MathGateClient {
           statGains = r.statGains;
           learnedMoves = r.learnedMoves;
           pendingMovesToLearn = r.pendingMovesToLearn;
+          if (r.leveledUp) {
+            pendingEvolution = getPendingEvolution(r.monster);
+          }
           return r.monster;
         }
         return base;
@@ -685,6 +709,7 @@ export class MathGateClient {
           statGains,
           learnedMoves,
           pendingMovesToLearn,
+          pendingEvolution,
         },
       };
     }
@@ -723,6 +748,7 @@ export class MathGateClient {
       let newLevel = 1;
       let learnedMoves: MonsterMove[] = [];
       let pendingMovesToLearn: MonsterMove[] = [];
+      let pendingEvolution: PendingEvolution | null = null;
       const monsters = state.monsters.map((m) => {
         if (m.id !== action.monsterId) return m;
         const r = applyMonsterXp(m, 35);
@@ -730,11 +756,20 @@ export class MathGateClient {
         newLevel = r.newLevel;
         learnedMoves = r.learnedMoves;
         pendingMovesToLearn = r.pendingMovesToLearn;
+        if (r.leveledUp) {
+          pendingEvolution = getPendingEvolution(r.monster);
+        }
         return r.monster;
       });
       return {
         state: { ...state, xpBerries: state.xpBerries - 1, monsters, updatedAt: Date.now() },
-        meta: { leveledUp, newLevel, learnedMoves, pendingMovesToLearn },
+        meta: {
+          leveledUp,
+          newLevel,
+          learnedMoves,
+          pendingMovesToLearn,
+          pendingEvolution,
+        },
       };
     }
 
@@ -762,6 +797,7 @@ export class MathGateClient {
       let statGains = { maxHp: 0, attack: 0, defense: 0, speed: 0 };
       let learnedMoves: MonsterMove[] = [];
       let pendingMovesToLearn: MonsterMove[] = [];
+      let pendingEvolution: PendingEvolution | null = null;
       const monsters = state.monsters.map((m) => {
         const base =
           partyHp[m.id] !== undefined ? { ...m, hp: Math.max(0, partyHp[m.id]) } : m;
@@ -773,6 +809,9 @@ export class MathGateClient {
           statGains = r.statGains;
           learnedMoves = r.learnedMoves;
           pendingMovesToLearn = r.pendingMovesToLearn;
+          if (r.leveledUp) {
+            pendingEvolution = getPendingEvolution(r.monster);
+          }
           return r.monster;
         }
         return base;
@@ -804,6 +843,7 @@ export class MathGateClient {
           statGains,
           learnedMoves,
           pendingMovesToLearn,
+          pendingEvolution,
           coinReward: coinsEarned,
           earnedBadge,
           alreadyDefeated,
@@ -906,6 +946,32 @@ export class MathGateClient {
       return {
         state: { ...state, monsters, updatedAt: Date.now() },
         meta: { learnedMoveId: newMoveId },
+      };
+    }
+
+    if (type === "evolve_monster") {
+      const monsterId = String(action.monsterId);
+      const target = state.monsters.find((m) => m.id === monsterId);
+      if (!target) return { state, meta: { evolved: false } };
+      const r = evolveMonster(target);
+      if (!r.evolved) return { state, meta: { evolved: false } };
+      const monsters = state.monsters.map((m) =>
+        m.id === target.id ? r.monster : m,
+      );
+      const discoveredSpecies = state.discoveredSpecies.includes(r.toSpeciesId)
+        ? state.discoveredSpecies
+        : [...state.discoveredSpecies, r.toSpeciesId];
+      return {
+        state: { ...state, discoveredSpecies, monsters, updatedAt: Date.now() },
+        meta: {
+          evolved: true,
+          monsterId: target.id,
+          fromSpeciesId: r.fromSpeciesId,
+          toSpeciesId: r.toSpeciesId,
+          statGains: r.statGains,
+          learnedMoves: r.learnedMoves,
+          pendingMovesToLearn: r.pendingMovesToLearn,
+        },
       };
     }
 

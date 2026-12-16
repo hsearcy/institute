@@ -4815,3 +4815,247 @@ body,
   color: #167682 !important;
   margin-top: 4px !important;
 }
+
+/* Dual-type pill grouping */
+.iw-el-pill-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+/* Party "Evolve!" shimmering golden button */
+@keyframes iwEvolveBtnGlow {
+  0%, 100% {
+    box-shadow: 0 3px 0 #9c590c, 0 0 0 0 rgba(255, 212, 92, 0.55);
+  }
+  50% {
+    box-shadow: 0 3px 0 #9c590c, 0 0 0 5px rgba(255, 212, 92, 0);
+  }
+}
+
+.iw-btn-evolve {
+  background: linear-gradient(180deg, #ffe27a 0%, #f5a623 100%);
+  border-color: #8c4d08;
+  color: #422204;
+  animation: iwEvolveBtnGlow 1.7s ease-in-out infinite;
+}
+
+.iw-btn-evolve:hover {
+  background: linear-gradient(180deg, #ffec9e 0%, #fcb638 100%);
+}
+
+/* Bestiary evolution chain strip */
+.iw-bestiary-evo-chain {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
+  margin: 8px 0 4px;
+  border-radius: 14px;
+  background: rgba(246, 238, 219, 0.72);
+  border: 1.6px solid rgba(75, 59, 49, 0.18);
+  flex-wrap: wrap;
+}
+
+.iw-bestiary-evo-node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-family: var(--iw-font-display);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--iw-ink-soft);
+}
+
+.iw-bestiary-evo-node.is-current {
+  color: #b85814;
+}
+
+.iw-bestiary-evo-thumb {
+  width: 40px !important;
+  height: 40px !important;
+  border-radius: 10px !important;
+}
+
+.iw-bestiary-evo-arrow {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.1;
+  font-family: var(--iw-font-display);
+  font-size: 10px;
+  font-weight: 800;
+  color: #9e6a2b;
+}
+
+/* Live 3D Pokemon-style Evolution HUD Overlay (center viewport stays 100% open for 3D Wildlings!) */
+.iw-evo-hud {
+  position: fixed;
+  inset: 0;
+  z-index: 42;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 20px 24px 26px;
+}
+
+.iw-evo-hud-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  position: relative;
+  z-index: 3;
+}
+
+.iw-evo-badge {
+  background: rgba(20, 26, 52, 0.78);
+  border-color: rgba(255, 224, 128, 0.72);
+  color: #ffe89e;
+  backdrop-filter: blur(8px);
+}
+
+.iw-evo-cancel-btn {
+  appearance: none;
+  background: rgba(18, 24, 44, 0.72);
+  border: 1.8px solid rgba(255, 255, 255, 0.34);
+  color: rgba(255, 248, 232, 0.9);
+  border-radius: 999px;
+  padding: 7px 16px;
+  font-family: var(--iw-font-display);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  transition: background 0.14s ease, color 0.14s ease, transform 0.12s ease;
+}
+
+.iw-evo-cancel-btn:hover {
+  background: rgba(34, 44, 78, 0.9);
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+@keyframes iwEvoWhiteoutBurst {
+  0% { opacity: 0; }
+  22% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.iw-evo-screen-flash {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(circle at 50% 48%, #ffffff 0%, #fff6d2 56%, rgba(255, 242, 186, 0.92) 100%);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.iw-evo-screen-flash.is-bursting {
+  animation: iwEvoWhiteoutBurst 0.95s ease-out forwards;
+}
+
+.iw-evo-dialogue-bar {
+  position: relative;
+  z-index: 4;
+  width: min(760px, 94vw);
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 18px 24px;
+  border-radius: 22px;
+  background: rgba(18, 24, 48, 0.88);
+  border: 2.8px solid #f7cf6a;
+  color: #fffaf0;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 18px 46px rgba(6, 10, 24, 0.62), 0 0 28px rgba(247, 207, 106, 0.22);
+}
+
+.iw-evo-dialogue-copy {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.iw-evo-headline {
+  margin: 0 0 4px;
+  font-family: var(--iw-font-display);
+  font-size: 24px;
+  font-weight: 800;
+  color: #fff9e6;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+}
+
+.iw-evo-sub {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #d6e2ff;
+}
+
+.iw-evo-reveal-details {
+  margin-top: 10px;
+}
+
+.iw-evo-type-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.iw-evo-stat-chip {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(120, 232, 168, 0.2);
+  border: 1.5px solid rgba(120, 232, 168, 0.65);
+  color: #b8ffda;
+  font-family: var(--iw-font-display);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.iw-evo-move-note {
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: rgba(255, 224, 128, 0.18);
+  border: 1.5px solid rgba(255, 224, 128, 0.58);
+  color: #ffe89e;
+  font-family: var(--iw-font-display);
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.iw-evo-actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.iw-evo-actions .iw-btn {
+  min-width: 148px;
+}
+
+@media (max-width: 680px) {
+  .iw-evo-dialogue-bar {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+    padding: 15px 18px;
+  }
+  .iw-evo-dialogue-copy {
+    text-align: center;
+  }
+  .iw-evo-type-row {
+    justify-content: center;
+  }
+  .iw-evo-actions .iw-btn {
+    width: 100%;
+  }
+}

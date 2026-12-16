@@ -970,6 +970,95 @@ export class SoundEngine {
     this.playSample("orb-catch", { group: "sfx", vol: 0.88, rate: 1.06 });
   }
 
+  /** Classic rising crystalline pulse for each alternating flash of the evolution sequence */
+  playEvolutionPulse(step: number, total: number) {
+    if (this.muted || this.disposed) return;
+    const ctx = this.ensureContext();
+    const out = this.groups.sfx ?? this.master;
+    if (!ctx || !out) return;
+    const now = ctx.currentTime;
+    const t = total > 1 ? Math.max(0, Math.min(1, step / (total - 1))) : 0;
+    // Rising pentatonic-inspired harmonic climb as flashes speed up
+    const baseFreq = 330 * Math.pow(2, t * 1.15);
+    const isAlt = step % 2 === 1;
+    const freq = isAlt ? baseFreq * 1.25 : baseFreq;
+
+    const osc = ctx.createOscillator();
+    const harm = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = "triangle";
+    harm.type = "sine";
+    osc.frequency.setValueAtTime(freq, now);
+    harm.frequency.setValueAtTime(freq * 2, now);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.16, now + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+    osc.connect(g);
+    harm.connect(g);
+    g.connect(out);
+    osc.start(now);
+    harm.start(now);
+    osc.stop(now + 0.17);
+    harm.stop(now + 0.17);
+  }
+
+  /** Triumphant evolution fanfare when the new form bursts out of the light */
+  playEvolutionReveal() {
+    this.duckAmbience(1.8, 0.22, 0.9);
+    this.playSample("orb-catch", { group: "sfx", vol: 0.92, rate: 1.08 });
+    if (this.muted || this.disposed) return;
+    const ctx = this.ensureContext();
+    const out = this.groups.sfx ?? this.master;
+    if (!ctx || !out) return;
+    const now = ctx.currentTime;
+    const notes = [
+      { freq: 523.25, delay: 0.0, dur: 0.22, gain: 0.16 }, // C5
+      { freq: 659.25, delay: 0.1, dur: 0.22, gain: 0.16 }, // E5
+      { freq: 783.99, delay: 0.2, dur: 0.26, gain: 0.17 }, // G5
+      { freq: 1046.5, delay: 0.32, dur: 0.58, gain: 0.2 }, // C6
+      { freq: 1318.5, delay: 0.36, dur: 0.54, gain: 0.12 }, // E6 shimmer
+    ];
+    for (const n of notes) {
+      const t0 = now + n.delay;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(n.freq, t0);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(n.gain, t0 + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + n.dur);
+      osc.connect(g).connect(out);
+      osc.start(t0);
+      osc.stop(t0 + n.dur + 0.02);
+    }
+  }
+
+  /** Soft descending chime if the explorer cancels an evolution */
+  playEvolutionCancel() {
+    if (this.muted || this.disposed) return;
+    const ctx = this.ensureContext();
+    const out = this.groups.sfx ?? this.master;
+    if (!ctx || !out) return;
+    const now = ctx.currentTime;
+    const notes = [
+      { freq: 440, delay: 0, dur: 0.14 },
+      { freq: 349.23, delay: 0.11, dur: 0.22 },
+    ];
+    for (const n of notes) {
+      const t0 = now + n.delay;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(n.freq, t0);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(0.14, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + n.dur);
+      osc.connect(g).connect(out);
+      osc.start(t0);
+      osc.stop(t0 + n.dur + 0.02);
+    }
+  }
+
   dispose() {
     this.disposed = true;
     if (this.duckReleaseTimer !== null) {

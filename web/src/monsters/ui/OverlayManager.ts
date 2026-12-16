@@ -16,8 +16,12 @@ import {
   WILDREACH_QUESTS,
   WORLD_COLLECTIBLES,
   getActiveMonsterMoves,
+  getEvolutionChain,
   getNextLockedMove,
   getPartyMonsters,
+  getPendingEvolution,
+  getPreEvolution,
+  getSpeciesElements,
   isRegionUnlocked,
   monsterDisplayName,
   monsterStatsForLevel,
@@ -164,6 +168,7 @@ export interface OverlayCallbacks {
   onSwapPartySlot: (monsterId: string, slot: number | null) => void;
   onFeedBerryFromParty: (monsterId: string) => void;
   onUseTonicFromParty: (monsterId: string) => void;
+  onEvolveFromParty: (monsterId: string) => void;
   onOpenBestiary: () => void;
   onCloseBestiary: () => void;
   onOpenMap: () => void;
@@ -220,6 +225,12 @@ function hpClass(ratio: number): string {
 function elementPillHtml(element: MonsterElement, iconSize = 12): string {
   const th = ELEMENT_THEMES[element];
   return `<span class="iw-el-pill" style="--el-bg:${th.pillBg};--el-border:${th.pillBorder};--el-text:${th.pillText};">${elementIconSvg(element, iconSize)}<span>${ELEMENT_LABELS[element]}</span></span>`;
+}
+
+function speciesElementsHtml(speciesId: MonsterSpeciesId, iconSize = 11): string {
+  const els = getSpeciesElements(speciesId);
+  if (els.length === 1) return elementPillHtml(els[0], iconSize);
+  return `<span class="iw-el-pill-group">${els.map((e) => elementPillHtml(e, iconSize)).join("")}</span>`;
 }
 
 function portraitHtml(
@@ -293,6 +304,7 @@ export class OverlayManager {
   private battleLayer: HTMLDivElement;
   private mathLayer: HTMLDivElement;
   private bestiaryLayer: HTMLDivElement;
+  private evolutionLayer: HTMLDivElement;
 
   private seenDemoTopics = new Set<string>();
   private mathGateSeq = 0;
@@ -354,6 +366,7 @@ export class OverlayManager {
     this.starterLayer = el("div", "iw-starter-hud iw-hidden");
     this.battleLayer = el("div", "iw-battle-hud iw-hidden");
     this.bestiaryLayer = el("div", "iw-bestiary-hud iw-hidden");
+    this.evolutionLayer = el("div", "iw-evo-hud iw-hidden");
     this.modalLayer = el("div", "iw-modal-backdrop iw-interactive iw-hidden");
     this.partyLayer = el("div", "iw-modal-backdrop iw-interactive iw-hidden");
     this.menuLayer = el("div", "iw-modal-backdrop iw-interactive iw-hidden");
@@ -368,6 +381,7 @@ export class OverlayManager {
       this.starterLayer,
       this.battleLayer,
       this.bestiaryLayer,
+      this.evolutionLayer,
       this.dialogueLayer,
       this.modalLayer,
       this.partyLayer,
@@ -454,12 +468,13 @@ export class OverlayManager {
   }
 
   setModeVisibility(
-    mode: "profile" | "starter" | "explore" | "battle" | "bestiary",
+    mode: "profile" | "starter" | "explore" | "battle" | "bestiary" | "evolution",
   ) {
     this.exploreLayer.classList.toggle("iw-hidden", mode !== "explore");
     this.starterLayer.classList.toggle("iw-hidden", mode !== "starter");
     this.battleLayer.classList.toggle("iw-hidden", mode !== "battle");
     this.bestiaryLayer.classList.toggle("iw-hidden", mode !== "bestiary");
+    this.evolutionLayer.classList.toggle("iw-hidden", mode !== "evolution");
   }
 
   showProfilePicker(profiles: MonsterProfile[]) {
@@ -815,7 +830,7 @@ export class OverlayManager {
         <div style="flex:1;min-width:0;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
             <span style="font-family:var(--iw-font-display);font-size:18px;font-weight:700;color:var(--iw-ink);">${escapeHtml(sp.name)}</span>
-            ${elementPillHtml(sp.element, 11)}
+            ${speciesElementsHtml(id, 11)}
           </div>
           <div style="font-size:12px;color:#b85814;font-weight:800;margin-top:2px;">${escapeHtml(sp.title)}</div>
           <div style="font-size:12px;color:var(--iw-ink-soft);font-weight:700;margin-top:5px;line-height:1.35;">${escapeHtml(sp.lore)}</div>
@@ -1024,7 +1039,7 @@ export class OverlayManager {
                 ${isLead ? UI_ICONS.crown(14) : ""}
                 <span>${escapeHtml(monsterDisplayName(mon))}</span>
               </span>
-              ${elementPillHtml(sp.element, 11)}
+              ${speciesElementsHtml(mon.speciesId, 11)}
             </div>
             <div style="display:flex;align-items:center;justify-content:space-between;margin-top:2px;font-family:var(--iw-font-display);font-size:12px;color:var(--iw-ink-soft);">
               <span>Lv. ${mon.level} · ${escapeHtml(sp.name)}</span>
@@ -1083,9 +1098,18 @@ export class OverlayManager {
         if (state.xpBerries > 0) {
           const berryBtn = el("button", "iw-btn iw-btn-teal iw-btn-sm");
           berryBtn.type = "button";
-          berryBtn.innerHTML = `${UI_ICONS.berry(14)}<span>+22 XP</span>`;
+          berryBtn.innerHTML = `${UI_ICONS.berry(14)}<span>+35 XP</span>`;
           berryBtn.onclick = () => this.cb.onFeedBerryFromParty(mon.id);
           actRow.appendChild(berryBtn);
+        }
+        const pendingEvo = getPendingEvolution(mon);
+        if (pendingEvo) {
+          const evoBtn = el("button", "iw-btn iw-btn-evolve iw-btn-sm");
+          evoBtn.type = "button";
+          evoBtn.setAttribute("data-evolve-monster", mon.id);
+          evoBtn.innerHTML = `${UI_ICONS.sparkle(14)}<span>Evolve!</span>`;
+          evoBtn.onclick = () => this.cb.onEvolveFromParty(mon.id);
+          actRow.appendChild(evoBtn);
         }
         if (party.length > 1) {
           const campBtn = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Move to Camp");
@@ -1132,7 +1156,17 @@ export class OverlayManager {
         addBtn.type = "button";
         addBtn.onclick = () =>
           this.cb.onSwapPartySlot(mon.id, freeSlot !== null ? freeSlot : MAX_PARTY_SIZE - 1);
-        row.appendChild(addBtn);
+        const campActs = el("div", "iw-party-card-actions");
+        campActs.appendChild(addBtn);
+        if (getPendingEvolution(mon)) {
+          const evoBtn = el("button", "iw-btn iw-btn-evolve iw-btn-sm");
+          evoBtn.type = "button";
+          evoBtn.setAttribute("data-evolve-monster", mon.id);
+          evoBtn.innerHTML = `${UI_ICONS.sparkle(14)}<span>Evolve!</span>`;
+          evoBtn.onclick = () => this.cb.onEvolveFromParty(mon.id);
+          campActs.appendChild(evoBtn);
+        }
+        row.appendChild(campActs);
         campGrid.appendChild(row);
       }
       campBox.appendChild(campGrid);
@@ -1215,7 +1249,6 @@ export class OverlayManager {
     const wildRatio = b.wildHp / Math.max(1, b.wildMaxHp);
     const wildPct = Math.round(wildRatio * 100);
     const wildGhostStart = Math.max(wildPct, this.lastWildHpPct);
-    const pSp = MONSTER_SPECIES[b.player.speciesId];
     const pRatio = b.player.hp / Math.max(1, b.player.maxHp);
     const pPct = Math.round(pRatio * 100);
     const pGhostStart = Math.max(pPct, this.lastPlayerHpPct);
@@ -1244,7 +1277,7 @@ export class OverlayManager {
       <div class="iw-status-body">
         <div class="iw-status-head">
           <span class="iw-status-name">${escapeHtml(monsterDisplayName(b.player))}</span>
-          ${elementPillHtml(pSp.element, 12)}
+          ${speciesElementsHtml(b.player.speciesId, 11)}
         </div>
         <div class="iw-status-lv" data-battle-lv="true">Lv. ${b.player.level}${pStatusHtml}</div>
         <div class="iw-battle-hp-row">
@@ -1296,7 +1329,7 @@ export class OverlayManager {
       <div class="iw-status-body">
         <div class="iw-status-head">
           <span class="iw-status-name">${escapeHtml(oppTitle)}</span>
-          ${elementPillHtml(wildSp.element, 12)}
+          ${speciesElementsHtml(b.wildSpeciesId, 11)}
         </div>
         <div class="iw-status-lv">Lv. ${b.wildLevel}${teamDotsHtml}${wStatusHtml}</div>
         <div class="iw-battle-hp-row">
@@ -2248,6 +2281,125 @@ export class OverlayManager {
     this.modalLayer.appendChild(modal);
   }
 
+  /**
+   * Transparent full-screen HUD over the live 3D Silhouette Evolution Stage.
+   * Keeps the entire center viewport clear so the actual 3D Wildlings flash & transform in 3D!
+   */
+  showEvolutionHud(opts: {
+    headline: string;
+    subtitle: string;
+    canCancel: boolean;
+    onCancel?: () => void;
+  }) {
+    this.setModeVisibility("evolution");
+    this.evolutionLayer.innerHTML = "";
+    this.evolutionLayer.classList.remove("iw-hidden");
+
+    this.evolutionLayer.innerHTML = `
+      <div class="iw-evo-screen-flash" data-evo-flash="true"></div>
+      <div class="iw-evo-hud-top">
+        <div class="iw-brand-badge iw-evo-badge">${UI_ICONS.sparkle(15)}<span data-evo-badge-text="true">Evolution</span></div>
+        <button type="button" class="iw-evo-cancel-btn iw-interactive${opts.canCancel ? "" : " iw-hidden"}" data-cancel-evolution="true">Stop (B)</button>
+      </div>
+      <div class="iw-evo-dialogue-bar iw-interactive" data-evolution-modal="true">
+        <div class="iw-evo-dialogue-copy">
+          <h2 class="iw-evo-headline" data-evo-headline="true">${escapeHtml(opts.headline)}</h2>
+          <p class="iw-evo-sub" data-evo-sub="true">${escapeHtml(opts.subtitle)}</p>
+          <div class="iw-evo-reveal-details iw-hidden" data-evo-details="true"></div>
+        </div>
+        <div class="iw-evo-actions" data-evo-actions="true"></div>
+      </div>
+    `;
+
+    const cancelBtn = this.evolutionLayer.querySelector<HTMLButtonElement>(
+      "[data-cancel-evolution]",
+    );
+    if (cancelBtn && opts.onCancel) {
+      cancelBtn.onclick = opts.onCancel;
+    }
+  }
+
+  updateEvolutionHud(opts: {
+    badge?: string;
+    headline: string;
+    subtitle: string;
+    canCancel: boolean;
+    revealedSpeciesId?: MonsterSpeciesId;
+    statGains?: { maxHp: number; attack: number; defense: number; speed: number };
+    learnedMoves?: MonsterMove[];
+    continueLabel?: string;
+    onContinue?: () => void;
+  }) {
+    const badgeText = this.evolutionLayer.querySelector<HTMLElement>("[data-evo-badge-text]");
+    const cancelBtn = this.evolutionLayer.querySelector<HTMLButtonElement>("[data-cancel-evolution]");
+    const headlineEl = this.evolutionLayer.querySelector<HTMLElement>("[data-evo-headline]");
+    const subEl = this.evolutionLayer.querySelector<HTMLElement>("[data-evo-sub]");
+    const detailsEl = this.evolutionLayer.querySelector<HTMLElement>("[data-evo-details]");
+    const actionsEl = this.evolutionLayer.querySelector<HTMLElement>("[data-evo-actions]");
+    if (!headlineEl || !subEl || !detailsEl || !actionsEl) return;
+
+    if (badgeText && opts.badge) badgeText.textContent = opts.badge;
+    if (cancelBtn) cancelBtn.classList.toggle("iw-hidden", !opts.canCancel);
+    headlineEl.textContent = opts.headline;
+    subEl.textContent = opts.subtitle;
+
+    if (opts.revealedSpeciesId) {
+      const g = opts.statGains;
+      const statChips = g
+        ? [
+            g.maxHp > 0 ? `<span class="iw-evo-stat-chip">HP +${g.maxHp}</span>` : "",
+            g.attack > 0 ? `<span class="iw-evo-stat-chip">ATK +${g.attack}</span>` : "",
+            g.defense > 0 ? `<span class="iw-evo-stat-chip">DEF +${g.defense}</span>` : "",
+            g.speed > 0 ? `<span class="iw-evo-stat-chip">SPD +${g.speed}</span>` : "",
+          ]
+            .filter(Boolean)
+            .join("")
+        : "";
+      const learned = opts.learnedMoves ?? [];
+      detailsEl.innerHTML = `
+        <div class="iw-evo-type-row">
+          ${speciesElementsHtml(opts.revealedSpeciesId, 12)}
+          ${statChips}
+          ${
+            learned.length > 0
+              ? `<span class="iw-evo-move-note">Learned ${escapeHtml(learned.map((m) => m.name).join(" and "))}!</span>`
+              : ""
+          }
+        </div>
+      `;
+      detailsEl.classList.remove("iw-hidden");
+    } else {
+      detailsEl.innerHTML = "";
+      detailsEl.classList.add("iw-hidden");
+    }
+
+    actionsEl.innerHTML = "";
+    if (opts.continueLabel && opts.onContinue) {
+      const btn = el(
+        "button",
+        `iw-btn ${opts.revealedSpeciesId ? "iw-btn-emerald" : "iw-btn-secondary"}`,
+        opts.continueLabel,
+      );
+      btn.type = "button";
+      btn.setAttribute("data-evolution-continue", "true");
+      btn.onclick = opts.onContinue;
+      actionsEl.appendChild(btn);
+    }
+  }
+
+  triggerEvolutionFlash() {
+    const flashEl = this.evolutionLayer.querySelector<HTMLElement>("[data-evo-flash]");
+    if (!flashEl) return;
+    flashEl.classList.remove("is-bursting");
+    void flashEl.offsetWidth;
+    flashEl.classList.add("is-bursting");
+  }
+
+  closeEvolutionHud() {
+    this.evolutionLayer.innerHTML = "";
+    this.evolutionLayer.classList.add("iw-hidden");
+  }
+
   showBestiary(state: MonsterSaveState, selected?: OwnedMonster) {
     this.setModeVisibility("bestiary");
     const active =
@@ -2299,12 +2451,19 @@ export class OverlayManager {
       left.appendChild(el("div", "iw-bestiary-sep", "Still Wild in the Valley"));
       for (const id of missing) {
         const sp = MONSTER_SPECIES[id];
+        const pre = getPreEvolution(id);
+        const typeNames = getSpeciesElements(id)
+          .map((e) => ELEMENT_LABELS[e])
+          .join(" / ");
+        const hintLine = pre
+          ? `Evolves from ${MONSTER_SPECIES[pre.speciesId].name} at Lv. ${pre.level}`
+          : `Habitat: ${sp.habitat}`;
         const locked = el("div", "iw-bestiary-item is-locked");
         locked.innerHTML = `
           <div class="iw-bestiary-locked-thumb">${UI_ICONS.mystery(20)}</div>
           <div style="flex:1;min-width:0;">
-            <div style="font-family:var(--iw-font-display);font-weight:700;font-size:14px;color:var(--iw-ink);">??? (${escapeHtml(ELEMENT_LABELS[sp.element])})</div>
-            <div style="font-size:11.5px;font-weight:700;color:var(--iw-ink-soft);margin-top:1px;">Habitat: ${escapeHtml(sp.habitat)}</div>
+            <div style="font-family:var(--iw-font-display);font-weight:700;font-size:14px;color:var(--iw-ink);">??? (${escapeHtml(typeNames)})</div>
+            <div style="font-size:11.5px;font-weight:700;color:var(--iw-ink-soft);margin-top:1px;">${escapeHtml(hintLine)}</div>
           </div>
         `;
         left.appendChild(locked);
@@ -2327,18 +2486,40 @@ export class OverlayManager {
       const xpPct = Math.min(100, Math.round((active.xp / Math.max(1, nextXp)) * 100));
       const knownMoves = getActiveMonsterMoves(active);
       const nextMove = getNextLockedMove(active.speciesId, active.level);
+      const evoChain = getEvolutionChain(active.speciesId);
+      const evoChainHtml =
+        evoChain.length > 1
+          ? `<div class="iw-bestiary-evo-chain">${evoChain
+              .map((stage, idx) => {
+                const discovered =
+                  state.discoveredSpecies.includes(stage.speciesId) ||
+                  stage.speciesId === active.speciesId;
+                const stageSp = MONSTER_SPECIES[stage.speciesId];
+                const isCurrent = stage.speciesId === active.speciesId;
+                const arrow =
+                  idx > 0
+                    ? `<div class="iw-bestiary-evo-arrow"><span>Lv.${stage.evolvesAtLevel ?? "?"}</span><span>&rarr;</span></div>`
+                    : "";
+                const node = discovered
+                  ? `<div class="iw-bestiary-evo-node${isCurrent ? " is-current" : ""}">${portraitHtml(stage.speciesId, "iw-bestiary-evo-thumb", isCurrent)}<span>${escapeHtml(stageSp.name)}</span></div>`
+                  : `<div class="iw-bestiary-evo-node is-unknown"><div class="iw-bestiary-locked-thumb iw-bestiary-evo-thumb">${UI_ICONS.mystery(16)}</div><span>???</span></div>`;
+                return `${arrow}${node}`;
+              })
+              .join("")}</div>`
+          : "";
       right.innerHTML = `
         <div class="iw-bestiary-head">
           ${portraitHtml(active.speciesId, "iw-bestiary-hero-portrait", true)}
           <div class="iw-bestiary-head-copy">
             <div class="iw-bestiary-head-row">
               <div class="iw-bestiary-name">${escapeHtml(monsterDisplayName(active))}</div>
-              ${elementPillHtml(sp.element, 11)}
+              ${speciesElementsHtml(active.speciesId, 11)}
             </div>
             <div class="iw-bestiary-sub" title="${escapeHtml(`${sp.name} · ${sp.title} · Lv ${active.level}`)}">${escapeHtml(sp.title)} · Lv.${active.level}</div>
           </div>
         </div>
         <div class="iw-bestiary-lore">${escapeHtml(sp.lore)}</div>
+        ${evoChainHtml}
         <div class="iw-bestiary-moves">${knownMoves.map((mv) => moveChipHtml(mv)).join("")}${nextMove ? `<span class="iw-move-chip is-locked-move">Next: Lv.${nextMove.learnLevel}</span>` : ""}</div>
         <div class="iw-stat-grid">
           <div class="iw-stat-cell">

@@ -8,15 +8,19 @@ import {
   calculateMoveDamage,
   createOwnedMonster,
   elementMultiplier,
+  evolveMonster,
   getActiveMonsterMoves,
+  getEvolutionChain,
+  getPendingEvolution,
+  getSpeciesElements,
   monsterDisplayName,
   monsterStatsForLevel,
   replaceMonsterMove,
 } from "./monsters";
 
 describe("monsters catalog & combat math", () => {
-  test("all 15 Wildling species exist with full Lv 1..54 learnsets and exclude Sporecap", () => {
-    expect(MONSTER_SPECIES_IDS.length).toBe(15);
+  test("all 33 Wildling species exist with full Lv 1..54 learnsets and exclude Sporecap", () => {
+    expect(MONSTER_SPECIES_IDS.length).toBe(33);
     expect(MONSTER_SPECIES_IDS).not.toContain("sporecap" as never);
     expect(STARTER_SPECIES_IDS).toEqual(["emberfox", "twigkin", "dewshell"]);
     for (const id of MONSTER_SPECIES_IDS) {
@@ -26,7 +30,7 @@ describe("monsters catalog & combat math", () => {
       expect(sp.moves[sp.moves.length - 1].learnLevel).toBe(54);
       expect(sp.modelPath).toBe(`/assets/monsters/${id}.glb`);
     }
-    // Verify all 8 new Wildlings use dash-free kid-facing copy
+    // Verify all 26 new Wildlings (8 base + 18 evolutions) use dash-free kid-facing copy
     const newIds = [
       "cheeknut",
       "pipwool",
@@ -36,6 +40,24 @@ describe("monsters catalog & combat math", () => {
       "gritclaw",
       "brimhorn",
       "galeblade",
+      "flarefang",
+      "infernyx",
+      "thornkin",
+      "elderhorn",
+      "tideback",
+      "abysshell",
+      "screechwing",
+      "nighttalon",
+      "brambloon",
+      "ramblewool",
+      "grumbear",
+      "timbermaw",
+      "velvetail",
+      "trailbound",
+      "wildhowl",
+      "rendmane",
+      "craghorn",
+      "glaivewing",
     ] as const;
     for (const id of newIds) {
       const sp = MONSTER_SPECIES[id];
@@ -52,22 +74,84 @@ describe("monsters catalog & combat math", () => {
     }
   });
 
-  test("authentic Pokemon type effectiveness matchups work", () => {
+  test("authentic Pokemon single and dual type effectiveness matchups work", () => {
     expect(elementMultiplier("fire", "grass")).toBeGreaterThan(1);
     expect(elementMultiplier("fire", "bug")).toBeGreaterThan(1);
+    expect(elementMultiplier("fire", "steel")).toBeGreaterThan(1);
     expect(elementMultiplier("bug", "grass")).toBeGreaterThan(1);
+    expect(elementMultiplier("bug", "dark")).toBeGreaterThan(1);
     expect(elementMultiplier("bug", "fire")).toBeLessThan(1);
     expect(elementMultiplier("flying", "bug")).toBeGreaterThan(1);
+    expect(elementMultiplier("flying", "fighting")).toBeGreaterThan(1);
     expect(elementMultiplier("rock", "bug")).toBeGreaterThan(1);
     expect(elementMultiplier("grass", "fire")).toBeLessThan(1);
     expect(elementMultiplier("grass", "bug")).toBeLessThan(1);
     expect(elementMultiplier("water", "fire")).toBeGreaterThan(1);
     expect(elementMultiplier("water", "rock")).toBeGreaterThan(1);
+    expect(elementMultiplier("water", "ground")).toBeGreaterThan(1);
     expect(elementMultiplier("electric", "water")).toBeGreaterThan(1);
     expect(elementMultiplier("electric", "flying")).toBeGreaterThan(1);
     expect(elementMultiplier("rock", "fire")).toBeGreaterThan(1);
     expect(elementMultiplier("normal", "rock")).toBeLessThan(1);
     expect(elementMultiplier("fire", "fire")).toBeLessThan(1);
+    expect(elementMultiplier("fighting", "dark")).toBeGreaterThan(1);
+    expect(elementMultiplier("fairy", "dark")).toBeGreaterThan(1);
+    expect(elementMultiplier("steel", "fairy")).toBeGreaterThan(1);
+    expect(elementMultiplier("ground", "steel")).toBeGreaterThan(1);
+
+    // Dual-type combined multipliers: Grass vs Abysshell (Water/Rock) = double weakness
+    expect(elementMultiplier("grass", "water", "rock")).toBeGreaterThan(1.5);
+    // Fire vs Glaivewing (Bug/Steel) = double weakness
+    expect(elementMultiplier("fire", "bug", "steel")).toBeGreaterThan(1.5);
+    // Water vs Elderhorn (Grass/Fighting) = resisted
+    expect(elementMultiplier("water", "grass", "fighting")).toBeLessThan(1);
+    // Fire vs Abysshell (Water/Rock) = double resist
+    expect(elementMultiplier("fire", "water", "rock")).toBeLessThan(0.65);
+    expect(getSpeciesElements("infernyx")).toEqual(["fire", "dark"]);
+    expect(getSpeciesElements("glaivewing")).toEqual(["bug", "steel"]);
+  });
+
+  test("evolution chains, level thresholds, stat boosts, and move continuity work", () => {
+    expect(getEvolutionChain("emberfox")).toEqual([
+      { speciesId: "emberfox", evolvesAtLevel: undefined },
+      { speciesId: "flarefang", evolvesAtLevel: 16 },
+      { speciesId: "infernyx", evolvesAtLevel: 34 },
+    ]);
+    expect(getEvolutionChain("timbermaw")).toEqual([
+      { speciesId: "nappaw", evolvesAtLevel: undefined },
+      { speciesId: "grumbear", evolvesAtLevel: 16 },
+      { speciesId: "timbermaw", evolvesAtLevel: 32 },
+    ]);
+    expect(getEvolutionChain("glaivewing")).toEqual([
+      { speciesId: "galeblade", evolvesAtLevel: undefined },
+      { speciesId: "glaivewing", evolvesAtLevel: 30 },
+    ]);
+
+    const fox15 = createOwnedMonster("emberfox", 15, "m_evo");
+    expect(getPendingEvolution(fox15)).toBeNull();
+
+    const fox16 = { ...fox15, level: 16 };
+    const pending = getPendingEvolution(fox16);
+    expect(pending).toEqual({
+      monsterId: "m_evo",
+      fromSpeciesId: "emberfox",
+      toSpeciesId: "flarefang",
+      requiredLevel: 16,
+    });
+
+    const evoRes = evolveMonster(fox16);
+    expect(evoRes.evolved).toBe(true);
+    expect(evoRes.monster.speciesId).toBe("flarefang");
+    expect(evoRes.statGains.maxHp).toBeGreaterThan(0);
+    expect(evoRes.statGains.attack).toBeGreaterThan(0);
+    expect(evoRes.monster.maxHp).toBeGreaterThan(fox16.maxHp);
+    // Preserves previously known Stage 1 moves and offers/learns signature evolution move
+    expect(getActiveMonsterMoves(evoRes.monster).length).toBe(4);
+    const sigLearnedOrPending = [
+      ...evoRes.learnedMoves,
+      ...evoRes.pendingMovesToLearn,
+    ].map((m) => m.id);
+    expect(sigLearnedOrPending).toContain("flame_fang");
   });
 
   test("XP leveling scales HP, queues 5th+ moves for replacement, and supports move swapping", () => {

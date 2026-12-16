@@ -455,4 +455,60 @@ describe("server monsters persistence & multi-kid profiles", () => {
     });
     expect(moved.state.currentZoneId).toBe("r2_driftglass");
   });
+
+  test("battle_victory surfaces pendingEvolution and evolve_monster persists evolved species & Bestiary discovery", () => {
+    const db = makeTestDb();
+    const { profile } = createMonsterProfile(db, {
+      name: "EvoScout",
+      cloakColor: "crimson",
+      gradeBand: "k1",
+    });
+    const picked = applyMonsterAction(db, {
+      type: "pick_starter",
+      profileId: profile.profileId,
+      speciesId: "emberfox",
+      nickname: "Blaze",
+    });
+    const leadId = picked.state.monsters[0].id;
+
+    // Cannot evolve at Lv 3
+    const early = applyMonsterAction(db, {
+      type: "evolve_monster",
+      profileId: profile.profileId,
+      monsterId: leadId,
+    });
+    expect(early.meta?.evolved).toBe(false);
+    expect(early.state.monsters[0].speciesId).toBe("emberfox");
+
+    // Win enough XP to cross Lv 16
+    const leveled = applyMonsterAction(db, {
+      type: "battle_victory",
+      profileId: profile.profileId,
+      leadMonsterId: leadId,
+      xpGain: 5500,
+      orbReward: 0,
+    });
+    expect(leveled.state.monsters[0].level).toBeGreaterThanOrEqual(16);
+    expect(leveled.meta?.pendingEvolution).toEqual({
+      monsterId: leadId,
+      fromSpeciesId: "emberfox",
+      toSpeciesId: "flarefang",
+      requiredLevel: 16,
+    });
+
+    // Monster stays emberfox until evolve_monster is explicitly committed (supports Cancel!)
+    expect(getMonsterState(db, profile.profileId).monsters[0].speciesId).toBe("emberfox");
+
+    const evolved = applyMonsterAction(db, {
+      type: "evolve_monster",
+      profileId: profile.profileId,
+      monsterId: leadId,
+    });
+    expect(evolved.meta?.evolved).toBe(true);
+    expect(evolved.meta?.fromSpeciesId).toBe("emberfox");
+    expect(evolved.meta?.toSpeciesId).toBe("flarefang");
+    expect(evolved.state.monsters[0].speciesId).toBe("flarefang");
+    expect(evolved.state.monsters[0].nickname).toBe("Blaze");
+    expect(evolved.state.discoveredSpecies).toContain("flarefang");
+  });
 });

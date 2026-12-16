@@ -14,7 +14,9 @@ import {
   WILDREACH_QUESTS,
   applyMonsterXp,
   createOwnedMonster,
+  evolveMonster,
   getPartyMonsters,
+  getPendingEvolution,
   normalizeMonsterSave,
   replaceMonsterMove,
   topicById,
@@ -24,6 +26,7 @@ import {
   type MonsterProfile,
   type MonsterSaveState,
   type MonsterSpeciesId,
+  type PendingEvolution,
   type PlayerGender,
 } from "@institute/shared";
 
@@ -512,6 +515,11 @@ const ActionSchema = z.discriminatedUnion("type", [
     replaceMoveId: z.string().min(1).optional(),
   }),
   z.object({
+    type: z.literal("evolve_monster"),
+    profileId: z.string().min(1),
+    monsterId: z.string().min(1),
+  }),
+  z.object({
     type: z.literal("update_profile"),
     profileId: z.string().min(1),
     name: z.string().min(1).max(24).optional(),
@@ -572,10 +580,14 @@ export function applyMonsterAction(
 
       // Lead partner also gets a friendly +10 XP for teamwork!
       let leveledUp = false;
+      let leadPendingEvolution: PendingEvolution | null = null;
       const updatedMonsters = state.monsters.map((m) => {
         if (m.inParty && m.partySlot === 0) {
           const r = applyMonsterXp(m, 10);
-          if (r.leveledUp) leveledUp = true;
+          if (r.leveledUp) {
+            leveledUp = true;
+            leadPendingEvolution = getPendingEvolution(r.monster);
+          }
           return r.monster;
         }
         return m;
@@ -589,7 +601,14 @@ export function applyMonsterAction(
         discoveredSpecies: ensureDiscovered(state, action.speciesId),
         monsters: [...updatedMonsters, caught],
       });
-      return { state: next, meta: { monster: caught, leadLeveledUp: leveledUp } };
+      return {
+        state: next,
+        meta: {
+          monster: caught,
+          leadLeveledUp: leveledUp,
+          pendingEvolution: leadPendingEvolution,
+        },
+      };
     }
 
     case "nickname": {
@@ -678,6 +697,7 @@ export function applyMonsterAction(
       let statGains = { maxHp: 0, attack: 0, defense: 0, speed: 0 };
       let learnedMoves: MonsterMove[] = [];
       let pendingMovesToLearn: MonsterMove[] = [];
+      let pendingEvolution: PendingEvolution | null = null;
       const monsters = state.monsters.map((m) => {
         const syncedHp =
           action.partyHp && action.partyHp[m.id] !== undefined
@@ -692,6 +712,9 @@ export function applyMonsterAction(
           statGains = r.statGains;
           learnedMoves = r.learnedMoves;
           pendingMovesToLearn = r.pendingMovesToLearn;
+          if (r.leveledUp) {
+            pendingEvolution = getPendingEvolution(r.monster);
+          }
           return r.monster;
         }
         return base;
@@ -711,6 +734,7 @@ export function applyMonsterAction(
           statGains,
           learnedMoves,
           pendingMovesToLearn,
+          pendingEvolution,
         },
       };
     }
@@ -754,6 +778,7 @@ export function applyMonsterAction(
       let newLevel = 1;
       let learnedMoves: MonsterMove[] = [];
       let pendingMovesToLearn: MonsterMove[] = [];
+      let pendingEvolution: PendingEvolution | null = null;
       const monsters = state.monsters.map((m) => {
         if (m.id !== action.monsterId) return m;
         const r = applyMonsterXp(m, 35);
@@ -761,6 +786,9 @@ export function applyMonsterAction(
         newLevel = r.newLevel;
         learnedMoves = r.learnedMoves;
         pendingMovesToLearn = r.pendingMovesToLearn;
+        if (r.leveledUp) {
+          pendingEvolution = getPendingEvolution(r.monster);
+        }
         return r.monster;
       });
       const next = saveMonsterState(db, {
@@ -770,7 +798,13 @@ export function applyMonsterAction(
       });
       return {
         state: next,
-        meta: { leveledUp, newLevel, learnedMoves, pendingMovesToLearn },
+        meta: {
+          leveledUp,
+          newLevel,
+          learnedMoves,
+          pendingMovesToLearn,
+          pendingEvolution,
+        },
       };
     }
 
@@ -802,6 +836,7 @@ export function applyMonsterAction(
       let statGains = { maxHp: 0, attack: 0, defense: 0, speed: 0 };
       let learnedMoves: MonsterMove[] = [];
       let pendingMovesToLearn: MonsterMove[] = [];
+      let pendingEvolution: PendingEvolution | null = null;
       const monsters = state.monsters.map((m) => {
         const syncedHp =
           action.partyHp && action.partyHp[m.id] !== undefined
@@ -816,6 +851,9 @@ export function applyMonsterAction(
           statGains = r.statGains;
           learnedMoves = r.learnedMoves;
           pendingMovesToLearn = r.pendingMovesToLearn;
+          if (r.leveledUp) {
+            pendingEvolution = getPendingEvolution(r.monster);
+          }
           return r.monster;
         }
         return base;
@@ -854,6 +892,7 @@ export function applyMonsterAction(
           statGains,
           learnedMoves,
           pendingMovesToLearn,
+          pendingEvolution,
           coinReward: coinsEarned,
           earnedBadge,
           alreadyDefeated,
@@ -975,6 +1014,33 @@ export function applyMonsterAction(
       return {
         state: saveMonsterState(db, { ...state, monsters }),
         meta: { learnedMoveId: action.newMoveId },
+      };
+    }
+
+    case "evolve_monster": {
+      const target = state.monsters.find((m) => m.id === action.monsterId);
+      if (!target) return { state, meta: { evolved: false } };
+      const r = evolveMonster(target);
+      if (!r.evolved) return { state, meta: { evolved: false } };
+      const monsters = state.monsters.map((m) =>
+        m.id === target.id ? r.monster : m,
+      );
+      const next = saveMonsterState(db, {
+        ...state,
+        discoveredSpecies: ensureDiscovered(state, r.toSpeciesId),
+        monsters,
+      });
+      return {
+        state: next,
+        meta: {
+          evolved: true,
+          monsterId: target.id,
+          fromSpeciesId: r.fromSpeciesId,
+          toSpeciesId: r.toSpeciesId,
+          statGains: r.statGains,
+          learnedMoves: r.learnedMoves,
+          pendingMovesToLearn: r.pendingMovesToLearn,
+        },
       };
     }
 

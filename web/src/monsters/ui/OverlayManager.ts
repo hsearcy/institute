@@ -47,6 +47,7 @@ import {
   UI_ICONS,
   elementIconSvg,
   moveBurstIconSvg,
+  npcBustUrl,
   npcPortraitUrl,
   portraitUrl,
 } from "./icons";
@@ -136,6 +137,7 @@ export interface DialogueBoxOpts {
   speaker: string;
   role: string;
   portraitId?: NpcPortraitId;
+  side?: "left" | "right";
   lines: string[];
   actions?: DialogueAction[];
   onClose?: () => void;
@@ -294,6 +296,8 @@ export class OverlayManager {
   private partyLayer: HTMLDivElement;
   private menuLayer: HTMLDivElement;
   private dialogueLayer: HTMLDivElement;
+  private dialogueTypeTimer: ReturnType<typeof setTimeout> | null = null;
+  private dialogueKeyHandler: ((e: KeyboardEvent) => void) | null = null;
   private mapLayer: HTMLDivElement;
   private journalLayer: HTMLDivElement;
   private journalCleanup: (() => void) | null = null;
@@ -340,6 +344,49 @@ export class OverlayManager {
 
     this.worldAlertEl = el("div", "iw-world-alert iw-hidden", "!");
     this.root.appendChild(this.worldAlertEl);
+
+    // Shared SVG sprite defs for Field Atlas dialogue ornaments (compass medallion, brass corner pins, arrows, paper grain)
+    const atlasDefs = document.createElement("div");
+    atlasDefs.className = "iw-atlas-svg-defs";
+    atlasDefs.setAttribute("aria-hidden", "true");
+    atlasDefs.innerHTML = `
+      <svg width="0" height="0" style="position:absolute" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <filter id="iw-atlas-tooth" x="0" y="0" width="100%" height="100%">
+            <feTurbulence type="fractalNoise" baseFrequency=".52" numOctaves="3" stitchTiles="stitch"/>
+            <feColorMatrix type="saturate" values="0"/>
+          </filter>
+          <linearGradient id="iw-atlas-metal" x2=".3" y2="1">
+            <stop stop-color="#fff4b3"/>
+            <stop offset=".38" stop-color="#ffc858"/>
+            <stop offset=".62" stop-color="#dc8827"/>
+            <stop offset="1" stop-color="#ffdb73"/>
+          </linearGradient>
+          <symbol id="iw-atlas-rose" viewBox="-50 -50 100 100">
+            <circle r="39" stroke="currentColor" stroke-width="2" fill="none"/>
+            <circle r="34" stroke="currentColor" stroke-width="3" stroke-dasharray="1.5 7.4" fill="none"/>
+            <path fill="currentColor" d="M0-49 8-13 27-27 14-7 49 0 14 7 27 27 7 14 0 49-7 14-27 27-14 7-49 0-14-7-27-27-8-13Z"/>
+            <path fill="#fff5c9" d="M0-39V0L-6-9ZM39 0H0L9-6ZM0 39V0L6 9ZM-39 0H0L-9 6Z"/>
+            <circle r="6" fill="#ffed9e" stroke="#85532b" stroke-width="2"/>
+          </symbol>
+          <symbol id="iw-atlas-coin" viewBox="0 0 64 64">
+            <circle cx="32" cy="32" r="30" fill="url(#iw-atlas-metal)" stroke="#392719" stroke-width="3"/>
+            <circle cx="32" cy="32" r="24.5" fill="#165359" stroke="#965421" stroke-width="1.5"/>
+            <use href="#iw-atlas-rose" x="3" y="3" width="58" height="58" color="#f4be44"/>
+          </symbol>
+          <symbol id="iw-atlas-mount" viewBox="0 0 64 64">
+            <path d="M2 3H43Q61 3 61 21V62L49 50V36L28 15H14Z" fill="url(#iw-atlas-metal)" stroke="#50301c" stroke-width="2.5" stroke-linejoin="round"/>
+            <path d="M14 7H42Q56 7 57 21V49" fill="none" stroke="#fff2b5" stroke-width="2"/>
+            <path d="M43 9 54 20 43 31 32 20Z" stroke="#68431c" stroke-width="2" fill="#197677"/>
+            <path d="M43 12 50 20H43Z" fill="#83dacc"/>
+          </symbol>
+          <symbol id="iw-atlas-arrow" viewBox="0 0 30 24">
+            <path d="M3 12H26M17 4 26 12 17 20" stroke="currentColor" fill="none" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+          </symbol>
+        </defs>
+      </svg>
+    `;
+    this.root.appendChild(atlasDefs);
 
     // Overworld HUD layer
     this.exploreLayer = el("div", "iw-ui-root");
@@ -2613,7 +2660,26 @@ export class OverlayManager {
     return !this.dialogueLayer.classList.contains("iw-hidden");
   }
 
+  handleDialogueKeyDown(e: KeyboardEvent): boolean {
+    if (!this.isDialogueOpen()) return false;
+    if (e.code === "Escape") {
+      this.closeDialogue();
+      return true;
+    }
+    if (this.dialogueKeyHandler) {
+      this.dialogueKeyHandler(e);
+      return true;
+    }
+    return false;
+  }
+
   closeDialogue() {
+    if (this.dialogueTypeTimer !== null) {
+      clearTimeout(this.dialogueTypeTimer);
+      this.dialogueTypeTimer = null;
+    }
+    this.dialogueKeyHandler = null;
+    this.root.classList.remove("iw-dialogue-active");
     this.dialogueLayer.classList.add("iw-hidden");
     this.dialogueLayer.innerHTML = "";
   }
@@ -2888,71 +2954,308 @@ export class OverlayManager {
     this.closePartyMenu();
   }
 
+  private formatDialogueLineHtml(raw: string): string {
+    const escaped = escapeHtml(raw);
+    if (/\*[^*]+\*/.test(escaped)) {
+      return escaped.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+    }
+    // Gently accent up to two iconic Wildreach terms per line so storybook prose pops without clutter
+    let hits = 0;
+    const keyTerms =
+      /\b(Sunmeadow Valley|Beacon Town|Driftglass Coast|Survey Hall|South Gate|North Gate|Grand Compass|Field Atlas|The Veil|Whispering Mill|Leaning Lighthouse|Stray Crown|Sunleaf Badge|Tidecrest Badge|Capture Orbs?|Wildlings?|Warden Rowan|Warden Mara|Professor Ares|Sanctum)\b/g;
+    return escaped.replace(keyTerms, (match) => {
+      if (hits >= 2) return match;
+      hits += 1;
+      return `<em>${match}</em>`;
+    });
+  }
+
   showDialogue(opts: DialogueBoxOpts) {
     this.closeWorldMap();
     this.closeQuestJournal();
     this.closeShopModal();
+    if (this.dialogueTypeTimer !== null) {
+      clearTimeout(this.dialogueTypeTimer);
+      this.dialogueTypeTimer = null;
+    }
+    this.dialogueKeyHandler = null;
     this.dialogueLayer.innerHTML = "";
     this.dialogueLayer.classList.remove("iw-hidden");
+    this.root.classList.add("iw-dialogue-active");
+
+    const rivalPortraits = new Set<NpcPortraitId>(["rival_flint", "rival_briar", "stray_duo"]);
+    const isRightSide =
+      opts.side === "right" ||
+      (opts.side !== "left" && Boolean(opts.portraitId && rivalPortraits.has(opts.portraitId)));
+    const isWarmTheme =
+      isRightSide ||
+      /rival|stray|challenger/i.test(opts.role);
+    // Face every character bust inward toward the dialogue copy
+    const flipBust =
+      (opts.portraitId === "prof_ares" && !isRightSide) ||
+      ((opts.portraitId === "rival_flint" || opts.portraitId === "rival_briar") && isRightSide);
+    const hasPortrait = Boolean(opts.portraitId);
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     let page = 0;
+    let firstRender = true;
+
     const renderPage = () => {
-      this.dialogueLayer.innerHTML = "";
-      const box = el("div", "iw-dialogue-box");
-      box.setAttribute("data-dialogue-box", "true");
-
-      const frame = el("div", "iw-dialogue-portrait-frame");
-      if (opts.portraitId) {
-        frame.innerHTML = `<img src="${npcPortraitUrl(opts.portraitId)}" alt="${escapeHtml(opts.speaker)}" />`;
-      } else {
-        const initial = opts.speaker.trim().charAt(0).toUpperCase() || "!";
-        frame.innerHTML = `<div class="iw-dialogue-portrait-fallback">${escapeHtml(initial)}</div>`;
+      if (this.dialogueTypeTimer !== null) {
+        clearTimeout(this.dialogueTypeTimer);
+        this.dialogueTypeTimer = null;
       }
+      this.dialogueLayer.innerHTML = "";
 
-      const body = el("div", "iw-dialogue-body");
-      const header = el("div", "iw-dialogue-header");
-      header.append(
-        el("span", "iw-dialogue-speaker", opts.speaker),
-        el("span", "iw-dialogue-role", opts.role),
+      const isLastPage = page >= opts.lines.length - 1;
+      const hasChoices = isLastPage && Boolean(opts.actions && opts.actions.length > 0);
+
+      const stage = el(
+        "div",
+        [
+          "iw-atlas-stage",
+          isRightSide ? "is-right" : "is-left",
+          isWarmTheme ? "is-warm" : "is-teal",
+          hasChoices ? "is-choice" : "",
+          hasPortrait ? "has-portrait" : "no-portrait",
+          firstRender && !reducedMotion ? "is-entering" : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
       );
-      const text = el("div", "iw-dialogue-text", opts.lines[page] ?? "");
-      const actions = el("div", "iw-dialogue-actions");
+      firstRender = false;
 
-      if (page < opts.lines.length - 1) {
-        const nextBtn = el("button", "iw-btn iw-btn-emerald iw-btn-sm", "Next");
-        nextBtn.type = "button";
-        nextBtn.setAttribute("data-dialogue-next", "true");
-        nextBtn.onclick = () => {
-          page += 1;
-          renderPage();
-        };
-        actions.appendChild(nextBtn);
-      } else if (opts.actions && opts.actions.length > 0) {
-        for (const act of opts.actions) {
-          const variant = act.variant ?? "emerald";
-          const btn = el("button", `iw-btn iw-btn-${variant} iw-btn-sm`, act.label);
+      const shade = el("div", "iw-atlas-shade");
+      stage.appendChild(shade);
+
+      const frame = el("div", "iw-atlas-frame");
+
+      const banner = el("div", "iw-atlas-banner");
+      banner.setAttribute("data-dialogue-box", "true");
+
+      // Double-ruled ivory cardstock + compass watermark + brass/teal corner mounts
+      const paper = el("div", "iw-atlas-paper");
+      paper.setAttribute("aria-hidden", "true");
+      paper.innerHTML = `
+        <div class="iw-atlas-surface">
+          <svg class="iw-atlas-chart"><use href="#iw-atlas-rose"/></svg>
+          <svg class="iw-atlas-grain"><rect width="100%" height="100%" filter="url(#iw-atlas-tooth)"/></svg>
+        </div>
+        <svg class="iw-atlas-pin is-upper"><use href="#iw-atlas-mount"/></svg>
+        <svg class="iw-atlas-pin is-lower"><use href="#iw-atlas-mount"/></svg>
+      `;
+      banner.appendChild(paper);
+
+      // Floating Field Atlas speaker nameplate pill + compass coin + role badge
+      const speakerBadge = el("div", "iw-atlas-speaker");
+      speakerBadge.innerHTML = `<svg class="iw-atlas-compass" aria-hidden="true"><use href="#iw-atlas-coin"/></svg>`;
+      speakerBadge.appendChild(el("span", "iw-atlas-speaker-name", opts.speaker));
+      if (opts.role && opts.role.trim().length > 0) {
+        speakerBadge.appendChild(el("span", "iw-atlas-role", opts.role));
+      }
+      banner.appendChild(speakerBadge);
+
+      // Copy & optional choice rows
+      const copy = el("div", "iw-atlas-copy");
+      const rawLine = opts.lines[page] ?? "";
+      const lineEl = el("p", "iw-atlas-line");
+      lineEl.setAttribute("aria-live", "polite");
+      lineEl.setAttribute("aria-label", rawLine.replace(/\*/g, ""));
+      lineEl.innerHTML = this.formatDialogueLineHtml(rawLine);
+      copy.appendChild(lineEl);
+
+      const choiceButtons: HTMLButtonElement[] = [];
+      let selectedChoice = 0;
+      const setSelectedChoice = (idx: number) => {
+        selectedChoice = idx;
+        choiceButtons.forEach((btn, i) => btn.classList.toggle("is-active", i === idx));
+      };
+
+      let answersWrap: HTMLDivElement | null = null;
+      if (hasChoices && opts.actions) {
+        answersWrap = el("div", "iw-atlas-answers");
+        opts.actions.forEach((act, idx) => {
+          const btn = document.createElement("button");
           btn.type = "button";
+          btn.className = "iw-atlas-choice-btn";
           btn.setAttribute("data-dialogue-action", act.label);
+          btn.innerHTML = `<svg class="iw-atlas-arrow" aria-hidden="true"><use href="#iw-atlas-arrow"/></svg><span>${escapeHtml(act.label)}</span>`;
+          btn.onpointerenter = () => setSelectedChoice(idx);
+          btn.onfocus = () => setSelectedChoice(idx);
           btn.onclick = () => {
             this.closeDialogue();
             act.onClick();
           };
-          actions.appendChild(btn);
-        }
-      } else {
-        const okBtn = el("button", "iw-btn iw-btn-emerald iw-btn-sm", "Got It!");
-        okBtn.type = "button";
-        okBtn.setAttribute("data-dialogue-close", "true");
-        okBtn.onclick = () => {
-          this.closeDialogue();
-          opts.onClose?.();
-        };
-        actions.appendChild(okBtn);
+          answersWrap!.appendChild(btn);
+          choiceButtons.push(btn);
+        });
+        setSelectedChoice(0);
+        copy.appendChild(answersWrap);
       }
 
-      body.append(header, text, actions);
-      box.append(frame, body);
-      this.dialogueLayer.appendChild(box);
+      banner.appendChild(copy);
+
+      // Click-anywhere advance hit layer + quiet pulsing chevron (also carries data-dialogue-next / data-dialogue-close)
+      const advanceBtn = document.createElement("button");
+      advanceBtn.type = "button";
+      advanceBtn.className = "iw-atlas-advance";
+      if (!isLastPage) {
+        advanceBtn.setAttribute("data-dialogue-next", "true");
+        advanceBtn.setAttribute("aria-label", "Next dialogue line");
+      } else if (!hasChoices) {
+        advanceBtn.setAttribute("data-dialogue-close", "true");
+        advanceBtn.setAttribute("aria-label", "Continue");
+      } else {
+        advanceBtn.setAttribute("aria-label", "Skip text");
+      }
+      const chevronWrap = el("span", "iw-atlas-chevron");
+      chevronWrap.setAttribute("aria-hidden", "true");
+      chevronWrap.innerHTML = `
+        <svg viewBox="0 0 32 24"><path d="M4 6 16 17 28 6" stroke="currentColor" stroke-width="4.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      `;
+      advanceBtn.appendChild(chevronWrap);
+      banner.appendChild(advanceBtn);
+
+      // Subtle page progress pips when there are multiple lines
+      if (opts.lines.length > 1) {
+        const pips = el("div", "iw-atlas-pips");
+        pips.setAttribute("aria-hidden", "true");
+        for (let i = 0; i < opts.lines.length; i++) {
+          pips.appendChild(el("span", i === page ? "is-current" : i < page ? "is-done" : ""));
+        }
+        banner.appendChild(pips);
+      }
+
+      frame.appendChild(banner);
+
+      // Breakout transparent character bust overlapping the banner edge!
+      if (opts.portraitId) {
+        const portrait = document.createElement("img");
+        portrait.className = `iw-atlas-portrait${flipBust ? " is-flipped" : ""}`;
+        portrait.src = npcBustUrl(opts.portraitId);
+        portrait.alt = opts.speaker;
+        // Graceful fallback to standard portrait if bust is ever missing
+        portrait.onerror = () => {
+          if (portrait.dataset.fallbackTried) return;
+          portrait.dataset.fallbackTried = "1";
+          portrait.src = npcPortraitUrl(opts.portraitId!);
+        };
+        frame.appendChild(portrait);
+      }
+
+      stage.appendChild(frame);
+      this.dialogueLayer.appendChild(stage);
+
+      // Typewriter engine (preserves exact final line wrapping with zero layout shift!)
+      let isTyping = false;
+      const letterSpans: HTMLSpanElement[] = [];
+
+      const finishTyping = () => {
+        if (this.dialogueTypeTimer !== null) {
+          clearTimeout(this.dialogueTypeTimer);
+          this.dialogueTypeTimer = null;
+        }
+        isTyping = false;
+        for (const sp of letterSpans) sp.style.visibility = "";
+        if (answersWrap) answersWrap.style.visibility = "";
+        if (hasChoices) {
+          advanceBtn.hidden = true;
+        } else {
+          advanceBtn.hidden = false;
+          chevronWrap.style.visibility = "";
+        }
+      };
+
+      const startTyping = () => {
+        if (reducedMotion || rawLine.length === 0) {
+          finishTyping();
+          return;
+        }
+        const walker = document.createTreeWalker(lineEl, NodeFilter.SHOW_TEXT);
+        const textNodes: Text[] = [];
+        while (walker.nextNode()) textNodes.push(walker.currentNode as Text);
+        for (const tn of textNodes) {
+          const chars = Array.from(tn.data);
+          const spans = chars.map((ch) => {
+            const sp = document.createElement("span");
+            sp.textContent = ch;
+            sp.style.visibility = "hidden";
+            letterSpans.push(sp);
+            return sp;
+          });
+          tn.replaceWith(...spans);
+        }
+        if (letterSpans.length === 0) {
+          finishTyping();
+          return;
+        }
+        isTyping = true;
+        advanceBtn.hidden = false;
+        chevronWrap.style.visibility = "hidden";
+        if (answersWrap) answersWrap.style.visibility = "hidden";
+        let idx = 0;
+        const step = () => {
+          if (!this.isDialogueOpen()) return;
+          const sp = letterSpans[idx++];
+          sp.style.visibility = "";
+          if (idx >= letterSpans.length) {
+            finishTyping();
+            return;
+          }
+          const ch = sp.textContent ?? "";
+          const delay = /[.?!]/.test(ch) ? 140 : /[,;:]/.test(ch) ? 70 : 20;
+          this.dialogueTypeTimer = setTimeout(step, delay);
+        };
+        step();
+      };
+
+      const triggerAdvance = () => {
+        if (isTyping) {
+          finishTyping();
+          return;
+        }
+        if (!isLastPage) {
+          page += 1;
+          renderPage();
+        } else if (!hasChoices) {
+          this.closeDialogue();
+          opts.onClose?.();
+        }
+      };
+
+      advanceBtn.onclick = triggerAdvance;
+      shade.onclick = () => {
+        if (!hasChoices) triggerAdvance();
+        else if (isTyping) finishTyping();
+      };
+
+      this.dialogueKeyHandler = (e: KeyboardEvent) => {
+        if (e.repeat) return;
+        if (hasChoices && (e.code === "ArrowUp" || e.code === "ArrowDown" || e.code === "KeyW" || e.code === "KeyS")) {
+          e.preventDefault();
+          if (isTyping) finishTyping();
+          const dir = e.code === "ArrowUp" || e.code === "KeyW" ? -1 : 1;
+          const nextIdx = (selectedChoice + dir + choiceButtons.length) % choiceButtons.length;
+          setSelectedChoice(nextIdx);
+          choiceButtons[nextIdx]?.focus();
+          return;
+        }
+        if (e.code === "Enter" || e.code === "Space" || e.code === "KeyE") {
+          e.preventDefault();
+          if (isTyping) {
+            finishTyping();
+          } else if (hasChoices) {
+            choiceButtons[selectedChoice]?.click();
+          } else {
+            triggerAdvance();
+          }
+        }
+      };
+
+      startTyping();
     };
 
     renderPage();

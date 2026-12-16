@@ -5433,7 +5433,7 @@ export class MonsterGame {
     const code = e.code;
 
     if (this.ui.isDialogueOpen()) {
-      if (code === "Escape") this.ui.closeDialogue();
+      this.ui.handleDialogueKeyDown(e);
       return;
     }
     if (this.ui.isExplorerMenuOpen()) {

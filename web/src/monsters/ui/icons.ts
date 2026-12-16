@@ -12,6 +12,10 @@ export function npcPortraitUrl(portraitId: NpcPortraitId): string {
   return `/assets/portraits/npc-${portraitId}.webp`;
 }
 
+export function npcBustUrl(portraitId: NpcPortraitId): string {
+  return `/assets/portraits/busts/npc-${portraitId}.webp`;
+}
+
 export interface ElementTheme {
   label: string;
   pillBg: string;

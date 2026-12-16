@@ -4070,6 +4070,12 @@ export class MonsterGame {
     );
   }
 
+  private hasCaughtSpecies(speciesId: MonsterSpeciesId) {
+    // Discovery records acquired species, including forms since evolved away.
+    return this.state?.discoveredSpecies.includes(speciesId) ||
+      this.state?.monsters.some((monster) => monster.speciesId === speciesId) || false;
+  }
+
   private renderBattleHud() {
     if (!this.state || !this.battle) return;
     const player = this.getBattlePlayer();
@@ -4081,10 +4087,12 @@ export class MonsterGame {
     const trainerPortraitId = this.battle.trainer
       ? resolveTrainerPortrait(this.battle.trainer.def, this.state.gender)
       : undefined;
+    const wildSpeciesId = this.battle.wild.spec.speciesId;
+
     const catchOdds = isTrainer
       ? 0
       : calculateCatchChance({
-          speciesId: this.battle.wild.spec.speciesId,
+          speciesId: wildSpeciesId,
           hpRatio: this.battle.wildHp / Math.max(1, this.battle.wildMaxHp),
           isSneak: false,
           streak: this.battle.streak,
@@ -4102,7 +4110,8 @@ export class MonsterGame {
 
     this.ui.renderBattleHud({
       player,
-      wildSpeciesId: this.battle.wild.spec.speciesId,
+      wildSpeciesId,
+      wildCaughtBefore: !isTrainer && this.hasCaughtSpecies(wildSpeciesId),
       wildLevel: this.battle.wild.spec.level,
       wildHp: this.battle.wildHp,
       wildMaxHp: this.battle.wildMaxHp,
@@ -5019,6 +5028,7 @@ export class MonsterGame {
     this.ui.renderBattleHud({
       player: preSnapshot,
       wildSpeciesId: wild.spec.speciesId,
+      wildCaughtBefore: !trainerCtx && this.hasCaughtSpecies(wild.spec.speciesId),
       wildLevel: wild.spec.level,
       wildHp: 0,
       wildMaxHp: this.battle.wildMaxHp,

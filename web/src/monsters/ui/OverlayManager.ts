@@ -106,6 +106,7 @@ export interface BattleVictoryBanner {
 export interface BattleHudState {
   player: OwnedMonster;
   wildSpeciesId: MonsterSpeciesId;
+  wildCaughtBefore: boolean;
   wildLevel: number;
   wildHp: number;
   wildMaxHp: number;
@@ -1356,9 +1357,9 @@ export class OverlayManager {
       "div",
       `iw-status-card iw-status-wild iw-interactive${shakeWild ? " iw-card-hit" : ""}`,
     );
-    const oppTitle = b.trainerName
-      ? `${b.trainerName}'s ${wildSp.name}`
-      : `Wild ${wildSp.name}`;
+    const oppTitleHtml = b.trainerName
+      ? escapeHtml(`${b.trainerName}'s ${wildSp.name}`)
+      : `<span class="iw-wild-prefix">Wild </span>${escapeHtml(wildSp.name)}`;
     let teamDotsHtml = "";
     if (b.trainerTeamTotal && b.trainerTeamTotal > 1) {
       const rem = b.trainerTeamRemaining ?? b.trainerTeamTotal;
@@ -1375,7 +1376,8 @@ export class OverlayManager {
       ${portraitHtml(b.wildSpeciesId, "iw-battle-portrait")}
       <div class="iw-status-body">
         <div class="iw-status-head">
-          <span class="iw-status-name">${escapeHtml(oppTitle)}</span>
+          <span class="iw-status-name">${oppTitleHtml}</span>
+          ${b.wildCaughtBefore ? `<span class="iw-caught" role="img" aria-label="Caught before" title="Caught before">${UI_ICONS.orb(18)}</span>` : ""}
           ${speciesElementsHtml(b.wildSpeciesId, 11)}
         </div>
         <div class="iw-status-lv">Lv. ${b.wildLevel}${teamDotsHtml}${wStatusHtml}</div>

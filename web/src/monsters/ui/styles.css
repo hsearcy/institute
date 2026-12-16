@@ -736,6 +736,32 @@ body,
   gap: 8px;
 }
 
+@media (max-width: 760px), (max-height: 480px) {
+  .iw-status-head:has(.iw-caught) .iw-wild-prefix {
+    display: none;
+  }
+}
+
+.iw-caught {
+  position: relative;
+  display: flex;
+  flex: none;
+  margin-right: auto;
+}
+
+.iw-caught::after {
+  content: "✓";
+  position: absolute;
+  right: -3px;
+  bottom: -2px;
+  width: 11px;
+  border-radius: 50%;
+  background: #126345;
+  color: white;
+  font: bold 10px/11px sans-serif;
+  text-align: center;
+}
+
 .iw-status-name {
   font-family: var(--iw-font-display);
   font-size: 19px;

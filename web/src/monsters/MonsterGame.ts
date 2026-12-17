@@ -3709,13 +3709,24 @@ export class MonsterGame {
     const scaled = Math.round(wildStats.maxHp * ratio);
     const ambushDamage = Math.min(maxCap, Math.max(3, Math.min(scaled, Math.round(calc.damage * (isSurprise ? 0.85 : 0.65)) + 3)));
 
-    // Aim partner toward the wild creature while Tamer keeps moving fluidly!
+    // Aim partner toward the wild creature, and turn the Tamer toward the target when attacking from rest or during the first-hunt tutorial!
+    this.dialogueLookTarget = null;
     this.partnerYaw = Math.atan2(
       target.pos.x - this.partnerPos.x,
       target.pos.z - this.partnerPos.z,
     );
     if (this.partner) {
       this.partner.anchor.rotation.y = this.partnerYaw;
+    }
+    if (isTutorialTarget || this.lastActualSpeed < 0.8) {
+      this.tamerYaw = Math.atan2(
+        target.pos.x - this.tamerPos.x,
+        target.pos.z - this.tamerPos.z,
+      );
+      if (this.tamer) {
+        this.tamer.anchor.rotation.y = this.tamerYaw;
+        this.tamer.playAction("cheer", { dur: 0.42 });
+      }
     }
 
     const fireSpell = () => {
@@ -6564,6 +6575,14 @@ export class MonsterGame {
         if (this.ui.isDialogueOpen()) {
           this.ui.setExploreTutorialOverlay(null);
         } else {
+          // Turn naturally from Prof. Ares toward the Puffowl once her instructions close!
+          const lookAtWild = Math.atan2(
+            tutWild.pos.x - this.tamerPos.x,
+            tutWild.pos.z - this.tamerPos.z,
+          );
+          this.tamerYaw = wrapAngle(
+            this.tamerYaw + wrapAngle(lookAtWild - this.tamerYaw) * Math.min(1, dt * 8),
+          );
           this.ui.setExploreTutorialOverlay({
             keyLabel: "F",
             title: "Press F to Attack!",

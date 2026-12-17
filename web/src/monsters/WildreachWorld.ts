@@ -1,4 +1,8 @@
 import * as THREE from "three";
+import type { Level } from "./Graphics";
+import { sceneryBatch } from "./Scenery";
+import { atmosphere } from "./Atmosphere";
+import { wayside } from "./Wayside";
 import {
   BADGES,
   BADGE_ORDER,
@@ -87,6 +91,8 @@ export interface WildreachWorldHandle {
   stampFrost(x: number, z: number, r?: number): void;
   stampNature(x: number, z: number, r?: number): void;
   setBattlePropVisibility(hidden: Circle[]): void;
+  setDetail(level: Level): void;
+  prepareScenery(camera: THREE.PerspectiveCamera, reflect: boolean): void;
   renderPondReflection(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): void;
   updateShadowFocus(x: number, z: number): void;
   setMood(mood: WorldMood): void;
@@ -373,6 +379,8 @@ function randomStream(seed: number) {
 // Shared by both pods. Only transforms, geometry and animation callbacks belong to a zone.
 function createArt() {
   const time = { value: 0 };
+  const wind = { value: 0 };
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   const zenith = { value: new THREE.Color() },
     haze = { value: new THREE.Color() },
     cloudTint = { value: new THREE.Color(0xfff3dd) };
@@ -484,16 +492,20 @@ function createArt() {
             foam+=r.w*(1.-smoothstep(.01,.1,abs(d)))*(1.-age/1.6);
           }
         }
-        vec3 c=mix(vec3(.12,.85,.7),vec3(.014,.25,.39),smoothstep(.1,1.26,shore+.09*wave));
+        vec3 c=mix(vec3(.06,.72,.61),vec3(.008,.16,.33),smoothstep(.04,.91,shore+.09*wave));
+        float skim=1.-clamp(normalize(cameraPosition-world).y,0.,1.);
+        c=mix(c,haze,skim*skim*.32);
+        float flash=smoothstep(.80,.94,wave)*smoothstep(-.3,.65,sin(p.x*1.9+p.y+time));
+        c+=vec3(1.7,1.48,.82)*flash;
         c*=1.+wave*.12-dusk*.49;
         if(reflectionWeight>0. && distance(p,vec2(-56.,36.))<22.){
           vec4 clip=reflectVP*vec4(world,1.);
           vec2 uv=clip.xy/clip.w*.5+.5+vec2(a,b)*.009;
           c=mix(c,texture2D(reflection,uv).rgb,reflectionWeight*.38);
         }
-        c+=vec3(.72,1.,.99)*foam+vec3(1.6,1.5,1.)*smoothstep(.83,.97,wave);
+        c+=vec3(.72,1.,.99)*foam+vec3(1.1,1.2,1.)*smoothstep(.89,.98,wave);
         c=mix(c,haze,smoothstep(75.,280.,distance(cameraPosition,world)));
-        gl_FragColor=vec4(c,clamp(.64+shore*.3+foam,.6,1.));
+        gl_FragColor=vec4(c,clamp(.76+shore*.28+foam,.65,1.));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -536,19 +548,20 @@ function createArt() {
   const grass = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, vertexColors: true });
   grass.customProgramCacheKey = () => "wildreachGrass";
   grass.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { time, actors: { value: actors }, blast: { value: blast }, blastTime });
+    Object.assign(shader.uniforms, { time, wind, actors: { value: actors }, blast: { value: blast }, blastTime });
     shader.vertexShader =
       `
       uniform vec3 actors[8];
       uniform vec4 blast;
-      uniform float time,blastTime;
+      uniform float time,blastTime,wind;
     ` +
       shader.vertexShader.replace(
         "#include <project_vertex>",
         `
       vec4 mvPosition = instanceMatrix * vec4(transformed,1.);
       vec2 p=instanceMatrix[3].xz;
-      float gust=sin(.44*p.x+.29*p.y+time*1.8)+.35*sin(p.y*1.5-time*3.);
+      float gust=sin(.44*p.x+.29*p.y+wind*1.8)+.35*sin(p.y*1.5-wind*3.);
+      gust*=.77+.48*sin(dot(p,vec2(.21,.13))-wind*.34);
       vec2 bend=vec2(.11,.06)*gust;
       for(int i=0;i<8;i++){
         vec2 d=p-actors[i].xy;
@@ -599,6 +612,15 @@ function createArt() {
   const micro = createGroundMicroDetailTexture();
   const ground = new THREE.MeshLambertMaterial({ vertexColors: true, map: micro });
   ground.onBeforeCompile = (shader) => {
+    shader.uniforms.wind = wind;
+    shader.vertexShader = "uniform float wind;\n" + shader.vertexShader.replace(
+      "#include <color_vertex>", `
+      #include <color_vertex>
+      vec2 p = position.xz;
+      float fold = sin(dot(p,vec2(.21,.13)) - wind*.34) + .62*cos(dot(p,vec2(.08,-.22)) - wind*.21);
+      float shade = smoothstep(-.54,1.13,fold);
+      vColor.rgb *= mix(vec3(.58,.76,.91),vec3(1.12,1.045,.95),shade);
+      `);
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <map_fragment>",
       `
@@ -626,6 +648,7 @@ function createArt() {
     sign: new THREE.MeshLambertMaterial({ map: lettering }),
     sky,
     time,
+    wind, reduced,
     zenith,
     haze,
     cloudTint,
@@ -692,10 +715,11 @@ function landscape(coast: boolean, art: Art, parent: THREE.Group) {
   const colors = new Float32Array(pos.count * 3);
   const depths = new Float32Array(pos.count);
   const color = new THREE.Color(),
-    sand = new THREE.Color(0xffdb91),
+    sand = new THREE.Color(0xffd08a),
     path = new THREE.Color(0xdfaa67);
-  const green = new THREE.Color(0xa9cc54),
-    bluegrass = new THREE.Color(0x47956b);
+  const green = new THREE.Color(coast ? 0x90d98a : 0xa7d548),
+    bluegrass = new THREE.Color(coast ? 0x32847c : 0x288562),
+    wheat = new THREE.Color(0xfac555), mossBed = new THREE.Color(0x3c9869);
   const chalk = new THREE.Color(0xcabfa8),
     cliff = new THREE.Color(0xcf7949);
   const rng = randomStream(831);
@@ -716,10 +740,12 @@ function landscape(coast: boolean, art: Art, parent: THREE.Group) {
       if (abs(x) === 88 || abs(z) === 80) sea.attributes.position.setXYZ(i, x * 3, 0, z * 3);
     } else {
       const ridge = smoothstep(x, 100, 134) * (1 - smoothstep(x, 194, 218)) * smoothstep(-z, -65, 18);
+      const mill = 1 - smoothstep(hypot(x - 168, z - 96), 15, 54);
+      color.lerp(wheat, mill * (.26 + .52 * mottling));
       color.lerp(cliff, ridge * (0.55 + 0.42 * mottling));
       color.lerp(path, 1 - smoothstep(trailDistance(x, z) + 0.57 * mottling, 1.8, 3.4));
       color.lerp(sand, 1 - smoothstep(min(pond(x, z), bank(x, z)), 1.04, 1.43));
-      if (x >= 146 && x <= 198 && z >= -86 && z <= -36) color.lerp(chalk, 0.52);
+      if (x >= 146 && x <= 198 && z >= -86 && z <= -36) color.lerp(chalk, 0.5).lerp(mossBed, .72 * mottling);
     }
     color.multiplyScalar(0.88 + rng() * 0.2).toArray(colors, i * 3);
     pos.setY(i, y);
@@ -843,6 +869,8 @@ function createKit(root: THREE.Group, art: Art) {
     matrices: THREE.Matrix4[];
     colors: number[];
   };
+  const scenery: ReturnType<typeof sceneryBatch>[] = [];
+  let disposed = false;
   const batches = new Map<string, Batch>();
   const glbBatches = new Map<string, { parent: THREE.Group; url: string; transforms: WorldGlbInstanceTransform[] }>();
   const scratch = new THREE.Object3D();
@@ -1026,18 +1054,25 @@ function createKit(root: THREE.Group, art: Art) {
       void spawnInstancedWorldGlb(url, transforms).then((obj) => {
         if (!obj) return;
         enqueueWorldMount(() => {
-          // Skip attaching if zone was already disposed before async GLB load finished
+          // Root is reused on travel; checking ancestry alone admits old-zone batches.
+          if (disposed) {
+            if (obj instanceof THREE.InstancedMesh) obj.dispose();
+            return;
+          }
           let cur: THREE.Object3D | null = targetParent;
           while (cur && cur !== root) cur = cur.parent;
           if (cur !== root && targetParent !== root) return;
           targetParent.add(obj);
+          if (targetParent === root && obj instanceof THREE.InstancedMesh) {
+            scenery.push(sceneryBatch(obj));
+          }
         });
       });
     }
     glbBatches.clear();
     return triangles;
   }
-  return { at, moving, part, box, round, ring, line, glb, halo, shadow, finish, shapes };
+  return { at, moving, part, box, round, ring, line, glb, halo, shadow, finish, shapes, scenery, retire: () => { disposed = true; } };
 }
 
 type Kit = ReturnType<typeof createKit>;
@@ -2473,11 +2508,26 @@ function buildZone(
   pickups(zone, chests);
   const treeSpecies = populateWilds(zone);
   const groveTriangles = kit.finish();
+  // Separate seed: visual density must never advance the world-generation RNG.
+  const flowers = wayside(root, art.grass, id === COAST, randomStream(412), (x, z) => {
+    if (id === COAST) {
+      if (onDeck(x, z) || (x > 38 && z > 17) || hypot(x + 36, z - 4) < 7) return null;
+    } else {
+      if (trailDistance(x, z) < 2.54 || (x >= 156 && x <= 188 && abs(z + 62) < 3)) return null;
+      if (abs(x) < 12 && abs(z + 44) < 19) return null;
+      if (abs(x - 62) < 16 && abs(z - 142) < 4) return null;
+    }
+    const y = zone.height(x, z);
+    if (y < .08 || reserved.some(p => (x-p.x)**2 + (z-p.z)**2 < p.r**2)) return null;
+    return y;
+  });
   const fixed = colliders.length;
   return {
     ground,
     water,
     colliders,
+    flowers,
+    scenery: kit.scenery,
     stats: { groveTriangles, treeSpecies },
     ticks: zone.ticks,
     setStory(p: WildreachStoryVisualState) {
@@ -2485,6 +2535,7 @@ function buildZone(
       for (const apply of zone.story) apply(p);
     },
     dispose() {
+      kit.retire();
       const geometries = new Set<THREE.BufferGeometry>(Object.values(kit.shapes));
       root.traverse((obj) => {
         if (obj instanceof THREE.InstancedMesh) obj.dispose();
@@ -2570,6 +2621,9 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
   const art = createArt(),
     envPropsGroup = new THREE.Group(),
     studioStageGroup = makeStudio();
+  const air = new THREE.Group();
+  scene.add(air);
+  const weather = atmosphere(air, randomStream(779));
   const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 36, 20), art.sky);
   sky.frustumCulled = false;
   sky.renderOrder = -1;
@@ -2760,6 +2814,8 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
     },
   ];
 
+  const morningMist = new THREE.Color(0x689ca4), seaMist = new THREE.Color(0x70c1cc);
+  const sunlight = new THREE.Color(0xffc775), skyBounce = new THREE.Color(0x7ecaff);
   function applyDayNight() {
     if (mood === "slateStudio") return;
     const tod = ((timeOfDay % 1) + 1) % 1;
@@ -2812,7 +2868,18 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
     ambient.intensity = lerp(k0.ambInt, k1.ambInt, u);
     fill.color.copy(k0.fillColor).lerp(k1.fillColor, u);
     fill.intensity = lerp(k0.fillInt, k1.fillInt, u);
-    scene.environmentIntensity = lerp(1.0, 0.28, curNightFactor);
+    // Keep the clock, silhouette contrast and a cool ambient floor after dusk.
+    const day = 1 - curNightFactor;
+    const coast = current === COAST;
+    fog.color.lerp(coast ? seaMist : morningMist, day * (.58 + .26 * curSunsetFactor));
+    fog.density += (coast ? .0048 : .0068) + .0025 * curSunsetFactor;
+    sun.color.lerp(sunlight, day * (coast ? .24 : .46));
+    sun.intensity *= 1 + day * (.12 + .37 * curSunsetFactor);
+    hemi.color.lerp(skyBounce, day * .56);
+    hemi.intensity *= 1 - .16 * day;
+    ambient.intensity *= 1 - .48 * day;
+    fill.intensity *= 1 - .29 * day;
+    scene.environmentIntensity = lerp(.8, 0.28, curNightFactor);
 
     updateShadowFocus(focus.x, focus.z);
   }
@@ -2925,6 +2992,46 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
     art.ripples[nextRipple].set(x, z, art.time.value, strength);
     nextRipple = (nextRipple + 1) % art.ripples.length;
   }
+  let detail: Level = "balanced";
+  function setDetail(level: Level) {
+    detail = level;
+    const size = { low: 768, balanced: 1024, high: 1536 }[level];
+    if (sun.shadow.mapSize.x !== size) {
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+      sun.shadow.mapSize.set(size, size);
+    }
+    art.reflectionWeight.value = 0;
+    lastReflection = -1;
+  }
+  const view = new THREE.Frustum(), reflected = new THREE.Frustum();
+  const vp = new THREE.Matrix4();
+  function fitView(frustum: THREE.Frustum, camera: THREE.PerspectiveCamera) {
+    frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    // End decorative detail where exponential fog has hidden 99% of its contrast.
+    const far = frustum.planes[4];
+    far.constant = Math.min(camera.far, 2.16 / fog.density) - far.normal.dot(camera.position);
+  }
+  function prepareScenery(camera: THREE.PerspectiveCamera, reflect: boolean) {
+    air.visible = envPropsGroup.visible;
+    if (!envPropsGroup.visible) return;
+    camera.updateMatrixWorld();
+    zone.flowers(camera.position, detail);
+    weather(camera, focus, detail, current === COAST, art.time.value, curNightFactor, curSunsetFactor, art.sunDir.value);
+    fitView(view, camera);
+    const pondView = reflect && current === VALLEY && hypot(camera.position.x + 56, camera.position.z - 36) < 44;
+    if (pondView) {
+      mirror.copy(camera, false);
+      mirror.position.y *= -1;
+      camera.getWorldDirection(look);
+      look.y *= -1;
+      mirror.up.set(0, -1, 0);
+      mirror.lookAt(look.add(mirror.position));
+      mirror.updateMatrixWorld();
+      fitView(reflected, mirror);
+    }
+    for (const pack of zone.scenery) pack(view, focus, pondView ? reflected : undefined);
+  }
   function renderPondReflection(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) {
     const dist = hypot(camera.position.x + 56, camera.position.z - 36);
     art.reflectionWeight.value = 0;
@@ -2932,14 +3039,8 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
     camera.getWorldDirection(look);
     if (dist > 18 && look.x * (-56 - camera.position.x) + look.z * (36 - camera.position.z) < 0) return;
     art.reflectionWeight.value = 1 - smoothstep(dist, 30, 44);
-    if (art.time.value - lastReflection < 1 / 24) return;
+    if (art.time.value - lastReflection < 1 / (detail === "high" ? 24 : 12)) return;
     lastReflection = art.time.value;
-    mirror.copy(camera, false);
-    mirror.position.y *= -1;
-    look.y *= -1;
-    mirror.up.set(0, -1, 0);
-    mirror.lookAt(look.add(mirror.position));
-    mirror.updateMatrixWorld();
     art.reflectVP.multiplyMatrices(mirror.projectionMatrix, mirror.matrixWorldInverse);
     const target = renderer.getRenderTarget(),
       auto = renderer.shadowMap.autoUpdate,
@@ -3021,6 +3122,8 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
     stampScorch: (x, z, r) => stamp(0x362020, x, z, r),
     stampFrost: (x, z, r) => stamp(0xa9eaff, x, z, r),
     stampNature: (x, z, r) => stamp(0x86da48, x, z, r),
+    setDetail,
+    prepareScenery,
     renderPondReflection,
     updateShadowFocus,
     setMood,
@@ -3037,6 +3140,7 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
     },
     update(dt, elapsed) {
       art.time.value = elapsed;
+      art.wind.value = art.reduced.matches ? 0 : elapsed;
       if (mood !== "slateStudio") {
         timeOfDay = (timeOfDay + dt / DAY_CYCLE_SECONDS) % 1;
         applyDayNight();

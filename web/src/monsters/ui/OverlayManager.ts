@@ -1,3 +1,4 @@
+import { graphicsLabels, graphicsMode, type GraphicsMode } from "../Graphics";
 import {
   BADGES,
   BADGE_ORDER,
@@ -2787,7 +2788,7 @@ export class OverlayManager {
     this.menuLayer.innerHTML = "";
   }
 
-  showExplorerMenu(state: MonsterSaveState, readyQuestsCount: number) {
+  showExplorerMenu(state: MonsterSaveState, readyQuestsCount: number, mode: GraphicsMode, choose: (m: GraphicsMode) => void) {
     this.closeDialogue();
     this.closeWorldMap();
     this.closeQuestJournal();
@@ -2934,6 +2935,14 @@ export class OverlayManager {
     );
 
     modal.appendChild(grid);
+    const settings = el("label", "iw-graphics", "Graphics");
+    const select = document.createElement("select");
+    select.className = "iw-btn iw-btn-secondary iw-btn-sm";
+    for (const [value, label] of Object.entries(graphicsLabels)) select.add(new Option(label, value));
+    select.value = mode;
+    select.onchange = () => choose(graphicsMode(select.value));
+    settings.appendChild(select);
+    modal.appendChild(settings);
     this.menuLayer.appendChild(modal);
   }
 

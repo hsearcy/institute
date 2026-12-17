@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { Level } from "./Graphics";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
@@ -7,6 +8,7 @@ import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import type { WorldMood } from "./ValleyWorld";
 
 export interface PostProcessHandle {
+  setDetail: (level: Level) => void;
   setMood: (mood: WorldMood) => void;
   setDayNight: (nightFactor: number, sunsetFactor: number) => void;
   setImpactPulse: (amount: number) => void;
@@ -344,13 +346,14 @@ export function createPostProcess(
   const rendererStr = `${rawRenderer} ${unmaskedRenderer}`;
   const isSoftware = /SwiftShader|llvmpipe|Software/i.test(rendererStr);
   const maxSamples = renderer.capabilities.maxSamples || 0;
-  const samples =
+  const maxMsaa =
     isWebGL2 && !isSoftware && maxSamples >= 4
       ? 4
       : isWebGL2 && !isSoftware && maxSamples > 0
         ? Math.min(4, maxSamples)
         : 0;
 
+  let samples = maxMsaa;
   const renderTarget = new THREE.WebGLRenderTarget(
     Math.max(1, Math.floor(curWidth * pixelRatio)),
     Math.max(1, Math.floor(curHeight * pixelRatio)),
@@ -524,6 +527,20 @@ export function createPostProcess(
     };
   }
 
+  function setDetail(level: Level) {
+    bloomPass.enabled = level !== "low";
+    const next = level === "high" ? maxMsaa : 0;
+    if (next === samples) return;
+    samples = next;
+    gradePass.uniforms.uEdgeAaStrength.value = samples >= 4 ? 0.14 : samples ? 0.24 : 0.90;
+    // The composer swaps targets each frame. Both attachments need rebuilding
+    // even when the CSS size and pixel ratio happen to be unchanged.
+    for (const target of [composer.readBuffer, composer.writeBuffer]) {
+      target.dispose();
+      target.samples = samples;
+    }
+  }
+
   function getMsaaSamples() {
     return samples;
   }
@@ -570,6 +587,7 @@ export function createPostProcess(
     resize,
     withRenderTarget,
     getSceneRenderInfo,
+    setDetail,
     getMsaaSamples,
     getRendererInfo,
     render,

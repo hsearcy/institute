@@ -4108,6 +4108,15 @@ body,
 }
 
 /* Explorer Menu Modal (Party, Atlas, Badges, Map, Satchel) */
+.iw-graphics {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-weight: 800;
+}
+.iw-graphics select { min-width: 130px; }
 .iw-explorer-menu-modal {
   width: min(720px, 94vw);
   padding: 18px 22px 20px;

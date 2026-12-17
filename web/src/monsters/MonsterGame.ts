@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Graphics, graphicsKey, graphicsLabels, initialGraphics, renderScale, type GraphicsMode } from "./Graphics";
 import { HABITATS, SCRIPTED, rollWild, type HabitatSite, type WildSpawnSpec } from "./WildHabitats";
 import {
   BADGES,
@@ -453,6 +454,9 @@ export class MonsterGame {
   private elapsed = 0;
   private hudSyncTimer = 0;
   private lastPerfNowMs = 0;
+  private graphics = new Graphics(initialGraphics());
+  private readonly meter = new URLSearchParams(location.search).has("stats") ? document.createElement("output") : null;
+  private meterAt = 0;
   private avgFrameTimeMs = 16.67;
   private frameTimeSamples: number[] = [];
   private frameTimeCursor = 0;
@@ -472,8 +476,7 @@ export class MonsterGame {
       antialias: true,
       powerPreference: "high-performance",
     });
-    // Cap DPR at 1.25 so high-DPI / 4K displays don't allocate massive 4K × 4× MSAA HalfFloat FBOs
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    this.renderer.setPixelRatio(renderScale(this.graphics.level, window.innerWidth, window.innerHeight, window.devicePixelRatio));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -507,6 +510,11 @@ export class MonsterGame {
     this.scene.add(this.studioUnderFill);
 
     this.post = createPostProcess(this.renderer, this.scene, this.camera);
+    this.applyGraphics();
+    if (this.meter) {
+      this.meter.style.cssText = "position:fixed;left:8px;bottom:8px;pointer-events:none;color:white;background:#10252de6;padding:5px 10px;border-radius:6px;font:13px monospace;z-index:1000";
+      document.body.appendChild(this.meter);
+    }
     this.applyMood(this.savedExploreMood);
     this.vfx = createElementalVfx(this.scene, {
       triggerGrassBlast: (p, s) => this.world.triggerGrassBlast(p, s ?? 1.0),
@@ -1024,7 +1032,7 @@ export class MonsterGame {
     if (mood === "slateStudio") return 1.04;
     const dn = this.world.getDayNightState();
     return THREE.MathUtils.lerp(
-      THREE.MathUtils.lerp(0.98, 1.04, dn.sunsetFactor),
+      THREE.MathUtils.lerp(0.9, 0.81, dn.sunsetFactor),
       0.95,
       dn.nightFactor,
     );
@@ -2575,6 +2583,8 @@ export class MonsterGame {
     this.ui.showExplorerMenu(
       this.state,
       this.ui.countReadyQuests(this.state, this.dailyQuests),
+      this.graphics.mode,
+      (mode) => this.chooseGraphics(mode),
     );
   }
 
@@ -5608,8 +5618,20 @@ export class MonsterGame {
     this.canvas.addEventListener("wheel", this.onWheel, { passive: true });
   }
 
+  private applyGraphics() {
+    this.world.setDetail(this.graphics.level);
+    this.post.setDetail(this.graphics.level);
+    this.onResize();
+  }
+
+  private chooseGraphics(mode: GraphicsMode) {
+    this.graphics = new Graphics(mode);
+    try { localStorage.setItem(graphicsKey, mode); } catch { /* session only */ }
+    this.applyGraphics();
+  }
+
   private onResize = () => {
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    this.renderer.setPixelRatio(renderScale(this.graphics.level, window.innerWidth, window.innerHeight, window.devicePixelRatio));
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
@@ -5855,6 +5877,12 @@ export class MonsterGame {
         this.frameTimeCursor = (this.frameTimeCursor + 1) % 360;
       }
     }
+    if (this.lastPerfNowMs && !document.hidden && this.mode === "explore" &&
+        this.graphics.sample(nowPerf - this.lastPerfNowMs)) this.applyGraphics();
+    if (this.meter && nowPerf - this.meterAt > 500) {
+      this.meterAt = nowPerf;
+      this.meter.textContent = `${graphicsLabels[this.graphics.level]} · ${Math.round(1000 / this.avgFrameTimeMs)} FPS · ${this.canvas.width}×${this.canvas.height}`;
+    }
     this.lastPerfNowMs = nowPerf;
 
     const rawDt = Math.min(0.125, this.clock.getDelta());
@@ -5926,8 +5954,9 @@ export class MonsterGame {
       this.positionOrbitCamera(target, 16.5, 0.36);
     }
 
-    if (this.mode === "explore" || this.mode === "battle") {
-      this.camera.updateMatrixWorld();
+    const inWorld = this.mode === "explore" || this.mode === "battle";
+    this.world.prepareScenery(this.camera, inWorld && this.graphics.level !== "low");
+    if (inWorld && this.graphics.level !== "low") {
       const prevAutoReset = this.renderer.info.autoReset;
       this.renderer.info.autoReset = false;
       this.renderer.info.reset();
@@ -8044,6 +8073,7 @@ export class MonsterGame {
 
     return {
       mode: this.mode,
+      graphics: this.graphics.level,
       drawCalls: mainPassCalls,
       triangles: mainPassTriangles,
       mainPassCalls,
@@ -8195,6 +8225,7 @@ export class MonsterGame {
   dispose() {
     ++this.zoneLoadSeq;
     this.disposed = true;
+    this.meter?.remove();
     cancelAnimationFrame(this.rafId);
     window.removeEventListener("resize", this.onResize);
     window.removeEventListener("keydown", this.onKeyDown);

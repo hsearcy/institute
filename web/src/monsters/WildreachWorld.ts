@@ -1,12 +1,13 @@
 import * as THREE from "three";
 import type { Level } from "./Graphics";
 import { sceneryBatch } from "./Scenery";
+import { createGrandCompassVfx, compassOffset } from "./GrandCompassVfx";
 import { wayArchMaterial } from "./WayArchPortal";
 import { atmosphere } from "./Atmosphere";
 import { wayside } from "./Wayside";
 import { fieldDetails, springs } from "./FieldDetails";
 import {
-  BADGES,
+  type BadgeId,
   BADGE_ORDER,
   FRIENDLY_NPCS,
   GATE_BARRIERS,
@@ -15,7 +16,6 @@ import {
   TRAINERS,
   WAY_ARCHES,
   WORLD_COLLECTIBLES,
-  getPendingCompassBadges,
   isCompassBadgeActivated,
   type PlayableZoneId,
 } from "@institute/shared";
@@ -77,6 +77,7 @@ export interface WildreachWorldHandle {
   setStoryVisuals(progress: WildreachStoryVisualState): void;
   shrinePos: THREE.Vector3;
   compassPos: THREE.Vector3;
+  triggerCompassActivation(badgeId: BadgeId): void;
   chests: WorldChest[];
   campfires: WorldCampfire[];
   studioStageGroup: THREE.Group;
@@ -1668,35 +1669,10 @@ function beaconTown(zone: Zone) {
   glb("/assets/world/field-atlas-plaza.glb", {
     x: 0, y: plazaFloor, z: atlasPlaza.z, targetWidth: 2 * atlasPlaza.radius,
   });
-  BADGE_ORDER.forEach((id, i) => {
-    const a = (i * TAU) / 5,
-      x = sin(a) * 4.35,
-      z = compassPlaza.z - cos(a) * 4.35,
-      c = new THREE.Color(BADGES[id].accentHex).getHex();
-    block(x, z, 0.64);
-    // The crystal sits just below the 0.92-unit brass lip.
-    const pillar = moving(id, x, plazaFloor + 0.901, z, () => {
-      round(c, 0, 2, 0, 0.42, 4, art.beam, "taper");
-      round(c, 0, 1.74, 0, 0.12, 3.48, art.jewel);
-      part("gem", art.jewel, c, 0, 3.84, 0, 0.4, 0.72, 0.4);
-      halo(c, 0, 3.78, 0, 2.7);
-      halo(c, 0, 0.3, 0, 2);
-    });
-    story.push((p) => (pillar.visible = isCompassBadgeActivated(id, p)));
-    ticks.push((_, t) => (pillar.rotation.y = t));
-  });
-  // Beckoning golden beacon over the Grand Compass whenever a newly earned badge awaits activation!
-  const compassBeacon = moving("compass_pending_beacon", 0, plazaFloor + 0.5, compassPlaza.z, () => {
-    round(0xffd659, 0, 2.5, 0, 0.52, 5.0, art.beam, "taper");
-    part("gem", art.jewel, 0xffe478, 0, 3.6, 0, 0.5, 0.85, 0.5);
-    halo(0xffd86b, 0, 3.6, 0, 3.4);
-  });
-  compassBeacon.visible = false;
-  story.push((p) => (compassBeacon.visible = getPendingCompassBadges(p).length > 0));
-  ticks.push((_, t) => {
-    compassBeacon.rotation.y = t * 1.4;
-    compassBeacon.position.y = plazaFloor + 0.5 + sin(t * 2.6) * 0.25;
-  });
+  for (const id of BADGE_ORDER) {
+    const { x, z } = compassOffset(id);
+    block(x, compassPlaza.z + z, 0.64);
+  }
   for (let i = 0; i < 3; i++) {
     const a = (i * TAU) / 3;
     block(sin(a) * 3.15, atlasPlaza.z - cos(a) * 3.15, 0.6);
@@ -2606,8 +2582,16 @@ function buildZone(
     ticks: [],
     cleanup: [],
   };
+  let compass: ReturnType<typeof createGrandCompassVfx> | undefined;
   if (id === VALLEY) {
     beaconTown(zone);
+    const effects = new THREE.Group();
+    effects.position.set(0, plazaFloor, compassPlaza.z);
+    root.add(effects);
+    compass = createGrandCompassVfx(effects, randomStream(71));
+    zone.story.push(compass.setStory);
+    zone.ticks.push(compass.update);
+    zone.cleanup.push(compass.dispose);
     meadow(zone);
     courtyard(zone);
   } else {
@@ -2647,6 +2631,7 @@ function buildZone(
     scenery: kit.scenery,
     stats: { groveTriangles, treeSpecies },
     ticks: zone.ticks,
+    compass,
     setStory(p: WildreachStoryVisualState) {
       colliders.length = fixed;
       for (const apply of zone.story) apply(p);
@@ -3190,6 +3175,7 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
       return camps[current];
     },
     shrinePos: new THREE.Vector3(0, terrainHeight(0, atlasPlaza.z, VALLEY), atlasPlaza.z),
+    triggerCompassActivation(id) { zone.compass?.trigger(id); },
     compassPos: new THREE.Vector3(0, terrainHeight(0, compassPlaza.z, VALLEY), compassPlaza.z),
     envPropsGroup,
     studioStageGroup,

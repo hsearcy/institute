@@ -44,6 +44,7 @@ import {
   resolveTrainerName,
   resolveTrainerPortrait,
   resolveTrainerVisual,
+  type BadgeId,
   type CloakColorId,
   type FriendlyNpcDef,
   type MonsterMove,
@@ -62,6 +63,7 @@ import {
   type WayArchDef,
   type WorldCollectibleDef,
 } from "@institute/shared";
+import { compassOffset } from "./GrandCompassVfx";
 import { createStylizedEnvMap } from "./PainterlyTextures";
 import { createPostProcess, type PostProcessHandle } from "./PostProcess";
 import {
@@ -381,6 +383,7 @@ export class MonsterGame {
     dustTimer: number;
     onDone?: () => void;
   }> = [];
+  private compassActivating: { id: BadgeId; start: number } | null = null;
   private dialogueLookTarget: THREE.Vector3 | null = null;
 
   private bestiaryActor: CreatureActor | null = null;
@@ -773,6 +776,7 @@ export class MonsterGame {
     spawnOverride?: { x: number; z: number; yaw?: number },
   ) {
     const seq = ++this.zoneLoadSeq;
+    this.compassActivating = null;
     this.activeZoneId = zoneId;
     this.disposeZoneEntities();
     this.world.setZone(zoneId);
@@ -3259,43 +3263,32 @@ export class MonsterGame {
   }
 
   private async interactWithGrandCompass() {
-    if (!this.state) return;
+    if (!this.state || this.compassActivating) return;
     this.keys.clear();
-    const pending = getPendingCompassBadges(this.state);
-    if (pending.length > 0) {
-      const nextBadge = pending[0];
-      const flagId = compassFlagForBadge(nextBadge);
-      const badgeDef = BADGES[nextBadge];
+    const [nextBadge] = getPendingCompassBadges(this.state);
+    if (nextBadge) {
+      this.compassActivating = { id: nextBadge, start: Infinity };
+      this.dialogueLookTarget = compassOffset(nextBadge).add(this.world.compassPos);
+      this.tamerVel.set(0, 0, 0);
+      const seq = this.zoneLoadSeq;
       const res = await this.client.sendAction(this.state, {
         type: "set_flag",
-        flagId,
-      });
+        flagId: compassFlagForBadge(nextBadge),
+      }).catch(() => null);
+      if (seq !== this.zoneLoadSeq) return;
+      if (!res || this.mode !== "explore") {
+        this.compassActivating = null;
+        if (!res) this.ui.toast("Could not save the badge. Please try again.", 3000);
+        return;
+      }
       this.state = res.state;
       this.syncWorldStory();
+      this.world.triggerCompassActivation(nextBadge);
+      this.compassActivating.start = this.elapsed;
       this.syncExploreHud();
-
-      // Celebrate the crystal pillar blazing to life right in Beacon Town plaza!
       this.sound.playVictory();
-      const idx = BADGE_ORDER.indexOf(nextBadge);
-      const angle = (idx * Math.PI * 2) / 5;
-      const px = Math.sin(angle) * 4.35;
-      const pz = this.world.compassPos.z - Math.cos(angle) * 4.35;
-      this.vfx.spawnHealBurst(this.world.compassPos);
-      this.vfx.spawnHealBurst(new THREE.Vector3(px, terrainHeight(px, pz) + 1.2, pz));
       this.tamer?.playAction("cheer");
       this.partner?.playAction("cheer");
-
-      if (nextBadge === "badge_sunleaf" || nextBadge === "badge_tidecrest") {
-        const beat = getCompassActivationDialogue(nextBadge, this.state);
-        this.ui.showDialogue({
-          speaker: beat.speaker,
-          role: beat.role ?? "Grand Compass Ceremony",
-          portraitId: beat.portraitId,
-          lines: beat.lines,
-        });
-      } else {
-        this.ui.toast(`${badgeDef.name} crystal awakened on the Grand Compass!`, 3400);
-      }
       return;
     }
 
@@ -5899,7 +5892,7 @@ export class MonsterGame {
   private onKeyDown = (e: KeyboardEvent) => {
     this.sound.unlock();
     if (this.isTypingTarget(e.target)) return;
-    if (this.blackoutInProgress || this.ui.isBlackoutActive()) return;
+    if (this.compassActivating || this.blackoutInProgress || this.ui.isBlackoutActive()) return;
     const code = e.code;
 
     if (this.ui.isDialogueOpen()) {
@@ -6284,10 +6277,24 @@ export class MonsterGame {
   private updateExplore(dt: number) {
     const safeDt = Math.max(dt, 0.001);
 
+    // Use the same simulation clock as the world so a slow frame cannot skip the pulse.
+    const ceremony = this.compassActivating;
+    if (ceremony && this.elapsed - ceremony.start >= 1.85) {
+      this.compassActivating = null;
+      const { id } = ceremony;
+      if (this.state && (id === "badge_sunleaf" || id === "badge_tidecrest")) {
+        const beat = getCompassActivationDialogue(id, this.state);
+        this.ui.showDialogue({ ...beat, role: beat.role ?? "Grand Compass Ceremony" });
+      } else {
+        this.ui.toast(`${BADGES[id].name} crystal awakened on the Grand Compass!`, 3400);
+      }
+    }
+
     // 1. Tamer WASD + Sprint + Jump locomotion with post-collision velocity derivation
     let inX = 0;
     let inZ = 0;
     const overlayBlocking =
+      Boolean(this.compassActivating) ||
       this.ui.isAnyOverlayOpen() ||
       Boolean(this.activeRivalIntro) ||
       Boolean(this.activeRivalAmbush) ||
@@ -6715,7 +6722,7 @@ export class MonsterGame {
     }
 
     // Politely face whoever is speaking during dialogue (both explorer & partner!)
-    if (this.ui.isDialogueOpen() && this.dialogueLookTarget) {
+    if ((this.compassActivating || this.ui.isDialogueOpen()) && this.dialogueLookTarget) {
       const lookYaw = Math.atan2(
         this.dialogueLookTarget.x - this.tamerPos.x,
         this.dialogueLookTarget.z - this.tamerPos.z,
@@ -6788,7 +6795,7 @@ export class MonsterGame {
           this.partnerYaw + wrapAngle(wantYaw - this.partnerYaw) * Math.min(1, dt * 16),
         );
         this.partnerPos.y = terrainHeight(this.partnerPos.x, this.partnerPos.z);
-      } else if (this.ui.isDialogueOpen() && this.dialogueLookTarget) {
+      } else if ((this.compassActivating || this.ui.isDialogueOpen()) && this.dialogueLookTarget) {
         const dx = this.dialogueLookTarget.x - this.partnerPos.x;
         const dz = this.dialogueLookTarget.z - this.partnerPos.z;
         const wantYaw = Math.atan2(dx, dz);
@@ -7449,7 +7456,7 @@ export class MonsterGame {
       };
     }
 
-    if (this.firstHuntTutorial?.stage === "lead_out") {
+    if (this.compassActivating || this.firstHuntTutorial?.stage === "lead_out") {
       nextCtx = null;
     }
 
@@ -7499,8 +7506,18 @@ export class MonsterGame {
       this.tamerPos.y + 1.35,
       this.tamerPos.z,
     );
+    let focus = 0;
+    if (ceremony && this.dialogueLookTarget) {
+      const age = this.elapsed - ceremony.start;
+      focus = THREE.MathUtils.smoothstep(age, 0, .34) * (1 - THREE.MathUtils.smoothstep(age, 1.48, 1.85));
+      const center = this.world.compassPos;
+      const target = center.clone().lerp(this.dialogueLookTarget, .4);
+      target.y = center.y + 1.15;
+      look.lerp(target, focus);
+    }
     this.camLookTarget.lerp(look, Math.min(1, dt * 8));
-    this.positionOrbitCamera(this.camLookTarget, this.camDist, this.camPitch);
+    this.positionOrbitCamera(this.camLookTarget, THREE.MathUtils.lerp(this.camDist, 10, focus),
+      THREE.MathUtils.lerp(this.camPitch, .47, focus));
   }
 
   private updateStarterCamera(dt: number) {

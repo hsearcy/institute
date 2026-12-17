@@ -19,7 +19,36 @@ const TERRITORIAL_WILD_SPECIES = new Set<MonsterSpeciesId>([
   "gritclaw",
   "brimhorn",
   "galeblade",
+  "tideback",
+  "screechwing",
+  "grumbear",
+  "flarefang",
+  "craghorn",
+  "timbermaw",
+  "wildhowl",
+  "rendmane",
+  "glaivewing",
+  "abysshell",
+  "nighttalon",
+  "elderhorn",
+  "infernyx",
 ]);
+
+const WATER_SPECIALISTS = new Set<MonsterSpeciesId>([
+  "dewshell",
+  "tideback",
+  "abysshell",
+]);
+
+export function isInSafeSettlement(zoneId: PlayableZoneId, x: number, z: number): boolean {
+  if (zoneId === "r1_sunmeadow") {
+    return x >= -39 && x <= 31 && z >= -68 && z <= -20;
+  }
+  if (zoneId === "r2_driftglass") {
+    return Math.hypot(x + 32, z - 8) <= 8;
+  }
+  return false;
+}
 
 type Weights = Partial<Record<MonsterSpeciesId, number>>;
 export interface HabitatSite {
@@ -117,14 +146,26 @@ export const HABITATS: Record<PlayableZoneId, HabitatSite[]> = {
     ]),
   ],
   r2_driftglass: [
-    ...sites("shore", 13, 15, bank, [[-24, 16, 4.2], [-48, 22, 4.0]]),
-    ...sites("cove", 13, 15, { mallowbun: 2, puffowl: 3, voltkit: 3, pebblit: 2, dewshell: 5 }, [
-      [-28, 6, 3.8], [-20, -14, 4.5], [-16, -16, 4], [-36, -18, 3.8],
+    // Water-heavy coastal banks ringing Shellwind Cove's sandy shores
+    ...sites("shore", 15, 18, { tideback: 5, dewshell: 5, screechwing: 2, puffowl: 1, twigkin: 1 }, [
+      [-24, 16, 4.2], [-48, 22, 4.0], [-34, 24, 3.8],
+    ]),
+    // Shellwind Cove clearings outside the Saltpray Post campfire plaza
+    ...sites("cove", 16, 19, { tideback: 4, dewshell: 4, velvetail: 3, mallowbun: 2, screechwing: 3, voltkit: 3, pebblit: 2 }, [
+      [-21, 2, 3.8], [-20, -14, 4.5], [-36, -18, 4.0],
       [-54, -6, 4.0], [-52, 8, 4.0], [-46, -24, 3.8],
     ]),
-    ...sites("causeway", 16, 18, { dewshell: 5, puffowl: 3, voltkit: 2 }, [[12, 26, 3.5], [22, -4, 3.8], [0, 5, 3.6]]),
-    ...sites("cliffs", 19, 22, { pebblit: 4, brimhorn: 4, gritclaw: 3, emberfox: 2, galeblade: 4, briarstag: 1 }, [
-      [34, 28, 3.6], [42, 24, 3.4], [46, -6, 3.6], [40, -20, 3.8], [50, -24, 3.4], [60, -22, 3.2],
+    // Sea Stack Causeway decks and windswept sea stacks
+    ...sites("causeway", 19, 22, { tideback: 5, dewshell: 3, voltkit: 3, screechwing: 3, velvetail: 2, galeblade: 2 }, [
+      [0, 5, 3.6], [12, 26, 3.5], [22, -4, 3.8], [22, 5, 3.5],
+    ]),
+    // Southern Tidecave approaches and sea rocks
+    ...sites("tidecave", 21, 24, { pebblit: 4, grumbear: 4, brimhorn: 3, voltkit: 3, tideback: 3, trailbound: 2 }, [
+      [36, 26, 3.6], [42, 16, 3.6], [58, 24, 3.6], [54, 36, 3.6],
+    ]),
+    // Northern Headland and Leaning Lighthouse bluffs
+    ...sites("cliffs", 22, 26, { tideback: 4, grumbear: 4, trailbound: 3, flarefang: 3, galeblade: 4, craghorn: 3, brimhorn: 3, briarstag: 1 }, [
+      [46, -4, 3.6], [40, -20, 3.8], [50, -24, 3.4], [60, -22, 3.4],
       [42, -42, 3.8], [62, -42, 3.8], [44, -54, 3.6], [64, -54, 3.6],
     ]),
   ],
@@ -133,7 +174,7 @@ export const HABITATS: Record<PlayableZoneId, HabitatSite[]> = {
 export function rollWild(site: HabitatSite, previous?: MonsterSpeciesId, rng = Math.random): WildSpawnSpec {
   // Keep water specialists common even on return visits. Other sites rotate species.
   const pool = (Object.keys(site.weights) as MonsterSpeciesId[])
-    .filter(id => id !== previous || id === "dewshell");
+    .filter(id => id !== previous || WATER_SPECIALISTS.has(id));
   const weight = (id: MonsterSpeciesId) => site.weights[id]! * (id === previous ? 0.5 : 1);
   let pick = rng() * pool.reduce((sum, id) => sum + weight(id), 0);
   const speciesId = pool.find(id => (pick -= weight(id)) < 0) ?? pool[0]!;

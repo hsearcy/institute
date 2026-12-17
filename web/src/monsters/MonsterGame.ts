@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { Graphics, graphicsKey, graphicsLabels, initialGraphics, renderScale, type GraphicsMode } from "./Graphics";
-import { HABITATS, SCRIPTED, rollWild, type HabitatSite, type WildSpawnSpec } from "./WildHabitats";
+import { HABITATS, SCRIPTED, isInSafeSettlement, rollWild, type HabitatSite, type WildSpawnSpec } from "./WildHabitats";
 import {
   BADGES,
   BADGE_ORDER,
@@ -10,6 +10,7 @@ import {
   dailyQuestClaimId,
   FRIENDLY_NPCS,
   MONSTER_SPECIES,
+  REGION_PODS,
   SANCTUM_SWITCHES,
   TRAINERS,
   remainingApprentices,
@@ -908,7 +909,8 @@ export class MonsterGame {
       this.pendingSites.set(site, 3);
       return;
     }
-    return this.spawnWild(rollWild(site, this.lastSpecies.get(site.id)), seq);
+    const key = `${this.activeZoneId}:${site.id}`;
+    return this.spawnWild(rollWild(site, this.lastSpecies.get(key)), seq);
   }
 
   private placeWild(site: HabitatSite, pos: THREE.Vector3): boolean {
@@ -919,6 +921,7 @@ export class MonsterGame {
       pos.set(site.x + Math.cos(angle) * radius, 0, site.z + Math.sin(angle) * radius);
       this.world.resolveWorldPosition(pos, 0.55);
       if (pos.y < -0.1 || Math.hypot(pos.x - site.x, pos.z - site.z) > site.roamRadius) continue;
+      if (isInSafeSettlement(this.activeZoneId, pos.x, pos.z)) continue;
       if (Math.hypot(pos.x - player.x, pos.z - player.z) < 12) continue;
       if (this.wilds.some(w => w.active && w.pos.distanceTo(pos) < 3)) continue;
       if (this.npcs.some(n => n.pos.distanceTo(pos) < 2)) continue;
@@ -957,7 +960,7 @@ export class MonsterGame {
         spec.homeX = pos.x;
         spec.homeZ = pos.z;
         actor.anchor.position.copy(pos);
-        this.lastSpecies.set(spec.id, spec.speciesId);
+        this.lastSpecies.set(`${this.activeZoneId}:${spec.id}`, spec.speciesId);
       }
       const shouldShow =
         !spec.guardianOnly || (this.state ? guardianUnlocked(this.state) : false);
@@ -2811,16 +2814,23 @@ export class MonsterGame {
   ) {
     if (!this.state) return;
     if (
-      zoneId === "r2_driftglass" &&
-      !isRegionUnlocked("r2_driftglass", this.state.badges, this.state.storyFlags, this.state.currentZoneId)
+      zoneId !== "r1_sunmeadow" &&
+      !isRegionUnlocked(zoneId, this.state.badges, this.state.storyFlags, this.state.currentZoneId)
     ) {
-      if (this.state.badges.includes("badge_sunleaf")) {
+      const reqBadgeId = REGION_PODS[zoneId]?.unlockRequiresBadgeId;
+      const reqBadge = reqBadgeId ? BADGES[reqBadgeId] : null;
+      if (reqBadgeId && this.state.badges.includes(reqBadgeId)) {
         this.ui.toast(
-          "Return to Beacon Town and activate the Sunleaf Badge on the Grand Compass ring first!",
+          `Return to Beacon Town and activate the ${reqBadge?.name ?? "Badge"} on the Grand Compass ring first!`,
           3600,
         );
+      } else if (reqBadge) {
+        this.ui.toast(
+          `Earn the ${reqBadge.name} from ${reqBadge.wardenName} first to unlock ${REGION_PODS[zoneId]?.name ?? zoneId}!`,
+          3200,
+        );
       } else {
-        this.ui.toast("Earn the Sunleaf Badge from Warden Rowan first to part the Coastline Veil!", 3200);
+        this.ui.toast("This region is not unlocked yet!", 3200);
       }
       return;
     }
@@ -2837,7 +2847,10 @@ export class MonsterGame {
     }
     this.sound.playVictory();
     this.vfx.spawnHealBurst(this.tamerPos);
-    const destName = zoneId === "r2_driftglass" ? "Driftglass Coast" : "Beacon Town and Sunmeadow Valley";
+    const destName =
+      zoneId === "r1_sunmeadow"
+        ? "Beacon Town and Sunmeadow Valley"
+        : REGION_PODS[zoneId]?.name ?? zoneId;
     this.ui.toast(`Arrived at ${destName}!`, 3000);
     this.syncExploreHud();
   }
@@ -6851,7 +6864,7 @@ export class MonsterGame {
       !awaitingFirstHunt &&
       !this.ambushTarget &&
       !this.sneakBusy &&
-      !(this.activeZoneId === "r1_sunmeadow" && this.tamerPos.z < -20);
+      !isInSafeSettlement(this.activeZoneId, this.tamerPos.x, this.tamerPos.z);
     let chargingBattleTarget: WildInstance | null = null;
 
     for (const [site, remaining] of this.pendingSites) {

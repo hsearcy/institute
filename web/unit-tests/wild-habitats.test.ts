@@ -1,14 +1,18 @@
 import { expect, test } from "bun:test";
-import { remainingApprentices, type PlayableZoneId } from "@institute/shared";
-import { HABITATS, rollWild, SCRIPTED } from "../src/monsters/WildHabitats";
+import { MONSTER_SPECIES, remainingApprentices, type MonsterSpeciesId, type PlayableZoneId } from "@institute/shared";
+import { HABITATS, isInSafeSettlement, rollWild, SCRIPTED } from "../src/monsters/WildHabitats";
 import { terrainHeight } from "../src/monsters/WildreachWorld";
 
-test("tutorial and guardian stay fixed; every habitat has dry ground and varied residents", () => {
+test("tutorial and guardian stay fixed; every habitat has dry ground, valid species, safe-zone clearance, and varied residents", () => {
   expect(SCRIPTED.r1_sunmeadow.map(s => s.id)).toEqual(["r1-puffowl-1", "r1-briarstag"]);
   expect(SCRIPTED.r1_sunmeadow[1].guardianOnly).toBe(true);
   for (const zone of Object.keys(HABITATS) as PlayableZoneId[]) {
     for (const site of HABITATS[zone]) {
       expect(terrainHeight(site.x, site.z, zone)).toBeGreaterThanOrEqual(0.05);
+      expect(isInSafeSettlement(zone, site.x, site.z)).toBe(false);
+      for (const speciesId of Object.keys(site.weights) as MonsterSpeciesId[]) {
+        expect(MONSTER_SPECIES[speciesId]).toBeDefined();
+      }
       const low = rollWild(site, undefined, () => 0);
       const high = rollWild(site, undefined, () => 0.999);
       expect(low.level).toBe(site.min);
@@ -19,13 +23,17 @@ test("tutorial and guardian stay fixed; every habitat has dry ground and varied 
   }
 });
 
-test("Sunmeadow Valley and Driftglass Coast have dense wilderness coverage and no sites inside Beacon Town", () => {
-  // Beacon Town walls sit at x in [-37, 29], z in [-66, -22] (area label x in [-39, 31], z in [-68, -22]).
-  const inBeaconTown = (x: number, z: number) => x >= -39 && x <= 31 && z >= -68 && z <= -22;
-  const valleySites = HABITATS.r1_sunmeadow;
+test("Sunmeadow Valley and Driftglass Coast have dense wilderness coverage and clear safe settlements", () => {
+  // Safe settlement checks for both Beacon Town and Saltpray Post
+  expect(isInSafeSettlement("r1_sunmeadow", 0, -40)).toBe(true);
+  expect(isInSafeSettlement("r1_sunmeadow", 0, 10)).toBe(false);
+  expect(isInSafeSettlement("r2_driftglass", -32, 8)).toBe(true);
+  expect(isInSafeSettlement("r2_driftglass", -28, 6)).toBe(true);
+  expect(isInSafeSettlement("r2_driftglass", -20, -14)).toBe(false);
 
+  const valleySites = HABITATS.r1_sunmeadow;
   for (const site of valleySites) {
-    expect(inBeaconTown(site.x, site.z)).toBe(false);
+    expect(isInSafeSettlement("r1_sunmeadow", site.x, site.z)).toBe(false);
     expect(site.x).toBeGreaterThanOrEqual(-185);
     expect(site.x).toBeLessThanOrEqual(255);
     expect(site.z).toBeGreaterThanOrEqual(-100);
@@ -44,7 +52,7 @@ test("Sunmeadow Valley and Driftglass Coast have dense wilderness coverage and n
   let worstValleyDist = 0;
   for (let x = -170; x <= 235; x += 5) {
     for (let z = -90; z <= 280; z += 5) {
-      if (inBeaconTown(x, z)) continue;
+      if (isInSafeSettlement("r1_sunmeadow", x, z)) continue;
       if (terrainHeight(x, z, "r1_sunmeadow") < 0.15) continue;
       const d = nearestDist(valleySites, x, z);
       if (d > worstValleyDist) worstValleyDist = d;
@@ -54,15 +62,49 @@ test("Sunmeadow Valley and Driftglass Coast have dense wilderness coverage and n
 
   // Dense grid across playable dry ground on Driftglass Coast
   const coastSites = HABITATS.r2_driftglass;
+  for (const site of coastSites) {
+    expect(isInSafeSettlement("r2_driftglass", site.x, site.z)).toBe(false);
+  }
   let worstCoastDist = 0;
   for (let x = -66; x <= 72; x += 4) {
     for (let z = -62; z <= 60; z += 4) {
+      if (isInSafeSettlement("r2_driftglass", x, z)) continue;
       if (terrainHeight(x, z, "r2_driftglass") < 0.15) continue;
       const d = nearestDist(coastSites, x, z);
       if (d > worstCoastDist) worstCoastDist = d;
     }
   }
-  expect(worstCoastDist).toBeLessThanOrEqual(30);
+  expect(worstCoastDist).toBeLessThanOrEqual(28);
+});
+
+test("Driftglass Coast features evolved species, water-specialist banks, and scales above Sunmeadow Valley", () => {
+  const valleyMeadowMax = Math.max(
+    ...HABITATS.r1_sunmeadow.filter(s => s.id.startsWith("meadow-")).map(s => s.max),
+  );
+  const coastSites = HABITATS.r2_driftglass;
+  const coastSpecies = new Set(coastSites.flatMap(s => Object.keys(s.weights)));
+
+  for (const evolved of ["tideback", "screechwing", "velvetail", "grumbear", "trailbound", "flarefang", "craghorn"]) {
+    expect(coastSpecies.has(evolved)).toBe(true);
+  }
+
+  // Every Driftglass Coast site scales cleanly above Zone 1's meadow levels
+  for (const site of coastSites) {
+    expect(site.min).toBeGreaterThan(valleyMeadowMax);
+  }
+
+  // Coastal shore sites retain water specialists (dewshell + tideback) on repeat visits
+  const shore = coastSites.find(s => s.id === "shore-0")!;
+  const rolls = Array.from({ length: 100 }, (_, i) => (i + 0.5) / 100);
+  expect(rolls.some(r => rollWild(shore, "tideback", () => r).speciesId === "tideback")).toBe(true);
+  expect(rolls.some(r => rollWild(shore, "dewshell", () => r).speciesId === "dewshell")).toBe(true);
+  expect(rolls.every(r => rollWild(shore, "screechwing", () => r).speciesId !== "screechwing")).toBe(true);
+
+  // Evolved territorial species can roll territorial temperament
+  const cliffs = coastSites.find(s => s.id === "cliffs-0")!;
+  const fierce = rollWild(cliffs, undefined, () => 0.05);
+  expect(fierce.speciesId).toBe("tideback");
+  expect(fierce.temperament).toBe("territorial");
 });
 
 test("banks favor water; ridge Gritclaws vary in temperament and never repeat at one site", () => {

@@ -13,12 +13,15 @@ import {
   PIPPA_SHOP_ITEMS,
   REGION_PODS,
   STARTER_SPECIES_IDS,
+  TRAINERS,
   WILDREACH_QUESTS,
   WORLD_COLLECTIBLES,
   getActiveMonsterMoves,
   getEvolutionChain,
   getNextLockedMove,
+  getNpcTurnInInfo,
   getPartyMonsters,
+  getPendingCompassBadges,
   getPendingEvolution,
   getPreEvolution,
   getSpeciesElements,
@@ -149,6 +152,12 @@ export interface ExploreWorldHudInfo {
   objectiveTitle: string;
   objectiveDetail: string;
   readyQuestsCount: number;
+  readyTurnInSummary?: {
+    count: number;
+    npcName: string;
+    shortLocation: string;
+    portraitId?: NpcPortraitId;
+  } | null;
   musicMuted?: boolean;
 }
 
@@ -292,6 +301,9 @@ export class OverlayManager {
   private worldAlertEl: HTMLDivElement;
   private exploreTutorialOnClick: (() => void) | null = null;
   private lastExploreTutorialKey: string | null = null;
+  private lastTopLeftKey: string | null = null;
+  private lastTopRightKey: string | null = null;
+  private lastWorldStripKey: string | null = null;
 
   private modalLayer: HTMLDivElement;
   private partyLayer: HTMLDivElement;
@@ -919,88 +931,121 @@ export class OverlayManager {
   ) {
     const swatch =
       CLOAK_COLORS.find((c) => c.id === state.cloakColor)?.hex ?? "#4d7c5d";
-    this.topLeftPills.innerHTML = "";
-
-    const profBtn = el("button", "iw-ivory-pill iw-ivory-btn");
-    profBtn.type = "button";
-    profBtn.innerHTML = `<span class="iw-swatch" style="background:${swatch}"></span><span>${escapeHtml(state.name)}</span><span class="iw-pill-subtag">Switch</span>`;
-    profBtn.onclick = () => this.cb.onSwitchProfile();
-
     const party = getPartyMonsters(state);
     const lead = party.find((m) => m.hp > 0) ?? party[0];
-    const partyBtn = el("button", "iw-ivory-pill iw-ivory-btn");
-    partyBtn.type = "button";
-    partyBtn.setAttribute("data-open-party", "true");
-    partyBtn.title = "Open Party Menu [P]";
-    partyBtn.innerHTML = `${lead ? `<span class="iw-pill-avatar"><img src="${portraitUrl(lead.speciesId)}" alt="${escapeHtml(MONSTER_SPECIES[lead.speciesId].name)}" /></span>` : UI_ICONS.party(19)}<span class="iw-counter-val">${party.length}/${MAX_PARTY_SIZE}</span><span class="iw-counter-lbl">Party</span>`;
-    partyBtn.onclick = () => this.cb.onOpenParty();
+    const hasReadyDot = Boolean(worldInfo && worldInfo.readyQuestsCount > 0);
+    const topLeftKey = `${state.name}|${swatch}|${party.length}|${lead?.speciesId ?? ""}|${hasReadyDot ? 1 : 0}`;
+    if (topLeftKey !== this.lastTopLeftKey) {
+      this.lastTopLeftKey = topLeftKey;
+      this.topLeftPills.innerHTML = "";
 
-    const mapBtn = el("button", "iw-ivory-pill iw-ivory-btn");
-    mapBtn.type = "button";
-    mapBtn.setAttribute("data-open-map", "true");
-    mapBtn.title = "Open Wildreach World Map [M]";
-    mapBtn.innerHTML = `${UI_ICONS.map(19)}<span class="iw-counter-lbl">Map</span>`;
-    mapBtn.onclick = () => this.cb.onOpenMap();
+      const profBtn = el("button", "iw-ivory-pill iw-ivory-btn");
+      profBtn.type = "button";
+      profBtn.innerHTML = `<span class="iw-swatch" style="background:${swatch}"></span><span>${escapeHtml(state.name)}</span><span class="iw-pill-subtag">Switch</span>`;
+      profBtn.onclick = () => this.cb.onSwitchProfile();
 
-    const menuBtn = el("button", "iw-ivory-pill iw-ivory-btn iw-menu-pill");
-    menuBtn.type = "button";
-    menuBtn.setAttribute("data-open-menu", "true");
-    menuBtn.title = "Open Explorer Menu [Tab / Esc]";
-    const readyDot =
-      worldInfo && worldInfo.readyQuestsCount > 0
+      const partyBtn = el("button", "iw-ivory-pill iw-ivory-btn");
+      partyBtn.type = "button";
+      partyBtn.setAttribute("data-open-party", "true");
+      partyBtn.title = "Open Party Menu [P]";
+      partyBtn.innerHTML = `${lead ? `<span class="iw-pill-avatar"><img src="${portraitUrl(lead.speciesId)}" alt="${escapeHtml(MONSTER_SPECIES[lead.speciesId].name)}" /></span>` : UI_ICONS.party(19)}<span class="iw-counter-val">${party.length}/${MAX_PARTY_SIZE}</span><span class="iw-counter-lbl">Party</span>`;
+      partyBtn.onclick = () => this.cb.onOpenParty();
+
+      const mapBtn = el("button", "iw-ivory-pill iw-ivory-btn");
+      mapBtn.type = "button";
+      mapBtn.setAttribute("data-open-map", "true");
+      mapBtn.title = "Open Wildreach World Map [M]";
+      mapBtn.innerHTML = `${UI_ICONS.map(19)}<span class="iw-counter-lbl">Map</span>`;
+      mapBtn.onclick = () => this.cb.onOpenMap();
+
+      const menuBtn = el("button", "iw-ivory-pill iw-ivory-btn iw-menu-pill");
+      menuBtn.type = "button";
+      menuBtn.setAttribute("data-open-menu", "true");
+      menuBtn.title = "Open Explorer Menu [Tab / Esc]";
+      const readyDot = hasReadyDot
         ? `<span class="iw-ready-dot" title="Reward Ready!"></span>`
         : "";
-    menuBtn.innerHTML = `${UI_ICONS.pack(19)}<span class="iw-counter-lbl">Menu</span>${readyDot}`;
-    menuBtn.onclick = () => this.cb.onOpenMenu();
+      menuBtn.innerHTML = `${UI_ICONS.pack(19)}<span class="iw-counter-lbl">Menu</span>${readyDot}`;
+      menuBtn.onclick = () => this.cb.onOpenMenu();
 
-    this.topLeftPills.append(profBtn, partyBtn, mapBtn, menuBtn);
+      this.topLeftPills.append(profBtn, partyBtn, mapBtn, menuBtn);
+    }
 
-    this.topRightPills.innerHTML = "";
-    const ideaBtn = el("button", "iw-ivory-pill iw-ivory-btn iw-icon-pill iw-idea-pill");
-    ideaBtn.type = "button";
-    ideaBtn.setAttribute("data-open-idea", "true");
-    ideaBtn.title = "Send an Idea to Dad and Ares";
-    ideaBtn.innerHTML = `${UI_ICONS.sparkle(17)}<span>Idea</span>`;
-    ideaBtn.onclick = () => this.cb.onOpenIdea?.();
+    const musicMuted = Boolean(worldInfo?.musicMuted);
+    const topRightKey = `${musicMuted ? 1 : 0}|${soundMuted ? 1 : 0}`;
+    if (topRightKey !== this.lastTopRightKey) {
+      this.lastTopRightKey = topRightKey;
+      this.topRightPills.innerHTML = "";
+      const ideaBtn = el("button", "iw-ivory-pill iw-ivory-btn iw-icon-pill iw-idea-pill");
+      ideaBtn.type = "button";
+      ideaBtn.setAttribute("data-open-idea", "true");
+      ideaBtn.title = "Send an Idea to Dad and Ares";
+      ideaBtn.innerHTML = `${UI_ICONS.sparkle(17)}<span>Idea</span>`;
+      ideaBtn.onclick = () => this.cb.onOpenIdea?.();
 
-    const musicBtn = el("button", "iw-ivory-pill iw-ivory-btn iw-icon-pill");
-    musicBtn.type = "button";
-    musicBtn.setAttribute("data-toggle-music", "true");
-    const renderMusic = (muted: boolean) => {
-      musicBtn.title = muted ? "Unmute Background Music" : "Mute Background Music";
-      musicBtn.innerHTML = `${muted ? UI_ICONS.musicOff(18) : UI_ICONS.musicOn(18)}<span>${muted ? "Music Off" : "Music"}</span>`;
-    };
-    renderMusic(Boolean(worldInfo?.musicMuted));
-    musicBtn.onclick = () => {
-      const nextMuted = this.cb.onToggleMusic();
-      renderMusic(nextMuted);
-    };
+      let curMusicMuted = musicMuted;
+      let curSoundMuted = soundMuted;
+      const musicBtn = el("button", "iw-ivory-pill iw-ivory-btn iw-icon-pill");
+      musicBtn.type = "button";
+      musicBtn.setAttribute("data-toggle-music", "true");
+      const renderMusic = (muted: boolean) => {
+        musicBtn.title = muted ? "Unmute Background Music" : "Mute Background Music";
+        musicBtn.innerHTML = `${muted ? UI_ICONS.musicOff(18) : UI_ICONS.musicOn(18)}<span>${muted ? "Music Off" : "Music"}</span>`;
+      };
+      renderMusic(curMusicMuted);
+      musicBtn.onclick = () => {
+        curMusicMuted = this.cb.onToggleMusic();
+        renderMusic(curMusicMuted);
+        this.lastTopRightKey = `${curMusicMuted ? 1 : 0}|${curSoundMuted ? 1 : 0}`;
+      };
 
-    const soundBtn = el("button", "iw-ivory-pill iw-ivory-btn iw-icon-pill");
-    soundBtn.type = "button";
-    soundBtn.title = soundMuted ? "Unmute Sound" : "Mute Sound";
-    const renderSound = (muted: boolean) => {
-      soundBtn.innerHTML = `${muted ? UI_ICONS.soundOff(18) : UI_ICONS.soundOn(18)}<span>${muted ? "Muted" : "Sound"}</span>`;
-    };
-    renderSound(soundMuted);
-    soundBtn.onclick = () => {
-      const nextMuted = this.cb.onToggleSound();
-      renderSound(nextMuted);
-    };
+      const soundBtn = el("button", "iw-ivory-pill iw-ivory-btn iw-icon-pill");
+      soundBtn.type = "button";
+      soundBtn.title = curSoundMuted ? "Unmute Sound" : "Mute Sound";
+      const renderSound = (muted: boolean) => {
+        soundBtn.innerHTML = `${muted ? UI_ICONS.soundOff(18) : UI_ICONS.soundOn(18)}<span>${muted ? "Muted" : "Sound"}</span>`;
+      };
+      renderSound(curSoundMuted);
+      soundBtn.onclick = () => {
+        curSoundMuted = this.cb.onToggleSound();
+        renderSound(curSoundMuted);
+        this.lastTopRightKey = `${curMusicMuted ? 1 : 0}|${curSoundMuted ? 1 : 0}`;
+      };
 
-    this.topRightPills.append(ideaBtn, musicBtn, soundBtn);
+      this.topRightPills.append(ideaBtn, musicBtn, soundBtn);
+    }
 
     // Compact Sub-Area & Active Objective Strip
-    this.worldStrip.innerHTML = "";
-    if (worldInfo) {
-      const areaChip = el("div", "iw-area-chip");
-      areaChip.setAttribute("data-area-label", worldInfo.areaLabel);
-      areaChip.innerHTML = `<span class="iw-area-dot"></span><span>${escapeHtml(worldInfo.areaLabel)}</span>`;
-      const objBtn = el("button", "iw-objective-chip");
-      objBtn.type = "button";
-      objBtn.innerHTML = `${UI_ICONS.quest(15)}<span><strong>${escapeHtml(worldInfo.objectiveTitle)}:</strong> ${escapeHtml(worldInfo.objectiveDetail)}</span>`;
-      objBtn.onclick = () => this.cb.onOpenQuestJournal();
-      this.worldStrip.append(areaChip, objBtn);
+    const ti = worldInfo?.readyTurnInSummary;
+    const worldStripKey = worldInfo
+      ? `${worldInfo.areaLabel}|${worldInfo.objectiveTitle}|${worldInfo.objectiveDetail}|${ti ? `${ti.count}:${ti.npcName}:${ti.shortLocation}:${ti.portraitId ?? ""}` : ""}`
+      : "";
+    if (worldStripKey !== this.lastWorldStripKey) {
+      this.lastWorldStripKey = worldStripKey;
+      this.worldStrip.innerHTML = "";
+      if (worldInfo) {
+        const areaChip = el("div", "iw-area-chip");
+        areaChip.setAttribute("data-area-label", worldInfo.areaLabel);
+        areaChip.innerHTML = `<span class="iw-area-dot"></span><span>${escapeHtml(worldInfo.areaLabel)}</span>`;
+        const objBtn = el("button", "iw-objective-chip");
+        objBtn.type = "button";
+        objBtn.innerHTML = `${UI_ICONS.quest(15)}<span><strong>${escapeHtml(worldInfo.objectiveTitle)}:</strong> ${escapeHtml(worldInfo.objectiveDetail)}</span>`;
+        objBtn.onclick = () => this.cb.onOpenQuestJournal();
+        this.worldStrip.append(areaChip, objBtn);
+
+        if (ti && ti.count > 0) {
+          const turnInBtn = el("button", "iw-turnin-chip");
+          turnInBtn.type = "button";
+          turnInBtn.setAttribute("data-turnin-banner", "true");
+          const extra = ti.count > 1 ? ` (+${ti.count - 1} more)` : "";
+          const avatarHtml = ti.portraitId
+            ? `<span class="iw-turnin-avatar"><img src="${npcPortraitUrl(ti.portraitId)}" alt="${escapeHtml(ti.npcName)}" /></span>`
+            : `<span class="iw-turnin-bang">!</span>`;
+          turnInBtn.innerHTML = `${avatarHtml}<span><strong>Turn In Ready:</strong> Visit ${escapeHtml(ti.npcName)} in ${escapeHtml(ti.shortLocation)}${escapeHtml(extra)}</span>`;
+          turnInBtn.onclick = () => this.cb.onOpenQuestJournal();
+          this.worldStrip.appendChild(turnInBtn);
+        }
+      }
     }
 
     if (contextPrompt) {
@@ -3289,13 +3334,46 @@ export class OverlayManager {
     renderPage();
   }
 
-  showWorldMap(state: MonsterSaveState) {
+  showWorldMap(
+    state: MonsterSaveState,
+    daily?: { day: string; quests: Array<{ key: string; progress: number; target: number; done: boolean }> },
+  ) {
     this.closeDialogue();
     this.closeExplorerMenu();
     this.closeQuestJournal();
     this.closeShopModal();
     this.mapLayer.innerHTML = "";
     this.mapLayer.classList.remove("iw-hidden");
+
+    const turnInsByRegion = new Map<RegionId, string[]>();
+    const pendingCompass = getPendingCompassBadges(state);
+    if (pendingCompass.length > 0) {
+      const arr = turnInsByRegion.get("beacon_town") ?? [];
+      arr.push("Grand Compass");
+      turnInsByRegion.set("beacon_town", arr);
+    }
+    for (const q of WILDREACH_QUESTS) {
+      if (!isRegionUnlocked(q.regionId, state.badges, state.storyFlags, state.currentZoneId)) continue;
+      const p = this.getQuestProgress(q, state);
+      if (p.complete && !p.claimed) {
+        const info = getNpcTurnInInfo(q.giverNpcId);
+        const arr = turnInsByRegion.get(info.regionId) ?? [];
+        arr.push(info.npcName);
+        turnInsByRegion.set(info.regionId, arr);
+      }
+    }
+    if (daily && Array.isArray(daily.quests)) {
+      for (const dq of DAILY_VILLAGER_QUESTS) {
+        const live = daily.quests.find((q) => q.key === dq.questKey);
+        const claimId = dailyQuestClaimId(daily.day, dq.questKey);
+        if (live?.done && !state.claimedQuests.includes(claimId)) {
+          const info = getNpcTurnInInfo(dq.giverNpcIds[0]);
+          const arr = turnInsByRegion.get(info.regionId) ?? [];
+          arr.push(info.npcName);
+          turnInsByRegion.set(info.regionId, arr);
+        }
+      }
+    }
 
     const modal = el("div", "iw-modal iw-map-modal");
     modal.setAttribute("data-world-map", "true");
@@ -3339,7 +3417,10 @@ export class OverlayManager {
       if (!pod) return false;
       if (pod.id === "beacon_town" || pod.id === "r1_sunmeadow") return true;
       if (pod.playableZoneId && pod.playableZoneId === state.currentZoneId) return true;
-      return pod.playableZoneId !== null && isRegionUnlocked(pod.id, state.badges);
+      return (
+        pod.playableZoneId !== null &&
+        isRegionUnlocked(pod.id, state.badges, state.storyFlags, state.currentZoneId)
+      );
     };
 
     let selectedId: RegionId =
@@ -3351,7 +3432,7 @@ export class OverlayManager {
     const renderDetail = () => {
       const pod = REGION_PODS[selectedId];
       const revealed = isRegionRevealed(pod.id);
-      const unlocked = isRegionUnlocked(pod.id, state.badges);
+      const unlocked = isRegionUnlocked(pod.id, state.badges, state.storyFlags, state.currentZoneId);
       const isPlayablePod = pod.playableZoneId !== null;
       const isPlayable = isPlayablePod && unlocked;
       const isHere =
@@ -3389,6 +3470,11 @@ export class OverlayManager {
       const badgeChip = pod.badgeId
         ? `<span class="iw-map-badge-chip${badgeEarned ? " is-earned" : ""}">${UI_ICONS.badge(14, badgeEarned ? pod.accentHex : "#a89d8a")}<span>${escapeHtml(BADGES[pod.badgeId].name)}${badgeEarned ? " Earned" : ""}</span></span>`
         : "";
+      const waitingNpcs = [...new Set(turnInsByRegion.get(pod.id) ?? [])];
+      const turnInSub =
+        waitingNpcs.length > 0
+          ? ` · Quest turn-in waiting with ${waitingNpcs.join(", ")}!`
+          : "";
 
       detailBar.innerHTML = `
         <div class="iw-map-detail-info">
@@ -3397,7 +3483,7 @@ export class OverlayManager {
             <span>${escapeHtml(pod.name)}</span>
             ${badgeChip}
           </div>
-          <div class="iw-map-detail-sub">${escapeHtml(pod.subtitle)} · ${escapeHtml(statusLabel)}</div>
+          <div class="iw-map-detail-sub">${escapeHtml(pod.subtitle)} · ${escapeHtml(statusLabel)}${escapeHtml(turnInSub)}</div>
         </div>
       `;
 
@@ -3439,7 +3525,7 @@ export class OverlayManager {
       const pos = nodePositions[pod.id];
       if (!pos) continue;
       const revealed = isRegionRevealed(pod.id);
-      const unlocked = isRegionUnlocked(pod.id, state.badges);
+      const unlocked = isRegionUnlocked(pod.id, state.badges, state.storyFlags, state.currentZoneId);
       const isPlayablePod = pod.playableZoneId !== null;
       const isPlayable = isPlayablePod && unlocked;
       const isHere =
@@ -3462,9 +3548,15 @@ export class OverlayManager {
           pod.badgeId && badgeEarned
             ? UI_ICONS.badge(16, pod.accentHex)
             : `<span class="iw-map-pin-core" style="background:${pod.accentHex};"></span>`;
+        const waitingCount = (turnInsByRegion.get(pod.id) ?? []).length;
+        const turnInPip =
+          waitingCount > 0
+            ? `<span class="iw-map-pin-turnin" title="${waitingCount} quest reward${waitingCount === 1 ? "" : "s"} waiting to turn in here!">!</span>`
+            : "";
         pin.innerHTML = `
           <span class="iw-map-pin-orb">${dotHtml}</span>
           <span class="iw-map-pin-label">${escapeHtml(pod.name)}</span>
+          ${turnInPip}
         `;
       } else {
         pin.innerHTML = `
@@ -3532,8 +3624,55 @@ export class OverlayManager {
         (c) => c.itemId === obj.itemId,
       ).map((c) => c.id);
       current = matchingIds.filter((id) => state.collectedItems.includes(id)).length;
+    } else if (obj.kind === "region_trainers") {
+      const regionTrainers = TRAINERS.filter((t) => t.regionId === obj.regionId);
+      target = regionTrainers.length;
+      current = regionTrainers.filter((t) => state.defeatedTrainers.includes(t.id)).length;
     }
     return { current, target, complete: current >= target, claimed };
+  }
+
+  getReadyTurnInSummary(
+    state: MonsterSaveState,
+    daily?: { day: string; quests: Array<{ key: string; progress: number; target: number; done: boolean }> },
+  ): {
+    count: number;
+    npcName: string;
+    shortLocation: string;
+    portraitId?: NpcPortraitId;
+  } | null {
+    const pendingCompass = getPendingCompassBadges(state);
+    const items: Array<{ npcId: string }> = [];
+    for (const q of WILDREACH_QUESTS) {
+      if (!isRegionUnlocked(q.regionId, state.badges, state.storyFlags, state.currentZoneId)) continue;
+      const p = this.getQuestProgress(q, state);
+      if (p.complete && !p.claimed) items.push({ npcId: q.giverNpcId });
+    }
+    if (daily && Array.isArray(daily.quests)) {
+      for (const dq of DAILY_VILLAGER_QUESTS) {
+        const live = daily.quests.find((q) => q.key === dq.questKey);
+        const claimId = dailyQuestClaimId(daily.day, dq.questKey);
+        if (live?.done && !state.claimedQuests.includes(claimId)) {
+          items.push({ npcId: dq.giverNpcIds[0] });
+        }
+      }
+    }
+    const totalCount = items.length + pendingCompass.length;
+    if (totalCount === 0) return null;
+    if (pendingCompass.length > 0) {
+      return {
+        count: totalCount,
+        npcName: "the Grand Compass",
+        shortLocation: "Beacon Town",
+      };
+    }
+    const first = getNpcTurnInInfo(items[0].npcId);
+    return {
+      count: totalCount,
+      npcName: first.npcName,
+      shortLocation: first.shortLocation,
+      portraitId: first.portraitId,
+    };
   }
 
   countReadyQuests(
@@ -3541,17 +3680,18 @@ export class OverlayManager {
     daily?: { day: string; quests: Array<{ key: string; progress: number; target: number; done: boolean }> },
   ): number {
     const storyReady = WILDREACH_QUESTS.filter((q) => {
-      if (!isRegionUnlocked(q.regionId, state.badges)) return false;
+      if (!isRegionUnlocked(q.regionId, state.badges, state.storyFlags, state.currentZoneId)) return false;
       const p = this.getQuestProgress(q, state);
       return p.complete && !p.claimed;
     }).length;
-    const dailyReady = daily
-      ? DAILY_VILLAGER_QUESTS.filter((dq) => {
-          const live = daily.quests.find((q) => q.key === dq.questKey);
-          const claimId = dailyQuestClaimId(daily.day, dq.questKey);
-          return Boolean(live?.done) && !state.claimedQuests.includes(claimId);
-        }).length
-      : 0;
+    const dailyReady =
+      daily && Array.isArray(daily.quests)
+        ? DAILY_VILLAGER_QUESTS.filter((dq) => {
+            const live = daily.quests.find((q) => q.key === dq.questKey);
+            const claimId = dailyQuestClaimId(daily.day, dq.questKey);
+            return Boolean(live?.done) && !state.claimedQuests.includes(claimId);
+          }).length
+        : 0;
     return storyReady + dailyReady;
   }
 
@@ -3589,7 +3729,9 @@ export class OverlayManager {
     for (const badgeId of BADGE_ORDER) {
       const def = BADGES[badgeId];
       const earned = state.badges.includes(badgeId);
-      const revealed = earned || isRegionUnlocked(def.regionId, state.badges);
+      const revealed =
+        earned ||
+        isRegionUnlocked(def.regionId, state.badges, state.storyFlags, state.currentZoneId);
       if (!revealed) {
         hiddenCount += 1;
         continue;
@@ -3615,19 +3757,51 @@ export class OverlayManager {
     }
     modal.appendChild(caseGrid);
 
-    // Daily Villager Requests (resets every day, also offered & claimable from town villagers!)
+    const pendingCompass = getPendingCompassBadges(state);
+    if (pendingCompass.length > 0) {
+      const nextBadge = BADGES[pendingCompass[0]];
+      const compassBanner = el("div", "iw-journal-turnin-banner");
+      compassBanner.setAttribute("data-journal-compass-banner", "true");
+      compassBanner.innerHTML = `
+        <span class="iw-turnin-bang">!</span>
+        <div>
+          <strong>Grand Compass Crystal Ready to Activate!</strong>
+          <div>Return to Beacon Town and press <b>E</b> at the Grand Compass ring in the plaza to set your ${escapeHtml(nextBadge.name)} and awaken the Way Arch!</div>
+        </div>
+      `;
+      modal.appendChild(compassBanner);
+    }
+
+    const readyCount = this.countReadyQuests(state, daily);
+    if (readyCount > 0) {
+      const banner = el("div", "iw-journal-turnin-banner");
+      banner.setAttribute("data-journal-turnin-banner", "true");
+      banner.innerHTML = `
+        <span class="iw-turnin-bang">!</span>
+        <div>
+          <strong>${readyCount} Completed Quest${readyCount === 1 ? "" : "s"} Ready to Turn In!</strong>
+          <div>Head back to town and talk to the highlighted villager${readyCount === 1 ? "" : "s"} (look for the golden <b>!</b> above their head) to claim your reward.</div>
+        </div>
+      `;
+      modal.appendChild(banner);
+    }
+
+    // Daily Villager Requests (resets every day, turned in directly to town villagers!)
     const dayStr = daily?.day ?? new Date().toISOString().slice(0, 10);
     modal.appendChild(el("h3", "iw-section-heading", "Today's Villager Requests"));
     const dailyList = el("div", "iw-quest-list");
     dailyList.setAttribute("data-daily-quest-list", "true");
     for (const dq of DAILY_VILLAGER_QUESTS) {
-      const live = daily?.quests.find((q) => q.key === dq.questKey);
+      const live = Array.isArray(daily?.quests)
+        ? daily.quests.find((q) => q.key === dq.questKey)
+        : undefined;
       const claimId = dailyQuestClaimId(dayStr, dq.questKey);
       const claimed = state.claimedQuests.includes(claimId);
       const complete = Boolean(live?.done);
       const cur = live?.progress ?? 0;
       const target = live?.target ?? (dq.questKey === "solve_10" ? 20 : dq.questKey === "streak_5" ? 10 : dq.questKey === "speed_8" ? 5 : 4);
       const taskLabel = live?.label ?? dq.title;
+      const turnIn = getNpcTurnInInfo(dq.giverNpcIds[0]);
 
       const card = el(
         "div",
@@ -3639,29 +3813,36 @@ export class OverlayManager {
       if (dq.rewardBerries) rewardTags.push(`+${dq.rewardBerries} XP Berries`);
       if (dq.rewardTonics) rewardTags.push(`+${dq.rewardTonics} Tonics`);
 
-      const leftCopy = el("div");
-      leftCopy.style.flex = "1";
+      const avatar = turnIn.portraitId
+        ? `<img class="iw-quest-giver-avatar" src="${npcPortraitUrl(turnIn.portraitId)}" alt="${escapeHtml(turnIn.npcName)}" />`
+        : "";
+      const leftCopy = el("div", "iw-quest-copy");
       leftCopy.innerHTML = `
-        <div class="iw-quest-title">${escapeHtml(dq.title)} <span style="font-size:11.5px;font-weight:700;color:#8a5d24;">· ${escapeHtml(dq.giverName)}</span></div>
+        <div class="iw-quest-title">${escapeHtml(dq.title)} <span class="iw-quest-giver-meta">· ${escapeHtml(turnIn.npcName)} (${escapeHtml(turnIn.shortLocation)})</span></div>
         <div class="iw-quest-desc">${escapeHtml(taskLabel)}</div>
         <div class="iw-quest-rewards">
           ${rewardTags.map((t) => `<span class="iw-reward-tag">${escapeHtml(t)}</span>`).join("")}
         </div>
       `;
 
-      const rightCol = el("div");
+      const rightCol = el("div", "iw-quest-right");
       if (claimed) {
-        rightCol.appendChild(el("span", "iw-pill-subtag", "Claimed"));
+        rightCol.appendChild(el("span", "iw-pill-subtag", "Turned In"));
       } else if (complete) {
-        const claimBtn = el("button", "iw-btn iw-btn-emerald iw-btn-sm", "Claim Reward!");
-        claimBtn.type = "button";
-        claimBtn.setAttribute("data-claim-quest", claimId);
-        claimBtn.onclick = () => this.cb.onClaimQuest(claimId);
-        rightCol.appendChild(claimBtn);
+        const badge = el("div", "iw-turnin-tag");
+        badge.setAttribute("data-turnin-required", claimId);
+        badge.innerHTML = `<strong>Return to ${escapeHtml(turnIn.shortLocation)}</strong><span>Talk to ${escapeHtml(turnIn.npcName)}</span>`;
+        rightCol.appendChild(badge);
       } else {
         rightCol.appendChild(el("span", "iw-pill-subtag", `${cur} / ${target}`));
       }
-      card.append(leftCopy, rightCol);
+      if (avatar) {
+        const avWrap = el("div", "iw-quest-avatar-wrap");
+        avWrap.innerHTML = avatar;
+        card.append(avWrap, leftCopy, rightCol);
+      } else {
+        card.append(leftCopy, rightCol);
+      }
       dailyList.appendChild(card);
     }
     modal.appendChild(dailyList);
@@ -3671,7 +3852,7 @@ export class OverlayManager {
 
     const visibleQuests = WILDREACH_QUESTS.filter(
       (q) =>
-        isRegionUnlocked(q.regionId, state.badges) ||
+        isRegionUnlocked(q.regionId, state.badges, state.storyFlags, state.currentZoneId) ||
         state.claimedQuests.includes(q.id),
     );
     const sorted = [...visibleQuests].sort((a, b) => {
@@ -3683,6 +3864,7 @@ export class OverlayManager {
 
     for (const q of sorted) {
       const prog = this.getQuestProgress(q, state);
+      const turnIn = getNpcTurnInInfo(q.giverNpcId);
       const card = el(
         "div",
         `iw-quest-card${prog.complete && !prog.claimed ? " is-ready" : ""}${prog.claimed ? " is-claimed" : ""}`,
@@ -3692,31 +3874,35 @@ export class OverlayManager {
       if (q.rewardBerries) rewardTags.push(`+${q.rewardBerries} XP Berries`);
       if (q.rewardTonics) rewardTags.push(`+${q.rewardTonics} Tonics`);
 
-      const leftCopy = el("div");
-      leftCopy.style.flex = "1";
+      const leftCopy = el("div", "iw-quest-copy");
       leftCopy.innerHTML = `
-        <div class="iw-quest-title">${escapeHtml(q.title)}</div>
+        <div class="iw-quest-title">${escapeHtml(q.title)} <span class="iw-quest-giver-meta">· ${escapeHtml(turnIn.npcName)} (${escapeHtml(turnIn.shortLocation)})</span></div>
         <div class="iw-quest-desc">${escapeHtml(q.description)}</div>
         <div class="iw-quest-rewards">
           ${rewardTags.map((t) => `<span class="iw-reward-tag">${escapeHtml(t)}</span>`).join("")}
         </div>
       `;
 
-      const rightCol = el("div");
+      const rightCol = el("div", "iw-quest-right");
       if (prog.claimed) {
-        rightCol.appendChild(el("span", "iw-pill-subtag", "Claimed"));
+        rightCol.appendChild(el("span", "iw-pill-subtag", "Turned In"));
       } else if (prog.complete) {
-        const claimBtn = el("button", "iw-btn iw-btn-emerald iw-btn-sm", "Claim Reward!");
-        claimBtn.type = "button";
-        claimBtn.setAttribute("data-claim-quest", q.id);
-        claimBtn.onclick = () => this.cb.onClaimQuest(q.id);
-        rightCol.appendChild(claimBtn);
+        const badge = el("div", "iw-turnin-tag");
+        badge.setAttribute("data-turnin-required", q.id);
+        badge.innerHTML = `<strong>Return to ${escapeHtml(turnIn.shortLocation)}</strong><span>Talk to ${escapeHtml(turnIn.npcName)}</span>`;
+        rightCol.appendChild(badge);
       } else {
         rightCol.appendChild(
           el("span", "iw-pill-subtag", `${prog.current} / ${prog.target}`),
         );
       }
-      card.append(leftCopy, rightCol);
+      if (turnIn.portraitId) {
+        const avWrap = el("div", "iw-quest-avatar-wrap");
+        avWrap.innerHTML = `<img class="iw-quest-giver-avatar" src="${npcPortraitUrl(turnIn.portraitId)}" alt="${escapeHtml(turnIn.npcName)}" />`;
+        card.append(avWrap, leftCopy, rightCol);
+      } else {
+        card.append(leftCopy, rightCol);
+      }
       list.appendChild(card);
     }
 

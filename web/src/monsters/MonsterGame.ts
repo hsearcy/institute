@@ -2,8 +2,10 @@ import * as THREE from "three";
 import { HABITATS, SCRIPTED, rollWild, type HabitatSite, type WildSpawnSpec } from "./WildHabitats";
 import {
   BADGES,
+  BADGE_ORDER,
   CLOAK_COLORS,
   DAILY_VILLAGER_QUESTS,
+  compassFlagForBadge,
   dailyQuestClaimId,
   FRIENDLY_NPCS,
   MONSTER_SPECIES,
@@ -18,17 +20,21 @@ import {
   findNextStoryDiscoveryBeat,
   getActiveMonsterMoves,
   getActiveObjectiveSummary,
+  getCompassActivationDialogue,
   getFirstHuntTutorialDialogue,
   getFriendlyNpcDialogue,
   getGateNoStarterDialogue,
   getMilestoneDialogue,
   getMonsterMoves,
+  getNpcTurnInInfo,
   getPartyMonsters,
+  getPendingCompassBadges,
   getPendingEvolution,
   getStarterCeremonyDialogue,
   getTownRivalIntroDialogue,
   getTrainerStoryScript,
   guardianUnlocked,
+  isCompassBadgeActivated,
   isRegionUnlocked,
   monsterDisplayName,
   monsterStatsForLevel,
@@ -354,6 +360,14 @@ export class MonsterGame {
     leadName: string;
     leadSpeciesId: MonsterSpeciesId;
   } | null = null;
+  private activeRivalAmbush: {
+    phase: "alert" | "run_in";
+    elapsed: number;
+    rivalNpc: WorldNpcInstance;
+    waypoints: THREE.Vector3[];
+    wpIndex: number;
+    dustTimer: number;
+  } | null = null;
   private npcWalks: Array<{
     npc: WorldNpcInstance;
     waypoints: THREE.Vector3[];
@@ -426,7 +440,7 @@ export class MonsterGame {
   private pointerNdc = new THREE.Vector2();
 
   private worldInteractAction: {
-    kind: "chest" | "campfire" | "shrine" | "npc" | "collectible" | "switch" | "wayarch";
+    kind: "chest" | "campfire" | "shrine" | "compass" | "npc" | "collectible" | "switch" | "wayarch";
     label: string;
     run: () => void;
   } | null = null;
@@ -703,6 +717,7 @@ export class MonsterGame {
       storyFlags,
       defeatedTrainers,
       collectedItems,
+      currentZoneId: st?.currentZoneId,
     });
 
     for (const ch of this.world.chests) {
@@ -1333,6 +1348,7 @@ export class MonsterGame {
     this.mode = "profile";
     this.firstHuntTutorial = null;
     this.activeRivalIntro = null;
+    this.activeRivalAmbush = null;
     this.npcWalks = [];
     this.ui.setExploreTutorialOverlay(null);
     this.ui.setWorldAlertBubble(null);
@@ -2515,13 +2531,32 @@ export class MonsterGame {
     if (!this.state || this.mode !== "explore") return;
     this.keys.clear();
     this.sound.playUiPop(1.06);
-    this.ui.showWorldMap(this.state);
+    this.ui.showWorldMap(this.state, this.dailyQuests);
   }
 
   private async refreshDailyQuests() {
     if (!this.state) return;
+    const prevDoneKeys = new Set(
+      this.dailyQuests.quests.filter((q) => q.done).map((q) => q.key),
+    );
+    const hadLoadedBefore = this.dailyQuests.quests.length > 0;
     const snap = await this.client.fetchDailyQuests(this.state.profileId);
     this.dailyQuests = snap;
+    if (hadLoadedBefore) {
+      for (const q of snap.quests) {
+        const claimId = dailyQuestClaimId(snap.day, q.key);
+        if (q.done && !prevDoneKeys.has(q.key) && !this.state.claimedQuests.includes(claimId)) {
+          const def = DAILY_VILLAGER_QUESTS.find((d) => d.questKey === q.key);
+          if (def) {
+            const turnIn = getNpcTurnInInfo(def.giverNpcIds[0]);
+            this.ui.toast(
+              `Request Ready: "${def.title}"! Head back to ${turnIn.shortLocation} and talk to ${turnIn.npcName} for your reward!`,
+              4600,
+            );
+          }
+        }
+      }
+    }
     this.syncWorldStory();
     this.syncExploreHud();
   }
@@ -2619,8 +2654,18 @@ export class MonsterGame {
     spawnOverride?: { x: number; z: number; yaw?: number },
   ) {
     if (!this.state) return;
-    if (zoneId === "r2_driftglass" && !isRegionUnlocked("r2_driftglass", this.state.badges)) {
-      this.ui.toast("Earn the Sunleaf Badge from Warden Rowan first to part the Coastline Veil!", 3200);
+    if (
+      zoneId === "r2_driftglass" &&
+      !isRegionUnlocked("r2_driftglass", this.state.badges, this.state.storyFlags, this.state.currentZoneId)
+    ) {
+      if (this.state.badges.includes("badge_sunleaf")) {
+        this.ui.toast(
+          "Return to Beacon Town and activate the Sunleaf Badge on the Grand Compass ring first!",
+          3600,
+        );
+      } else {
+        this.ui.toast("Earn the Sunleaf Badge from Warden Rowan first to part the Coastline Veil!", 3200);
+      }
       return;
     }
     this.keys.clear();
@@ -2649,7 +2694,9 @@ export class MonsterGame {
       defeatedTrainers: this.state.defeatedTrainers,
       storyFlags: this.state.storyFlags,
       currentZoneId: this.activeZoneId,
+      discoveredCount: this.state.discoveredSpecies.length,
     });
+    const readyTurnInSummary = this.ui.getReadyTurnInSummary(this.state, this.dailyQuests);
     this.ui.updateExploreHud(
       this.state,
       this.contextAction?.label ?? null,
@@ -2658,7 +2705,8 @@ export class MonsterGame {
         areaLabel: this.world.getSubAreaLabel(this.tamerPos.x, this.tamerPos.z),
         objectiveTitle: obj.title,
         objectiveDetail: obj.detail,
-        readyQuestsCount: this.ui.countReadyQuests(this.state, this.dailyQuests),
+        readyQuestsCount: readyTurnInSummary?.count ?? 0,
+        readyTurnInSummary,
         musicMuted: this.sound.isMusicMuted(),
       },
     );
@@ -2684,7 +2732,7 @@ export class MonsterGame {
     npc.actor.playEmote("wave");
     this.faceNpcInDialogue(npc);
 
-    const readyQuest = WILDREACH_QUESTS.find((q) => {
+    const readyQuests = WILDREACH_QUESTS.filter((q) => {
       if (q.giverNpcId !== def.id) return false;
       const p = this.ui.getQuestProgress(q, this.state!);
       return p.complete && !p.claimed;
@@ -2717,12 +2765,12 @@ export class MonsterGame {
     const lines = [...story.lines];
 
     const actions: DialogueAction[] = [];
-    if (readyQuest) {
-      lines.push(`You finished "${readyQuest.title}"! Here is your frontier reward!`);
+    for (const rq of readyQuests) {
+      lines.push(`You finished "${rq.title}"! Talk to me anytime to collect what you earned.`);
       actions.push({
-        label: `Claim ${readyQuest.title} Reward!`,
+        label: `Turn In: ${rq.title}`,
         variant: "emerald",
-        onClick: () => void this.claimQuest(readyQuest.id),
+        onClick: () => void this.claimQuest(rq.id),
       });
     }
 
@@ -2810,20 +2858,25 @@ export class MonsterGame {
       return;
     }
 
+    // Sanctum Wardens require apprentices defeated, switches lit, and real Field Atlas exploration!
     const remaining = remainingApprentices(def.id, this.state.defeatedTrainers);
-    if (remaining.length) {
-      this.ui.showDialogue({
-        speaker: name, role: def.title, portraitId,
-        lines: [`Before we battle, defeat ${remaining.map(t => t.displayName).join(" and ")}. Then come back and challenge me!`],
-      });
-      return;
-    }
-
-    // Wardens also require both puzzle switches.
     if (def.id === "tr_r1_rowan") {
       const p1 = this.state.storyFlags.includes("plate_r1_1");
       const p2 = this.state.storyFlags.includes("plate_r1_2");
+      const charted = this.state.discoveredSpecies.length;
+      const missing: string[] = [];
+      if (remaining.length > 0) {
+        missing.push(
+          `defeat ${remaining.map((t) => resolveTrainerName(t, this.state!.gender)).join(" and ")} here in the courtyard`,
+        );
+      }
       if (!p1 || !p2) {
+        missing.push("step onto both glowing mossy rune plates");
+      }
+      if (charted < 5) {
+        missing.push(`chart at least 5 unique Wildlings in your Field Atlas (you have ${charted}/5)`);
+      }
+      if (missing.length > 0) {
         this.sound.playUiPop(1.0);
         npc.actor.playEmote("wave");
         this.ui.showDialogue({
@@ -2831,7 +2884,8 @@ export class MonsterGame {
           role: def.title,
           portraitId,
           lines: [
-            "Welcome to the Moss Courtyard! Step onto both glowing mossy rune plates on the east and west alcoves to raise the stones and begin your Sunleaf Badge trial!",
+            `Welcome to the Moss Courtyard, challenger! My four-Wildling squad tests only seasoned explorers.`,
+            `Before our Sunleaf Badge trial, ${missing.join(", and ")}. Come back strong!`,
           ],
         });
         return;
@@ -2840,7 +2894,20 @@ export class MonsterGame {
     if (def.id === "tr_r2_mara") {
       const m1 = this.state.storyFlags.includes("mirror_r2_1");
       const m2 = this.state.storyFlags.includes("mirror_r2_2");
+      const charted = this.state.discoveredSpecies.length;
+      const missing: string[] = [];
+      if (remaining.length > 0) {
+        missing.push(
+          `defeat ${remaining.map((t) => resolveTrainerName(t, this.state!.gender)).join(" and ")} on the lighthouse deck`,
+        );
+      }
       if (!m1 || !m2) {
+        missing.push("align both crystal mirror pedestals to ignite the beacon");
+      }
+      if (charted < 10) {
+        missing.push(`chart at least 10 unique Wildlings in your Field Atlas (you have ${charted}/10)`);
+      }
+      if (missing.length > 0) {
         this.sound.playUiPop(1.0);
         npc.actor.playEmote("wave");
         this.ui.showDialogue({
@@ -2848,7 +2915,8 @@ export class MonsterGame {
           role: def.title,
           portraitId,
           lines: [
-            "Ahoy, explorer! Align both crystal mirror pedestals beside the Leaning Lighthouse to ignite the beacon before our Tidecrest Badge battle!",
+            "Ahoy, explorer! My five-strong Tidecrest crew does not take challengers lightly!",
+            `Before you step onto my deck, ${missing.join(", and ")}. Then let us clash!`,
           ],
         });
         return;
@@ -2996,15 +3064,100 @@ export class MonsterGame {
     this.vfx.spawnHealBurst(new THREE.Vector3(col.x, terrainHeight(col.x, col.z), col.z));
     this.tamer?.playAction("cheer");
     this.syncWorldStory();
-    this.ui.toast(`Found ${col.label}! Check your Quests [J] or return to claim your reward!`, 3200);
+    const matchingQuest = WILDREACH_QUESTS.find(
+      (q) => q.objective.kind === "collect_item" && q.objective.itemId === col.itemId,
+    );
+    if (matchingQuest) {
+      const prog = this.ui.getQuestProgress(matchingQuest, this.state);
+      const turnIn = getNpcTurnInInfo(matchingQuest.giverNpcId);
+      if (prog.complete && !prog.claimed) {
+        this.ui.toast(
+          `Quest Ready: "${matchingQuest.title}"! Head back to ${turnIn.shortLocation} and talk to ${turnIn.npcName} to turn it in!`,
+          4600,
+        );
+      } else {
+        this.ui.toast(
+          `Found ${col.label} (${prog.current}/${prog.target})! Find ${prog.target - prog.current} more, then return to ${turnIn.npcName} in ${turnIn.shortLocation}.`,
+          3600,
+        );
+      }
+    } else {
+      this.ui.toast(`Found ${col.label}! Head back to town to turn it in!`, 3400);
+    }
     this.syncExploreHud();
+  }
+
+  private async interactWithGrandCompass() {
+    if (!this.state) return;
+    this.keys.clear();
+    const pending = getPendingCompassBadges(this.state);
+    if (pending.length > 0) {
+      const nextBadge = pending[0];
+      const flagId = compassFlagForBadge(nextBadge);
+      const badgeDef = BADGES[nextBadge];
+      const res = await this.client.sendAction(this.state, {
+        type: "set_flag",
+        flagId,
+      });
+      this.state = res.state;
+      this.syncWorldStory();
+      this.syncExploreHud();
+
+      // Celebrate the crystal pillar blazing to life right in Beacon Town plaza!
+      this.sound.playVictory();
+      const idx = BADGE_ORDER.indexOf(nextBadge);
+      const angle = (idx * Math.PI * 2) / 5;
+      const px = Math.sin(angle) * 4.35;
+      const pz = this.world.compassPos.z - Math.cos(angle) * 4.35;
+      this.vfx.spawnHealBurst(this.world.compassPos);
+      this.vfx.spawnHealBurst(new THREE.Vector3(px, terrainHeight(px, pz) + 1.2, pz));
+      this.tamer?.playAction("cheer");
+      this.partner?.playAction("cheer");
+
+      if (nextBadge === "badge_sunleaf" || nextBadge === "badge_tidecrest") {
+        const beat = getCompassActivationDialogue(nextBadge, this.state);
+        this.ui.showDialogue({
+          speaker: beat.speaker,
+          role: beat.role ?? "Grand Compass Ceremony",
+          portraitId: beat.portraitId,
+          lines: beat.lines,
+        });
+      } else {
+        this.ui.toast(`${badgeDef.name} crystal awakened on the Grand Compass!`, 3400);
+      }
+      return;
+    }
+
+    const litCount = BADGE_ORDER.filter((b) =>
+      isCompassBadgeActivated(b, this.state!),
+    ).length;
+    this.sound.playUiPop(1.05);
+    this.ui.showDialogue({
+      speaker: "The Grand Compass",
+      role: "Beacon Town Ancient Monument",
+      lines:
+        litCount === 0
+          ? [
+              "Five carved stone sockets circle the ancient brass compass, each waiting for a Frontier Badge crystal.",
+              "Explore Sunmeadow Valley and challenge the hidden Sanctum Warden to earn your first Badge, then bring it back here to light the ring!",
+            ]
+          : [
+              `${litCount} of 5 Frontier Crystals blaze bright above the Grand Compass ring!`,
+              litCount === 1
+                ? "The Sunleaf crystal hums with emerald light, keeping the Coastline Way Arch open to Driftglass Coast!"
+                : "Both the Sunleaf and Tidecrest crystals shine in harmony across Beacon Town, and the northern Way Arch hums toward Whispering Canopy!",
+            ],
+    });
   }
 
   private useWayArch(arch: WayArchDef) {
     if (!this.state) return;
     this.keys.clear();
-    const unlocked =
+    const hasBadge =
       !arch.unlockRequiresBadgeId || this.state.badges.includes(arch.unlockRequiresBadgeId);
+    const unlocked =
+      !arch.unlockRequiresBadgeId ||
+      isCompassBadgeActivated(arch.unlockRequiresBadgeId, this.state);
 
     if (arch.targetZoneId && unlocked) {
       void this.travelToZone(arch.targetZoneId, {
@@ -3015,14 +3168,24 @@ export class MonsterGame {
     }
 
     this.sound.playUiPop(1.0);
-    if (arch.unlockRequiresBadgeId && !unlocked) {
+    if (arch.unlockRequiresBadgeId && hasBadge && !unlocked) {
+      const badge = BADGES[arch.unlockRequiresBadgeId];
+      this.ui.showDialogue({
+        speaker: arch.label,
+        role: "Sleeping Way Arch",
+        lines: [
+          `Your ${badge.name} hums near the carved stone, but its crystal has not been awakened yet!`,
+          `Return to Beacon Town and press E at the Grand Compass ring in the plaza to set the ${badge.name} into place and open this Way Arch!`,
+        ],
+      });
+    } else if (arch.unlockRequiresBadgeId && !unlocked) {
       const badge = BADGES[arch.unlockRequiresBadgeId];
       this.ui.showDialogue({
         speaker: arch.label,
         role: "Starfall Veil Barrier",
         lines: [
           `A shimmering frontier veil guards the path to ${arch.targetRegionName}.`,
-          `Earn the ${badge.name} from ${badge.wardenName} in ${badge.sanctumName} to open this Way Arch!`,
+          `Earn the ${badge.name} from ${badge.wardenName} in ${badge.sanctumName}, then activate it on Beacon Town's Grand Compass to open this Way Arch!`,
         ],
       });
     } else {
@@ -5213,7 +5376,7 @@ export class MonsterGame {
       if (earnedBadgeId && BADGES[earnedBadgeId as keyof typeof BADGES]) {
         const b = BADGES[earnedBadgeId as keyof typeof BADGES];
         lines.push(
-          `You received the ${b.name} and the ${b.wayKeyName}! Check your World Map [M] or walk to the Way Arch to explore further!`,
+          `You received the ${b.name} and the ${b.wayKeyName}! Return to Beacon Town and set the ${b.name} into the Grand Compass ring to wake its crystal!`,
         );
       }
       const milestoneId =
@@ -5509,7 +5672,11 @@ export class MonsterGame {
     }
 
     if (this.mode === "explore") {
-      if (this.activeRivalIntro || this.firstHuntTutorial?.stage === "ares_approaching") {
+      if (
+        this.activeRivalIntro ||
+        this.activeRivalAmbush ||
+        this.firstHuntTutorial?.stage === "ares_approaching"
+      ) {
         return;
       }
       if (this.firstHuntTutorial?.stage === "lead_out") {
@@ -5828,6 +5995,7 @@ export class MonsterGame {
     const overlayBlocking =
       this.ui.isAnyOverlayOpen() ||
       Boolean(this.activeRivalIntro) ||
+      Boolean(this.activeRivalAmbush) ||
       this.firstHuntTutorial?.stage === "ares_approaching" ||
       this.firstHuntTutorial?.stage === "lead_out";
     if (!overlayBlocking) {
@@ -5982,6 +6150,58 @@ export class MonsterGame {
               );
             },
           });
+        }
+      }
+    }
+
+    // Unavoidable Pokemon-style Rival '!' sprint-up ambush cutscene!
+    if (this.activeRivalAmbush) {
+      const cut = this.activeRivalAmbush;
+      cut.elapsed += dt;
+      const rPos = cut.rivalNpc.actor.anchor.position;
+      const lookYaw = Math.atan2(rPos.x - this.tamerPos.x, rPos.z - this.tamerPos.z);
+      this.tamerYaw = wrapAngle(
+        this.tamerYaw + wrapAngle(lookYaw - this.tamerYaw) * Math.min(1, dt * 11),
+      );
+      cut.rivalNpc.actor.setFacing(
+        Math.atan2(this.tamerPos.x - rPos.x, this.tamerPos.z - rPos.z),
+      );
+      if (cut.phase === "alert") {
+        const rivalHead = new THREE.Vector3(rPos.x, rPos.y + 2.35, rPos.z);
+        alertBubblePos =
+          this.projectWorldToScreen(rivalHead) ??
+          this.projectWorldToScreen(
+            new THREE.Vector3(this.tamerPos.x, this.tamerPos.y + 2.25, this.tamerPos.z),
+          );
+        if (cut.elapsed >= 0.58) {
+          cut.phase = "run_in";
+          cut.elapsed = 0;
+          alertBubblePos = null;
+        }
+      } else if (cut.phase === "run_in") {
+        cut.dustTimer += dt;
+        const emitDust = cut.dustTimer >= 0.14;
+        if (emitDust) cut.dustTimer = 0;
+        const res = this.stepNpcPath(
+          cut.rivalNpc,
+          cut.waypoints,
+          cut.wpIndex,
+          9.4,
+          dt,
+          emitDust,
+        );
+        cut.wpIndex = res.wpIndex;
+        if (res.done || cut.elapsed > 3.2) {
+          const rivalNpc = cut.rivalNpc;
+          rivalNpc.actor.setWalking(false);
+          rivalNpc.actor.setFacing(
+            Math.atan2(
+              this.tamerPos.x - rivalNpc.actor.anchor.position.x,
+              this.tamerPos.z - rivalNpc.actor.anchor.position.z,
+            ),
+          );
+          this.activeRivalAmbush = null;
+          this.interactWithTrainer(rivalNpc, true);
         }
       }
     }
@@ -6198,7 +6418,7 @@ export class MonsterGame {
       );
       const diff = wrapAngle(lookYaw - this.tamerYaw);
       this.tamerYaw = wrapAngle(this.tamerYaw + diff * Math.min(1, dt * 12));
-    } else if (!this.ui.isDialogueOpen() && !this.activeRivalIntro) {
+    } else if (!this.ui.isDialogueOpen() && !this.activeRivalIntro && !this.activeRivalAmbush) {
       this.dialogueLookTarget = null;
     }
 
@@ -6334,6 +6554,7 @@ export class MonsterGame {
       hasStarter &&
       !this.ui.isAnyOverlayOpen() &&
       !this.activeRivalIntro &&
+      !this.activeRivalAmbush &&
       !this.firstHuntTutorial &&
       !this.ambushTarget &&
       !this.sneakBusy &&
@@ -6574,6 +6795,7 @@ export class MonsterGame {
       }
     }
     let sightAggroNpc: WorldNpcInstance | null = null;
+    let rivalAmbushNpc: WorldNpcInstance | null = null;
     for (const n of this.npcs) {
       if (n.aggroCooldown > 0) n.aggroCooldown = Math.max(0, n.aggroCooldown - dt);
       n.actor.update(dt, this.elapsed, this.tamerPos);
@@ -6581,30 +6803,74 @@ export class MonsterGame {
       if (
         !overlayBlocking &&
         !sightAggroNpc &&
+        !rivalAmbushNpc &&
         n.kind === "trainer" &&
         n.trainer &&
         n.aggroCooldown <= 0 &&
         this.state &&
-        !this.state.defeatedTrainers.includes(n.trainer.id) &&
-        (n.trainer.role === "gatekeeper" ||
-          n.trainer.role === "villain_grunt" ||
-          n.trainer.role === "villain_boss" ||
-          n.trainer.role === "rival")
+        !this.state.defeatedTrainers.includes(n.trainer.id)
       ) {
         const dx = this.tamerPos.x - n.pos.x;
         const dz = this.tamerPos.z - n.pos.z;
         const dist = Math.hypot(dx, dz);
-        if (dist < Math.min(5.6, n.trainer.lineOfSightRadius ?? 5.2) && dist > 0.6) {
-          const fwdX = Math.sin(n.baseYaw);
-          const fwdZ = Math.cos(n.baseYaw);
-          const dot = (dx * fwdX + dz * fwdZ) / dist;
-          if (dot > 0.55) {
-            sightAggroNpc = n;
+
+        // Rivals trigger unavoidable Pokemon-style '!' sprint-up ambushes at key route choke points!
+        if (n.trainer.role === "rival" && hasStarter) {
+          const inR1Choke =
+            n.trainer.id === "tr_r1_rival1" &&
+            this.activeZoneId === "r1_sunmeadow" &&
+            ((this.tamerPos.x >= 56 && this.tamerPos.z >= 75) || dist < 17.5);
+          const inR2Choke =
+            n.trainer.id === "tr_r2_rival2" &&
+            this.activeZoneId === "r2_driftglass" &&
+            ((this.tamerPos.x >= 18 && this.tamerPos.z >= -24 && this.tamerPos.z <= 34) ||
+              dist < 17.5);
+          if (inR1Choke || inR2Choke) {
+            rivalAmbushNpc = n;
+          }
+        } else if (
+          n.trainer.role === "gatekeeper" ||
+          n.trainer.role === "villain_grunt" ||
+          n.trainer.role === "villain_boss"
+        ) {
+          if (dist < Math.min(5.6, n.trainer.lineOfSightRadius ?? 5.2) && dist > 0.6) {
+            const fwdX = Math.sin(n.baseYaw);
+            const fwdZ = Math.cos(n.baseYaw);
+            const dot = (dx * fwdX + dz * fwdZ) / dist;
+            if (dot > 0.55) {
+              sightAggroNpc = n;
+            }
           }
         }
       }
     }
-    if (sightAggroNpc) {
+    if (rivalAmbushNpc) {
+      rivalAmbushNpc.aggroCooldown = 8.0;
+      this.keys.clear();
+      this.tamerVel.set(0, 0, 0);
+      this.sound.playUiPop(1.52);
+      const rPos = rivalAmbushNpc.actor.anchor.position;
+      const toPlayerX = this.tamerPos.x - rPos.x;
+      const toPlayerZ = this.tamerPos.z - rPos.z;
+      const toPlayerDist = Math.max(0.01, Math.hypot(toPlayerX, toPlayerZ));
+      // If somehow far away across the valley, stage the rival 11u away in the player's line of approach
+      if (toPlayerDist > 16) {
+        const sx = this.tamerPos.x - (toPlayerX / toPlayerDist) * 11.5;
+        const sz = this.tamerPos.z - (toPlayerZ / toPlayerDist) * 11.5;
+        rPos.set(sx, terrainHeight(sx, sz), sz);
+      }
+      const stopDist = Math.min(2.5, Math.max(1.8, toPlayerDist - 0.4));
+      const stopX = this.tamerPos.x - (toPlayerX / toPlayerDist) * stopDist;
+      const stopZ = this.tamerPos.z - (toPlayerZ / toPlayerDist) * stopDist;
+      this.activeRivalAmbush = {
+        phase: "alert",
+        elapsed: 0,
+        rivalNpc: rivalAmbushNpc,
+        waypoints: [new THREE.Vector3(stopX, terrainHeight(stopX, stopZ), stopZ)],
+        wpIndex: 0,
+        dustTimer: 0,
+      };
+    } else if (sightAggroNpc) {
       sightAggroNpc.aggroCooldown = 6.0;
       this.interactWithTrainer(sightAggroNpc, true);
     }
@@ -6758,6 +7024,13 @@ export class MonsterGame {
             this.tamerPos.z - this.world.shrinePos.z,
           )
         : 999;
+    const dCompass =
+      this.activeZoneId === "r1_sunmeadow"
+        ? Math.hypot(
+            this.tamerPos.x - this.world.compassPos.x,
+            this.tamerPos.z - this.world.compassPos.z,
+          )
+        : 999;
 
     let nextWorldInteract: typeof this.worldInteractAction = null;
     if (nearCollectible) {
@@ -6794,7 +7067,7 @@ export class MonsterGame {
       const open =
         archRef.targetZoneId !== null &&
         (!archRef.unlockRequiresBadgeId ||
-          Boolean(this.state?.badges.includes(archRef.unlockRequiresBadgeId)));
+          Boolean(this.state && isCompassBadgeActivated(archRef.unlockRequiresBadgeId, this.state)));
       nextWorldInteract = {
         kind: "wayarch",
         label: open
@@ -6813,6 +7086,16 @@ export class MonsterGame {
         kind: "campfire",
         label: `[E] Rest at ${nearCampfire.label} Campfire`,
         run: () => this.openCampfireMenu(nearCampfire.label),
+      };
+    } else if (dCompass < 6.4) {
+      const pendingCompass = this.state ? getPendingCompassBadges(this.state) : [];
+      nextWorldInteract = {
+        kind: "compass",
+        label:
+          pendingCompass.length > 0
+            ? `[E] Activate ${BADGES[pendingCompass[0]].name} on the Grand Compass`
+            : "[E] Inspect Grand Compass",
+        run: () => void this.interactWithGrandCompass(),
       };
     } else if (dShrine < 3.6) {
       nextWorldInteract = {

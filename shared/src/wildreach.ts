@@ -479,8 +479,11 @@ export const TRAINERS: TrainerDef[] = [
     victoryLine: "Whoa, your Wildling hits hard! You passed. The valley road is yours.",
     defeatLine: "Not ready yet! Patch up at the Beacon Town campfire and come back stronger.",
     postDefeatLine: "Bridgekeeper Owen holds Pebblebrook Bridge down south. He does not go easy on anybody.",
-    team: [{ speciesId: "puffowl", level: 4 }],
-    rewardCoins: 40,
+    team: [
+      { speciesId: "pipwool", level: 4 },
+      { speciesId: "puffowl", level: 5 },
+    ],
+    rewardCoins: 50,
   },
   {
     id: "tr_r1_nia",
@@ -499,8 +502,11 @@ export const TRAINERS: TrainerDef[] = [
     victoryLine: "Sharp tactics! You earned whatever is inside that chest by the ferns.",
     defeatLine: "Too fast for you! Heal up at camp and challenge me again when you are ready.",
     postDefeatLine: "Saw Pippa's red satchel over by the fallen mossy log earlier. A wild Twigkin spooked her right off the trail.",
-    team: [{ speciesId: "twigkin", level: 5 }],
-    rewardCoins: 45,
+    team: [
+      { speciesId: "cheeknut", level: 6 },
+      { speciesId: "twigkin", level: 7 },
+    ],
+    rewardCoins: 60,
   },
   {
     id: "tr_r1_owen",
@@ -522,10 +528,11 @@ export const TRAINERS: TrainerDef[] = [
     defeatLine: "Almost broke my defense! Level up in Birchlight Meadow and come back for another shot.",
     postDefeatLine: "Your rival blew past this bridge a minute ago, claiming nobody in Beacon Town could keep up.",
     team: [
-      { speciesId: "dewshell", level: 6 },
-      { speciesId: "twigkin", level: 7 },
+      { speciesId: "burrpup", level: 7 },
+      { speciesId: "dewshell", level: 8 },
+      { speciesId: "twigkin", level: 9 },
     ],
-    rewardCoins: 65,
+    rewardCoins: 85,
   },
   {
     id: "tr_r1_rival1",
@@ -537,20 +544,21 @@ export const TRAINERS: TrainerDef[] = [
     title: "Rival Explorer",
     visualKind: { boy: "rival_flint", girl: "rival_briar" },
     portraitId: { boy: "rival_flint", girl: "rival_briar" },
-    x: 84,
-    z: 144,
+    x: 74,
+    z: 142,
     yaw: -Math.PI * 0.5,
-    lineOfSightRadius: 6.2,
+    lineOfSightRadius: 12,
     grantsFlag: "rival_r1_done",
     introLine: "Took you long enough! I crushed Bridgekeeper Owen ten minutes ago. Those Stray Crown raiders are messing with the Old Windmill, so let me warm up on your rookie squad first!",
     victoryLine: "Tch! Lucky hit, nothing more! Enjoy your win while it lasts. I am still reaching the hidden northern ridge ruins before you!",
     defeatLine: "Hah! Not even close! Heal up at camp and train a real team before you chase me again.",
     postDefeatLine: "The Old Windmill is east up the hill. Clear out those Stray Crown raiders if you can handle them. I am already racing straight for the northern cliffs.",
     team: [
-      { speciesId: "voltkit", level: 7 },
-      { speciesId: "puffowl", level: 8 },
+      { speciesId: "voltkit", level: 9 },
+      { speciesId: "gritclaw", level: 10 },
+      { speciesId: "puffowl", level: 10 },
     ],
-    rewardCoins: 85,
+    rewardCoins: 105,
   },
   {
     id: "tr_r1_grunt1",
@@ -571,8 +579,11 @@ export const TRAINERS: TrainerDef[] = [
     victoryLine: "Gah! Lieutenants Bram and Trix, we have an intruder breaking through!",
     defeatLine: "Heh! Stay out of Stray Crown territory if you know what is good for you!",
     postDefeatLine: "Alright, alright, go ahead! Bram and Trix are right up by the mill door, and they will crush you.",
-    team: [{ speciesId: "pebblit", level: 8 }],
-    rewardCoins: 55,
+    team: [
+      { speciesId: "nappaw", level: 10 },
+      { speciesId: "pebblit", level: 11 },
+    ],
+    rewardCoins: 75,
   },
   {
     id: "tr_r1_bram_trix",
@@ -593,10 +604,11 @@ export const TRAINERS: TrainerDef[] = [
     defeatLine: "Hah! The Stray Crown always takes the prize! Come back once your squad recovers if you want another beating.",
     postDefeatLine: "Do not celebrate yet, rookie. Whatever guards the ancient ruins up on Sunstone Ridge will show you real power.",
     team: [
-      { speciesId: "voltkit", level: 9 },
-      { speciesId: "pebblit", level: 9 },
+      { speciesId: "voltkit", level: 11 },
+      { speciesId: "galeblade", level: 12 },
+      { speciesId: "pebblit", level: 12 },
     ],
-    rewardCoins: 110,
+    rewardCoins: 140,
   },
   {
     id: "tr_r1_tessa",
@@ -615,8 +627,12 @@ export const TRAINERS: TrainerDef[] = [
     victoryLine: "Strong match! Keep an eye out for three glowing Sunberries along the ridge ledges.",
     defeatLine: "My ridge squad held firm! Patch up your team and climb back up for a rematch.",
     postDefeatLine: "Ranger Cole guards the stone steps further north. Bring your best team if you want to see what waits up there.",
-    team: [{ speciesId: "puffowl", level: 9 }],
-    rewardCoins: 60,
+    team: [
+      { speciesId: "brimhorn", level: 12 },
+      { speciesId: "mallowbun", level: 13 },
+      { speciesId: "screechwing", level: 14 },
+    ],
+    rewardCoins: 95,
   },
   {
     id: "tr_r1_cole",
@@ -634,14 +650,15 @@ export const TRAINERS: TrainerDef[] = [
     blocksGateId: "gate_r1_cole",
     lineOfSightRadius: 5.5,
     introLine: "The Moss Courtyard lies right ahead. Prove your squad can stand up to Sanctum level pressure!",
-    victoryLine: "Solid battle! Step onto both mossy rune plates inside to raise the Sanctum bridges.",
+    victoryLine: "Solid battle! Defeat both Sanctum Apprentices and step onto both mossy rune plates inside to face Warden Rowan.",
     defeatLine: "Close fight! Train up on the ridge and challenge me again.",
-    postDefeatLine: "Step on both mossy rune plates inside the courtyard to unlock Warden Rowan's dais.",
+    postDefeatLine: "Defeat Apprentice Fern and Apprentice Jasper and step on both mossy rune plates to earn Warden Rowan's trial.",
     team: [
-      { speciesId: "twigkin", level: 10 },
-      { speciesId: "emberfox", level: 11 },
+      { speciesId: "brambloon", level: 14 },
+      { speciesId: "twigkin", level: 14 },
+      { speciesId: "emberfox", level: 15 },
     ],
-    rewardCoins: 80,
+    rewardCoins: 110,
   },
   {
     id: "tr_r1_fern",
@@ -660,8 +677,12 @@ export const TRAINERS: TrainerDef[] = [
     victoryLine: "Sharp command! Activate both mossy rune plates to unlock the central dais.",
     defeatLine: "Not quite Sanctum ready yet! Heal up and step back in when you are stronger.",
     postDefeatLine: "Fire and Flying moves tear straight through Grass Wildlings in here.",
-    team: [{ speciesId: "twigkin", level: 11 }],
-    rewardCoins: 70,
+    team: [
+      { speciesId: "cheeknut", level: 14 },
+      { speciesId: "brambloon", level: 15 },
+      { speciesId: "thornkin", level: 16 },
+    ],
+    rewardCoins: 115,
   },
   {
     id: "tr_r1_jasper",
@@ -681,10 +702,11 @@ export const TRAINERS: TrainerDef[] = [
     defeatLine: "Keep training, explorer! You are getting sharper every battle.",
     postDefeatLine: "Warden Rowan's Grass squad is tough and disciplined. Stay focused.",
     team: [
-      { speciesId: "twigkin", level: 11 },
-      { speciesId: "puffowl", level: 12 },
+      { speciesId: "ramblewool", level: 15 },
+      { speciesId: "screechwing", level: 16 },
+      { speciesId: "briarstag", level: 16 },
     ],
-    rewardCoins: 75,
+    rewardCoins: 120,
   },
   {
     id: "tr_r1_rowan",
@@ -701,15 +723,17 @@ export const TRAINERS: TrainerDef[] = [
     yaw: 0,
     requiresPuzzleFlags: ["plate_r1_1", "plate_r1_2"],
     grantsFlag: "town_upgrade_craft_bench",
-    introLine: "Welcome to the Moss Courtyard, challenger. Strong roots weather every storm. Show me the strength of your squad!",
+    introLine: "Welcome to the Moss Courtyard, challenger. Strong roots weather every storm. Show me the full strength of your squad!",
     victoryLine: "Well earned! Take the Sunleaf Badge and the Tideglass Way Key. Carry them east to the Coastline Way Arch and break the Veil to Driftglass Coast!",
     defeatLine: "A fierce try! Rest by the campfire, train your Wildlings harder, and challenge my dais again.",
     postDefeatLine: "Your Sunleaf Badge marks you as a true challenger. The Coastline Way Arch east of here opens straight onto Driftglass Coast.",
     team: [
-      { speciesId: "twigkin", level: 13 },
-      { speciesId: "briarstag", level: 14 },
+      { speciesId: "brambloon", level: 16 },
+      { speciesId: "thornkin", level: 17 },
+      { speciesId: "galeblade", level: 17 },
+      { speciesId: "briarstag", level: 19 },
     ],
-    rewardCoins: 200,
+    rewardCoins: 260,
     rewardBadgeId: "badge_sunleaf",
   },
 
@@ -734,10 +758,11 @@ export const TRAINERS: TrainerDef[] = [
     defeatLine: "Reeled you right in! Heal at Saltpray Post and come back for a rematch.",
     postDefeatLine: "Watch your step out ahead. Sailor Scout Juno locks down the middle bridge.",
     team: [
-      { speciesId: "dewshell", level: 14 },
-      { speciesId: "puffowl", level: 15 },
+      { speciesId: "dewshell", level: 18 },
+      { speciesId: "pipwool", level: 18 },
+      { speciesId: "screechwing", level: 19 },
     ],
-    rewardCoins: 95,
+    rewardCoins: 120,
   },
   {
     id: "tr_r2_leo",
@@ -756,8 +781,12 @@ export const TRAINERS: TrainerDef[] = [
     victoryLine: "Clean win! Check the tidepools around Shellwind Cove for gleaming driftglass shards.",
     defeatLine: "My tidepool squad held the line! Heal up at Saltpray Post anytime.",
     postDefeatLine: "Electric and Grass moves wreck Water Wildlings out here!",
-    team: [{ speciesId: "dewshell", level: 15 }],
-    rewardCoins: 85,
+    team: [
+      { speciesId: "mallowbun", level: 19 },
+      { speciesId: "dewshell", level: 20 },
+      { speciesId: "velvetail", level: 20 },
+    ],
+    rewardCoins: 115,
   },
   {
     id: "tr_r2_juno",
@@ -779,10 +808,11 @@ export const TRAINERS: TrainerDef[] = [
     defeatLine: "The squall took that round! Regroup at Saltpray Post and come back swinging.",
     postDefeatLine: "Smuggler's Tidecave is south of the overlook. Stray Crown raiders were spotted slipping down there.",
     team: [
-      { speciesId: "dewshell", level: 16 },
-      { speciesId: "voltkit", level: 17 },
+      { speciesId: "tideback", level: 20 },
+      { speciesId: "voltkit", level: 21 },
+      { speciesId: "screechwing", level: 21 },
     ],
-    rewardCoins: 105,
+    rewardCoins: 135,
   },
   {
     id: "tr_r2_eli",
@@ -801,8 +831,12 @@ export const TRAINERS: TrainerDef[] = [
     victoryLine: "Tough squad! Grab the treasure chest over by the sea rock.",
     defeatLine: "Good grit! Patch up and come back whenever you want a rematch.",
     postDefeatLine: "The lighthouse beacon went dark earlier today. Bet anything the Stray Crown is behind it.",
-    team: [{ speciesId: "pebblit", level: 17 }],
-    rewardCoins: 95,
+    team: [
+      { speciesId: "pebblit", level: 21 },
+      { speciesId: "grumbear", level: 22 },
+      { speciesId: "brimhorn", level: 22 },
+    ],
+    rewardCoins: 130,
   },
   {
     id: "tr_r2_rival2",
@@ -817,17 +851,19 @@ export const TRAINERS: TrainerDef[] = [
     x: 32,
     z: 6,
     yaw: -Math.PI * 0.5,
-    lineOfSightRadius: 6.2,
+    lineOfSightRadius: 12,
     grantsFlag: "rival_r2_done",
     introLine: "Wait, you already broke through the Coastline Way Arch? Do not get smug! I do NOT need your help clearing the Stray Crown out of Smuggler's Tidecave. Battle me right now!",
     victoryLine: "Gah! Fine, you actually got stronger. Go grab the Lighthouse Prism then, because I am still beating Captain Mara to the Tidecrest Badge before you!",
     defeatLine: "Hah! Back on top where I belong! Heal up at Saltpray Post if you want to try catching up again.",
     postDefeatLine: "Smuggler's Tidecave is straight down the southern path. Take out Lieutenant Trix and do not slow me down!",
     team: [
-      { speciesId: "voltkit", level: 18 },
-      { speciesId: "emberfox", level: 18 },
+      { speciesId: "voltkit", level: 22 },
+      { speciesId: "flarefang", level: 23 },
+      { speciesId: "trailbound", level: 23 },
+      { speciesId: "gritclaw", level: 24 },
     ],
-    rewardCoins: 135,
+    rewardCoins: 175,
   },
   {
     id: "tr_r2_grunt2",
@@ -849,10 +885,11 @@ export const TRAINERS: TrainerDef[] = [
     defeatLine: "Back to the boardwalk with you! Nobody breaks a Stray Crown blockade!",
     postDefeatLine: "Trix is right inside the cave guarding the Lighthouse Prism. Good luck getting past her.",
     team: [
-      { speciesId: "pebblit", level: 18 },
-      { speciesId: "puffowl", level: 19 },
+      { speciesId: "pebblit", level: 22 },
+      { speciesId: "gritclaw", level: 23 },
+      { speciesId: "screechwing", level: 23 },
     ],
-    rewardCoins: 95,
+    rewardCoins: 125,
   },
   {
     id: "tr_r2_trix",
@@ -873,10 +910,12 @@ export const TRAINERS: TrainerDef[] = [
     defeatLine: "Outclassed! Regroup at Saltpray Post if you dare come back for round two.",
     postDefeatLine: "Take the Lighthouse Prism north to Captain Mara's Leaning Lighthouse. You have not seen the last of the Stray Crown.",
     team: [
-      { speciesId: "voltkit", level: 19 },
-      { speciesId: "dewshell", level: 20 },
+      { speciesId: "voltkit", level: 24 },
+      { speciesId: "galeblade", level: 24 },
+      { speciesId: "tideback", level: 25 },
+      { speciesId: "velvetail", level: 25 },
     ],
-    rewardCoins: 165,
+    rewardCoins: 210,
   },
   {
     id: "tr_r2_nadia",
@@ -895,14 +934,15 @@ export const TRAINERS: TrainerDef[] = [
     requiresFlag: "r2_prism_recovered",
     lineOfSightRadius: 5.5,
     introLine: "You wrestled the Lighthouse Prism back from the Stray Crown! Pass my test and I will open the climb to Captain Mara's deck!",
-    victoryLine: "Sharp battle! Align both crystal mirror pedestals inside to fire up the beacon and face Captain Mara.",
+    victoryLine: "Sharp battle! Defeat both Lighthouse Apprentices and align both crystal mirror pedestals to face Captain Mara.",
     defeatLine: "Close! Train up a bit more and challenge me again.",
-    postDefeatLine: "Activate both crystal mirrors around the Leaning Lighthouse plaza to awaken the beacon!",
+    postDefeatLine: "Defeat Deckhand Penn and Navigator Cora and activate both crystal mirrors to awaken the beacon!",
     team: [
-      { speciesId: "dewshell", level: 20 },
-      { speciesId: "puffowl", level: 20 },
+      { speciesId: "tideback", level: 25 },
+      { speciesId: "screechwing", level: 26 },
+      { speciesId: "ramblewool", level: 26 },
     ],
-    rewardCoins: 115,
+    rewardCoins: 145,
   },
   {
     id: "tr_r2_penn",
@@ -921,8 +961,12 @@ export const TRAINERS: TrainerDef[] = [
     victoryLine: "Aye, fierce battling! Align both crystal mirrors to light Captain Mara's beacon.",
     defeatLine: "Rough seas! Regroup at Saltpray Post and climb back up.",
     postDefeatLine: "Captain Mara hits fast and hard with Tide Surge. Stay sharp!",
-    team: [{ speciesId: "dewshell", level: 21 }],
-    rewardCoins: 105,
+    team: [
+      { speciesId: "dewshell", level: 25 },
+      { speciesId: "grumbear", level: 26 },
+      { speciesId: "tideback", level: 27 },
+    ],
+    rewardCoins: 145,
   },
   {
     id: "tr_r2_cora",
@@ -942,10 +986,11 @@ export const TRAINERS: TrainerDef[] = [
     defeatLine: "Chart a sharper strategy and come right back!",
     postDefeatLine: "Captain Mara does not hold back. Bring Electric or Grass moves!",
     team: [
-      { speciesId: "dewshell", level: 21 },
-      { speciesId: "voltkit", level: 21 },
+      { speciesId: "voltkit", level: 26 },
+      { speciesId: "velvetail", level: 27 },
+      { speciesId: "tideback", level: 28 },
     ],
-    rewardCoins: 115,
+    rewardCoins: 155,
   },
   {
     id: "tr_r2_mara",
@@ -962,16 +1007,18 @@ export const TRAINERS: TrainerDef[] = [
     yaw: 0,
     requiresPuzzleFlags: ["mirror_r2_1", "mirror_r2_2"],
     grantsFlag: "town_upgrade_ferry_pier",
-    introLine: "Hahaha! You tore my Lighthouse Prism straight out of Stray Crown hands! Now let us see if your Wildlings can weather a true high tide!",
+    introLine: "Hahaha! You tore my Lighthouse Prism straight out of Stray Crown hands! Now let us see if your Wildlings can weather a true five-strong high tide!",
     victoryLine: "Thunder and tidepools, what a clash! Take the Tidecrest Badge and the Canopy Way Key. Beacon Town is raising a brand new Ferry Pier in your honor!",
     defeatLine: "Hahaha, fierce grit! Regroup at Saltpray Post and challenge my deck again!",
     postDefeatLine: "With two Badges blazing, the Canopy Way Arch is awake and waiting for your next expedition!",
     team: [
-      { speciesId: "dewshell", level: 22 },
-      { speciesId: "puffowl", level: 23 },
-      { speciesId: "voltkit", level: 24 },
+      { speciesId: "tideback", level: 27 },
+      { speciesId: "screechwing", level: 28 },
+      { speciesId: "voltkit", level: 28 },
+      { speciesId: "craghorn", level: 29 },
+      { speciesId: "abysshell", level: 31 },
     ],
-    rewardCoins: 300,
+    rewardCoins: 380,
     rewardBadgeId: "badge_tidecrest",
   },
 ];
@@ -1164,6 +1211,36 @@ export const WORLD_COLLECTIBLES: WorldCollectibleDef[] = [
     kind: "shard",
   },
   {
+    id: "col_sunstone_1",
+    itemId: "sunstone_shard",
+    label: "Sunstone Relic Shard",
+    zoneId: "r1_sunmeadow",
+    x: -88,
+    z: 28,
+    colorHex: "#f5c542",
+    kind: "shard",
+  },
+  {
+    id: "col_sunstone_2",
+    itemId: "sunstone_shard",
+    label: "Sunstone Relic Shard",
+    zoneId: "r1_sunmeadow",
+    x: 18,
+    z: 174,
+    colorHex: "#f5c542",
+    kind: "shard",
+  },
+  {
+    id: "col_sunstone_3",
+    itemId: "sunstone_shard",
+    label: "Sunstone Relic Shard",
+    zoneId: "r1_sunmeadow",
+    x: 178,
+    z: 72,
+    colorHex: "#f5c542",
+    kind: "shard",
+  },
+  {
     id: "col_shard_4",
     itemId: "driftglass_shard",
     label: "Driftglass Shard",
@@ -1172,6 +1249,36 @@ export const WORLD_COLLECTIBLES: WorldCollectibleDef[] = [
     z: 24,
     colorHex: "#4ce6e0",
     kind: "shard",
+  },
+  {
+    id: "col_bottle_1",
+    itemId: "message_bottle",
+    label: "Drifting Message Bottle",
+    zoneId: "r2_driftglass",
+    x: -42,
+    z: -16,
+    colorHex: "#69e0c8",
+    kind: "bottle",
+  },
+  {
+    id: "col_bottle_2",
+    itemId: "message_bottle",
+    label: "Drifting Message Bottle",
+    zoneId: "r2_driftglass",
+    x: 22,
+    z: -10,
+    colorHex: "#69e0c8",
+    kind: "bottle",
+  },
+  {
+    id: "col_bottle_3",
+    itemId: "message_bottle",
+    label: "Drifting Message Bottle",
+    zoneId: "r2_driftglass",
+    x: 50,
+    z: 22,
+    colorHex: "#69e0c8",
+    kind: "bottle",
   },
 ];
 
@@ -1336,11 +1443,101 @@ export interface QuestDef {
     | { kind: "earn_badge"; badgeId: BadgeId }
     | { kind: "collect_item"; itemId: string; count: number }
     | { kind: "flag"; flagId: string }
-    | { kind: "atlas_count"; count: number };
+    | { kind: "atlas_count"; count: number }
+    | { kind: "region_trainers"; regionId: RegionId };
   rewardCoins: number;
   rewardOrbs?: number;
   rewardBerries?: number;
   rewardTonics?: number;
+}
+
+export interface NpcTurnInInfo {
+  npcId: string;
+  npcName: string;
+  location: string;
+  shortLocation: string;
+  portraitId?: NpcPortraitId;
+  zoneId: PlayableZoneId;
+  regionId: RegionId;
+}
+
+export function getNpcTurnInInfo(npcId: string): NpcTurnInInfo {
+  const friendly = FRIENDLY_NPCS.find((n) => n.id === npcId);
+  if (npcId === "prof_ares") {
+    return {
+      npcId,
+      npcName: "Professor Ares",
+      location: "Survey Hall in Beacon Town",
+      shortLocation: "Beacon Town",
+      portraitId: "prof_ares",
+      zoneId: "r1_sunmeadow",
+      regionId: "beacon_town",
+    };
+  }
+  if (npcId === "merchant_pippa_town") {
+    return {
+      npcId,
+      npcName: "Merchant Pippa",
+      location: "Beacon Town Supply Post",
+      shortLocation: "Beacon Town",
+      portraitId: "merchant_pippa",
+      zoneId: "r1_sunmeadow",
+      regionId: "beacon_town",
+    };
+  }
+  if (npcId === "camp_cook") {
+    return {
+      npcId,
+      npcName: "Camp Cook Bramwell",
+      location: "Beacon Town Campfire",
+      shortLocation: "Beacon Town",
+      portraitId: "camp_cook",
+      zoneId: "r1_sunmeadow",
+      regionId: "beacon_town",
+    };
+  }
+  if (npcId === "miller_hale") {
+    return {
+      npcId,
+      npcName: "Old Miller Hale",
+      location: "Old Windmill Hill",
+      shortLocation: "Old Windmill",
+      portraitId: "miller_hale",
+      zoneId: "r1_sunmeadow",
+      regionId: "r1_sunmeadow",
+    };
+  }
+  if (npcId === "old_sal") {
+    return {
+      npcId,
+      npcName: "Ferryman Old Sal",
+      location: "Saltpray Post on Driftglass Coast",
+      shortLocation: "Saltpray Post",
+      portraitId: "old_sal",
+      zoneId: "r2_driftglass",
+      regionId: "r2_driftglass",
+    };
+  }
+  if (npcId === "merchant_pippa_coast") {
+    return {
+      npcId,
+      npcName: "Merchant Pippa",
+      location: "Saltpray Post on Driftglass Coast",
+      shortLocation: "Saltpray Post",
+      portraitId: "merchant_pippa",
+      zoneId: "r2_driftglass",
+      regionId: "r2_driftglass",
+    };
+  }
+  return {
+    npcId,
+    npcName: friendly?.name ?? "Professor Ares",
+    location: friendly?.zoneId === "r2_driftglass" ? "Saltpray Post" : "Beacon Town",
+    shortLocation: friendly?.zoneId === "r2_driftglass" ? "Saltpray Post" : "Beacon Town",
+    portraitId: friendly?.portraitId,
+    zoneId: friendly?.zoneId ?? "r1_sunmeadow",
+    regionId: friendly?.zoneId === "r2_driftglass" ? "r2_driftglass" : "beacon_town",
+  };
 }
 
 export const WILDREACH_QUESTS: QuestDef[] = [
@@ -1349,21 +1546,21 @@ export const WILDREACH_QUESTS: QuestDef[] = [
     type: "sanctum_trial",
     regionId: "r1_sunmeadow",
     title: "Chart the Heart of Sunmeadow",
-    description: "Explore deep into Sunmeadow Valley beyond the Old Windmill and uncover what waits in the hidden northern ruins.",
+    description: "Explore deep into Sunmeadow Valley beyond the Old Windmill, uncover what waits in the hidden northern ruins, and report back to Professor Ares in Beacon Town.",
     giverNpcId: "prof_ares",
     objective: { kind: "earn_badge", badgeId: "badge_sunleaf" },
-    rewardCoins: 120,
-    rewardOrbs: 3,
+    rewardCoins: 150,
+    rewardOrbs: 4,
   },
   {
     id: "q_main_old_mill",
     type: "main_story",
     regionId: "r1_sunmeadow",
     title: "Trouble at the Old Mill",
-    description: "Head east of Pebblebrook Bridge, investigate why the Old Windmill stopped turning, and clear the path north.",
+    description: "Head east of Pebblebrook Bridge, clear the Old Windmill, and report back to Professor Ares in Beacon Town.",
     giverNpcId: "prof_ares",
     objective: { kind: "flag", flagId: "r1_mill_cleared" },
-    rewardCoins: 80,
+    rewardCoins: 90,
     rewardBerries: 2,
   },
   {
@@ -1371,7 +1568,7 @@ export const WILDREACH_QUESTS: QuestDef[] = [
     type: "town_request",
     regionId: "r1_sunmeadow",
     title: "Pippa's Lost Satchel",
-    description: "Find Pippa's red satchel by the fallen mossy log in Birchlight Meadow and return it to Merchant Pippa.",
+    description: "Find Pippa's red satchel by the fallen mossy log in Birchlight Meadow and bring it back to Merchant Pippa in Beacon Town.",
     giverNpcId: "merchant_pippa_town",
     objective: { kind: "collect_item", itemId: "pippa_satchel", count: 1 },
     rewardCoins: 60,
@@ -1382,29 +1579,53 @@ export const WILDREACH_QUESTS: QuestDef[] = [
     type: "town_request",
     regionId: "r1_sunmeadow",
     title: "Three Sunberries for the Camp",
-    description: "Gather three glowing Sunberries growing on Sunstone Ridge for Camp Cook Bramwell.",
+    description: "Gather three glowing Sunberries growing on Sunstone Ridge and return them to Camp Cook Bramwell in Beacon Town.",
     giverNpcId: "camp_cook",
     objective: { kind: "collect_item", itemId: "sunberry", count: 3 },
-    rewardCoins: 75,
+    rewardCoins: 85,
     rewardBerries: 3,
+  },
+  {
+    id: "q_sunstone_rubbings",
+    type: "town_request",
+    regionId: "r1_sunmeadow",
+    title: "Sunstone Relic Survey",
+    description: "Explore far corners of Birchlight Meadow, Pebblebrook, and Windmill Hill to collect three Sunstone Shards for Professor Ares in Beacon Town.",
+    giverNpcId: "prof_ares",
+    objective: { kind: "collect_item", itemId: "sunstone_shard", count: 3 },
+    rewardCoins: 110,
+    rewardOrbs: 3,
+    rewardBerries: 2,
   },
   {
     id: "q_silent_windmill",
     type: "town_request",
     regionId: "r1_sunmeadow",
     title: "The Silent Windmill",
-    description: "Clear the Stray Crown from the Old Windmill and speak with Old Miller Hale to restart the sails.",
+    description: "Clear the Stray Crown from the Old Windmill and speak with Old Miller Hale by the mill to restart the sails.",
     giverNpcId: "miller_hale",
     objective: { kind: "flag", flagId: "r1_mill_cleared" },
-    rewardCoins: 90,
+    rewardCoins: 95,
     rewardTonics: 2,
+  },
+  {
+    id: "q_r1_trail_master",
+    type: "sanctum_trial",
+    regionId: "r1_sunmeadow",
+    title: "Sunmeadow Trail Champion",
+    description: "Defeat every trainer across Sunmeadow Valley (including hidden optional trainers) and report back to Professor Ares in Beacon Town.",
+    giverNpcId: "prof_ares",
+    objective: { kind: "region_trainers", regionId: "r1_sunmeadow" },
+    rewardCoins: 220,
+    rewardOrbs: 4,
+    rewardBerries: 3,
   },
   {
     id: "q_atlas_1",
     type: "field_atlas",
     regionId: "beacon_town",
-    title: "Atlas Check In",
-    description: "Catch five unique Wildlings for your Field Atlas and check in with Professor Ares.",
+    title: "Atlas Check In I",
+    description: "Chart five unique Wildlings in your Field Atlas and report back to Professor Ares at Survey Hall in Beacon Town.",
     giverNpcId: "prof_ares",
     objective: { kind: "atlas_count", count: 5 },
     rewardCoins: 150,
@@ -1412,36 +1633,48 @@ export const WILDREACH_QUESTS: QuestDef[] = [
     rewardBerries: 2,
   },
   {
+    id: "q_atlas_2",
+    type: "field_atlas",
+    regionId: "r1_sunmeadow",
+    title: "Atlas Check In II",
+    description: "Chart ten unique Wildlings (including rare species and evolutions!) and report back to Professor Ares in Beacon Town.",
+    giverNpcId: "prof_ares",
+    objective: { kind: "atlas_count", count: 10 },
+    rewardCoins: 220,
+    rewardOrbs: 6,
+    rewardBerries: 3,
+  },
+  {
     id: "q_main_prism",
     type: "main_story",
     regionId: "r2_driftglass",
     title: "The Tidecave Blockade",
-    description: "Venture into Smuggler's Tidecave on Driftglass Coast and recover the Lighthouse Prism from Lieutenant Trix.",
+    description: "Recover the Lighthouse Prism from Lieutenant Trix in Smuggler's Tidecave and return to Ferryman Old Sal at Saltpray Post.",
     giverNpcId: "old_sal",
     objective: { kind: "flag", flagId: "r2_prism_recovered" },
-    rewardCoins: 120,
-    rewardOrbs: 3,
+    rewardCoins: 140,
+    rewardOrbs: 4,
   },
   {
     id: "q_main_tidecrest",
     type: "sanctum_trial",
     regionId: "r2_driftglass",
     title: "Secrets of Driftglass Coast",
-    description: "Explore past Saltpray Post and the Sea Stack Causeway to uncover what guardian waits on the northern headland.",
+    description: "Explore past Saltpray Post and the Sea Stack Causeway, uncover what guardian waits on the northern headland, and report back to Professor Ares in Beacon Town.",
     giverNpcId: "prof_ares",
     objective: { kind: "earn_badge", badgeId: "badge_tidecrest" },
-    rewardCoins: 200,
-    rewardOrbs: 4,
+    rewardCoins: 250,
+    rewardOrbs: 5,
   },
   {
     id: "q_ferryman_hat",
     type: "town_request",
     regionId: "r2_driftglass",
     title: "The Ferryman's Hat",
-    description: "Recover Old Sal's lucky cap blown onto the southern sea stack along the Causeway.",
+    description: "Recover Old Sal's lucky cap from the southern sea stack and return it to Ferryman Old Sal at Saltpray Post.",
     giverNpcId: "old_sal",
     objective: { kind: "collect_item", itemId: "ferryman_hat", count: 1 },
-    rewardCoins: 90,
+    rewardCoins: 100,
     rewardTonics: 2,
   },
   {
@@ -1449,11 +1682,47 @@ export const WILDREACH_QUESTS: QuestDef[] = [
     type: "town_request",
     regionId: "r2_driftglass",
     title: "Sea Glass Lanterns",
-    description: "Collect four gleaming driftglass shards around Shellwind Cove to brighten Saltpray Post.",
+    description: "Collect four gleaming driftglass shards around Shellwind Cove and bring them to Merchant Pippa at Saltpray Post.",
     giverNpcId: "merchant_pippa_coast",
     objective: { kind: "collect_item", itemId: "driftglass_shard", count: 4 },
-    rewardCoins: 110,
+    rewardCoins: 125,
     rewardOrbs: 4,
+  },
+  {
+    id: "q_drift_bottles",
+    type: "town_request",
+    regionId: "r2_driftglass",
+    title: "Bottles on the Tide",
+    description: "Search Shellwind Cove, the Causeway deck, and Tidecave for three Drifting Message Bottles and return them to Old Sal at Saltpray Post.",
+    giverNpcId: "old_sal",
+    objective: { kind: "collect_item", itemId: "message_bottle", count: 3 },
+    rewardCoins: 150,
+    rewardBerries: 3,
+    rewardTonics: 2,
+  },
+  {
+    id: "q_r2_coast_master",
+    type: "sanctum_trial",
+    regionId: "r2_driftglass",
+    title: "Driftglass Coast Champion",
+    description: "Defeat every trainer across Driftglass Coast and report your sweep to Ferryman Old Sal at Saltpray Post.",
+    giverNpcId: "old_sal",
+    objective: { kind: "region_trainers", regionId: "r2_driftglass" },
+    rewardCoins: 280,
+    rewardOrbs: 5,
+    rewardBerries: 3,
+  },
+  {
+    id: "q_atlas_3",
+    type: "field_atlas",
+    regionId: "r2_driftglass",
+    title: "Atlas Check In III",
+    description: "Chart fifteen unique Wildlings across the frontier and return to Professor Ares in Beacon Town for a master bonus!",
+    giverNpcId: "prof_ares",
+    objective: { kind: "atlas_count", count: 15 },
+    rewardCoins: 320,
+    rewardOrbs: 6,
+    rewardBerries: 4,
   },
 ];
 
@@ -1562,17 +1831,64 @@ export const PIPPA_SHOP_ITEMS: ShopItemDef[] = [
   },
 ];
 
+export function compassFlagForBadge(badgeId: BadgeId): string {
+  return `compass_${badgeId.replace("badge_", "")}_lit`;
+}
+
+export function isCompassBadgeActivated(
+  badgeId: BadgeId,
+  state: {
+    badges: string[];
+    storyFlags?: string[];
+    currentZoneId?: PlayableZoneId;
+  },
+): boolean {
+  if (!state.badges.includes(badgeId)) return false;
+  if (!state.storyFlags) return true;
+  if (state.storyFlags.includes(compassFlagForBadge(badgeId))) return true;
+  // Backward compatibility for existing saves that already crossed into Driftglass Coast before
+  // manual Grand Compass activation was required.
+  if (
+    badgeId === "badge_sunleaf" &&
+    (state.currentZoneId === "r2_driftglass" ||
+      state.badges.includes("badge_tidecrest"))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function getPendingCompassBadges(state: {
+  badges: string[];
+  storyFlags?: string[];
+  currentZoneId?: PlayableZoneId;
+}): BadgeId[] {
+  return BADGE_ORDER.filter(
+    (badgeId) =>
+      state.badges.includes(badgeId) &&
+      !isCompassBadgeActivated(badgeId, state),
+  );
+}
+
 export function isRegionUnlocked(
   regionId: RegionId,
   badges: string[],
+  storyFlags?: string[],
+  currentZoneId?: PlayableZoneId,
 ): boolean {
   const pod = REGION_PODS[regionId];
   if (!pod) return false;
   if (pod.requiresAllFiveBadges) {
-    return BADGE_ORDER.every((b) => badges.includes(b));
+    return BADGE_ORDER.every((b) =>
+      isCompassBadgeActivated(b, { badges, storyFlags, currentZoneId }),
+    );
   }
   if (!pod.unlockRequiresBadgeId) return true;
-  return badges.includes(pod.unlockRequiresBadgeId);
+  return isCompassBadgeActivated(pod.unlockRequiresBadgeId, {
+    badges,
+    storyFlags,
+    currentZoneId,
+  });
 }
 
 export function getActiveObjectiveSummary(state: {
@@ -1581,6 +1897,7 @@ export function getActiveObjectiveSummary(state: {
   defeatedTrainers: string[];
   storyFlags: string[];
   currentZoneId: PlayableZoneId;
+  discoveredCount?: number;
 }): { title: string; detail: string } {
   if (state.starterChosen === false) {
     return {
@@ -1591,6 +1908,7 @@ export function getActiveObjectiveSummary(state: {
   const has = (id: string) => state.defeatedTrainers.includes(id);
   const flag = (id: string) => state.storyFlags.includes(id);
   const badge = (id: BadgeId) => state.badges.includes(id);
+  const charted = state.discoveredCount ?? 0;
 
   if (!badge("badge_sunleaf")) {
     if (!has("tr_r1_milo")) {
@@ -1599,11 +1917,21 @@ export function getActiveObjectiveSummary(state: {
     if (!has("tr_r1_owen")) {
       return { title: "Cross Pebblebrook Creek", detail: "Push south and challenge Bridgekeeper Owen at Pebblebrook Bridge" };
     }
+    if (!has("tr_r1_rival1")) {
+      return { title: "Rival Ahead!", detail: "Cross Pebblebrook Bridge to face your rival on the eastern bank" };
+    }
     if (!flag("r1_mill_cleared")) {
       return { title: "Trouble at the Old Mill", detail: "Head east of Pebblebrook Bridge and clear the Old Windmill" };
     }
     if (!has("tr_r1_cole")) {
       return { title: "Climb Sunstone Ridge", detail: "Follow the high trail north to uncover the hidden ridge ruins" };
+    }
+    const r1Remaining = remainingApprentices("tr_r1_rowan", state.defeatedTrainers);
+    if (r1Remaining.length) {
+      return {
+        title: "The Moss Courtyard",
+        detail: `Defeat ${r1Remaining.map((t) => t.displayName).join(" and ")} inside the courtyard`,
+      };
     }
     if (!flag("plate_r1_1") || !flag("plate_r1_2")) {
       const foundSanctum = flag("story_beat_moss_courtyard") || flag("flag_found_sanctum_r1");
@@ -1611,9 +1939,20 @@ export function getActiveObjectiveSummary(state: {
         ? { title: "The Moss Courtyard", detail: "Step on both glowing mossy rune plates to reach Warden Rowan" }
         : { title: "Uncover the Northern Ruins", detail: "Step into the ancient stone courtyard north of Ranger Cole" };
     }
-    const remaining = remainingApprentices("tr_r1_rowan", state.defeatedTrainers);
-    if (remaining.length) return { title: "Sanctum Trial", detail: `Defeat ${remaining.map(t => t.displayName).join(" and ")}` };
-    return { title: "Challenge Warden Rowan", detail: "Defeat Warden Rowan on the Moss Courtyard dais for the Sunleaf Badge" };
+    if (charted < 5) {
+      return {
+        title: "Chart Five Wildlings",
+        detail: `Catch ${5 - charted} more unique Wildling${5 - charted === 1 ? "" : "s"} in Sunmeadow Valley before challenging Warden Rowan`,
+      };
+    }
+    return { title: "Challenge Warden Rowan", detail: "Defeat Warden Rowan's four-Wildling squad on the Moss Courtyard dais" };
+  }
+
+  if (!isCompassBadgeActivated("badge_sunleaf", state)) {
+    return {
+      title: "Light the Grand Compass",
+      detail: "Return to Beacon Town and set the Sunleaf Badge into the Grand Compass ring",
+    };
   }
 
   if (state.currentZoneId === "r1_sunmeadow" && !badge("badge_tidecrest")) {
@@ -1627,11 +1966,21 @@ export function getActiveObjectiveSummary(state: {
     if (!has("tr_r2_juno")) {
       return { title: "Sea Stack Causeway", detail: "Battle Sailor Scout Juno across the causeway bridges" };
     }
+    if (!has("tr_r2_rival2")) {
+      return { title: "Rival on the Causeway!", detail: "Push east across the Sea Stack Causeway to face your rival" };
+    }
     if (!flag("r2_prism_recovered")) {
       return { title: "The Tidecave Blockade", detail: "Defeat Lieutenant Trix in Smuggler's Tidecave for the stolen Prism" };
     }
     if (!has("tr_r2_nadia")) {
       return { title: "The Northern Headland", detail: "Bring the Prism north to Lookout Nadia at Lighthouse Point" };
+    }
+    const r2Remaining = remainingApprentices("tr_r2_mara", state.defeatedTrainers);
+    if (r2Remaining.length) {
+      return {
+        title: "The Leaning Lighthouse",
+        detail: `Defeat ${r2Remaining.map((t) => t.displayName).join(" and ")} on the beacon deck`,
+      };
     }
     if (!flag("mirror_r2_1") || !flag("mirror_r2_2")) {
       const foundLighthouse = flag("story_beat_leaning_lighthouse") || flag("flag_found_sanctum_r2");
@@ -1639,10 +1988,21 @@ export function getActiveObjectiveSummary(state: {
         ? { title: "Align the Lighthouse", detail: "Activate both crystal mirror pedestals to face Captain Mara" }
         : { title: "The Leaning Lighthouse", detail: "Step onto the lighthouse plaza and activate both crystal mirrors" };
     }
-    const remaining = remainingApprentices("tr_r2_mara", state.defeatedTrainers);
-    if (remaining.length) return { title: "Sanctum Trial", detail: `Defeat ${remaining.map(t => t.displayName).join(" and ")}` };
-    return { title: "Challenge Captain Mara", detail: "Defeat Captain Mara on the Lighthouse deck for the Tidecrest Badge" };
+    if (charted < 10) {
+      return {
+        title: "Chart Ten Wildlings",
+        detail: `Chart ${10 - charted} more unique Wildling${10 - charted === 1 ? "" : "s"} across the frontier before facing Captain Mara`,
+      };
+    }
+    return { title: "Challenge Captain Mara", detail: "Defeat Captain Mara's five-Wildling team on the Lighthouse deck" };
   }
 
-  return { title: "Two Frontier Badges Earned!", detail: "Explore both regions, complete side quests, and grow your Wildling team" };
+  if (!isCompassBadgeActivated("badge_tidecrest", state)) {
+    return {
+      title: "Light the Grand Compass",
+      detail: "Return to Beacon Town and set the Tidecrest Badge into the Grand Compass ring",
+    };
+  }
+
+  return { title: "Two Frontier Badges Earned!", detail: "Complete town quests, chart rare evolutions, and defeat every trainer" };
 }

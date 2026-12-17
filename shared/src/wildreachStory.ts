@@ -1516,9 +1516,9 @@ export function getMilestoneDialogue(
         role: "Sunmeadow Sanctum Warden",
         portraitId: "warden_rowan",
         lines: [
-          `Congratulations, ${player}! The Sunleaf Badge shines on your vest, and the first socket on Beacon Town's Grand Compass just lit bright emerald!`,
-          "Word already reached town too. Pippa and the builders set up flower garlands and a new Craft Bench in your honor!",
-          "Carry your Tideglass Way Key east to the Coastline Way Arch whenever you are ready to part the Veil to Driftglass Coast!",
+          `Congratulations, ${player}! You have proven your team and earned both the Sunleaf Badge and the Tideglass Way Key!`,
+          "Carry that Sunleaf Badge back to Beacon Town and set it into the Grand Compass ring in the center of the plaza. That ancient stone circle needs a Warden's badge to wake its first crystal!",
+          "Once you light the Sunleaf crystal on the Grand Compass, the Coastline Way Arch east of here will wake up and open the road to Driftglass Coast!",
         ],
       };
 
@@ -1552,10 +1552,40 @@ export function getMilestoneDialogue(
         role: "Driftglass Sanctum Warden",
         portraitId: "warden_mara",
         lines: [
-          `Three cheers for ${player}! The Tidecrest Badge gleams on your coat, and a second starlight socket now shines on Beacon Town's Grand Compass!`,
-          "My sailors already sent fresh timber through the Way Arch to finish Beacon Town's brand new Ferry Pier!",
-          "With the Canopy Way Key in your pack, the northern arch is humming toward the giant redwoods of Whispering Canopy. Adventure awaits!",
+          `Three cheers for ${player}! The Tidecrest Badge and the Canopy Way Key are officially yours!`,
+          "Head back to Beacon Town and lock that Tidecrest Badge into the Grand Compass ring! Wait until Professor Ares and the whole town see a second frontier crystal blaze to life!",
+          "As soon as the tide crystal wakes in the plaza, my crew will bring fresh coastal timber through the Way Arch to raise Beacon Town's new Ferry Pier in your honor!",
         ],
       };
   }
+}
+
+export function getCompassActivationDialogue(
+  badgeId: "badge_sunleaf" | "badge_tidecrest",
+  state: MonsterSaveState,
+): StoryDialoguePayload {
+  const player = getPlayerName(state);
+  const rival = getRivalTokens(state.gender);
+  if (badgeId === "badge_sunleaf") {
+    return {
+      speaker: "Professor Ares",
+      role: "Lead Field Researcher",
+      portraitId: "prof_ares",
+      lines: [
+        `Whoa, ${player}! Look at the Grand Compass! The emerald Sunleaf crystal just shot a beam straight into the sky!`,
+        "So THAT is what those ancient stone sockets were built for! The whole town felt that pulse, and Pippa already strung up garlands and rolled out a brand new Craft Bench in the plaza to celebrate!",
+        `Even better, my Field Atlas is picking up a huge surge from the Coastline Way Arch out past the Moss Courtyard. Your Tideglass Way Key is awake now! Head through the Way Arch to explore Driftglass Coast before ${rival.name} gets too far ahead!`,
+      ],
+    };
+  }
+  return {
+    speaker: "Professor Ares",
+    role: "Lead Field Researcher",
+    portraitId: "prof_ares",
+    lines: [
+      `Incredible work, ${player}! A second starlight crystal just blazed turquoise right out of the Grand Compass ring!`,
+      "Captain Mara kept her word too. Her sailors hauled coastal timber straight into Beacon Town and built a brand new Ferry Pier by the plaza!",
+      "Your Canopy Way Key is humming toward the giant redwoods beyond the northern arch. You have already pushed back the Veil farther than any explorer in Beacon Town history!",
+    ],
+  };
 }

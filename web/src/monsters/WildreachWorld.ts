@@ -9,6 +9,8 @@ import {
   TRAINERS,
   WAY_ARCHES,
   WORLD_COLLECTIBLES,
+  getPendingCompassBadges,
+  isCompassBadgeActivated,
   type PlayableZoneId,
 } from "@institute/shared";
 import {
@@ -55,6 +57,7 @@ export interface WildreachStoryVisualState {
   storyFlags: string[];
   defeatedTrainers: string[];
   collectedItems: string[];
+  currentZoneId?: PlayableZoneId;
 }
 
 type Circle = { x: number; z: number; r: number };
@@ -67,6 +70,7 @@ export interface WildreachWorldHandle {
   getSubAreaLabel(x: number, z: number): string;
   setStoryVisuals(progress: WildreachStoryVisualState): void;
   shrinePos: THREE.Vector3;
+  compassPos: THREE.Vector3;
   chests: WorldChest[];
   campfires: WorldCampfire[];
   studioStageGroup: THREE.Group;
@@ -1652,8 +1656,20 @@ function beaconTown(zone: Zone) {
       halo(c, 0, 3.78, 0, 2.7);
       halo(c, 0, 0.3, 0, 2);
     });
-    story.push((p) => (pillar.visible = p.badges.includes(id)));
+    story.push((p) => (pillar.visible = isCompassBadgeActivated(id, p)));
     ticks.push((_, t) => (pillar.rotation.y = t));
+  });
+  // Beckoning golden beacon over the Grand Compass whenever a newly earned badge awaits activation!
+  const compassBeacon = moving("compass_pending_beacon", 0, plazaFloor + 0.5, compassPlaza.z, () => {
+    round(0xffd659, 0, 2.5, 0, 0.52, 5.0, art.beam, "taper");
+    part("gem", art.jewel, 0xffe478, 0, 3.6, 0, 0.5, 0.85, 0.5);
+    halo(0xffd86b, 0, 3.6, 0, 3.4);
+  });
+  compassBeacon.visible = false;
+  story.push((p) => (compassBeacon.visible = getPendingCompassBadges(p).length > 0));
+  ticks.push((_, t) => {
+    compassBeacon.rotation.y = t * 1.4;
+    compassBeacon.position.y = plazaFloor + 0.5 + sin(t * 2.6) * 0.25;
   });
   for (let i = 0; i < 3; i++) {
     const a = (i * TAU) / 3;
@@ -1714,8 +1730,8 @@ function beaconTown(zone: Zone) {
     for (const x of [-16, -4]) for (const z of [-14, -6, 1]) lantern(zone, x + 0.52, 2.65, z, 0x65faff);
   });
   story.push((p) => {
-    craft.visible = p.badges.includes("badge_sunleaf");
-    pier.visible = p.badges.includes("badge_tidecrest");
+    craft.visible = isCompassBadgeActivated("badge_sunleaf", p);
+    pier.visible = isCompassBadgeActivated("badge_tidecrest", p);
   });
 }
 
@@ -2276,7 +2292,7 @@ function ways(zone: Zone) {
       let open = false;
       const opening = curtain.uniforms.opening;
       story.push((p) => {
-        open = !!arch.targetZoneId && (!badge || p.badges.includes(badge));
+        open = !!arch.targetZoneId && (!badge || isCompassBadgeActivated(badge, p));
         portal.visible = open;
         if (!badge) veil.visible = false;
         if (!open) {
@@ -2954,6 +2970,7 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
       return camps[current];
     },
     shrinePos: new THREE.Vector3(0, terrainHeight(0, atlasPlaza.z, VALLEY), atlasPlaza.z),
+    compassPos: new THREE.Vector3(0, terrainHeight(0, compassPlaza.z, VALLEY), compassPlaza.z),
     envPropsGroup,
     studioStageGroup,
     setZone,

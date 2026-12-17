@@ -56,6 +56,14 @@ import {
   portraitUrl,
 } from "./icons";
 import { SuggestionPanel } from "../../rpg/SuggestionPanel";
+import {
+  ZoneMinimap,
+  renderZoneMapToCanvas,
+  type MinimapMarker,
+  type ZoneMinimapFrame,
+} from "./ZoneMinimap";
+
+export type { MinimapMarker, ZoneMinimapFrame };
 
 export interface MathGateDemo {
   kidLabel: string;
@@ -184,7 +192,7 @@ export interface OverlayCallbacks {
   onEvolveFromParty: (monsterId: string) => void;
   onOpenBestiary: () => void;
   onCloseBestiary: () => void;
-  onOpenMap: () => void;
+  onOpenMap: (initialTab?: "local" | "world") => void;
   onOpenMenu: () => void;
   onOpenQuestJournal: () => void;
   onOpenParent: () => void;
@@ -294,6 +302,8 @@ export class OverlayManager {
   private aimBadgeEl: HTMLDivElement;
 
   private exploreLayer: HTMLDivElement;
+  private zoneMinimap: ZoneMinimap;
+  private lastMinimapFrame: ZoneMinimapFrame | null = null;
   private topLeftPills: HTMLDivElement;
   private topRightPills: HTMLDivElement;
   private worldStrip: HTMLDivElement;
@@ -324,6 +334,8 @@ export class OverlayManager {
   private mathLayer: HTMLDivElement;
   private bestiaryLayer: HTMLDivElement;
   private evolutionLayer: HTMLDivElement;
+  private blackoutLayer: HTMLDivElement;
+  private blackoutActive = false;
 
   private seenDemoTopics = new Set<string>();
   private mathGateSeq = 0;
@@ -422,7 +434,12 @@ export class OverlayManager {
     controls.innerHTML =
       "<span><b>WASD</b> Move</span><span><b>Space</b> Jump</span><span><b>E</b> Talk</span><span><b>F</b> Battle</span><span><b>Q</b> Orb</span><span><b>M</b> Map</span><span><b>Tab</b> Menu</span>";
 
-    this.exploreLayer.append(topbar, bottomWrap, controls);
+    this.zoneMinimap = new ZoneMinimap({
+      onClick: () => this.cb.onOpenMap("local"),
+    });
+    this.zoneMinimap.setVisible(false);
+
+    this.exploreLayer.append(topbar, this.zoneMinimap.el, bottomWrap, controls);
     this.root.appendChild(this.exploreLayer);
 
     this.starterLayer = el("div", "iw-starter-hud iw-hidden");
@@ -438,6 +455,9 @@ export class OverlayManager {
     this.shopLayer = el("div", "iw-modal-backdrop iw-interactive iw-hidden");
     this.ideaLayer = el("div", "iw-modal-backdrop iw-interactive iw-hidden");
     this.mathLayer = el("div", "iw-math-dock iw-hidden");
+    this.blackoutLayer = el("div", "iw-blackout-curtain iw-hidden");
+    this.blackoutLayer.setAttribute("role", "status");
+    this.blackoutLayer.setAttribute("aria-live", "assertive");
 
     this.root.append(
       this.starterLayer,
@@ -453,6 +473,7 @@ export class OverlayManager {
       this.shopLayer,
       this.ideaLayer,
       this.mathLayer,
+      this.blackoutLayer,
     );
   }
 
@@ -533,10 +554,25 @@ export class OverlayManager {
     mode: "profile" | "starter" | "explore" | "battle" | "bestiary" | "evolution",
   ) {
     this.exploreLayer.classList.toggle("iw-hidden", mode !== "explore");
+    this.zoneMinimap.setVisible(mode === "explore");
     this.starterLayer.classList.toggle("iw-hidden", mode !== "starter");
     this.battleLayer.classList.toggle("iw-hidden", mode !== "battle");
     this.bestiaryLayer.classList.toggle("iw-hidden", mode !== "bestiary");
     this.evolutionLayer.classList.toggle("iw-hidden", mode !== "evolution");
+  }
+
+  updateMinimap(frame: ZoneMinimapFrame) {
+    this.lastMinimapFrame = frame;
+    this.zoneMinimap.update(frame);
+  }
+
+  dispose() {
+    this.zoneMinimap.dispose();
+    if (this.toastTimer !== null) {
+      window.clearTimeout(this.toastTimer);
+      this.toastTimer = null;
+    }
+    this.closeAllPopups();
   }
 
   showProfilePicker(profiles: MonsterProfile[]) {
@@ -2995,8 +3031,66 @@ export class OverlayManager {
     return !this.ideaLayer.classList.contains("iw-hidden");
   }
 
+  isBlackoutActive(): boolean {
+    return this.blackoutActive;
+  }
+
+  async showBlackoutSequence(opts: {
+    title: string;
+    subtitle: string;
+    onAtBlack: () => Promise<void> | void;
+  }): Promise<void> {
+    if (this.blackoutActive) return;
+    this.blackoutActive = true;
+    const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const fadeInMs = reducedMotion ? 120 : 480;
+    const holdMs = reducedMotion ? 900 : 1400;
+    const fadeOutMs = reducedMotion ? 120 : 520;
+
+    try {
+      this.blackoutLayer.innerHTML = "";
+      const content = el("div", "iw-blackout-content");
+      const emblem = el("div", "iw-blackout-emblem");
+      emblem.innerHTML = `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12.2 3.2C14.7 6.1 17 8.4 17 12.1C17 15.1 14.8 17.4 12 17.4C9.2 17.4 7 15.1 7 12.1C7 10.2 7.8 8.6 9.1 7.4C9.1 8.8 9.8 9.6 10.7 10.1C10.5 7.7 11.1 5.2 12.2 3.2Z" fill="#ffb84d" stroke="#fff2c2" stroke-width="1.5" stroke-linejoin="round"/><path d="M5.5 20.2L18.5 17.6M5.5 17.6L18.5 20.2" stroke="#d99748" stroke-width="2" stroke-linecap="round"/></svg>`;
+      const titleEl = el("h2", "iw-blackout-title", opts.title);
+      const subEl = el("p", "iw-blackout-sub", opts.subtitle);
+      content.append(emblem, titleEl, subEl);
+      this.blackoutLayer.appendChild(content);
+
+      this.blackoutLayer.classList.remove("iw-hidden", "is-visible", "is-text-visible", "is-fading-out");
+      void this.blackoutLayer.offsetWidth;
+      this.blackoutLayer.classList.add("is-visible");
+      await wait(fadeInMs);
+
+      this.blackoutLayer.classList.add("is-text-visible");
+      const holdStart = performance.now();
+      await opts.onAtBlack();
+      const elapsed = performance.now() - holdStart;
+      if (elapsed < holdMs) {
+        await wait(holdMs - elapsed);
+      }
+
+      this.blackoutLayer.classList.remove("is-text-visible");
+      await wait(reducedMotion ? 60 : 180);
+
+      this.blackoutLayer.classList.add("is-fading-out");
+      this.blackoutLayer.classList.remove("is-visible");
+      await wait(fadeOutMs);
+    } finally {
+      this.blackoutLayer.classList.add("iw-hidden");
+      this.blackoutLayer.classList.remove("is-visible", "is-text-visible", "is-fading-out");
+      this.blackoutLayer.innerHTML = "";
+      this.blackoutActive = false;
+    }
+  }
+
   isAnyOverlayOpen(): boolean {
     return (
+      this.blackoutActive ||
       this.isPartyOpen() ||
       this.isExplorerMenuOpen() ||
       this.isDialogueOpen() ||
@@ -3348,6 +3442,7 @@ export class OverlayManager {
   showWorldMap(
     state: MonsterSaveState,
     daily?: { day: string; quests: Array<{ key: string; progress: number; target: number; done: boolean }> },
+    opts?: { initialTab?: "local" | "world"; minimapFrame?: ZoneMinimapFrame | null },
   ) {
     this.closeDialogue();
     this.closeExplorerMenu();
@@ -3392,7 +3487,7 @@ export class OverlayManager {
     const headLeft = el("div");
     headLeft.innerHTML = `
       <div class="iw-brand-badge">${UI_ICONS.map(16)}<span>The Wildreach Atlas · Surrounded by The Veil</span></div>
-      <h2 class="iw-title" style="font-size:24px;">World Map and Fast Travel</h2>
+      <h2 class="iw-title" style="font-size:24px;">Field Atlas Map</h2>
     `;
     const closeBtn = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Close");
     closeBtn.type = "button";
@@ -3400,6 +3495,50 @@ export class OverlayManager {
     closeBtn.onclick = () => this.closeWorldMap();
     head.append(headLeft, closeBtn);
     modal.appendChild(head);
+
+    let activeTab: "local" | "world" = opts?.initialTab ?? "world";
+    const tabsBar = el("div", "iw-map-tabs");
+    tabsBar.setAttribute("role", "tablist");
+    const localTabBtn = el("button", "iw-map-tab", "Local Area Map") as HTMLButtonElement;
+    localTabBtn.type = "button";
+    localTabBtn.setAttribute("role", "tab");
+    localTabBtn.setAttribute("data-map-tab", "local");
+    const worldTabBtn = el("button", "iw-map-tab", "World Atlas & Fast Travel") as HTMLButtonElement;
+    worldTabBtn.type = "button";
+    worldTabBtn.setAttribute("role", "tab");
+    worldTabBtn.setAttribute("data-map-tab", "world");
+    tabsBar.append(localTabBtn, worldTabBtn);
+    modal.appendChild(tabsBar);
+
+    // ---- Tab 1: Local Area Map ----
+    const localPanel = el("div", "iw-local-map-panel");
+    localPanel.setAttribute("data-map-panel", "local");
+    const localCanvasWrap = el("div", "iw-local-map-canvas-wrap");
+    const localCanvas = document.createElement("canvas");
+    localCanvas.className = "iw-local-map-canvas";
+    localCanvas.width = 840;
+    localCanvas.height = 472;
+    localCanvas.setAttribute("data-local-map-canvas", "true");
+    localCanvasWrap.appendChild(localCanvas);
+    localPanel.append(localCanvasWrap);
+
+    const resolvedFrame: ZoneMinimapFrame = opts?.minimapFrame ??
+      this.lastMinimapFrame ?? {
+        zoneId: state.currentZoneId,
+        playerX: REGION_PODS[state.currentZoneId].spawnX,
+        playerZ: REGION_PODS[state.currentZoneId].spawnZ,
+        playerYaw: 0,
+        areaLabel: REGION_PODS[state.currentZoneId].name,
+        markers: [],
+      };
+
+    const drawLocalMap = () => {
+      renderZoneMapToCanvas(localCanvas, resolvedFrame);
+    };
+
+    // ---- Tab 2: World Atlas & Fast Travel ----
+    const worldPanel = el("div", "iw-world-map-panel");
+    worldPanel.setAttribute("data-map-panel", "world");
 
     const board = el("div", "iw-map-board");
     const mapImg = document.createElement("img");
@@ -3484,8 +3623,18 @@ export class OverlayManager {
       const waitingNpcs = [...new Set(turnInsByRegion.get(pod.id) ?? [])];
       const turnInSub =
         waitingNpcs.length > 0
-          ? ` · Quest turn-in waiting with ${waitingNpcs.join(", ")}!`
+          ? ` · Quest reward waiting with ${waitingNpcs.join(", ")}!`
           : "";
+
+      const targetZone: PlayableZoneId =
+        pod.id === "r2_driftglass" ? "r2_driftglass" : "r1_sunmeadow";
+      const homeHubName =
+        targetZone === "r2_driftglass" ? "Saltpray Post" : "Beacon Town";
+      const fastTravelNote = isPlayable
+        ? isHere
+          ? `<div class="iw-map-detail-note">Fast Travel returns you to ${escapeHtml(homeHubName)} in this region.</div>`
+          : `<div class="iw-map-detail-note">Click Fast Travel when you are ready to warp there.</div>`
+        : "";
 
       detailBar.innerHTML = `
         <div class="iw-map-detail-info">
@@ -3495,17 +3644,19 @@ export class OverlayManager {
             ${badgeChip}
           </div>
           <div class="iw-map-detail-sub">${escapeHtml(pod.subtitle)} · ${escapeHtml(statusLabel)}${escapeHtml(turnInSub)}</div>
+          ${fastTravelNote}
         </div>
       `;
 
       const actionWrap = el("div", "iw-map-detail-actions");
       if (isPlayable) {
-        const targetZone: PlayableZoneId =
-          pod.id === "r2_driftglass" ? "r2_driftglass" : "r1_sunmeadow";
+        const travelLabel = isHere
+          ? `Fast Travel to ${homeHubName}`
+          : `Fast Travel to ${pod.name}`;
         const travelBtn = el(
           "button",
           "iw-btn iw-btn-emerald iw-btn-sm",
-          isHere ? "Return to Spawn" : `Travel to ${pod.name}`,
+          travelLabel,
         );
         travelBtn.type = "button";
         travelBtn.setAttribute("data-map-travel", pod.id);
@@ -3536,9 +3687,6 @@ export class OverlayManager {
       const pos = nodePositions[pod.id];
       if (!pos) continue;
       const revealed = isRegionRevealed(pod.id);
-      const unlocked = isRegionUnlocked(pod.id, state.badges, state.storyFlags, state.currentZoneId);
-      const isPlayablePod = pod.playableZoneId !== null;
-      const isPlayable = isPlayablePod && unlocked;
       const isHere =
         (pod.id === "beacon_town" && state.currentZoneId === "r1_sunmeadow") ||
         pod.id === state.currentZoneId;
@@ -3576,18 +3724,8 @@ export class OverlayManager {
         `;
       }
 
-      pin.onmouseenter = () => {
-        selectedId = pod.id;
-        renderDetail();
-      };
+      // Clicking a region pin ONLY selects that region to inspect its details; never auto-teleports!
       pin.onclick = () => {
-        if (selectedId === pod.id && isPlayable && revealed) {
-          const targetZone: PlayableZoneId =
-            pod.id === "r2_driftglass" ? "r2_driftglass" : "r1_sunmeadow";
-          this.closeWorldMap();
-          this.cb.onFastTravel(targetZone);
-          return;
-        }
         selectedId = pod.id;
         renderDetail();
       };
@@ -3596,20 +3734,39 @@ export class OverlayManager {
       board.appendChild(pin);
     }
 
-    modal.appendChild(board);
+    worldPanel.appendChild(board);
     renderDetail();
-    modal.appendChild(detailBar);
+    worldPanel.appendChild(detailBar);
 
     const revealedCount = Object.values(REGION_PODS).filter((p) =>
       isRegionRevealed(p.id),
     ).length;
     const seams = el("div", "iw-map-seams");
     seams.innerHTML = `
-      <span><strong>Charted Lands:</strong> ${revealedCount} of ${Object.values(REGION_PODS).length} regions revealed. Push back The Veil by earning Frontier Badges and exploring new trails!</span>
+      <span><strong>Charted Lands:</strong> ${revealedCount} of ${Object.values(REGION_PODS).length} regions revealed. Select any region pin to inspect details, then use Fast Travel when ready!</span>
     `;
-    modal.appendChild(seams);
+    worldPanel.appendChild(seams);
 
+    const applyActiveTab = (tab: "local" | "world") => {
+      activeTab = tab;
+      localTabBtn.classList.toggle("is-active", tab === "local");
+      localTabBtn.setAttribute("aria-selected", tab === "local" ? "true" : "false");
+      worldTabBtn.classList.toggle("is-active", tab === "world");
+      worldTabBtn.setAttribute("aria-selected", tab === "world" ? "true" : "false");
+      localPanel.classList.toggle("iw-hidden", tab !== "local");
+      worldPanel.classList.toggle("iw-hidden", tab !== "world");
+      if (tab === "local") {
+        drawLocalMap();
+        requestAnimationFrame(() => drawLocalMap());
+      }
+    };
+
+    localTabBtn.onclick = () => applyActiveTab("local");
+    worldTabBtn.onclick = () => applyActiveTab("world");
+
+    modal.append(localPanel, worldPanel);
     this.mapLayer.appendChild(modal);
+    applyActiveTab(activeTab);
   }
 
   getQuestProgress(

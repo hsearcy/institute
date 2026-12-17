@@ -1,0 +1,1548 @@
+import { REGION_PODS, type PlayableZoneId } from "@institute/shared";
+import { terrainHeight } from "../WildreachWorld";
+
+export interface MinimapMarker {
+  x: number;
+  z: number;
+  kind:
+    | "campfire"
+    | "trainer"
+    | "warden"
+    | "rival"
+    | "npc_turnin"
+    | "compass_ready"
+    | "wayarch"
+    | "chest";
+  label?: string;
+}
+
+export interface ZoneMinimapFrame {
+  zoneId: PlayableZoneId;
+  playerX: number;
+  playerZ: number;
+  playerYaw: number;
+  areaLabel: string;
+  markers: MinimapMarker[];
+}
+
+export interface ZoneBounds {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export const ZONE_BOUNDS: Record<PlayableZoneId, ZoneBounds> = {
+  r1_sunmeadow: { minX: -190, maxX: 260, minZ: -105, maxZ: 315 },
+  r2_driftglass: { minX: -68, maxX: 74, minZ: -64, maxZ: 62 },
+};
+
+export const DEFAULT_MINIMAP_WORLD_RADIUS = 115;
+
+export function getMinimapWorldRadius(zoneId: PlayableZoneId): number {
+  return zoneId === "r2_driftglass" ? 66 : DEFAULT_MINIMAP_WORLD_RADIUS;
+}
+
+/**
+ * Maps world (x, z) coordinates into normalized [0..1] zone UV coordinates.
+ * North-up orientation: -Z maps toward v = 0 (top), +Z toward v = 1 (bottom),
+ * -X maps toward u = 0 (left), +X toward u = 1 (right).
+ */
+export function worldToZoneUv(
+  x: number,
+  z: number,
+  zoneId: PlayableZoneId,
+): { u: number; v: number } {
+  const b = ZONE_BOUNDS[zoneId];
+  return {
+    u: (x - b.minX) / (b.maxX - b.minX),
+    v: (z - b.minZ) / (b.maxZ - b.minZ),
+  };
+}
+
+/**
+ * Projects a world point onto a player-centered north-up minimap offset in pixels.
+ * +dx is East (+X), +dy is South (+Z), -dy is North (-Z).
+ */
+export function worldToMinimapOffset(
+  worldX: number,
+  worldZ: number,
+  playerX: number,
+  playerZ: number,
+  radiusPx: number,
+  worldRadius: number = DEFAULT_MINIMAP_WORLD_RADIUS,
+): { dx: number; dy: number; distRatio: number } {
+  const scale = radiusPx / worldRadius;
+  const dx = (worldX - playerX) * scale;
+  const dy = (worldZ - playerZ) * scale;
+  const distRatio = Math.hypot(dx, dy) / Math.max(1e-6, radiusPx);
+  return { dx, dy, distRatio };
+}
+
+/**
+ * Unit facing vector in north-up 2D canvas coordinates (+x = East, +y = South, -y = North).
+ * Matches Wildreach/Three.js yaw convention where forward = (sin(yaw), cos(yaw)).
+ */
+export function playerFacingVector(playerYaw: number): { dx: number; dy: number } {
+  return {
+    dx: Math.sin(playerYaw),
+    dy: Math.cos(playerYaw),
+  };
+}
+
+/**
+ * Canvas rotation angle (radians, 0 = East/+x, +PI/2 = South/+y, -PI/2 = North/-y)
+ * for a player arrow whose forward tip points along +x in local coordinates.
+ */
+export function playerArrowAngle(playerYaw: number): number {
+  return Math.atan2(Math.cos(playerYaw), Math.sin(playerYaw));
+}
+
+/**
+ * Sub-area labels shown on the full Local Zone Map (includes Beacon Town in r1_sunmeadow).
+ */
+export function getZoneMapLabels(
+  zoneId: PlayableZoneId,
+): Array<{ id: string; name: string; x: number; z: number }> {
+  const pod = REGION_PODS[zoneId];
+  const labels = pod.subAreas.map((area) => ({
+    id: area.id,
+    name: area.name,
+    x: area.x,
+    z: area.z,
+  }));
+  if (zoneId === "r1_sunmeadow") {
+    labels.unshift({
+      id: "beacon_town",
+      name: "Beacon Town",
+      x: 0,
+      z: -42,
+    });
+  }
+  return labels;
+}
+
+// ---------- Zone Cartographic Data (mirrors WildreachWorld.ts) ----------
+
+type Point2 = readonly [number, number];
+
+const VALLEY_TRAILS: readonly (readonly Point2[])[] = [
+  // Main Frontier Road: Beacon Town -> Birchlight Meadow -> Pebblebrook Bridge -> Old Windmill Hill
+  [
+    [0, -64],
+    [0, -40],
+    [-2, -26],
+    [1, -10],
+    [0, 14],
+    [4, 42],
+    [6, 76],
+    [6, 98],
+    [22, 128],
+    [44, 142],
+    [76, 142],
+    [102, 134],
+    [126, 118],
+    [142, 108],
+    [162, 108],
+  ],
+  // Beacon Town Inner Lanes
+  [
+    [-22, -32],
+    [-12, -43],
+    [0, -40],
+    [13, -42],
+    [10, -37],
+    [0, -34],
+  ],
+  // Western Birchlight & Pebble Pond Scenic Loop
+  [
+    [0, -4],
+    [-34, -8],
+    [-72, -1],
+    [-92, 18],
+    [-105, 42],
+    [-82, 62],
+    [-44, 62],
+    [-16, 48],
+    [4, 44],
+  ],
+  // Southern Pebblebrook River Path
+  [
+    [22, 128],
+    [26, 168],
+    [26, 212],
+  ],
+  // Sunstone Ridge Climb -> Moss Courtyard
+  [
+    [102, 134],
+    [114, 92],
+    [124, 58],
+    [124, 30],
+    [142, 42],
+    [148, 8],
+    [152, -26],
+    [164, -44],
+    [172, -52],
+  ],
+  // Windmill Spur
+  [
+    [162, 108],
+    [154, 84],
+    [142, 42],
+  ],
+  [
+    [168, 96],
+    [198, 86],
+  ],
+  // Coastline Way Arch Path East of Moss Courtyard
+  [
+    [183, -54],
+    [196, -64],
+    [206, -68],
+  ],
+  // Beacon Town Orchard Spur
+  [
+    [-12, -43],
+    [-27, -49],
+    [-34, -54],
+  ],
+];
+
+// Sea Stack Causeway boardwalks in r2_driftglass: [x0, x1, z0, z1]
+const COAST_DECKS: readonly (readonly [number, number, number, number])[] = [
+  [-41, 39, 5, 5],
+  [12, 12, 5, 26],
+  [22, 22, -16, 5],
+  [-36, -36, 5, 23],
+];
+
+// ---------- Terrain Backing Canvas Cache ----------
+
+const TERRAIN_TEX_LONG_EDGE = 304;
+const terrainCache = new Map<PlayableZoneId, HTMLCanvasElement>();
+
+function clampByte(v: number): number {
+  return v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
+}
+
+function mixRgb(
+  r0: number,
+  g0: number,
+  b0: number,
+  r1: number,
+  g1: number,
+  b1: number,
+  t: number,
+): [number, number, number] {
+  const k = t < 0 ? 0 : t > 1 ? 1 : t;
+  return [r0 + (r1 - r0) * k, g0 + (g1 - g0) * k, b0 + (b1 - b0) * k];
+}
+
+function elevationBand(h: number, thresholds: readonly number[]): number {
+  let band = 0;
+  for (let i = 0; i < thresholds.length; i++) {
+    if (h >= thresholds[i]!) band = i + 1;
+  }
+  return band;
+}
+
+function parchmentHash(ix: number, iz: number): number {
+  const n = Math.imul(ix * 374761393 + iz * 668265263, 1274126177);
+  return (((n ^ (n >>> 13)) >>> 0) % 256) / 255 - 0.5;
+}
+
+function roundRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  const rad = Math.min(r, w * 0.5, h * 0.5);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad);
+  ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + w, y, rad);
+  ctx.closePath();
+}
+
+function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
+  if (typeof document === "undefined") return null;
+
+  const b = ZONE_BOUNDS[zoneId];
+  const worldW = b.maxX - b.minX;
+  const worldH = b.maxZ - b.minZ;
+  const texW =
+    worldW >= worldH
+      ? TERRAIN_TEX_LONG_EDGE
+      : Math.max(128, Math.round((TERRAIN_TEX_LONG_EDGE * worldW) / worldH));
+  const texH =
+    worldH > worldW
+      ? TERRAIN_TEX_LONG_EDGE
+      : Math.max(128, Math.round((TERRAIN_TEX_LONG_EDGE * worldH) / worldW));
+
+  const canvas = document.createElement("canvas");
+  canvas.width = texW;
+  canvas.height = texH;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  // Sample heights once so hillshading and topographic contour bands are exact.
+  const heights = new Float32Array(texW * texH);
+  for (let py = 0; py < texH; py++) {
+    const z = b.minZ + ((py + 0.5) / texH) * worldH;
+    const rowOffset = py * texW;
+    for (let px = 0; px < texW; px++) {
+      const x = b.minX + ((px + 0.5) / texW) * worldW;
+      heights[rowOffset + px] = terrainHeight(x, z, zoneId);
+    }
+  }
+
+  const img = ctx.createImageData(texW, texH);
+  const data = img.data;
+  const isCoast = zoneId === "r2_driftglass";
+  const contourThresholds = isCoast ? [1.25, 1.85, 2.35] : [1.05, 1.8, 2.45, 3.05];
+
+  for (let py = 0; py < texH; py++) {
+    const rowOffset = py * texW;
+    const prevRow = Math.max(0, py - 1) * texW;
+    const nextRow = Math.min(texH - 1, py + 1) * texW;
+
+    for (let px = 0; px < texW; px++) {
+      const idx = rowOffset + px;
+      const h = heights[idx]!;
+      const hLeft = heights[rowOffset + Math.max(0, px - 1)]!;
+      const hRight = heights[rowOffset + Math.min(texW - 1, px + 1)]!;
+      const hUp = heights[prevRow + px]!;
+      const hDown = heights[nextRow + px]!;
+
+      let r = 0;
+      let g = 0;
+      let bl = 0;
+
+      const nearWater =
+        hLeft < 0.02 || hRight < 0.02 || hUp < 0.02 || hDown < 0.02;
+
+      if (h < 0.02) {
+        // Painted coastal / pond turquoise-blue with gentle depth ramp.
+        const depthT = Math.min(1, Math.max(0, (0.02 - h) / (isCoast ? 1.35 : 0.72)));
+        [r, g, bl] = isCoast
+          ? mixRgb(82, 192, 198, 42, 134, 152, depthT)
+          : mixRgb(88, 194, 198, 48, 146, 162, depthT);
+        // Subtle painted wave shimmer in open water.
+        const wave = Math.sin(px * 0.28 + py * 0.14) * Math.cos(py * 0.22);
+        if (wave > 0.72) {
+          r += 10;
+          g += 12;
+          bl += 10;
+        }
+      } else if (h < 0.22 && (isCoast || nearWater)) {
+        // Crisp bright shoreline foam & damp shore rim (only on actual water shores, not meadow dips).
+        const shoreT = (h - 0.02) / 0.2;
+        [r, g, bl] = isCoast
+          ? mixRgb(236, 246, 240, 224, 208, 166, shoreT)
+          : mixRgb(226, 244, 232, 166, 198, 134, shoreT);
+      } else if (isCoast) {
+        if (h < 1.15) {
+          // Warm sunlit Driftglass beach sand.
+          const sandT = (h - 0.22) / 0.93;
+          [r, g, bl] = mixRgb(226, 211, 168, 210, 192, 144, sandT);
+        } else {
+          // Chalky coastal bluffs & headland grass.
+          const bluffT = Math.min(1, (h - 1.15) / 1.5);
+          [r, g, bl] = mixRgb(154, 182, 128, 204, 198, 156, bluffT);
+        }
+      } else {
+        // Sunmeadow Valley: warm sunlit sage-olive lowlands -> golden-ochre highlands.
+        if (h < 1.2) {
+          const meadowT = (h - 0.22) / 0.98;
+          [r, g, bl] = mixRgb(146, 186, 114, 132, 174, 102, meadowT);
+        } else if (h <= 1.8) {
+          const slopeT = (h - 1.2) / 0.6;
+          [r, g, bl] = mixRgb(132, 174, 102, 172, 192, 114, slopeT);
+        } else {
+          const highT = Math.min(1, (h - 1.8) / 1.65);
+          [r, g, bl] = mixRgb(176, 194, 118, 214, 204, 150, highT);
+        }
+      }
+
+      // Painterly northwest directional hillshade on dry land.
+      if (h >= 0.22) {
+        const slopeX = hRight - hLeft;
+        const slopeZ = hDown - hUp;
+        const shade = Math.max(-1, Math.min(1, (-slopeX - slopeZ) * (isCoast ? 0.95 : 1.15)));
+        r += shade * 20;
+        g += shade * 18;
+        bl += shade * 12;
+
+        // Soft topographic contour rings across hills and ridges.
+        const bHere = elevationBand(h, contourThresholds);
+        const bLeft = elevationBand(hLeft, contourThresholds);
+        const bUp = elevationBand(hUp, contourThresholds);
+        if (bHere !== bLeft || bHere !== bUp) {
+          [r, g, bl] = mixRgb(r, g, bl, 96, 78, 56, 0.28);
+        }
+      }
+
+      // Delicate vellum parchment grain.
+      const grain = parchmentHash(px, py) * 6;
+      const pIdx = idx * 4;
+      data[pIdx] = clampByte(r + grain);
+      data[pIdx + 1] = clampByte(g + grain * 0.95);
+      data[pIdx + 2] = clampByte(bl + grain * 0.8);
+      data[pIdx + 3] = 255;
+    }
+  }
+
+  ctx.putImageData(img, 0, 0);
+
+  // Helper converting world coords to backing-canvas pixel coords.
+  const toPx = (wx: number, wz: number): [number, number] => [
+    ((wx - b.minX) / worldW) * texW,
+    ((wz - b.minZ) / worldH) * texH,
+  ];
+  const scaleX = texW / worldW;
+  const scaleZ = texH / worldH;
+
+  // Faint cartographic survey gridlines baked softly into the parchment.
+  ctx.save();
+  ctx.strokeStyle = "rgba(75, 59, 49, 0.075)";
+  ctx.lineWidth = 1;
+  const gridStep = isCoast ? 20 : 50;
+  for (let gx = Math.ceil(b.minX / gridStep) * gridStep; gx <= b.maxX; gx += gridStep) {
+    const [xPx] = toPx(gx, b.minZ);
+    ctx.beginPath();
+    ctx.moveTo(xPx, 0);
+    ctx.lineTo(xPx, texH);
+    ctx.stroke();
+  }
+  for (let gz = Math.ceil(b.minZ / gridStep) * gridStep; gz <= b.maxZ; gz += gridStep) {
+    const [, yPx] = toPx(b.minX, gz);
+    ctx.beginPath();
+    ctx.moveTo(0, yPx);
+    ctx.lineTo(texW, yPx);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  if (zoneId === "r1_sunmeadow") {
+    // 1. Painted dirt trails across the valley.
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    for (const trail of VALLEY_TRAILS) {
+      ctx.beginPath();
+      for (let i = 0; i < trail.length; i++) {
+        const [px, py] = toPx(trail[i]![0], trail[i]![1]);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.strokeStyle = "rgba(104, 82, 56, 0.34)";
+      ctx.lineWidth = Math.max(2.6, 5.2 * scaleX);
+      ctx.stroke();
+
+      ctx.strokeStyle = "rgba(234, 217, 178, 0.82)";
+      ctx.lineWidth = Math.max(1.6, 3.2 * scaleX);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 2. Moss Courtyard sanctum terrace (northeast).
+    ctx.save();
+    const [msX, msY] = toPx(156, -78);
+    const msW = 32 * scaleX;
+    const msH = 26 * scaleZ;
+    ctx.fillStyle = "rgba(218, 212, 188, 0.84)";
+    ctx.strokeStyle = "rgba(92, 88, 70, 0.65)";
+    ctx.lineWidth = 1.4;
+    roundRectPath(ctx, msX, msY, msW, msH, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // 3. Beacon Town walled plaza: x ∈ [-31, 31], z ∈ [-66, -18].
+    ctx.save();
+    const [btX, btY] = toPx(-31, -66);
+    const btW = 62 * scaleX;
+    const btH = 48 * scaleZ;
+
+    // Warm cobblestone ivory/stone square
+    ctx.fillStyle = "#e8dcc2";
+    roundRectPath(ctx, btX, btY, btW, btH, 3);
+    ctx.fill();
+
+    // Subtle cobblestone inner tint
+    ctx.fillStyle = "rgba(255, 251, 240, 0.42)";
+    ctx.fillRect(btX + 2.5, btY + 2.5, btW - 5, btH - 5);
+
+    // Dark stone border wall with south gateway opening at x ∈ [-6, 6], z = -18
+    const [gateLeftX, southWallY] = toPx(-6, -18);
+    const [gateRightX] = toPx(6, -18);
+    ctx.strokeStyle = "#564538";
+    ctx.lineWidth = 2.4;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(gateLeftX, southWallY);
+    ctx.lineTo(btX, southWallY);
+    ctx.lineTo(btX, btY);
+    ctx.lineTo(btX + btW, btY);
+    ctx.lineTo(btX + btW, southWallY);
+    ctx.lineTo(gateRightX, southWallY);
+    ctx.stroke();
+
+    // Atlas Plaza medallion at (0, -40)
+    const [apX, apY] = toPx(0, -40);
+    const apR = Math.max(2.6, 5.4 * scaleX);
+    ctx.fillStyle = "#efe5cf";
+    ctx.strokeStyle = "rgba(75, 59, 49, 0.65)";
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.arc(apX, apY, apR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Grand Compass Plaza brass circle at (0, -52)
+    const [gcX, gcY] = toPx(0, -52);
+    const gcR = Math.max(3.2, 5.55 * scaleX);
+    ctx.fillStyle = "#e5b84b";
+    ctx.strokeStyle = "#6b4a18";
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.arc(gcX, gcY, gcR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Tiny compass rose inlay inside Grand Compass circle
+    ctx.fillStyle = "#fff8dc";
+    ctx.beginPath();
+    ctx.arc(gcX, gcY, gcR * 0.36, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 4. Pebblebrook Bridge: x ∈ [48, 76], z ≈ 142
+    ctx.save();
+    const [brX0, brY] = toPx(48, 142);
+    const [brX1] = toPx(76, 142);
+    const brThick = Math.max(4.4, 7.2 * scaleZ);
+    // Bridge shadow on creek
+    ctx.strokeStyle = "rgba(32, 56, 62, 0.36)";
+    ctx.lineWidth = brThick + 2.4;
+    ctx.lineCap = "butt";
+    ctx.beginPath();
+    ctx.moveTo(brX0, brY + 1.2);
+    ctx.lineTo(brX1, brY + 1.2);
+    ctx.stroke();
+    // Dark wood rails
+    ctx.strokeStyle = "#4d321b";
+    ctx.lineWidth = brThick + 1.6;
+    ctx.beginPath();
+    ctx.moveTo(brX0, brY);
+    ctx.lineTo(brX1, brY);
+    ctx.stroke();
+    // Warm timber bridge deck
+    ctx.strokeStyle = "#b57e46";
+    ctx.lineWidth = brThick - 0.6;
+    ctx.beginPath();
+    ctx.moveTo(brX0 + 0.6, brY);
+    ctx.lineTo(brX1 - 0.6, brY);
+    ctx.stroke();
+    // Subtle cross-plank ticks
+    ctx.strokeStyle = "rgba(77, 50, 27, 0.55)";
+    ctx.lineWidth = 0.8;
+    const planks = 6;
+    for (let i = 1; i < planks; i++) {
+      const px = brX0 + ((brX1 - brX0) * i) / planks;
+      ctx.beginPath();
+      ctx.moveTo(px, brY - brThick * 0.42);
+      ctx.lineTo(px, brY + brThick * 0.42);
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else {
+    // r2_driftglass: timber Sea Stack Causeway boardwalks + Leaning Lighthouse pad.
+    ctx.save();
+    ctx.lineCap = "round";
+    const deckW = Math.max(3.6, 5.1 * scaleX);
+    for (const [x0, x1, z0, z1] of COAST_DECKS) {
+      const [px0, py0] = toPx(x0, z0);
+      const [px1, py1] = toPx(x1, z1);
+      ctx.strokeStyle = "#54381e";
+      ctx.lineWidth = deckW + 2;
+      ctx.beginPath();
+      ctx.moveTo(px0, py0);
+      ctx.lineTo(px1, py1);
+      ctx.stroke();
+
+      ctx.strokeStyle = "#c49158";
+      ctx.lineWidth = deckW;
+      ctx.beginPath();
+      ctx.moveTo(px0, py0);
+      ctx.lineTo(px1, py1);
+      ctx.stroke();
+    }
+
+    // Leaning Lighthouse stone beacon base at (54, -47)
+    const [lhX, lhY] = toPx(54, -47);
+    const lhR = Math.max(4.5, 4.6 * scaleX);
+    ctx.fillStyle = "#efe5cf";
+    ctx.strokeStyle = "#564538";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(lhX, lhY, lhR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#5de0e6";
+    ctx.beginPath();
+    ctx.arc(lhX, lhY, lhR * 0.42, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  return canvas;
+}
+
+function getTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
+  let cached = terrainCache.get(zoneId);
+  if (!cached) {
+    const built = createTerrainCanvas(zoneId);
+    if (built) {
+      terrainCache.set(zoneId, built);
+      cached = built;
+    }
+  }
+  return cached ?? null;
+}
+
+// ---------- Shared Painterly Drawing Primitives ----------
+
+const MARKER_PRIORITY: Record<MinimapMarker["kind"], number> = {
+  chest: 1,
+  campfire: 2,
+  trainer: 3,
+  wayarch: 4,
+  rival: 5,
+  warden: 6,
+  npc_turnin: 7,
+  compass_ready: 8,
+};
+
+function drawStarPath(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  points: number,
+  outerR: number,
+  innerR: number,
+  rotationOffset = -Math.PI / 2,
+): void {
+  ctx.beginPath();
+  const total = points * 2;
+  for (let i = 0; i < total; i++) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const a = rotationOffset + (i * Math.PI) / points;
+    const x = cx + Math.cos(a) * r;
+    const y = cy + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+}
+
+function drawMarkerIcon(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  kind: MinimapMarker["kind"],
+  scale: number,
+  pulsePhase: number,
+): void {
+  ctx.save();
+  switch (kind) {
+    case "campfire": {
+      const r = 4.8 * scale;
+      // Warm glowing halo
+      ctx.fillStyle = "rgba(255, 146, 43, 0.34)";
+      ctx.beginPath();
+      ctx.arc(x, y, r * 1.65, 0, Math.PI * 2);
+      ctx.fill();
+      // Flame diamond
+      ctx.beginPath();
+      ctx.moveTo(x, y - r * 1.15);
+      ctx.lineTo(x + r * 0.85, y);
+      ctx.lineTo(x, y + r * 0.95);
+      ctx.lineTo(x - r * 0.85, y);
+      ctx.closePath();
+      ctx.fillStyle = "#ff8524";
+      ctx.fill();
+      ctx.strokeStyle = "#4b2b18";
+      ctx.lineWidth = Math.max(1.1, 1.3 * scale);
+      ctx.stroke();
+      // Bright yellow ember heart
+      ctx.fillStyle = "#ffe885";
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.34, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case "trainer": {
+      const r = 3.9 * scale;
+      ctx.beginPath();
+      ctx.arc(x, y, r + 1.1 * scale, 0, Math.PI * 2);
+      ctx.fillStyle = "#fff9ec";
+      ctx.fill();
+      ctx.strokeStyle = "#4b2424";
+      ctx.lineWidth = Math.max(1, 1.15 * scale);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.78, 0, Math.PI * 2);
+      ctx.fillStyle = "#e33d3d";
+      ctx.fill();
+      break;
+    }
+
+    case "rival": {
+      const r = 4.9 * scale;
+      // Outer bright ring
+      ctx.beginPath();
+      ctx.arc(x, y, r + 1.4 * scale, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffe066";
+      ctx.fill();
+      ctx.strokeStyle = "#593012";
+      ctx.lineWidth = Math.max(1.1, 1.3 * scale);
+      ctx.stroke();
+      // Inner vibrant orange-gold ring
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.66, 0, Math.PI * 2);
+      ctx.fillStyle = "#ff8c1a";
+      ctx.fill();
+      ctx.strokeStyle = "#fff9e6";
+      ctx.lineWidth = Math.max(0.9, 1.0 * scale);
+      ctx.stroke();
+      break;
+    }
+
+    case "warden": {
+      const r = 6.2 * scale;
+      ctx.fillStyle = "rgba(255, 208, 79, 0.34)";
+      ctx.beginPath();
+      ctx.arc(x, y, r * 1.45, 0, Math.PI * 2);
+      ctx.fill();
+
+      drawStarPath(ctx, x, y, 5, r, r * 0.48);
+      ctx.fillStyle = "#ffd042";
+      ctx.fill();
+      ctx.strokeStyle = "#563810";
+      ctx.lineWidth = Math.max(1.1, 1.3 * scale);
+      ctx.lineJoin = "round";
+      ctx.stroke();
+
+      ctx.fillStyle = "#fff8dc";
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.24, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case "npc_turnin": {
+      const r = 5.8 * scale;
+      ctx.fillStyle = "rgba(255, 212, 71, 0.36)";
+      ctx.beginPath();
+      ctx.arc(x, y, r * 1.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffd23f";
+      ctx.fill();
+      ctx.strokeStyle = "#4b3314";
+      ctx.lineWidth = Math.max(1.2, 1.4 * scale);
+      ctx.stroke();
+
+      ctx.fillStyle = "#382b23";
+      ctx.font = `900 ${Math.round(8.8 * scale)}px "Fredoka", "Nunito", sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("!", x, y + 0.5 * scale);
+      break;
+    }
+
+    case "compass_ready": {
+      const pulse = 1 + 0.16 * Math.sin(pulsePhase);
+      const r = 6.8 * scale * pulse;
+      ctx.fillStyle = `rgba(255, 218, 92, ${0.28 + 0.18 * Math.sin(pulsePhase)})`;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 1.55, 0, Math.PI * 2);
+      ctx.fill();
+
+      drawStarPath(ctx, x, y, 4, r, r * 0.36, -Math.PI / 2);
+      ctx.fillStyle = "#ffe169";
+      ctx.fill();
+      ctx.strokeStyle = "#6a4510";
+      ctx.lineWidth = Math.max(1.1, 1.3 * scale);
+      ctx.lineJoin = "round";
+      ctx.stroke();
+
+      ctx.fillStyle = "#fffef4";
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.24, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case "wayarch": {
+      const r = 5.4 * scale;
+      // Luminous teal-violet aura
+      ctx.fillStyle = "rgba(116, 110, 240, 0.32)";
+      ctx.beginPath();
+      ctx.arc(x, y, r * 1.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      const grad = ctx.createLinearGradient(x - r, y - r, x + r, y + r);
+      grad.addColorStop(0, "#5de0e6");
+      grad.addColorStop(1, "#8e6cf5");
+      ctx.beginPath();
+      ctx.moveTo(x, y - r);
+      ctx.lineTo(x + r * 0.88, y);
+      ctx.lineTo(x, y + r);
+      ctx.lineTo(x - r * 0.88, y);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.strokeStyle = "#2c2a4a";
+      ctx.lineWidth = Math.max(1.1, 1.3 * scale);
+      ctx.stroke();
+
+      ctx.fillStyle = "#fffdf8";
+      ctx.beginPath();
+      ctx.arc(x, y, r * 0.28, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case "chest": {
+      const half = 3.2 * scale;
+      ctx.fillStyle = "#e6a23c";
+      ctx.strokeStyle = "#4b3117";
+      ctx.lineWidth = Math.max(1, 1.15 * scale);
+      roundRectPath(ctx, x - half, y - half, half * 2, half * 2, 1.2 * scale);
+      ctx.fill();
+      ctx.stroke();
+
+      // Tiny ivory clasp highlight
+      ctx.fillStyle = "#fff3c4";
+      ctx.fillRect(x - half * 0.45, y - half * 0.22, half * 0.9, half * 0.44);
+      break;
+    }
+  }
+  ctx.restore();
+}
+
+function drawPlayerArrow(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  playerYaw: number,
+  scale: number,
+): void {
+  const angle = playerArrowAngle(playerYaw);
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Soft locating halo beneath arrow
+  ctx.fillStyle = "rgba(255, 253, 244, 0.42)";
+  ctx.beginPath();
+  ctx.arc(0, 0, 10.2 * scale, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.rotate(angle);
+
+  // Crisp directional field-atlas chevron pointing toward +x in rotated frame
+  const tip = 8.4 * scale;
+  const back = 5.6 * scale;
+  const wing = 5.8 * scale;
+  const notch = 2.4 * scale;
+
+  ctx.beginPath();
+  ctx.moveTo(tip, 0);
+  ctx.lineTo(-back, -wing);
+  ctx.lineTo(-notch, 0);
+  ctx.lineTo(-back, wing);
+  ctx.closePath();
+
+  // Warm drop shadow for readability over every biome
+  ctx.shadowColor = "rgba(38, 26, 18, 0.42)";
+  ctx.shadowBlur = 3.5 * scale;
+  ctx.shadowOffsetY = 1 * scale;
+
+  ctx.fillStyle = "#fffdf6";
+  ctx.fill();
+  ctx.shadowColor = "transparent";
+
+  ctx.strokeStyle = "#382b23";
+  ctx.lineWidth = Math.max(1.5, 1.85 * scale);
+  ctx.lineJoin = "round";
+  ctx.stroke();
+
+  // Teal-enamel forward needle accent
+  ctx.beginPath();
+  ctx.moveTo(tip * 0.68, 0);
+  ctx.lineTo(-notch * 0.6, -wing * 0.38);
+  ctx.lineTo(-notch * 0.25, 0);
+  ctx.lineTo(-notch * 0.6, wing * 0.38);
+  ctx.closePath();
+  ctx.fillStyle = "#1fa8b8";
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawBrassCompassBezel(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  outerR: number,
+  innerR: number,
+): void {
+  ctx.save();
+
+  // Outer brass ring gradient
+  const brass = ctx.createLinearGradient(cx - outerR, cy - outerR, cx + outerR, cy + outerR);
+  brass.addColorStop(0, "#f5dc93");
+  brass.addColorStop(0.32, "#d8a449");
+  brass.addColorStop(0.68, "#a67126");
+  brass.addColorStop(1, "#e5bc68");
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+  ctx.arc(cx, cy, innerR, 0, Math.PI * 2, true);
+  ctx.fillStyle = brass;
+  ctx.fill();
+
+  // Crisp ink outer rim & inner brass lip
+  ctx.beginPath();
+  ctx.arc(cx, cy, outerR - 0.8, 0, Math.PI * 2);
+  ctx.strokeStyle = "#4b3b31";
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, innerR + 0.6, 0, Math.PI * 2);
+  ctx.strokeStyle = "#5c401c";
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  // Delicate 16-tick brass compass graduations around the rim
+  const midR = (outerR + innerR) * 0.5;
+  for (let i = 0; i < 16; i++) {
+    const a = (i * Math.PI) / 8 - Math.PI / 2;
+    const isCardinal = i % 4 === 0;
+    const r0 = innerR + (isCardinal ? 0.9 : 1.8);
+    const r1 = outerR - (isCardinal ? 1.5 : 2.2);
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+    ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    ctx.strokeStyle = isCardinal ? "rgba(56, 43, 35, 0.78)" : "rgba(75, 55, 32, 0.36)";
+    ctx.lineWidth = isCardinal ? 1.5 : 0.9;
+    ctx.stroke();
+  }
+
+  // Subtle brass highlight glint along top-left bezel
+  ctx.beginPath();
+  ctx.arc(cx, cy, midR, -Math.PI * 0.88, -Math.PI * 0.12);
+  ctx.strokeStyle = "rgba(255, 250, 224, 0.42)";
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawCompassRose(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+): void {
+  ctx.save();
+
+  // Soft ivory medallion backing
+  ctx.fillStyle = "rgba(255, 250, 236, 0.88)";
+  ctx.strokeStyle = "#6c5234";
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // 4-point brass star
+  drawStarPath(ctx, cx, cy, 4, radius * 0.72, radius * 0.22, -Math.PI / 2);
+  ctx.fillStyle = "#d9a23b";
+  ctx.fill();
+  ctx.strokeStyle = "#4b3b31";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  // North needle highlighted in crimson-terracotta
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - radius * 0.72);
+  ctx.lineTo(cx + radius * 0.18, cy);
+  ctx.lineTo(cx - radius * 0.18, cy);
+  ctx.closePath();
+  ctx.fillStyle = "#d94338";
+  ctx.fill();
+
+  // Crisp N label
+  ctx.fillStyle = "#382b23";
+  ctx.font = `800 ${Math.max(9, Math.round(radius * 0.56))}px "Fredoka", "Nunito", sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "bottom";
+  ctx.fillText("N", cx, cy - radius - 2);
+
+  ctx.restore();
+}
+
+// ---------- Helpers for Redraw Throttling ----------
+
+function angularDelta(a: number, b: number): number {
+  let d = (a - b) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return Math.abs(d);
+}
+
+function markerSignature(markers: readonly MinimapMarker[]): string {
+  let sig = String(markers.length);
+  for (let i = 0; i < markers.length; i++) {
+    const m = markers[i]!;
+    sig += `|${m.kind}:${Math.round(m.x * 10)},${Math.round(m.z * 10)}`;
+  }
+  return sig;
+}
+
+// ---------- Circular HUD Minimap Component ----------
+
+const MINIMAP_CSS_SIZE = 148;
+const MINIMAP_BEZEL_PX = 7;
+const MINIMAP_MIN_INTERVAL_MS = 66; // ~15Hz max redraw rate
+const MINIMAP_POS_EPS = 0.15;
+const MINIMAP_YAW_EPS = 0.03;
+
+export class ZoneMinimap {
+  readonly el: HTMLDivElement;
+
+  private readonly canvas: HTMLCanvasElement;
+  private readonly ctx: CanvasRenderingContext2D | null;
+  private readonly areaEl: HTMLDivElement;
+  private readonly onClickHandler?: () => void;
+  private readonly handleClick: (ev: MouseEvent) => void;
+  private readonly handleKeyDown: (ev: KeyboardEvent) => void;
+
+  private visible = true;
+  private disposed = false;
+  private lastDrawMs = 0;
+  private hasDrawn = false;
+  private lastZoneId: PlayableZoneId | null = null;
+  private lastX = Number.NaN;
+  private lastZ = Number.NaN;
+  private lastYaw = Number.NaN;
+  private lastMarkerSig = "";
+  private lastAreaLabel = "";
+  private lastDpr = 0;
+  private pendingFrame: ZoneMinimapFrame | null = null;
+
+  constructor(opts?: { onClick?: () => void }) {
+    this.onClickHandler = opts?.onClick;
+
+    this.el = document.createElement("div");
+    this.el.className = "iw-minimap-wrap iw-interactive";
+    this.el.style.pointerEvents = "auto";
+    this.el.title = "Open Local Map [M]";
+    this.el.setAttribute("role", "button");
+    this.el.setAttribute("tabindex", "0");
+    this.el.setAttribute("aria-label", "Open Local Map");
+
+    const northEl = document.createElement("span");
+    northEl.className = "iw-minimap-north";
+    northEl.setAttribute("aria-hidden", "true");
+    northEl.textContent = "N";
+
+    this.canvas = document.createElement("canvas");
+    this.canvas.className = "iw-minimap-canvas";
+    this.canvas.style.width = `${MINIMAP_CSS_SIZE}px`;
+    this.canvas.style.height = `${MINIMAP_CSS_SIZE}px`;
+    this.ctx = this.canvas.getContext("2d");
+
+    this.areaEl = document.createElement("div");
+    this.areaEl.className = "iw-minimap-area";
+
+    this.el.appendChild(northEl);
+    this.el.appendChild(this.canvas);
+    this.el.appendChild(this.areaEl);
+
+    this.handleClick = (ev: MouseEvent) => {
+      ev.stopPropagation();
+      this.onClickHandler?.();
+    };
+    this.handleKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        this.onClickHandler?.();
+      }
+    };
+
+    this.el.addEventListener("click", this.handleClick);
+    this.el.addEventListener("keydown", this.handleKeyDown);
+  }
+
+  setVisible(visible: boolean): void {
+    if (this.disposed) return;
+    const wasHidden = !this.visible;
+    this.visible = visible;
+    this.el.classList.toggle("iw-hidden", !visible);
+    if (visible && wasHidden && this.pendingFrame) {
+      const frame = this.pendingFrame;
+      this.pendingFrame = null;
+      const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+      this.lastDrawMs = now;
+      this.lastZoneId = frame.zoneId;
+      this.lastX = frame.playerX;
+      this.lastZ = frame.playerZ;
+      this.lastYaw = frame.playerYaw;
+      this.lastMarkerSig = markerSignature(frame.markers);
+      this.hasDrawn = true;
+      this.renderFrame(frame, now);
+    }
+  }
+
+  update(frame: ZoneMinimapFrame): void {
+    if (this.disposed) return;
+
+    if (frame.areaLabel !== this.lastAreaLabel) {
+      this.lastAreaLabel = frame.areaLabel;
+      this.areaEl.textContent = frame.areaLabel;
+    }
+
+    if (!this.visible) {
+      this.pendingFrame = frame;
+      return;
+    }
+
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const sig = markerSignature(frame.markers);
+    const hasPulse = frame.markers.some((m) => m.kind === "compass_ready");
+    const zoneChanged = frame.zoneId !== this.lastZoneId;
+    const moved =
+      !this.hasDrawn ||
+      zoneChanged ||
+      Math.hypot(frame.playerX - this.lastX, frame.playerZ - this.lastZ) >= MINIMAP_POS_EPS ||
+      angularDelta(frame.playerYaw, this.lastYaw) >= MINIMAP_YAW_EPS ||
+      sig !== this.lastMarkerSig;
+
+    // Throttle to ~15Hz max (except on very first frame or zone transition).
+    if (this.hasDrawn && !zoneChanged) {
+      if (now - this.lastDrawMs < MINIMAP_MIN_INTERVAL_MS) return;
+      if (!moved && !hasPulse) return;
+    }
+
+    this.lastDrawMs = now;
+    this.lastZoneId = frame.zoneId;
+    this.lastX = frame.playerX;
+    this.lastZ = frame.playerZ;
+    this.lastYaw = frame.playerYaw;
+    this.lastMarkerSig = sig;
+    this.hasDrawn = true;
+
+    this.renderFrame(frame, now);
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.el.removeEventListener("click", this.handleClick);
+    this.el.removeEventListener("keydown", this.handleKeyDown);
+    this.el.remove();
+    this.pendingFrame = null;
+  }
+
+  private syncCanvasResolution(): number {
+    const dpr =
+      typeof window !== "undefined" && typeof window.devicePixelRatio === "number"
+        ? Math.min(2, Math.max(1, window.devicePixelRatio))
+        : 1;
+    if (dpr !== this.lastDpr) {
+      this.lastDpr = dpr;
+      this.canvas.width = Math.round(MINIMAP_CSS_SIZE * dpr);
+      this.canvas.height = Math.round(MINIMAP_CSS_SIZE * dpr);
+    }
+    return dpr;
+  }
+
+  private renderFrame(frame: ZoneMinimapFrame, nowMs: number): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+
+    const dpr = this.syncCanvasResolution();
+    const size = MINIMAP_CSS_SIZE;
+    const cx = size * 0.5;
+    const cy = size * 0.5;
+    const outerR = size * 0.5 - 1;
+    const innerR = outerR - MINIMAP_BEZEL_PX;
+    const worldRadius = getMinimapWorldRadius(frame.zoneId);
+    const pxPerWorld = innerR / worldRadius;
+    const pulsePhase = nowMs * 0.006;
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, size, size);
+
+    // Clip to circular dial interior
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+    ctx.clip();
+
+    // Out-of-bounds parchment/ocean backdrop
+    ctx.fillStyle = frame.zoneId === "r2_driftglass" ? "#2e8898" : "#6c8f58";
+    ctx.fillRect(0, 0, size, size);
+
+    // Draw cached painterly terrain backing aligned to player center
+    const terrain = getTerrainCanvas(frame.zoneId);
+    if (terrain) {
+      const b = ZONE_BOUNDS[frame.zoneId];
+      const dstX = cx + (b.minX - frame.playerX) * pxPerWorld;
+      const dstY = cy + (b.minZ - frame.playerZ) * pxPerWorld;
+      const dstW = (b.maxX - b.minX) * pxPerWorld;
+      const dstH = (b.maxZ - b.minZ) * pxPerWorld;
+      ctx.drawImage(terrain, dstX, dstY, dstW, dstH);
+    }
+
+    // Subtle concentric range ring for spatial feel
+    ctx.strokeStyle = "rgba(255, 250, 232, 0.2)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(cx, cy, innerR * 0.54, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Draw markers sorted by priority
+    const chestMaxWorldDist = Math.min(worldRadius * 0.72, 78);
+    const sorted = [...frame.markers].sort(
+      (a, b) => MARKER_PRIORITY[a.kind] - MARKER_PRIORITY[b.kind],
+    );
+
+    for (let i = 0; i < sorted.length; i++) {
+      const m = sorted[i]!;
+      const worldDist = Math.hypot(m.x - frame.playerX, m.z - frame.playerZ);
+      if (m.kind === "chest" && worldDist > chestMaxWorldDist) continue;
+
+      const offset = worldToMinimapOffset(
+        m.x,
+        m.z,
+        frame.playerX,
+        frame.playerZ,
+        innerR,
+        worldRadius,
+      );
+
+      if (offset.distRatio <= 0.94) {
+        drawMarkerIcon(ctx, cx + offset.dx, cy + offset.dy, m.kind, 0.92, pulsePhase);
+      } else if (m.kind === "npc_turnin" || m.kind === "compass_ready") {
+        // Subtle brass-gold rim pip pointing toward an off-viewport quest / compass beacon
+        const a = Math.atan2(offset.dy, offset.dx);
+        const rimR = innerR - 4.5;
+        const rx = cx + Math.cos(a) * rimR;
+        const ry = cy + Math.sin(a) * rimR;
+        ctx.save();
+        ctx.translate(rx, ry);
+        ctx.rotate(a);
+        ctx.beginPath();
+        ctx.moveTo(3.6, 0);
+        ctx.lineTo(-2.6, -3);
+        ctx.lineTo(-2.6, 3);
+        ctx.closePath();
+        ctx.fillStyle = "#ffd64f";
+        ctx.fill();
+        ctx.strokeStyle = "#4b3314";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // Live directional player arrow at center
+    drawPlayerArrow(ctx, cx, cy, frame.playerYaw, 0.96);
+
+    // Inner glass/atlas vignette around circular edge
+    const vignette = ctx.createRadialGradient(cx, cy, innerR * 0.68, cx, cy, innerR);
+    vignette.addColorStop(0, "rgba(42, 30, 18, 0)");
+    vignette.addColorStop(1, "rgba(42, 30, 18, 0.28)");
+    ctx.fillStyle = vignette;
+    ctx.beginPath();
+    ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore(); // end circular clip
+
+    // Ornate brushed-brass compass bezel
+    drawBrassCompassBezel(ctx, cx, cy, outerR, innerR);
+
+    ctx.restore();
+  }
+}
+
+// ---------- Full Local Area Zone Map Renderer ----------
+
+const LEGEND_ITEMS: ReadonlyArray<{ kind: MinimapMarker["kind"] | "player"; label: string }> = [
+  { kind: "player", label: "You" },
+  { kind: "campfire", label: "Camp" },
+  { kind: "trainer", label: "Trainer" },
+  { kind: "warden", label: "Warden" },
+  { kind: "npc_turnin", label: "Quest" },
+  { kind: "wayarch", label: "Way Arch" },
+  { kind: "chest", label: "Chest" },
+];
+
+export function renderZoneMapToCanvas(
+  canvas: HTMLCanvasElement,
+  frame: ZoneMinimapFrame,
+): void {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  const hasLayoutSize = canvas.clientWidth > 0 && canvas.clientHeight > 0;
+  const cssW = hasLayoutSize ? canvas.clientWidth : canvas.width || 620;
+  const cssH = hasLayoutSize ? canvas.clientHeight : canvas.height || 460;
+  const dpr =
+    hasLayoutSize && typeof window !== "undefined" && typeof window.devicePixelRatio === "number"
+      ? Math.min(2, Math.max(1, window.devicePixelRatio))
+      : 1;
+
+  const targetW = Math.round(cssW * dpr);
+  const targetH = Math.round(cssH * dpr);
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
+
+  const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const pulsePhase = nowMs * 0.006;
+
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssW, cssH);
+
+  // 1. Warm Field Atlas vellum backdrop
+  const bg = ctx.createRadialGradient(
+    cssW * 0.5,
+    cssH * 0.42,
+    Math.min(cssW, cssH) * 0.1,
+    cssW * 0.5,
+    cssH * 0.5,
+    Math.max(cssW, cssH) * 0.72,
+  );
+  bg.addColorStop(0, "#fbf4e2");
+  bg.addColorStop(1, "#e8d8b5");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, cssW, cssH);
+
+  // Outer brass-and-ink cartography border
+  ctx.strokeStyle = "#8a6735";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(5, 5, cssW - 10, cssH - 10);
+  ctx.strokeStyle = "rgba(75, 59, 49, 0.25)";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(9, 9, cssW - 18, cssH - 18);
+
+  // 2. Compute isotropic map viewport leaving room for title ribbon & bottom legend
+  const headerH = 26;
+  const legendH = 34;
+  const padX = 18;
+  const padTop = 14 + headerH;
+  const padBot = 14 + legendH;
+  const availW = Math.max(80, cssW - padX * 2);
+  const availH = Math.max(80, cssH - padTop - padBot);
+
+  const b = ZONE_BOUNDS[frame.zoneId];
+  const worldW = b.maxX - b.minX;
+  const worldH = b.maxZ - b.minZ;
+  const worldAspect = worldW / worldH;
+
+  let mapW = availW;
+  let mapH = mapW / worldAspect;
+  if (mapH > availH) {
+    mapH = availH;
+    mapW = mapH * worldAspect;
+  }
+  const mapX = Math.round((cssW - mapW) * 0.5);
+  const mapY = Math.round(padTop + (availH - mapH) * 0.5);
+
+  const project = (wx: number, wz: number): { x: number; y: number } => {
+    const { u, v } = worldToZoneUv(wx, wz, frame.zoneId);
+    return {
+      x: mapX + u * mapW,
+      y: mapY + v * mapH,
+    };
+  };
+
+  // Header title (Zone Name + Current Sub-Area)
+  const pod = REGION_PODS[frame.zoneId];
+  ctx.fillStyle = "#382b23";
+  ctx.font = `700 ${Math.min(16, Math.max(12, Math.round(cssW * 0.025)))}px "Fredoka", "Nunito", sans-serif`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(pod.name, mapX, 24);
+
+  if (frame.areaLabel) {
+    ctx.fillStyle = "#6c5a4e";
+    ctx.font = `600 ${Math.min(12.5, Math.max(10.5, Math.round(cssW * 0.019)))}px "Nunito", sans-serif`;
+    ctx.textAlign = "right";
+    ctx.fillText(frame.areaLabel, mapX + mapW, 24);
+  }
+
+  // 3. Draw framed terrain map
+  ctx.save();
+  ctx.shadowColor = "rgba(56, 43, 35, 0.22)";
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetY = 3;
+  ctx.fillStyle = frame.zoneId === "r2_driftglass" ? "#2e8898" : "#7ca864";
+  roundRectPath(ctx, mapX, mapY, mapW, mapH, 8);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  roundRectPath(ctx, mapX, mapY, mapW, mapH, 8);
+  ctx.clip();
+
+  const terrain = getTerrainCanvas(frame.zoneId);
+  if (terrain) {
+    ctx.drawImage(terrain, mapX, mapY, mapW, mapH);
+  }
+
+  // Soft interior parchment edge frame
+  const edgeGrad = ctx.createRadialGradient(
+    mapX + mapW * 0.5,
+    mapY + mapH * 0.5,
+    Math.min(mapW, mapH) * 0.38,
+    mapX + mapW * 0.5,
+    mapY + mapH * 0.5,
+    Math.max(mapW, mapH) * 0.65,
+  );
+  edgeGrad.addColorStop(0, "rgba(56, 43, 35, 0)");
+  edgeGrad.addColorStop(1, "rgba(56, 43, 35, 0.16)");
+  ctx.fillStyle = edgeGrad;
+  ctx.fillRect(mapX, mapY, mapW, mapH);
+
+  // 4. Sub-area labels from REGION_PODS[zoneId].subAreas (+ Beacon Town in r1_sunmeadow)
+  const labelFontSize = Math.min(12.5, Math.max(9.5, Math.round(mapW * 0.023)));
+  ctx.font = `700 ${labelFontSize}px "Fredoka", "Nunito", sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.lineJoin = "round";
+
+  const subLabels = getZoneMapLabels(frame.zoneId);
+  for (let i = 0; i < subLabels.length; i++) {
+    const area = subLabels[i]!;
+    const pos = project(area.x, area.z);
+    // Split long compound titles cleanly around "&" on narrower canvases
+    const lines =
+      area.name.includes(" & ") && mapW < 520 ? area.name.split(" & ").map((s, idx) => (idx === 0 ? `${s} &` : s)) : [area.name];
+    const maxLineW = Math.max(...lines.map((line) => ctx.measureText(line).width));
+    const lx = Math.max(
+      mapX + maxLineW * 0.5 + 8,
+      Math.min(mapX + mapW - maxLineW * 0.5 - 8, pos.x),
+    );
+    const lineH = labelFontSize + 2;
+    const totalH = lines.length * lineH;
+    const ly = Math.max(
+      mapY + totalH * 0.5 + 8,
+      Math.min(mapY + mapH - totalH * 0.5 - 8, pos.y - 8),
+    );
+
+    for (let li = 0; li < lines.length; li++) {
+      const yLine = ly + (li - (lines.length - 1) * 0.5) * lineH;
+      ctx.strokeStyle = "rgba(255, 250, 236, 0.92)";
+      ctx.lineWidth = 3.6;
+      ctx.strokeText(lines[li]!, lx, yLine);
+      ctx.fillStyle = "#3a2c22";
+      ctx.fillText(lines[li]!, lx, yLine);
+    }
+  }
+
+  // 5. All markers sorted by priority
+  const markerScale = Math.min(1.25, Math.max(0.88, mapW / 440));
+  const sorted = [...frame.markers].sort(
+    (a, b) => MARKER_PRIORITY[a.kind] - MARKER_PRIORITY[b.kind],
+  );
+  for (let i = 0; i < sorted.length; i++) {
+    const m = sorted[i]!;
+    const pos = project(m.x, m.z);
+    drawMarkerIcon(ctx, pos.x, pos.y, m.kind, markerScale, pulsePhase);
+  }
+
+  // 6. Live player directional arrow + subtle locator ring
+  const playerPos = project(frame.playerX, frame.playerZ);
+  ctx.strokeStyle = "rgba(31, 168, 184, 0.65)";
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.arc(playerPos.x, playerPos.y, 12.5 * markerScale, 0, Math.PI * 2);
+  ctx.stroke();
+  drawPlayerArrow(ctx, playerPos.x, playerPos.y, frame.playerYaw, markerScale * 1.12);
+
+  // Miniature compass rose tucked in the top-left corner of the map
+  const roseR = Math.min(16, Math.max(11, mapW * 0.032));
+  drawCompassRose(ctx, mapX + roseR + 12, mapY + roseR + 18, roseR);
+
+  ctx.restore(); // end map clip
+
+  // Crisp ink & brass map frame border
+  ctx.strokeStyle = "#4b3b31";
+  ctx.lineWidth = 2.2;
+  roundRectPath(ctx, mapX, mapY, mapW, mapH, 8);
+  ctx.stroke();
+
+  // 7. Bottom Legend Bar
+  const legendY = cssH - 14 - legendH * 0.5;
+  const legendPadX = Math.max(12, mapX);
+  const legendW = Math.min(cssW - 24, Math.max(mapW, cssW - legendPadX * 2));
+  const legendX = (cssW - legendW) * 0.5;
+
+  ctx.fillStyle = "rgba(255, 251, 240, 0.9)";
+  ctx.strokeStyle = "rgba(75, 59, 49, 0.35)";
+  ctx.lineWidth = 1.2;
+  roundRectPath(ctx, legendX, legendY - 13, legendW, 26, 13);
+  ctx.fill();
+  ctx.stroke();
+
+  const legendFont = Math.min(11, Math.max(9, Math.round(legendW / 54)));
+  ctx.font = `700 ${legendFont}px "Nunito", sans-serif`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+
+  const iconPad = 14;
+  const itemWidths = LEGEND_ITEMS.map((item) => iconPad + ctx.measureText(item.label).width);
+  const totalItemsW = itemWidths.reduce((sum, w) => sum + w, 0);
+  const innerPad = 14;
+  const gap =
+    LEGEND_ITEMS.length > 1
+      ? Math.max(4, (legendW - innerPad * 2 - totalItemsW) / (LEGEND_ITEMS.length - 1))
+      : 0;
+  let cursorX = legendX + innerPad;
+  for (let i = 0; i < LEGEND_ITEMS.length; i++) {
+    const item = LEGEND_ITEMS[i]!;
+    if (item.kind === "player") {
+      drawPlayerArrow(ctx, cursorX + 4, legendY, Math.PI / 2, 0.68);
+    } else {
+      drawMarkerIcon(ctx, cursorX + 4, legendY, item.kind, 0.72, pulsePhase);
+    }
+    ctx.fillStyle = "#382b23";
+    ctx.fillText(item.label, cursorX + iconPad, legendY + 0.5);
+    cursorX += itemWidths[i]! + gap;
+  }
+
+  ctx.restore();
+}

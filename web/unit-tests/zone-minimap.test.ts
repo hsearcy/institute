@@ -1,0 +1,272 @@
+import assert from "node:assert/strict";
+import { describe, test } from "bun:test";
+import { REGION_PODS, WAY_ARCHES } from "../../shared/src/wildreach";
+import { terrainHeight } from "../src/monsters/WildreachWorld";
+import {
+  DEFAULT_MINIMAP_WORLD_RADIUS,
+  ZONE_BOUNDS,
+  getZoneMapLabels,
+  playerArrowAngle,
+  playerFacingVector,
+  renderZoneMapToCanvas,
+  worldToMinimapOffset,
+  worldToZoneUv,
+  type ZoneMinimapFrame,
+} from "../src/monsters/ui/ZoneMinimap";
+
+const close = (actual: number, expected: number, eps = 1e-6) => {
+  assert.ok(
+    Math.abs(actual - expected) <= eps,
+    `Expected ${actual} to be within ${eps} of ${expected}`,
+  );
+};
+
+describe("ZoneMinimap coordinate projection (north-up)", () => {
+  test("maps zone bounds corners accurately for Sunmeadow Valley and Driftglass Coast", () => {
+    for (const zoneId of ["r1_sunmeadow", "r2_driftglass"] as const) {
+      const b = ZONE_BOUNDS[zoneId];
+      // Northwest corner (-X, -Z) -> (0, 0)
+      const nw = worldToZoneUv(b.minX, b.minZ, zoneId);
+      close(nw.u, 0);
+      close(nw.v, 0);
+
+      // Northeast corner (+X, -Z) -> (1, 0)
+      const ne = worldToZoneUv(b.maxX, b.minZ, zoneId);
+      close(ne.u, 1);
+      close(ne.v, 0);
+
+      // Southwest corner (-X, +Z) -> (0, 1)
+      const sw = worldToZoneUv(b.minX, b.maxZ, zoneId);
+      close(sw.u, 0);
+      close(sw.v, 1);
+
+      // Southeast corner (+X, +Z) -> (1, 1)
+      const se = worldToZoneUv(b.maxX, b.maxZ, zoneId);
+      close(se.u, 1);
+      close(se.v, 1);
+    }
+  });
+
+  test("places Beacon Town north, Pebble Pond southwest, and Windmill Hill east in r1_sunmeadow", () => {
+    const compass = worldToZoneUv(0, -52, "r1_sunmeadow");
+    const atlas = worldToZoneUv(0, -40, "r1_sunmeadow");
+    const beaconTown = worldToZoneUv(0, -42, "r1_sunmeadow");
+    const pebblePond = worldToZoneUv(-56, 36, "r1_sunmeadow");
+    const bridge = worldToZoneUv(62, 142, "r1_sunmeadow");
+    const windmill = worldToZoneUv(168, 96, "r1_sunmeadow");
+
+    // Grand Compass is directly north of Atlas Plaza
+    close(compass.u, atlas.u);
+    assert.ok(compass.v < atlas.v, "Grand Compass (-52) must be north (smaller v) of Atlas Plaza (-40)");
+
+    // Beacon Town is in the northern sector (upper half of map)
+    assert.ok(beaconTown.v < 0.25, `Beacon Town v=${beaconTown.v} should be near top/north`);
+
+    // Pebble Pond is west (-X) and south (+Z) of Beacon Town, and underwater
+    assert.ok(pebblePond.u < beaconTown.u, "Pebble Pond should be west of Beacon Town");
+    assert.ok(pebblePond.v > beaconTown.v, "Pebble Pond should be south of Beacon Town");
+    assert.ok(terrainHeight(-56, 36, "r1_sunmeadow") < 0.02, "Pebble Pond center should be underwater");
+
+    // Pebblebrook Bridge is south and east of Beacon Town
+    assert.ok(bridge.u > beaconTown.u, "Pebblebrook Bridge should be east of Beacon Town");
+    assert.ok(bridge.v > pebblePond.v, "Pebblebrook Bridge should be south of Pebble Pond");
+
+    // Old Windmill Hill is east of both Beacon Town and Pebblebrook Bridge
+    assert.ok(windmill.u > bridge.u, "Old Windmill Hill should be east of Pebblebrook Bridge");
+  });
+
+  test("places Driftglass Coast landmarks in accurate cardinal positions", () => {
+    const saltpray = worldToZoneUv(-32, 8, "r2_driftglass");
+    const causeway = worldToZoneUv(14, 4, "r2_driftglass");
+    const lighthouse = worldToZoneUv(54, -40, "r2_driftglass");
+
+    assert.ok(saltpray.u < causeway.u && causeway.u < lighthouse.u);
+    assert.ok(lighthouse.v < causeway.v, "Leaning Lighthouse should be north of the causeway");
+  });
+
+  test("projects cardinal offsets accurately on the player-centered minimap", () => {
+    const radiusPx = 66;
+    const worldRadius = DEFAULT_MINIMAP_WORLD_RADIUS;
+
+    // North (-Z) -> UP (-dy)
+    const north = worldToMinimapOffset(10, 20 - worldRadius, 10, 20, radiusPx, worldRadius);
+    close(north.dx, 0);
+    close(north.dy, -radiusPx);
+    close(north.distRatio, 1);
+
+    // South (+Z) -> DOWN (+dy)
+    const south = worldToMinimapOffset(10, 20 + worldRadius, 10, 20, radiusPx, worldRadius);
+    close(south.dx, 0);
+    close(south.dy, radiusPx);
+    close(south.distRatio, 1);
+
+    // East (+X) -> RIGHT (+dx)
+    const east = worldToMinimapOffset(10 + worldRadius * 0.5, 20, 10, 20, radiusPx, worldRadius);
+    close(east.dx, radiusPx * 0.5);
+    close(east.dy, 0);
+    close(east.distRatio, 0.5);
+
+    // West (-X) -> LEFT (-dx)
+    const west = worldToMinimapOffset(10 - worldRadius * 0.5, 20, 10, 20, radiusPx, worldRadius);
+    close(west.dx, -radiusPx * 0.5);
+    close(west.dy, 0);
+    close(west.distRatio, 0.5);
+  });
+});
+
+describe("ZoneMinimap player facing angle", () => {
+  test("maps all four cardinal yaws to north-up screen directions", () => {
+    // yaw = PI -> facing -Z (North = UP, canvas angle -PI/2)
+    const northVec = playerFacingVector(Math.PI);
+    close(northVec.dx, 0);
+    close(northVec.dy, -1);
+    close(playerArrowAngle(Math.PI), -Math.PI / 2);
+
+    // yaw = 0 -> facing +Z (South = DOWN, canvas angle +PI/2)
+    const southVec = playerFacingVector(0);
+    close(southVec.dx, 0);
+    close(southVec.dy, 1);
+    close(playerArrowAngle(0), Math.PI / 2);
+
+    // yaw = +PI/2 -> facing +X (East = RIGHT, canvas angle 0)
+    const eastVec = playerFacingVector(Math.PI / 2);
+    close(eastVec.dx, 1);
+    close(eastVec.dy, 0);
+    close(playerArrowAngle(Math.PI / 2), 0);
+
+    // yaw = -PI/2 -> facing -X (West = LEFT, canvas angle ±PI)
+    const westVec = playerFacingVector(-Math.PI / 2);
+    close(westVec.dx, -1);
+    close(westVec.dy, 0);
+    close(Math.abs(playerArrowAngle(-Math.PI / 2)), Math.PI);
+  });
+
+  test("maps diagonal yaws to matching quadrants", () => {
+    // Northeast (+X, -Z): yaw = 3*PI/4 -> (+dx, -dy), angle = -PI/4
+    const ne = playerFacingVector((3 * Math.PI) / 4);
+    assert.ok(ne.dx > 0 && ne.dy < 0);
+    close(playerArrowAngle((3 * Math.PI) / 4), -Math.PI / 4);
+
+    // Southeast (+X, +Z): yaw = PI/4 -> (+dx, +dy), angle = +PI/4
+    const se = playerFacingVector(Math.PI / 4);
+    assert.ok(se.dx > 0 && se.dy > 0);
+    close(playerArrowAngle(Math.PI / 4), Math.PI / 4);
+
+    // Southwest (-X, +Z): yaw = -PI/4 -> (-dx, +dy), angle = +3*PI/4
+    const sw = playerFacingVector(-Math.PI / 4);
+    assert.ok(sw.dx < 0 && sw.dy > 0);
+    close(playerArrowAngle(-Math.PI / 4), (3 * Math.PI) / 4);
+
+    // Northwest (-X, -Z): yaw = -3*PI/4 -> (-dx, -dy), angle = -3*PI/4
+    const nw = playerFacingVector((-3 * Math.PI) / 4);
+    assert.ok(nw.dx < 0 && nw.dy < 0);
+    close(playerArrowAngle((-3 * Math.PI) / 4), (-3 * Math.PI) / 4);
+  });
+});
+
+describe("ZoneMinimap sub-area labels and headless rendering safety", () => {
+  test("includes Beacon Town in r1_sunmeadow and keeps all labels & Way Arches within bounds", () => {
+    const valleyLabels = getZoneMapLabels("r1_sunmeadow");
+    assert.ok(
+      valleyLabels.some((l) => l.name === "Beacon Town" && l.x === 0 && l.z === -42),
+      "r1_sunmeadow map labels must include Beacon Town at (0, -42)",
+    );
+    for (const sub of REGION_PODS.r1_sunmeadow.subAreas) {
+      assert.ok(valleyLabels.some((l) => l.id === sub.id));
+    }
+
+    const coastLabels = getZoneMapLabels("r2_driftglass");
+    assert.equal(coastLabels.length, REGION_PODS.r2_driftglass.subAreas.length);
+
+    for (const zoneId of ["r1_sunmeadow", "r2_driftglass"] as const) {
+      for (const label of getZoneMapLabels(zoneId)) {
+        const { u, v } = worldToZoneUv(label.x, label.z, zoneId);
+        assert.ok(u >= 0 && u <= 1 && v >= 0 && v <= 1, `Label ${label.name} out of bounds`);
+      }
+    }
+
+    for (const arch of WAY_ARCHES) {
+      const { u, v } = worldToZoneUv(arch.x, arch.z, arch.zoneId);
+      assert.ok(u >= 0 && u <= 1 && v >= 0 && v <= 1, `Way arch ${arch.id} out of bounds`);
+    }
+  });
+
+  test("renderZoneMapToCanvas runs cleanly in headless environments with a mock canvas", () => {
+    const drawnTexts: string[] = [];
+    const noop = () => {};
+    const mockGradient = { addColorStop: noop };
+    const mockCtx = {
+      save: noop,
+      restore: noop,
+      setTransform: noop,
+      clearRect: noop,
+      fillRect: noop,
+      strokeRect: noop,
+      beginPath: noop,
+      closePath: noop,
+      moveTo: noop,
+      lineTo: noop,
+      arc: noop,
+      arcTo: noop,
+      fill: noop,
+      stroke: noop,
+      clip: noop,
+      translate: noop,
+      rotate: noop,
+      drawImage: noop,
+      createRadialGradient: () => mockGradient,
+      createLinearGradient: () => mockGradient,
+      measureText: (text: string) => ({ width: text.length * 6 }),
+      strokeText: noop,
+      fillText: (text: string) => {
+        drawnTexts.push(text);
+      },
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      lineCap: "butt",
+      lineJoin: "miter",
+      font: "",
+      textAlign: "left",
+      textBaseline: "alphabetic",
+      shadowColor: "",
+      shadowBlur: 0,
+      shadowOffsetY: 0,
+    };
+
+    const mockCanvas = {
+      width: 640,
+      height: 460,
+      clientWidth: 0,
+      clientHeight: 0,
+      getContext: () => mockCtx,
+    } as unknown as HTMLCanvasElement;
+
+    const frame: ZoneMinimapFrame = {
+      zoneId: "r1_sunmeadow",
+      playerX: 0,
+      playerZ: -40,
+      playerYaw: Math.PI,
+      areaLabel: "Beacon Town",
+      markers: [
+        { x: 10, z: -37, kind: "campfire", label: "Beacon Town" },
+        { x: 0, z: -52, kind: "compass_ready" },
+        { x: 172, z: -62, kind: "warden" },
+        { x: 206, z: -68, kind: "wayarch" },
+        { x: -34, z: -54, kind: "chest" },
+        { x: 6, z: 76, kind: "trainer" },
+        { x: 22, z: 128, kind: "rival" },
+        { x: 0, z: -45, kind: "npc_turnin" },
+      ],
+    };
+
+    renderZoneMapToCanvas(mockCanvas, frame);
+
+    assert.ok(drawnTexts.includes("Sunmeadow Valley"), "should draw zone title");
+    assert.ok(drawnTexts.includes("Beacon Town"), "should draw Beacon Town sub-area label");
+    assert.ok(drawnTexts.includes("Birchlight Meadow"), "should draw Birchlight Meadow label");
+    assert.ok(drawnTexts.includes("Pebblebrook Crossing"), "should draw Pebblebrook Crossing label");
+    assert.ok(drawnTexts.includes("N"), "should draw compass rose N label");
+    assert.ok(drawnTexts.includes("You"), "should draw legend You entry");
+  });
+});

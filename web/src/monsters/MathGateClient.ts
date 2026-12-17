@@ -35,9 +35,9 @@ export function resolveApiBase(): string {
   if (explicit) return explicit.replace(/\/$/, "");
   if (typeof window !== "undefined") {
     const port = window.location.port;
-    // Local Vite dev/preview runs on 5173/4173 alongside the local tutor server on 8787.
+    // Local Vite dev/preview runs on 5173/4173/5188/4188 alongside the local tutor server on 8787.
     // Production / HTTPS reverse-proxy deployments (e.g. Ares) serve web + API same-origin!
-    if (port === "4173" || port === "5173") {
+    if (port === "4173" || port === "5173" || port === "4188" || port === "5188") {
       const host = window.location.hostname || "127.0.0.1";
       return `http://${host}:8787`;
     }

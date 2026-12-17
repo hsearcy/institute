@@ -95,6 +95,8 @@ import {
   type BattleVictoryBanner,
   type DialogueAction,
   type MathGateResult,
+  type MinimapMarker,
+  type ZoneMinimapFrame,
 } from "./ui/OverlayManager";
 import { ParentDashboardHost } from "./ui/ParentDashboardHost";
 
@@ -383,6 +385,7 @@ export class MonsterGame {
   private bestiarySpeciesId: MonsterSpeciesId | null = null;
 
   private battle: BattleState | null = null;
+  private blackoutInProgress = false;
   private battleVictoryContinue: (() => void) | null = null;
   private ambushTarget: WildInstance | null = null;
   private ambushLockTimer = 0;
@@ -453,6 +456,7 @@ export class MonsterGame {
   private clock = new THREE.Clock();
   private elapsed = 0;
   private hudSyncTimer = 0;
+  private minimapSyncTimer = 0;
   private lastPerfNowMs = 0;
   private graphics = new Graphics(initialGraphics());
   private readonly meter = new URLSearchParams(location.search).has("stats") ? document.createElement("output") : null;
@@ -542,7 +546,7 @@ export class MonsterGame {
       onEvolveFromParty: (mid) => void this.evolveFromParty(mid),
       onOpenBestiary: () => void this.openBestiary(),
       onCloseBestiary: () => this.closeBestiary(),
-      onOpenMap: () => this.openWorldMap(),
+      onOpenMap: (initialTab) => this.openWorldMap(initialTab),
       onOpenMenu: () => this.openExplorerMenu(),
       onOpenQuestJournal: () => this.openQuestJournal(),
       onOpenParent: () => void this.openParentDashboard(),
@@ -594,9 +598,9 @@ export class MonsterGame {
     await this.openProfilePicker();
   }
 
-  private getActiveCampfirePos(): { x: number; z: number } {
+  private getActiveCampfire(): { id: string; label: string; x: number; z: number } {
     const camps = this.world.campfires;
-    if (camps.length === 0) return { x: 10, z: -37 };
+    if (camps.length === 0) return { id: "camp_town", label: "Beacon Town", x: 10, z: -37 };
     let best = camps[0];
     let bestD = Infinity;
     for (const c of camps) {
@@ -607,6 +611,10 @@ export class MonsterGame {
       }
     }
     return best;
+  }
+
+  private getActiveCampfirePos(): { x: number; z: number } {
+    return this.getActiveCampfire();
   }
 
   private getWaterCenter(): { x: number; z: number; rx: number; rz: number } {
@@ -2535,11 +2543,115 @@ export class MonsterGame {
     }
   }
 
-  private openWorldMap() {
+  private buildMinimapFrame(): ZoneMinimapFrame {
+    const markers: MinimapMarker[] = [];
+    const st = this.state;
+    const defeated = st?.defeatedTrainers ?? [];
+
+    for (const camp of this.world.campfires) {
+      markers.push({
+        x: camp.x,
+        z: camp.z,
+        kind: "campfire",
+        label: camp.label,
+      });
+    }
+
+    for (const n of this.npcs) {
+      if (n.kind === "trainer" && n.trainer) {
+        if (defeated.includes(n.trainer.id)) continue;
+        const kind: MinimapMarker["kind"] =
+          n.trainer.role === "warden"
+            ? "warden"
+            : n.trainer.role === "rival"
+              ? "rival"
+              : "trainer";
+        const label = st
+          ? resolveTrainerName(n.trainer, st.gender)
+          : typeof n.trainer.displayName === "string"
+            ? n.trainer.displayName
+            : n.trainer.displayName.boy;
+        markers.push({ x: n.pos.x, z: n.pos.z, kind, label });
+      } else if (n.kind === "friendly" && n.friendly && st) {
+        const needsStarter =
+          n.friendly.id === "prof_ares" &&
+          (!st.starterChosen || st.monsters.length === 0);
+        const hasReadyQuest = WILDREACH_QUESTS.some((q) => {
+          if (q.giverNpcId !== n.friendly!.id) return false;
+          if (!isRegionUnlocked(q.regionId, st.badges, st.storyFlags, st.currentZoneId)) return false;
+          const p = this.ui.getQuestProgress(q, st);
+          return p.complete && !p.claimed;
+        });
+        const hasReadyDaily = DAILY_VILLAGER_QUESTS.some((dq) => {
+          if (!dq.giverNpcIds.includes(n.friendly!.id)) return false;
+          const live = this.dailyQuests.quests.find((q) => q.key === dq.questKey);
+          const claimId = dailyQuestClaimId(this.dailyQuests.day, dq.questKey);
+          return Boolean(live?.done) && !st.claimedQuests.includes(claimId);
+        });
+        if (needsStarter || hasReadyQuest || hasReadyDaily) {
+          markers.push({
+            x: n.pos.x,
+            z: n.pos.z,
+            kind: "npc_turnin",
+            label: n.friendly.name,
+          });
+        }
+      }
+    }
+
+    if (
+      this.activeZoneId === "r1_sunmeadow" &&
+      st &&
+      getPendingCompassBadges(st).length > 0
+    ) {
+      markers.push({
+        x: this.world.compassPos.x,
+        z: this.world.compassPos.z,
+        kind: "compass_ready",
+        label: "Grand Compass",
+      });
+    }
+
+    for (const arch of WAY_ARCHES) {
+      if (arch.zoneId !== this.activeZoneId) continue;
+      markers.push({
+        x: arch.x,
+        z: arch.z,
+        kind: "wayarch",
+        label: arch.label,
+      });
+    }
+
+    for (const ch of this.world.chests) {
+      if (ch.opened) continue;
+      markers.push({
+        x: ch.x,
+        z: ch.z,
+        kind: "chest",
+        label: ch.label,
+      });
+    }
+
+    return {
+      zoneId: this.activeZoneId,
+      playerX: this.tamerPos.x,
+      playerZ: this.tamerPos.z,
+      playerYaw: this.tamerYaw,
+      areaLabel: this.world.getSubAreaLabel(this.tamerPos.x, this.tamerPos.z),
+      markers,
+    };
+  }
+
+  private openWorldMap(initialTab: "local" | "world" = "world") {
     if (!this.state || this.mode !== "explore") return;
     this.keys.clear();
     this.sound.playUiPop(1.06);
-    this.ui.showWorldMap(this.state, this.dailyQuests);
+    const frame = this.buildMinimapFrame();
+    this.ui.updateMinimap(frame);
+    this.ui.showWorldMap(this.state, this.dailyQuests, {
+      initialTab,
+      minimapFrame: frame,
+    });
   }
 
   private async refreshDailyQuests() {
@@ -2720,6 +2832,8 @@ export class MonsterGame {
         musicMuted: this.sound.isMusicMuted(),
       },
     );
+    this.minimapSyncTimer = 0;
+    this.ui.updateMinimap(this.buildMinimapFrame());
   }
 
   // ---- Overworld Interactions (NPCs, Trainers, Puzzles, Collectibles, Way Arches, Campfire, Chests) ----
@@ -5421,7 +5535,7 @@ export class MonsterGame {
   }
 
   private async handlePlayerFaint() {
-    if (!this.battle || !this.state) return;
+    if (!this.battle || !this.state || this.blackoutInProgress) return;
     const party = getPartyMonsters(this.state);
     const aliveOthers = party.filter(
       (m) => m.id !== this.battle?.playerMonsterId && m.hp > 0,
@@ -5433,16 +5547,78 @@ export class MonsterGame {
       return;
     }
 
-    // Whole party fainted → gentle warp to nearest Campfire at full HP!
-    const healed = await this.client.sendAction(this.state, { type: "heal_campfire" });
-    this.state = healed.state;
-    const camp = this.getActiveCampfirePos();
-    this.tamerPos.set(camp.x, terrainHeight(camp.x, camp.z - 2.2), camp.z - 2.2);
-    this.partnerPos.set(camp.x + 1.5, terrainHeight(camp.x + 1.5, camp.z - 2.0), camp.z - 2.0);
-    await this.enterExploreMode();
-    this.vfx.spawnHealBurst(this.tamerPos);
-    this.sound.playHeal();
-    this.ui.toast("You hurried back to the warm Campfire. Everyone is healed!", 3600);
+    // Whole party fainted: classic blackout fade back to the nearest Campfire at full HP!
+    this.blackoutInProgress = true;
+    this.keys.clear();
+    this.battle.busy = true;
+    const defeatedByTrainerName = this.battle.trainer
+      ? resolveTrainerName(this.battle.trainer.def, this.state.gender)
+      : null;
+    const defeatedByTrainerNpc = this.battle.trainer?.npc ?? null;
+    const defeatedByWild = this.battle.wild;
+    const defeatedByWildName = MONSTER_SPECIES[defeatedByWild.spec.speciesId].name;
+    const camp = this.getActiveCampfire();
+    const campName = camp.label;
+
+    try {
+      await this.ui.showBlackoutSequence({
+        title: "Oh no! All of your Wildlings are out of energy!",
+        subtitle: `You hurried back to the ${campName} Campfire to rest and patch everyone up...`,
+        onAtBlack: async () => {
+          if (!this.state) return;
+          const healed = await this.client.sendAction(this.state, { type: "heal_campfire" });
+          this.state = healed.state;
+          if (defeatedByTrainerNpc) {
+            defeatedByTrainerNpc.aggroCooldown = 12;
+          }
+          defeatedByWild.aggroState = "idle";
+          defeatedByWild.aggroTimer = 0;
+          defeatedByWild.aggroCooldown = 14;
+          this.tamerPos.set(camp.x, terrainHeight(camp.x, camp.z - 2.2), camp.z - 2.2);
+          this.partnerPos.set(
+            camp.x + 1.5,
+            terrainHeight(camp.x + 1.5, camp.z - 2.0),
+            camp.z - 2.0,
+          );
+          this.tamerYaw = Math.atan2(camp.x - this.tamerPos.x, camp.z - this.tamerPos.z);
+          this.partnerYaw = this.tamerYaw;
+          await this.enterExploreMode();
+          if (this.tamer) {
+            this.tamer.anchor.position.copy(this.tamerPos);
+            this.tamer.anchor.rotation.y = this.tamerYaw;
+          }
+          if (this.partner) {
+            this.partner.anchor.position.copy(this.partnerPos);
+            this.partner.anchor.rotation.y = this.partnerYaw;
+          }
+          this.exploreCamTransition = null;
+          this.camYaw = this.tamerYaw + Math.PI;
+          this.camPitch = 0.34;
+          this.camDist = 9.0;
+          this.camClearDist = 9.0;
+          this.camSnapClear = true;
+          this.camLookTarget.set(this.tamerPos.x, this.tamerPos.y + 1.35, this.tamerPos.z);
+        },
+      });
+
+      this.vfx.spawnHealBurst(this.tamerPos);
+      this.sound.playHeal();
+
+      const recoveryTip = defeatedByTrainerName
+        ? `${defeatedByTrainerName} was tough! Try catching another Wildling or training in the tall grass to level up before your rematch.`
+        : `Wild ${defeatedByWildName} packed a punch! Train up your team or bring a Wildling with a type advantage before heading back out.`;
+
+      this.ui.showDialogue({
+        speaker: "Campfire Rest",
+        role: "Explorer Recovery",
+        lines: [
+          `You made it safely back to the ${campName} Campfire! Everyone rested by the warm embers and is back to full HP.`,
+          recoveryTip,
+        ],
+      });
+    } finally {
+      this.blackoutInProgress = false;
+    }
   }
 
   private async fleeBattle() {
@@ -5647,6 +5823,7 @@ export class MonsterGame {
   private onKeyDown = (e: KeyboardEvent) => {
     this.sound.unlock();
     if (this.isTypingTarget(e.target)) return;
+    if (this.blackoutInProgress || this.ui.isBlackoutActive()) return;
     const code = e.code;
 
     if (this.ui.isDialogueOpen()) {
@@ -7164,6 +7341,7 @@ export class MonsterGame {
 
     this.contextAction = nextCtx;
     this.hudSyncTimer += dt;
+    this.minimapSyncTimer += dt;
     if (
       (nextCtx?.label ?? null) !== this.lastPromptLabel ||
       this.hudSyncTimer > 0.6
@@ -7171,6 +7349,9 @@ export class MonsterGame {
       this.lastPromptLabel = nextCtx?.label ?? null;
       this.hudSyncTimer = 0;
       this.syncExploreHud();
+    } else if (this.minimapSyncTimer >= 0.06) {
+      this.minimapSyncTimer = 0;
+      this.ui.updateMinimap(this.buildMinimapFrame());
     }
 
     // 6. Smooth Inkwell 3/4 Follow Camera + Tamer-centered crisp shadows
@@ -8246,6 +8427,7 @@ export class MonsterGame {
     this.clearStarterShowcase();
     this.clearBestiaryActor();
     this.disposeZoneEntities();
+    this.ui.dispose();
     this.sound.dispose();
     this.post.dispose();
     this.renderer.dispose();

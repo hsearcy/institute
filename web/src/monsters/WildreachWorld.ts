@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { Level } from "./Graphics";
 import { sceneryBatch } from "./Scenery";
+import { wayArchMaterial } from "./WayArchPortal";
 import { atmosphere } from "./Atmosphere";
 import { wayside } from "./Wayside";
 import { fieldDetails, springs } from "./FieldDetails";
@@ -511,41 +512,6 @@ function createArt() {
         #include <colorspace_fragment>
       }`,
   });
-  function curtain(open: boolean, tint: number) {
-    return new THREE.ShaderMaterial({
-      transparent: true,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      forceSinglePass: true,
-      uniforms: {
-        time,
-        portal: { value: +open },
-        tint: { value: new THREE.Color(tint) },
-        opening: { value: 0 },
-      },
-      vertexShader: `
-        varying vec2 v;
-        void main(){ v=uv; gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.); }`,
-      fragmentShader: `
-        varying vec2 v;
-        uniform float portal,time,opening;
-        uniform vec3 tint;
-        void main(){
-          vec2 p=v*2.-1.;
-          if(abs(p.x)<opening*(1.15-.14*p.y)) discard;
-          float r=length(p);
-          if(length(vec2(p.x,max(0.,(p.y-.25)/.75)))>1.) discard;
-          float w=sin(28.*p.x+sin(5.*p.y-time)+time);
-          float s=sin(atan(p.y,p.x)*4.+r*13.-time*2.);
-          float edge=smoothstep(.36,1.,r+.08*s);
-          vec3 veil=mix(tint,vec3(.48,.16,.92),.5+.44*w)+.6*pow(abs(w),18.);
-          vec3 gate=mix(vec3(.03,.95,.83),vec3(1.7,1.,.22),.5+.5*s);
-          gl_FragColor=mix(vec4(veil,.78+.15*w),vec4(gate,.08+.85*edge),portal);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }`,
-    });
-  }
   const grass = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, vertexColors: true });
   grass.customProgramCacheKey = () => "wildreachGrass";
   grass.onBeforeCompile = (shader) => {
@@ -669,10 +635,10 @@ function createArt() {
     reflectionWeight,
     halo,
     ground,
-    veil: curtain(false, 0x46cbc8),
-    amber: curtain(false, 0xffc66a),
-    silver: curtain(false, 0xd4dbff),
-    portal: curtain(true, 0xffcd52),
+    veil: wayArchMaterial("veil", wind),
+    amber: wayArchMaterial("amber", wind),
+    silver: wayArchMaterial("silver", wind),
+    portal: wayArchMaterial("portal", wind),
     stone: painted(createPainterlyStoneTexture()),
     wood: painted(createPainterlyBarkTexture()),
     leaf: painted(createPainterlyFoliageTexture()),
@@ -2445,27 +2411,28 @@ function ways(zone: Zone) {
       halo(0x81fff4, 0, h + r, 1.21, 2.6);
     });
     archFallback.rotation.y = yaw;
-    void spawnWorldGlbInstance("/assets/world/archway.glb", {
-      x,
-      y: archY,
-      z,
-      yaw,
-      targetHeight: grand ? 10.6 : 7.8,
-    }).then((glb) => {
-      if (!glb) return;
-      enqueueWorldMount(() => {
-        if (!archFallback.parent) return;
-        archFallback.parent.add(glb);
-        archFallback.visible = false;
-      });
-    });
     at(x, archY, z, yaw, () => {
       const curtain = grand ? art.silver : arch.targetZoneId ? art.veil : art.amber;
-      const veil = moving(arch.id, 0, 0, 0, () => {
-        part("plane", curtain, ivory, 0, (h + r - 0.5) / 2, 0, 2 * r - 1, h + r - 0.5, 1);
-      });
-      const portal = moving(arch.id + "_portal", 0, 0, 0, () => {
-        part("plane", art.portal, ivory, 0, (h + r - 0.5) / 2, 0, 2 * r - 1, h + r - 0.5, 1);
+      const surface = (name: string, material: THREE.ShaderMaterial) =>
+        moving(name, 0, 0, 0, () => {
+          part("plane", material, ivory, 0, (h + r) / 2, 0, 2 * r - 1, h + r, 1);
+        });
+      const portal = surface(arch.id + "_portal", art.portal);
+      const veil = surface(arch.id, curtain);
+      // Draw after the transparent ocean, with the parting veil over the gateway.
+      portal.renderOrder = 1;
+      veil.renderOrder = 2;
+      const targetHeight = grand ? 10.6 : 7.8;
+      void spawnWorldGlbInstance("/assets/world/archway.glb", { x, y: archY, z, yaw, targetHeight }).then((glb) => {
+        if (!glb) return;
+        enqueueWorldMount(() => {
+          if (!archFallback.parent) return;
+          archFallback.parent.add(glb);
+          archFallback.visible = false;
+          // The sculpted doorway is narrower and lower than the block arch.
+          veil.scale.set((targetHeight * 0.5) / (2 * r - 1), (targetHeight * 0.73) / (h + r), 1);
+          portal.scale.copy(veil.scale);
+        });
       });
       let open = false;
       const opening = curtain.uniforms.opening;

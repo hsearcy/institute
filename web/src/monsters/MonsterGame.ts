@@ -6623,6 +6623,12 @@ export class MonsterGame {
       }
 
       const distToTamer = w.pos.distanceTo(this.tamerPos);
+      // Sleep & cull very distant wild actors so richly populated regions stay silky-smooth!
+      if (distToTamer > 92) {
+        if (w.actor.anchor.visible) w.actor.anchor.visible = false;
+        continue;
+      }
+      if (!w.actor.anchor.visible) w.actor.anchor.visible = true;
       if (distToTamer < 11.5 && distToTamer < aimDist) {
         aimDist = distToTamer;
         aimCandidate = w;

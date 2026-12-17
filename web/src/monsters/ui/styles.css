@@ -3600,6 +3600,28 @@ body,
 /* Quest Journal & 5-Badge Case Modal */
 .iw-journal-modal {
   width: min(820px, 95vw);
+  max-height: min(88vh, 720px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 18px 22px 16px;
+}
+
+.iw-journal-head {
+  flex: 0 0 auto;
+  margin-bottom: 10px;
+  align-items: flex-start;
+}
+
+.iw-journal-head .iw-brand-badge {
+  margin-bottom: 4px;
+  padding: 3px 10px 3px 6px;
+  font-size: 11.5px;
+}
+
+.iw-journal-title {
+  font-size: 22px;
+  line-height: 1.12;
 }
 
 /* Parent Learning Journal Modal */
@@ -3807,76 +3829,200 @@ body,
 }
 
 .iw-badge-case {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
-  margin: 12px 0 16px;
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 10px;
 }
 
 .iw-badge-slot {
+  flex: 1 1 160px;
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  text-align: left;
+  gap: 9px;
+  padding: 6px 11px;
+  border-radius: 14px;
+  background: rgba(239, 229, 207, 0.65);
+  border: 1.8px dashed rgba(75, 59, 49, 0.3);
+  color: var(--iw-ink-muted);
+}
+
+.iw-badge-icon {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  line-height: 0;
+}
+
+.iw-badge-text {
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 4px;
-  padding: 10px 8px;
-  border-radius: 18px;
-  background: rgba(239, 229, 207, 0.65);
-  border: 2px dashed rgba(75, 59, 49, 0.3);
-  color: var(--iw-ink-muted);
+  gap: 1px;
 }
 
 .iw-badge-slot.is-veiled {
   background: rgba(236, 229, 248, 0.72);
-  border: 2px dashed rgba(114, 88, 160, 0.45);
+  border: 1.8px dashed rgba(114, 88, 160, 0.45);
   color: #5b4582;
 }
 
 .iw-badge-slot.is-earned {
   background: linear-gradient(180deg, #fffdf4 0%, #fff0c2 100%);
-  border: 2.3px solid #d98b1e;
-  box-shadow: 0 4px 0 rgba(138, 84, 14, 0.22);
+  border: 2px solid #d98b1e;
+  box-shadow: 0 2.5px 0 rgba(138, 84, 14, 0.22);
   color: var(--iw-ink);
 }
 
 .iw-badge-name {
   font-family: var(--iw-font-display);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .iw-badge-sub {
   font-size: 10.5px;
   font-weight: 800;
   color: var(--iw-ink-soft);
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.iw-journal-tabs {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 0 0 10px;
+  border-bottom: 2px solid rgba(75, 59, 49, 0.13);
+}
+
+.iw-journal-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 2px solid rgba(75, 59, 49, 0.24);
+  background: #fffdf6;
+  font-family: var(--iw-font-display);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--iw-ink-soft);
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease, transform 0.1s ease;
+}
+
+.iw-journal-tab:hover {
+  border-color: rgba(75, 59, 49, 0.45);
+  color: var(--iw-ink);
+}
+
+.iw-journal-tab.is-active {
+  background: #e6f8fa;
+  border-color: #248a9c;
+  color: #135361;
+  box-shadow: 0 2px 0 rgba(19, 83, 97, 0.18);
+}
+
+.iw-journal-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffca3a 0%, #e07a16 100%);
+  border: 1.5px solid var(--iw-outline);
+  color: #fffef8;
+  font-family: var(--iw-font-display);
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.iw-journal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0 -10px 0 -4px;
+  padding: 12px 10px 8px 4px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(75, 59, 49, 0.36) transparent;
+}
+
+.iw-journal-body::-webkit-scrollbar {
+  width: 8px;
+}
+
+.iw-journal-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.iw-journal-body::-webkit-scrollbar-thumb {
+  background: rgba(75, 59, 49, 0.32);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+.iw-journal-body::-webkit-scrollbar-thumb:hover {
+  background: rgba(75, 59, 49, 0.48);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+.iw-journal-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.iw-journal-section-title {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.2;
 }
 
 .iw-quest-list {
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  max-height: 320px;
-  overflow-y: auto;
-  padding-right: 4px;
+  gap: 8px;
 }
 
 .iw-quest-card {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  padding: 11px 14px;
-  border-radius: 18px;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: 15px;
   background: #ffffff;
-  border: 2.2px solid rgba(75, 59, 49, 0.28);
-  box-shadow: 0 3px 0 rgba(75, 59, 49, 0.14);
+  border: 2px solid rgba(75, 59, 49, 0.26);
+  box-shadow: 0 2.5px 0 rgba(75, 59, 49, 0.14);
 }
 
 .iw-quest-card.is-ready {
   background: #fff9e3;
   border-color: #d98216;
-  box-shadow: 0 0 0 2px #ffe494, 0 3px 0 rgba(140, 82, 14, 0.22);
+  box-shadow: 0 0 0 2px #ffe494, 0 2.5px 0 rgba(140, 82, 14, 0.22);
 }
 
 .iw-quest-card.is-claimed {
@@ -3886,8 +4032,8 @@ body,
 
 .iw-quest-avatar-wrap {
   flex: 0 0 auto;
-  width: 46px;
-  height: 46px;
+  width: 40px;
+  height: 40px;
   border-radius: 999px;
   padding: 2px;
   background: linear-gradient(180deg, #ffe285 0%, #d48924 100%);
@@ -3926,23 +4072,23 @@ body,
 .iw-journal-turnin-banner {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin: 10px 0 6px;
-  padding: 10px 14px;
-  border-radius: 16px;
+  gap: 11px;
+  margin: 0;
+  padding: 9px 13px;
+  border-radius: 14px;
   background: linear-gradient(180deg, #fff4c4 0%, #ffe08a 100%);
-  border: 2.2px solid #c97a16;
+  border: 2px solid #c97a16;
   color: #4d2c06;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
-  line-height: 1.35;
-  box-shadow: 0 3px 0 rgba(128, 74, 12, 0.22);
+  line-height: 1.32;
+  box-shadow: 0 2.5px 0 rgba(128, 74, 12, 0.22);
 }
 
 .iw-journal-turnin-banner strong {
   display: block;
   font-family: var(--iw-font-display);
-  font-size: 14.5px;
+  font-size: 14px;
   color: #3d2103;
 }
 
@@ -4052,33 +4198,34 @@ body,
 
 .iw-quest-title {
   font-family: var(--iw-font-display);
-  font-size: 15.5px;
+  font-size: 14.5px;
   font-weight: 700;
   color: var(--iw-ink);
+  line-height: 1.25;
 }
 
 .iw-quest-desc {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--iw-ink-soft);
   margin-top: 2px;
-  line-height: 1.35;
+  line-height: 1.32;
 }
 
 .iw-quest-rewards {
   display: flex;
-  gap: 6px;
+  gap: 5px;
   flex-wrap: wrap;
   margin-top: 5px;
 }
 
 .iw-reward-tag {
-  padding: 2px 8px;
+  padding: 1.5px 7px;
   border-radius: 999px;
   background: #f7eed9;
   border: 1.4px solid rgba(75, 59, 49, 0.24);
   font-family: var(--iw-font-display);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   color: #5c3a06;
 }
@@ -5164,8 +5311,8 @@ body,
   .iw-menu-grid {
     grid-template-columns: 1fr;
   }
-  .iw-badge-case {
-    grid-template-columns: repeat(2, 1fr);
+  .iw-badge-slot {
+    flex: 1 1 calc(50% - 8px);
   }
   .iw-dialogue-box {
     flex-direction: column;
@@ -5178,6 +5325,32 @@ body,
   }
   .iw-map-board {
     height: 360px;
+  }
+}
+
+@media (max-height: 660px) {
+  .iw-journal-modal {
+    max-height: min(90vh, 560px);
+    padding: 13px 18px 12px;
+  }
+  .iw-journal-head {
+    margin-bottom: 8px;
+  }
+  .iw-journal-title {
+    font-size: 20px;
+  }
+  .iw-badge-case {
+    margin-bottom: 8px;
+  }
+  .iw-badge-slot {
+    padding: 5px 10px;
+  }
+  .iw-journal-tabs {
+    padding-bottom: 8px;
+  }
+  .iw-journal-body {
+    padding-top: 10px;
+    gap: 11px;
   }
 }
 

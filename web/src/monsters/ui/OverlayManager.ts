@@ -315,6 +315,7 @@ export class OverlayManager {
   private mapLayer: HTMLDivElement;
   private journalLayer: HTMLDivElement;
   private journalCleanup: (() => void) | null = null;
+  private journalFilter: "all" | "frontier" | "daily" = "all";
   private shopLayer: HTMLDivElement;
   private ideaLayer: HTMLDivElement;
   private activeSuggestionPanel: SuggestionPanel | null = null;
@@ -2754,6 +2755,7 @@ export class OverlayManager {
   closeQuestJournal() {
     this.journalCleanup?.();
     this.journalCleanup = null;
+    this.journalFilter = "all";
     this.journalLayer.classList.add("iw-hidden");
     this.journalLayer.innerHTML = "";
   }
@@ -3714,16 +3716,25 @@ export class OverlayManager {
     this.closeShopModal();
     this.journalCleanup?.();
     this.journalCleanup = null;
+
+    const prevBody = this.journalLayer.querySelector<HTMLElement>(".iw-journal-body");
+    const wasOpen = Boolean(prevBody);
+    const prevScrollTop = prevBody ? prevBody.scrollTop : 0;
+    if (!wasOpen) {
+      this.journalFilter = "all";
+    }
+
     this.journalLayer.innerHTML = "";
     this.journalLayer.classList.remove("iw-hidden");
 
     const modal = el("div", "iw-modal iw-journal-modal");
     modal.setAttribute("data-quest-journal", "true");
-    const head = el("div", "iw-party-head");
-    const headLeft = el("div");
+
+    const head = el("div", "iw-party-head iw-journal-head");
+    const headLeft = el("div", "iw-journal-head-copy");
     headLeft.innerHTML = `
-      <div class="iw-brand-badge">${UI_ICONS.quest(16)}<span>Explorer Case · ${state.badges.length} Frontier Badge${state.badges.length === 1 ? "" : "s"} Earned</span></div>
-      <h2 class="iw-title" style="font-size:25px;">Badge Case and Quests</h2>
+      <div class="iw-brand-badge">${UI_ICONS.quest(15)}<span>Explorer Case · ${state.badges.length} Frontier Badge${state.badges.length === 1 ? "" : "s"} Earned</span></div>
+      <h2 class="iw-title iw-journal-title">Badge Case and Quests</h2>
     `;
     const closeBtn = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Close");
     closeBtn.type = "button";
@@ -3748,9 +3759,11 @@ export class OverlayManager {
       const slot = el("div", `iw-badge-slot${earned ? " is-earned" : ""}`);
       slot.setAttribute("data-badge-slot", badgeId);
       slot.innerHTML = `
-        ${UI_ICONS.badge(32, earned ? def.accentHex : "#d4c8b0")}
-        <div class="iw-badge-name">${escapeHtml(def.name)}</div>
-        <div class="iw-badge-sub">${earned ? escapeHtml(def.wardenName) : "Active Frontier"}</div>
+        <span class="iw-badge-icon">${UI_ICONS.badge(24, earned ? def.accentHex : "#d4c8b0")}</span>
+        <div class="iw-badge-text">
+          <div class="iw-badge-name">${escapeHtml(def.name)}</div>
+          <div class="iw-badge-sub">${earned ? escapeHtml(def.wardenName) : "Active Frontier"}</div>
+        </div>
       `;
       caseGrid.appendChild(slot);
     }
@@ -3758,13 +3771,95 @@ export class OverlayManager {
       const mysterySlot = el("div", "iw-badge-slot is-veiled");
       mysterySlot.setAttribute("data-badge-slot", "veiled");
       mysterySlot.innerHTML = `
-        ${UI_ICONS.veil(30)}
-        <div class="iw-badge-name">???</div>
-        <div class="iw-badge-sub">More Beyond The Veil</div>
+        <span class="iw-badge-icon">${UI_ICONS.veil(22)}</span>
+        <div class="iw-badge-text">
+          <div class="iw-badge-name">???</div>
+          <div class="iw-badge-sub">More Beyond The Veil</div>
+        </div>
       `;
       caseGrid.appendChild(mysterySlot);
     }
     modal.appendChild(caseGrid);
+
+    const dayStr = daily?.day ?? new Date().toISOString().slice(0, 10);
+    const dailyEntries = DAILY_VILLAGER_QUESTS.map((dq) => {
+      const live = Array.isArray(daily?.quests)
+        ? daily.quests.find((q) => q.key === dq.questKey)
+        : undefined;
+      const claimId = dailyQuestClaimId(dayStr, dq.questKey);
+      const claimed = state.claimedQuests.includes(claimId);
+      const complete = Boolean(live?.done);
+      const cur = live?.progress ?? 0;
+      const target =
+        live?.target ??
+        (dq.questKey === "solve_10"
+          ? 20
+          : dq.questKey === "streak_5"
+            ? 10
+            : dq.questKey === "speed_8"
+              ? 5
+              : 4);
+      const taskLabel = live?.label ?? dq.title;
+      return { dq, claimId, claimed, complete, cur, target, taskLabel };
+    });
+    const sortedDaily = [...dailyEntries].sort((a, b) => {
+      const score = (item: (typeof dailyEntries)[number]) =>
+        item.complete && !item.claimed ? 0 : !item.claimed ? 1 : 2;
+      return score(a) - score(b);
+    });
+    const dailyReadyCount = dailyEntries.filter((d) => d.complete && !d.claimed).length;
+
+    const visibleQuests = WILDREACH_QUESTS.filter(
+      (q) =>
+        isRegionUnlocked(q.regionId, state.badges, state.storyFlags, state.currentZoneId) ||
+        state.claimedQuests.includes(q.id),
+    );
+    const sortedFrontier = [...visibleQuests].sort((a, b) => {
+      const pa = this.getQuestProgress(a, state);
+      const pb = this.getQuestProgress(b, state);
+      const score = (p: typeof pa) => (p.complete && !p.claimed ? 0 : !p.claimed ? 1 : 2);
+      return score(pa) - score(pb);
+    });
+    const storyReadyCount = visibleQuests.filter((q) => {
+      if (!isRegionUnlocked(q.regionId, state.badges, state.storyFlags, state.currentZoneId)) {
+        return false;
+      }
+      const p = this.getQuestProgress(q, state);
+      return p.complete && !p.claimed;
+    }).length;
+    const readyCount = this.countReadyQuests(state, daily);
+
+    // Compact filter pill bar above the single scrollable quest body
+    const filterBar = el("div", "iw-journal-tabs");
+    filterBar.setAttribute("role", "group");
+    filterBar.setAttribute("aria-label", "Filter quests");
+
+    const filterDefs: Array<{
+      id: "all" | "frontier" | "daily";
+      label: string;
+      ready: number;
+    }> = [
+      { id: "all", label: "All", ready: readyCount },
+      { id: "frontier", label: "Frontier Quests", ready: storyReadyCount },
+      { id: "daily", label: "Daily Requests", ready: dailyReadyCount },
+    ];
+    const filterButtons = new Map<"all" | "frontier" | "daily", HTMLButtonElement>();
+    for (const def of filterDefs) {
+      const btn = el("button", "iw-journal-tab");
+      btn.type = "button";
+      btn.setAttribute("data-journal-filter", def.id);
+      btn.innerHTML = `<span>${escapeHtml(def.label)}</span>${
+        def.ready > 0
+          ? `<span class="iw-journal-tab-badge" aria-label="${def.ready} ready to turn in">${def.ready}</span>`
+          : ""
+      }`;
+      filterButtons.set(def.id, btn);
+      filterBar.appendChild(btn);
+    }
+    modal.appendChild(filterBar);
+
+    // Single unified scrollable body
+    const scrollBody = el("div", "iw-journal-body");
 
     const pendingCompass = getPendingCompassBadges(state);
     if (pendingCompass.length > 0) {
@@ -3778,10 +3873,9 @@ export class OverlayManager {
           <div>Return to Beacon Town and press <b>E</b> at the Grand Compass ring in the plaza to set your ${escapeHtml(nextBadge.name)} and awaken the Way Arch!</div>
         </div>
       `;
-      modal.appendChild(compassBanner);
+      scrollBody.appendChild(compassBanner);
     }
 
-    const readyCount = this.countReadyQuests(state, daily);
     if (readyCount > 0) {
       const banner = el("div", "iw-journal-turnin-banner");
       banner.setAttribute("data-journal-turnin-banner", "true");
@@ -3792,24 +3886,19 @@ export class OverlayManager {
           <div>Head back to town and talk to the highlighted villager${readyCount === 1 ? "" : "s"} (look for the golden <b>!</b> above their head) to claim your reward.</div>
         </div>
       `;
-      modal.appendChild(banner);
+      scrollBody.appendChild(banner);
     }
 
     // Daily Villager Requests (resets every day, turned in directly to town villagers!)
-    const dayStr = daily?.day ?? new Date().toISOString().slice(0, 10);
-    modal.appendChild(el("h3", "iw-section-heading", "Today's Villager Requests"));
+    const dailySection = el("section", "iw-journal-section");
+    dailySection.setAttribute("data-journal-section", "daily");
+    dailySection.appendChild(
+      el("h3", "iw-section-heading iw-journal-section-title", "Today's Villager Requests"),
+    );
     const dailyList = el("div", "iw-quest-list");
     dailyList.setAttribute("data-daily-quest-list", "true");
-    for (const dq of DAILY_VILLAGER_QUESTS) {
-      const live = Array.isArray(daily?.quests)
-        ? daily.quests.find((q) => q.key === dq.questKey)
-        : undefined;
-      const claimId = dailyQuestClaimId(dayStr, dq.questKey);
-      const claimed = state.claimedQuests.includes(claimId);
-      const complete = Boolean(live?.done);
-      const cur = live?.progress ?? 0;
-      const target = live?.target ?? (dq.questKey === "solve_10" ? 20 : dq.questKey === "streak_5" ? 10 : dq.questKey === "speed_8" ? 5 : 4);
-      const taskLabel = live?.label ?? dq.title;
+    for (const item of sortedDaily) {
+      const { dq, claimId, claimed, complete, cur, target, taskLabel } = item;
       const turnIn = getNpcTurnInInfo(dq.giverNpcIds[0]);
 
       const card = el(
@@ -3854,24 +3943,18 @@ export class OverlayManager {
       }
       dailyList.appendChild(card);
     }
-    modal.appendChild(dailyList);
+    dailySection.appendChild(dailyList);
+    scrollBody.appendChild(dailySection);
 
-    modal.appendChild(el("h3", "iw-section-heading", "Frontier Quests"));
+    // Frontier Quests
+    const frontierSection = el("section", "iw-journal-section");
+    frontierSection.setAttribute("data-journal-section", "frontier");
+    frontierSection.appendChild(
+      el("h3", "iw-section-heading iw-journal-section-title", "Frontier Quests"),
+    );
     const list = el("div", "iw-quest-list");
 
-    const visibleQuests = WILDREACH_QUESTS.filter(
-      (q) =>
-        isRegionUnlocked(q.regionId, state.badges, state.storyFlags, state.currentZoneId) ||
-        state.claimedQuests.includes(q.id),
-    );
-    const sorted = [...visibleQuests].sort((a, b) => {
-      const pa = this.getQuestProgress(a, state);
-      const pb = this.getQuestProgress(b, state);
-      const score = (p: typeof pa) => (p.complete && !p.claimed ? 0 : !p.claimed ? 1 : 2);
-      return score(pa) - score(pb);
-    });
-
-    for (const q of sorted) {
+    for (const q of sortedFrontier) {
       const prog = this.getQuestProgress(q, state);
       const turnIn = getNpcTurnInInfo(q.giverNpcId);
       const card = el(
@@ -3915,8 +3998,32 @@ export class OverlayManager {
       list.appendChild(card);
     }
 
-    modal.appendChild(list);
+    frontierSection.appendChild(list);
+    scrollBody.appendChild(frontierSection);
+
+    const applyFilter = (next: "all" | "frontier" | "daily", resetScroll: boolean) => {
+      this.journalFilter = next;
+      for (const [id, btn] of filterButtons) {
+        const active = id === next;
+        btn.classList.toggle("is-active", active);
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+      }
+      dailySection.classList.toggle("iw-hidden", next === "frontier");
+      frontierSection.classList.toggle("iw-hidden", next === "daily");
+      if (resetScroll) {
+        scrollBody.scrollTop = 0;
+      }
+    };
+    for (const [id, btn] of filterButtons) {
+      btn.onclick = () => applyFilter(id, true);
+    }
+    applyFilter(this.journalFilter, false);
+
+    modal.appendChild(scrollBody);
     this.journalLayer.appendChild(modal);
+    if (wasOpen && prevScrollTop > 0) {
+      scrollBody.scrollTop = prevScrollTop;
+    }
   }
 
   showShopModal(state: MonsterSaveState) {

@@ -3238,7 +3238,7 @@ export class OverlayManager {
       typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const fadeInMs = reducedMotion ? 120 : 480;
-    const holdMs = reducedMotion ? 900 : 1400;
+    const minReadyMs = reducedMotion ? 180 : 450;
     const fadeOutMs = reducedMotion ? 120 : 520;
 
     try {
@@ -3248,23 +3248,56 @@ export class OverlayManager {
       emblem.innerHTML = `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12.2 3.2C14.7 6.1 17 8.4 17 12.1C17 15.1 14.8 17.4 12 17.4C9.2 17.4 7 15.1 7 12.1C7 10.2 7.8 8.6 9.1 7.4C9.1 8.8 9.8 9.6 10.7 10.1C10.5 7.7 11.1 5.2 12.2 3.2Z" fill="#ffb84d" stroke="#fff2c2" stroke-width="1.5" stroke-linejoin="round"/><path d="M5.5 20.2L18.5 17.6M5.5 17.6L18.5 20.2" stroke="#d99748" stroke-width="2" stroke-linecap="round"/></svg>`;
       const titleEl = el("h2", "iw-blackout-title", opts.title);
       const subEl = el("p", "iw-blackout-sub", opts.subtitle);
-      content.append(emblem, titleEl, subEl);
+      const continueBtn = el("button", "iw-btn iw-btn-emerald iw-blackout-continue", "Continue");
+      continueBtn.type = "button";
+      continueBtn.disabled = true;
+      continueBtn.setAttribute("data-blackout-continue", "true");
+      content.append(emblem, titleEl, subEl, continueBtn);
       this.blackoutLayer.appendChild(content);
 
-      this.blackoutLayer.classList.remove("iw-hidden", "is-visible", "is-text-visible", "is-fading-out");
+      this.blackoutLayer.classList.remove(
+        "iw-hidden",
+        "is-visible",
+        "is-text-visible",
+        "is-ready",
+        "is-fading-out",
+      );
       void this.blackoutLayer.offsetWidth;
       this.blackoutLayer.classList.add("is-visible");
       await wait(fadeInMs);
 
       this.blackoutLayer.classList.add("is-text-visible");
-      const holdStart = performance.now();
+      const readyStart = performance.now();
       await opts.onAtBlack();
-      const elapsed = performance.now() - holdStart;
-      if (elapsed < holdMs) {
-        await wait(holdMs - elapsed);
+      const elapsed = performance.now() - readyStart;
+      if (elapsed < minReadyMs) {
+        await wait(minReadyMs - elapsed);
       }
 
-      this.blackoutLayer.classList.remove("is-text-visible");
+      continueBtn.disabled = false;
+      this.blackoutLayer.classList.add("is-ready");
+      continueBtn.focus();
+
+      await new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          window.removeEventListener("keydown", onKey, true);
+          resolve();
+        };
+        const onKey = (e: KeyboardEvent) => {
+          if (e.code === "Space" || e.code === "Enter") {
+            e.preventDefault();
+            e.stopPropagation();
+            finish();
+          }
+        };
+        continueBtn.onclick = () => finish();
+        window.addEventListener("keydown", onKey, true);
+      });
+
+      this.blackoutLayer.classList.remove("is-text-visible", "is-ready");
       await wait(reducedMotion ? 60 : 180);
 
       this.blackoutLayer.classList.add("is-fading-out");
@@ -3272,7 +3305,12 @@ export class OverlayManager {
       await wait(fadeOutMs);
     } finally {
       this.blackoutLayer.classList.add("iw-hidden");
-      this.blackoutLayer.classList.remove("is-visible", "is-text-visible", "is-fading-out");
+      this.blackoutLayer.classList.remove(
+        "is-visible",
+        "is-text-visible",
+        "is-ready",
+        "is-fading-out",
+      );
       this.blackoutLayer.innerHTML = "";
       this.blackoutActive = false;
     }

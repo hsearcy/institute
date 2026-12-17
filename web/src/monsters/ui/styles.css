@@ -6233,6 +6233,23 @@ body,
   max-width: 46ch;
 }
 
+.iw-blackout-continue {
+  margin-top: 10px;
+  min-width: 176px;
+  padding: 11px 28px;
+  font-size: 16px;
+  opacity: 0;
+  transform: translateY(6px);
+  pointer-events: none;
+  transition: opacity 260ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.iw-blackout-curtain.is-ready .iw-blackout-continue {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
 /* ==========================================================================
    HUD Field Atlas Circular Zone Minimap (Bottom-Left)
    ========================================================================== */

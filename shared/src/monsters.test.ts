@@ -19,8 +19,8 @@ import {
 } from "./monsters";
 
 describe("monsters catalog & combat math", () => {
-  test("all 33 Wildling species exist with full Lv 1..54 learnsets and exclude Sporecap", () => {
-    expect(MONSTER_SPECIES_IDS.length).toBe(33);
+  test("all 43 Wildling species exist with full Lv 1..54 learnsets and exclude Sporecap", () => {
+    expect(MONSTER_SPECIES_IDS.length).toBe(43);
     expect(MONSTER_SPECIES_IDS).not.toContain("sporecap" as never);
     expect(STARTER_SPECIES_IDS).toEqual(["emberfox", "twigkin", "dewshell"]);
     for (const id of MONSTER_SPECIES_IDS) {
@@ -58,6 +58,16 @@ describe("monsters catalog & combat math", () => {
       "rendmane",
       "craghorn",
       "glaivewing",
+      "scuttlet",
+      "glimstar",
+      "kelpup",
+      "dunecko",
+      "gullpip",
+      "tuskip",
+      "inklet",
+      "knuckrill",
+      "prismite",
+      "wicklet",
     ] as const;
     for (const id of newIds) {
       const sp = MONSTER_SPECIES[id];
@@ -109,6 +119,9 @@ describe("monsters catalog & combat math", () => {
     expect(elementMultiplier("fire", "water", "rock")).toBeLessThan(0.65);
     expect(getSpeciesElements("infernyx")).toEqual(["fire", "dark"]);
     expect(getSpeciesElements("glaivewing")).toEqual(["bug", "steel"]);
+    expect(getSpeciesElements("scuttlet")).toEqual(["water", "rock"]);
+    expect(getSpeciesElements("prismite")).toEqual(["electric", "bug"]);
+    expect(getSpeciesElements("tuskip")).toEqual(["steel", "water"]);
   });
 
   test("evolution chains, level thresholds, stat boosts, and move continuity work", () => {

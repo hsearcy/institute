@@ -32,12 +32,23 @@ const TERRITORIAL_WILD_SPECIES = new Set<MonsterSpeciesId>([
   "nighttalon",
   "elderhorn",
   "infernyx",
+  "scuttlet",
+  "tuskip",
+  "inklet",
+  "knuckrill",
 ]);
 
 const WATER_SPECIALISTS = new Set<MonsterSpeciesId>([
   "dewshell",
   "tideback",
   "abysshell",
+  "scuttlet",
+  "glimstar",
+  "kelpup",
+  "gullpip",
+  "tuskip",
+  "inklet",
+  "knuckrill",
 ]);
 
 export function isInSafeSettlement(zoneId: PlayableZoneId, x: number, z: number): boolean {
@@ -147,24 +158,24 @@ export const HABITATS: Record<PlayableZoneId, HabitatSite[]> = {
   ],
   r2_driftglass: [
     // Water-heavy coastal banks ringing Shellwind Cove's sandy shores
-    ...sites("shore", 15, 18, { tideback: 5, dewshell: 5, screechwing: 2, puffowl: 1, twigkin: 1 }, [
+    ...sites("shore", 15, 18, { scuttlet: 5, glimstar: 4, kelpup: 4, dewshell: 2, gullpip: 2 }, [
       [-24, 16, 4.2], [-48, 22, 4.0], [-34, 24, 3.8],
     ]),
     // Shellwind Cove clearings outside the Saltpray Post campfire plaza
-    ...sites("cove", 16, 19, { tideback: 4, dewshell: 4, velvetail: 3, mallowbun: 2, screechwing: 3, voltkit: 3, pebblit: 2 }, [
+    ...sites("cove", 16, 19, { kelpup: 5, dunecko: 5, scuttlet: 3, glimstar: 3, gullpip: 3 }, [
       [-21, 2, 3.8], [-20, -14, 4.5], [-36, -18, 4.0],
       [-54, -6, 4.0], [-52, 8, 4.0], [-46, -24, 3.8],
     ]),
     // Sea Stack Causeway decks and windswept sea stacks
-    ...sites("causeway", 19, 22, { tideback: 5, dewshell: 3, voltkit: 3, screechwing: 3, velvetail: 2, galeblade: 2 }, [
+    ...sites("causeway", 19, 22, { gullpip: 5, tuskip: 5, kelpup: 3, knuckrill: 3, scuttlet: 2 }, [
       [0, 5, 3.6], [12, 26, 3.5], [22, -4, 3.8], [22, 5, 3.5],
     ]),
     // Southern Tidecave approaches and sea rocks
-    ...sites("tidecave", 21, 24, { pebblit: 4, grumbear: 4, brimhorn: 3, voltkit: 3, tideback: 3, trailbound: 2 }, [
+    ...sites("tidecave", 21, 24, { inklet: 5, knuckrill: 5, scuttlet: 3, tuskip: 3, dunecko: 2 }, [
       [36, 26, 3.6], [42, 16, 3.6], [58, 24, 3.6], [54, 36, 3.6],
     ]),
     // Northern Headland and Leaning Lighthouse bluffs
-    ...sites("cliffs", 22, 26, { tideback: 4, grumbear: 4, trailbound: 3, flarefang: 3, galeblade: 4, craghorn: 3, brimhorn: 3, briarstag: 1 }, [
+    ...sites("cliffs", 22, 26, { tuskip: 4, prismite: 5, wicklet: 5, dunecko: 4, knuckrill: 3, inklet: 2 }, [
       [46, -4, 3.6], [40, -20, 3.8], [50, -24, 3.4], [60, -22, 3.4],
       [42, -42, 3.8], [62, -42, 3.8], [44, -54, 3.6], [64, -54, 3.6],
     ]),

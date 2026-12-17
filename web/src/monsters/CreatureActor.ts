@@ -98,6 +98,8 @@ export function massForSpecies(speciesId: string): number {
       return 1.62;
     case "tideback":
       return 1.56;
+    case "tuskip":
+      return 1.54;
     case "briarstag":
       return 1.48;
     case "nighttalon":
@@ -116,24 +118,39 @@ export function massForSpecies(speciesId: string): number {
       return 1.28;
     case "gritclaw":
       return 1.24;
+    case "knuckrill":
+      return 1.22;
     case "dewshell":
       return 1.18;
     case "screechwing":
       return 1.16;
     case "velvetail":
+    case "scuttlet":
       return 1.08;
     case "emberfox":
       return 0.96;
+    case "kelpup":
+      return 0.94;
     case "galeblade":
       return 0.92;
     case "pipwool":
       return 0.90;
     case "burrpup":
+    case "wicklet":
       return 0.88;
     case "twigkin":
       return 0.86;
+    case "dunecko":
+      return 0.84;
+    case "gullpip":
+      return 0.80;
     case "voltkit":
+    case "inklet":
       return 0.78;
+    case "prismite":
+      return 0.76;
+    case "glimstar":
+      return 0.74;
     case "puffowl":
     case "mallowbun":
       return 0.72;

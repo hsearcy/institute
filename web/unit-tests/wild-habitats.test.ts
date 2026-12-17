@@ -77,15 +77,31 @@ test("Sunmeadow Valley and Driftglass Coast have dense wilderness coverage and c
   expect(worstCoastDist).toBeLessThanOrEqual(28);
 });
 
-test("Driftglass Coast features evolved species, water-specialist banks, and scales above Sunmeadow Valley", () => {
+test("Driftglass Coast features the 10 unevolved coastal species, water-specialist banks, and scales above Sunmeadow Valley", () => {
   const valleyMeadowMax = Math.max(
     ...HABITATS.r1_sunmeadow.filter(s => s.id.startsWith("meadow-")).map(s => s.max),
   );
   const coastSites = HABITATS.r2_driftglass;
   const coastSpecies = new Set(coastSites.flatMap(s => Object.keys(s.weights)));
 
+  for (const coastal of [
+    "scuttlet",
+    "glimstar",
+    "kelpup",
+    "dunecko",
+    "gullpip",
+    "tuskip",
+    "inklet",
+    "knuckrill",
+    "prismite",
+    "wicklet",
+  ]) {
+    expect(coastSpecies.has(coastal)).toBe(true);
+  }
+
+  // Keep Zone 2 wild habitats free of premature evolved Zone 1 forms
   for (const evolved of ["tideback", "screechwing", "velvetail", "grumbear", "trailbound", "flarefang", "craghorn"]) {
-    expect(coastSpecies.has(evolved)).toBe(true);
+    expect(coastSpecies.has(evolved)).toBe(false);
   }
 
   // Every Driftglass Coast site scales cleanly above Zone 1's meadow levels
@@ -93,17 +109,18 @@ test("Driftglass Coast features evolved species, water-specialist banks, and sca
     expect(site.min).toBeGreaterThan(valleyMeadowMax);
   }
 
-  // Coastal shore sites retain water specialists (dewshell + tideback) on repeat visits
+  // Coastal shore sites retain water specialists (scuttlet + dewshell) on repeat visits; non-water rotates on cliffs
   const shore = coastSites.find(s => s.id === "shore-0")!;
   const rolls = Array.from({ length: 100 }, (_, i) => (i + 0.5) / 100);
-  expect(rolls.some(r => rollWild(shore, "tideback", () => r).speciesId === "tideback")).toBe(true);
+  expect(rolls.some(r => rollWild(shore, "scuttlet", () => r).speciesId === "scuttlet")).toBe(true);
   expect(rolls.some(r => rollWild(shore, "dewshell", () => r).speciesId === "dewshell")).toBe(true);
-  expect(rolls.every(r => rollWild(shore, "screechwing", () => r).speciesId !== "screechwing")).toBe(true);
 
-  // Evolved territorial species can roll territorial temperament
   const cliffs = coastSites.find(s => s.id === "cliffs-0")!;
+  expect(rolls.every(r => rollWild(cliffs, "wicklet", () => r).speciesId !== "wicklet")).toBe(true);
+
+  // Territorial coastal species can roll territorial temperament
   const fierce = rollWild(cliffs, undefined, () => 0.05);
-  expect(fierce.speciesId).toBe("tideback");
+  expect(fierce.speciesId).toBe("tuskip");
   expect(fierce.temperament).toBe("territorial");
 });
 

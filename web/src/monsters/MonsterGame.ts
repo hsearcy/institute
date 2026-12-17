@@ -92,6 +92,7 @@ import { SoundEngine } from "./SoundEngine";
 import { canManagePartyRoster } from "./partyLocation";
 import {
   OverlayManager,
+  setLastPlayedProfileId,
   type BattleVictoryBanner,
   type DialogueAction,
   type MathGateResult,
@@ -1431,6 +1432,7 @@ export class MonsterGame {
 
   private async enterProfile(st: MonsterSaveState) {
     this.state = st;
+    setLastPlayedProfileId(st.profileId);
     this.client.setProfile(st.profileId, st.gradeBand);
     await this.loadTamer(st.gender);
     const cloakHex =
@@ -1689,20 +1691,24 @@ export class MonsterGame {
     const leadName = MONSTER_SPECIES[leadSpeciesId].name;
     const rivalNpc = this.npcs.find((n) => n.id === "tr_r1_rival1") ?? null;
 
-    // Quietly stage the first meadow Puffowl along the road outside the gate so it is naturally
-    // perched ahead when you step outside into Sunmeadow Valley!
+    // Quietly stage the first meadow Puffowl slightly farther down the road outside the gate
+    // (~16+ units from the South Gate exit) so it is perched ahead without entering [F]/click
+    // strike range before Prof. Ares triggers the First-Hunt Tutorial!
     const tutorialDone =
       this.state.storyFlags.includes("first_capture_tutorial_done") ||
       this.state.monsters.length > 1;
     if (!tutorialDone) {
-      const tutWild = this.wilds.find((w) => w.spec.id === "r1-puffowl-1" && w.active);
+      const tutWild = this.wilds.find((w) => w.spec.id === "r1-puffowl-1");
       if (tutWild) {
         const wx = -1.6;
-        const wz = -6.2;
+        const wz = -4.2;
+        tutWild.active = true;
+        tutWild.respawnTimer = 0;
         tutWild.pos.set(wx, terrainHeight(wx, wz), wz);
         tutWild.target.copy(tutWild.pos);
         tutWild.waitTimer = 60;
         tutWild.actor.anchor.position.copy(tutWild.pos);
+        tutWild.actor.anchor.visible = true;
         tutWild.yaw = Math.PI;
         tutWild.actor.anchor.rotation.y = Math.PI;
       }
@@ -1746,12 +1752,35 @@ export class MonsterGame {
     };
   }
 
+  private isAwaitingFirstHuntTutorial(): boolean {
+    if (!this.state) return false;
+    const hasStarter = this.state.starterChosen && this.state.monsters.length > 0;
+    return (
+      this.activeZoneId === "r1_sunmeadow" &&
+      hasStarter &&
+      this.state.monsters.length === 1 &&
+      !this.state.storyFlags.includes("first_capture_tutorial_done") &&
+      this.firstHuntTutorial?.stage !== "lead_out"
+    );
+  }
+
   private beginFirstHuntTutorial(aresNpc: WorldNpcInstance | null) {
     if (!this.state) return;
-    const tutWild =
-      this.wilds.find((w) => w.spec.id === "r1-puffowl-1" && w.active) ??
-      this.wilds.find((w) => w.active) ??
-      null;
+    let tutWild = this.wilds.find((w) => w.spec.id === "r1-puffowl-1") ?? null;
+    if (tutWild && !tutWild.active) {
+      const wx = -1.6;
+      const wz = -4.2;
+      tutWild.active = true;
+      tutWild.respawnTimer = 0;
+      tutWild.pos.set(wx, terrainHeight(wx, wz), wz);
+      tutWild.target.copy(tutWild.pos);
+      tutWild.actor.anchor.position.copy(tutWild.pos);
+      tutWild.actor.anchor.visible = true;
+      tutWild.waitTimer = 60;
+    }
+    if (!tutWild) {
+      tutWild = this.wilds.find((w) => w.active) ?? null;
+    }
     if (!tutWild) return;
 
     // ZERO teleporting of the player! You keep your exact spot outside the gate while
@@ -1767,6 +1796,7 @@ export class MonsterGame {
       tutWild.target.copy(tutWild.pos);
       tutWild.actor.anchor.position.copy(tutWild.pos);
     }
+    tutWild.actor.anchor.visible = true;
     tutWild.waitTimer = 60;
     tutWild.yaw = Math.atan2(
       this.tamerPos.x - tutWild.pos.x,
@@ -1786,8 +1816,12 @@ export class MonsterGame {
       const startZ = -24.5;
       const gateX = -1.6;
       const gateZ = -21.8;
-      const targetX = this.tamerPos.x - 2.1;
-      const targetZ = this.tamerPos.z - 0.5;
+      const targetX = THREE.MathUtils.clamp(
+        this.tamerPos.x < -1.0 ? this.tamerPos.x + 2.1 : this.tamerPos.x - 2.1,
+        -2.8,
+        2.8,
+      );
+      const targetZ = Math.max(this.tamerPos.z - 0.5, -20.8);
       aresNpc.actor.anchor.position.set(startX, terrainHeight(startX, startZ), startZ);
       aresNpc.actor.setFacing(Math.atan2(gateX - startX, gateZ - startZ));
       aresNpc.actor.setWalking(true);
@@ -3396,7 +3430,15 @@ export class MonsterGame {
   }
 
   private async executeSneakThrow(target: WildInstance) {
-    if (!this.state || this.sneakBusy || !target.active) return;
+    if (
+      !this.state ||
+      this.sneakBusy ||
+      !target.active ||
+      this.isAwaitingFirstHuntTutorial() ||
+      this.firstHuntTutorial
+    ) {
+      return;
+    }
     if (this.state.orbs <= 0) {
       this.ui.toast("Out of Capture Orbs! Buy more from Pippa's Supply Cart or earn them from quests and chests.");
       return;
@@ -3573,6 +3615,12 @@ export class MonsterGame {
 
   /** Shared wild combat selector used by BOTH [F] ambush key AND explore prompt for 100% sync */
   private findBestWildCombatTarget(maxDist = 13.5): WildInstance | null {
+    if (
+      this.isAwaitingFirstHuntTutorial() ||
+      this.firstHuntTutorial?.stage === "ares_approaching"
+    ) {
+      return null;
+    }
     const camFwdX = -Math.sin(this.camYaw);
     const camFwdZ = -Math.cos(this.camYaw);
     let best: WildInstance | null = null;
@@ -3600,7 +3648,11 @@ export class MonsterGame {
       !this.state ||
       !target.active ||
       this.ambushTarget ||
-      this.sneakBusy
+      this.sneakBusy ||
+      this.isAwaitingFirstHuntTutorial() ||
+      this.firstHuntTutorial?.stage === "ares_approaching" ||
+      (this.firstHuntTutorial?.stage === "lead_out" &&
+        target.spec.id !== this.firstHuntTutorial.targetWildId)
     ) {
       return;
     }
@@ -5895,6 +5947,7 @@ export class MonsterGame {
         this.vfx.spawnDustPuff(this.tamerPos, this.surfacePuffColor(surf));
         this.sound.playJump();
       } else if (code === "KeyF") {
+        if (this.isAwaitingFirstHuntTutorial()) return;
         const target = this.findBestWildCombatTarget(13.5);
         if (target) {
           this.launchOverworldAmbush(target);
@@ -6011,6 +6064,18 @@ export class MonsterGame {
       }
       for (const w of this.wilds) {
         if (!w.active || !w.actor.anchor.visible) continue;
+        if (
+          this.isAwaitingFirstHuntTutorial() ||
+          this.firstHuntTutorial?.stage === "ares_approaching"
+        ) {
+          continue;
+        }
+        if (
+          this.firstHuntTutorial?.stage === "lead_out" &&
+          w.spec.id !== this.firstHuntTutorial.targetWildId
+        ) {
+          continue;
+        }
         const hits = this.raycaster.intersectObject(w.actor.anchor, true);
         if (hits.length > 0 && w.pos.distanceTo(this.tamerPos) < 14.5) {
           this.launchOverworldAmbush(w);
@@ -6429,12 +6494,13 @@ export class MonsterGame {
       this.triggerSouthGateRivalIntro();
     }
 
-    // Once you walk out past Beacon Town's gate into Sunmeadow Valley, Prof. Ares walks up to join you!
+    // Once you step out past Beacon Town's South Gate archway, Prof. Ares walks up to join you
+    // before you can get within strike range of the perched Puffowl!
     if (
       hasStarter &&
       this.state &&
       this.activeZoneId === "r1_sunmeadow" &&
-      this.tamerPos.z > -16.2 &&
+      this.tamerPos.z > -20.5 &&
       this.state.storyFlags.includes("town_rival_intro_done") &&
       !this.state.storyFlags.includes("first_capture_tutorial_done") &&
       this.state.monsters.length === 1 &&
@@ -6756,12 +6822,14 @@ export class MonsterGame {
     let aimDist = Infinity;
     const nearestTwoPos: THREE.Vector3[] = [];
     const nearestPondWilds: Array<{ x: number; z: number; speed: number; pondDist: number }> = [];
+    const awaitingFirstHunt = this.isAwaitingFirstHuntTutorial();
     const canWildAggro =
       hasStarter &&
       !this.ui.isAnyOverlayOpen() &&
       !this.activeRivalIntro &&
       !this.activeRivalAmbush &&
       !this.firstHuntTutorial &&
+      !awaitingFirstHunt &&
       !this.ambushTarget &&
       !this.sneakBusy &&
       !(this.activeZoneId === "r1_sunmeadow" && this.tamerPos.z < -20);
@@ -6779,6 +6847,20 @@ export class MonsterGame {
     for (const w of this.wilds) {
       const unlocked =
         !w.spec.guardianOnly || (this.state ? guardianUnlocked(this.state) : false);
+      if (awaitingFirstHunt && w.spec.id === "r1-puffowl-1") {
+        if (!w.active) {
+          const wx = -1.6;
+          const wz = -4.2;
+          w.active = true;
+          w.respawnTimer = 0;
+          w.pos.set(wx, terrainHeight(wx, wz), wz);
+          w.target.copy(w.pos);
+          w.actor.anchor.position.copy(w.pos);
+          w.actor.anchor.visible = true;
+        }
+        w.waitTimer = 60;
+        w.target.copy(w.pos);
+      }
       if (!w.active) {
         if (unlocked && w.respawnTimer > 0) {
           w.respawnTimer -= dt;

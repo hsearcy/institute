@@ -63,6 +63,56 @@ import {
   type ZoneMinimapFrame,
 } from "./ZoneMinimap";
 
+export const LAST_PROFILE_STORAGE_KEY = "institute_wilds_last_profile_v1";
+
+export function getLastPlayedProfileId(): string | null {
+  try {
+    const id = window.localStorage.getItem(LAST_PROFILE_STORAGE_KEY);
+    return id && id.trim() ? id.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setLastPlayedProfileId(profileId: string): void {
+  try {
+    if (profileId) {
+      window.localStorage.setItem(LAST_PROFILE_STORAGE_KEY, profileId);
+    }
+  } catch {
+    // Ignore storage failures in restricted browsing contexts.
+  }
+}
+
+function resolveHeroProfile(
+  profiles: MonsterProfile[],
+  lastPlayedId: string | null,
+): MonsterProfile | null {
+  if (profiles.length === 0) return null;
+  if (lastPlayedId) {
+    const match = profiles.find((p) => p.profileId === lastPlayedId);
+    if (match) return match;
+  }
+  let best = profiles[0];
+  let bestScore = -1;
+  for (const p of profiles) {
+    const legacy = p as MonsterProfile & {
+      legacyMasteredCount?: number;
+      legacyAttemptCount?: number;
+    };
+    const score =
+      p.monsterCount * 1000 +
+      (p.badgesCount ?? 0) * 500 +
+      (legacy.legacyMasteredCount ?? 0) * 10 +
+      (legacy.legacyAttemptCount ?? 0);
+    if (score > bestScore) {
+      bestScore = score;
+      best = p;
+    }
+  }
+  return bestScore > 0 ? best : profiles[0];
+}
+
 export type { MinimapMarker, ZoneMinimapFrame };
 
 export interface MathGateDemo {
@@ -580,7 +630,7 @@ export class OverlayManager {
     this.modalLayer.innerHTML = "";
     this.modalLayer.classList.remove("iw-hidden");
 
-    const modal = el("div", "iw-modal");
+    const modal = el("div", "iw-modal iw-profile-modal");
     const brand = el("div", "iw-brand-badge");
     brand.innerHTML = `${UI_ICONS.orb(18)}<span>3D Wildling Math Adventure</span>`;
     modal.append(
@@ -593,12 +643,82 @@ export class OverlayManager {
       ),
     );
 
-    if (profiles.length > 0) {
+    const selectProfileById = (profileId: string) => {
+      setLastPlayedProfileId(profileId);
+      this.seenDemoTopics.clear();
+      this.modalLayer.classList.add("iw-hidden");
+      this.cb.onSelectProfile(profileId);
+    };
+
+    const lastPlayedId = getLastPlayedProfileId();
+    const heroProfile = resolveHeroProfile(profiles, lastPlayedId);
+    let newExplorerCard: HTMLButtonElement | null = null;
+
+    if (profiles.length > 0 && heroProfile) {
+      const heroSwatch =
+        CLOAK_COLORS.find((c) => c.id === heroProfile.cloakColor)?.hex ??
+        "#4d7c5d";
+      const heroLeadName = heroProfile.leadSpeciesId
+        ? MONSTER_SPECIES[heroProfile.leadSpeciesId].name
+        : "Pick a Starter!";
+      const heroBadgesStr =
+        (heroProfile.badgesCount ?? 0) > 0
+          ? ` · ${heroProfile.badgesCount} Badge${heroProfile.badgesCount === 1 ? "" : "s"}`
+          : "";
+      const heroAvatarHtml = heroProfile.leadSpeciesId
+        ? portraitHtml(heroProfile.leadSpeciesId, "iw-continue-avatar")
+        : `<div class="iw-continue-orb" style="--hero-swatch:${heroSwatch};">${UI_ICONS.orb(32)}</div>`;
+      const heroSubtitleHtml =
+        heroProfile.monsterCount > 0
+          ? `${heroProfile.monsterCount} Wildling${heroProfile.monsterCount === 1 ? "" : "s"} · ${escapeHtml(heroLeadName)}${heroBadgesStr}`
+          : `New Adventure · ${escapeHtml(GRADE_BAND_META[heroProfile.gradeBand].label)}`;
+
+      const heroBtn = el("button", "iw-continue-hero") as HTMLButtonElement;
+      heroBtn.type = "button";
+      heroBtn.setAttribute("data-continue-profile", heroProfile.profileId);
+      heroBtn.innerHTML = `
+        ${heroAvatarHtml}
+        <span class="iw-continue-info">
+          <span class="iw-continue-title-row">
+            <span class="iw-swatch iw-continue-swatch" style="background:${heroSwatch}"></span>
+            <span class="iw-continue-title">Continue as ${escapeHtml(heroProfile.name)}</span>
+          </span>
+          <span class="iw-continue-sub">${heroSubtitleHtml}</span>
+        </span>
+        <span class="iw-continue-play-pill">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M4 2.6 13.4 8 4 13.4V2.6Z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
+          </svg>
+          <span>Play</span>
+        </span>
+      `;
+      heroBtn.onclick = () => selectProfileById(heroProfile.profileId);
+      modal.appendChild(heroBtn);
+
+      const sectionHead = el("div", "iw-profile-section-head");
+      sectionHead.appendChild(
+        el(
+          "span",
+          "iw-profile-section-label",
+          profiles.length > 1 ? "Switch Explorer" : "All Explorers",
+        ),
+      );
+      modal.appendChild(sectionHead);
+
+      const orderedProfiles = [
+        heroProfile,
+        ...profiles.filter((p) => p.profileId !== heroProfile.profileId),
+      ];
+
       const grid = el("div", "iw-profile-grid");
-      for (const p of profiles) {
+      for (const p of orderedProfiles) {
         const swatch =
           CLOAK_COLORS.find((c) => c.id === p.cloakColor)?.hex ?? "#4d7c5d";
-        const card = el("div", "iw-profile-card");
+        const isLastPlayed = lastPlayedId === p.profileId;
+        const card = el(
+          "div",
+          `iw-profile-card${isLastPlayed ? " is-last-played" : ""}`,
+        );
         card.setAttribute("role", "button");
         card.tabIndex = 0;
         card.setAttribute("data-profile-id", p.profileId);
@@ -608,7 +728,10 @@ export class OverlayManager {
         const avatarHtml = p.leadSpeciesId
           ? portraitHtml(p.leadSpeciesId, "iw-profile-avatar")
           : `<div class="iw-bestiary-locked-thumb" style="width:46px;height:46px;background:${swatch}28;border-color:${swatch};color:${swatch};">${UI_ICONS.orb(24)}</div>`;
-        const badgesStr = (p.badgesCount ?? 0) > 0 ? ` · ${p.badgesCount} Badge${p.badgesCount === 1 ? "" : "s"}` : "";
+        const badgesStr =
+          (p.badgesCount ?? 0) > 0
+            ? ` · ${p.badgesCount} Badge${p.badgesCount === 1 ? "" : "s"}`
+            : "";
         const legacy = p as MonsterProfile & {
           legacyMasteredCount?: number;
           legacyAttemptCount?: number;
@@ -623,6 +746,9 @@ export class OverlayManager {
                   : `Institute Progress · ${legacyAttempts} solved`,
               )}</span></div>`
             : "";
+        const lastPlayedPillHtml = isLastPlayed
+          ? `<span class="iw-last-played-pill">Last Played</span>`
+          : "";
 
         card.innerHTML = `
           ${avatarHtml}
@@ -631,11 +757,12 @@ export class OverlayManager {
               <span class="iw-swatch" style="background:${swatch}"></span>
               <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(p.name)}</span>
             </div>
-            <div style="font-size:11.5px;font-weight:800;color:var(--iw-ink-soft);margin-top:2px;">
-              ${escapeHtml(GRADE_BAND_META[p.gradeBand].label)}
+            <div class="iw-profile-meta-row">
+              <span>${escapeHtml(GRADE_BAND_META[p.gradeBand].label)}</span>
+              ${lastPlayedPillHtml}
             </div>
             <div style="font-size:11.5px;color:#c95218;margin-top:2px;font-weight:800;">
-              ${p.monsterCount > 0 ? `${p.monsterCount} Wildlings · ${escapeHtml(leadName)}${badgesStr}` : "New Adventure"}
+              ${p.monsterCount > 0 ? `${p.monsterCount} Wildling${p.monsterCount === 1 ? "" : "s"} · ${escapeHtml(leadName)}${badgesStr}` : "New Adventure"}
             </div>
             ${legacyBadgeHtml}
           </div>
@@ -651,11 +778,7 @@ export class OverlayManager {
         };
         card.appendChild(editBtn);
 
-        const selectThisProfile = () => {
-          this.seenDemoTopics.clear();
-          this.modalLayer.classList.add("iw-hidden");
-          this.cb.onSelectProfile(p.profileId);
-        };
+        const selectThisProfile = () => selectProfileById(p.profileId);
         card.onclick = selectThisProfile;
         card.onkeydown = (e) => {
           if (e.target !== card) return;
@@ -666,11 +789,38 @@ export class OverlayManager {
         };
         grid.appendChild(card);
       }
+
+      newExplorerCard = el(
+        "button",
+        "iw-profile-card iw-profile-new-card",
+      ) as HTMLButtonElement;
+      newExplorerCard.type = "button";
+      newExplorerCard.setAttribute("data-open-create-profile", "true");
+      newExplorerCard.setAttribute("aria-expanded", "false");
+      newExplorerCard.innerHTML = `
+        <span class="iw-profile-new-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+            <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <span class="iw-profile-new-text">
+          <span class="iw-profile-new-title">New Explorer</span>
+          <span class="iw-profile-new-sub">Create a new save</span>
+        </span>
+      `;
+      grid.appendChild(newExplorerCard);
       modal.appendChild(grid);
     }
 
-    // New Tamer creation form
-    const formBox = el("div", "iw-form-divider");
+    // New Tamer creation form (hidden by default when existing profiles are present)
+    const hasExistingProfiles = profiles.length > 0;
+    const formBox = el(
+      "div",
+      hasExistingProfiles
+        ? "iw-form-divider iw-hidden"
+        : "iw-form-divider iw-form-divider--solo",
+    );
+    formBox.setAttribute("data-create-profile-form", "true");
     formBox.appendChild(el("h3", "iw-section-heading", "Create New Explorer"));
 
     const nameField = el("div", "iw-field");
@@ -755,9 +905,41 @@ export class OverlayManager {
     gradeField.appendChild(gradeGrid);
     formBox.appendChild(gradeField);
 
+    const setCreateFormOpen = (open: boolean) => {
+      formBox.classList.toggle("iw-hidden", !open);
+      if (newExplorerCard) {
+        newExplorerCard.classList.toggle("is-active", open);
+        newExplorerCard.setAttribute("aria-expanded", open ? "true" : "false");
+      }
+      if (open) {
+        void formBox.offsetHeight;
+        formBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        nameInput.focus({ preventScroll: true });
+      }
+    };
+
+    if (newExplorerCard) {
+      newExplorerCard.onclick = () => {
+        const isCurrentlyHidden = formBox.classList.contains("iw-hidden");
+        setCreateFormOpen(isCurrentlyHidden);
+      };
+    }
+
+    const actionsRow = el("div", "iw-create-actions");
+    if (hasExistingProfiles) {
+      const cancelBtn = el("button", "iw-btn iw-btn-secondary", "Cancel");
+      cancelBtn.type = "button";
+      cancelBtn.setAttribute("data-cancel-create-profile", "true");
+      cancelBtn.onclick = () => {
+        setCreateFormOpen(false);
+        newExplorerCard?.focus();
+      };
+      actionsRow.appendChild(cancelBtn);
+    }
+
     const createBtn = el("button", "iw-btn iw-btn-emerald", "Start Adventure!");
     createBtn.type = "button";
-    createBtn.style.width = "100%";
+    createBtn.style.flex = "1";
     createBtn.onclick = () => {
       const name = nameInput.value.trim() || "Explorer";
       this.seenDemoTopics.clear();
@@ -769,7 +951,15 @@ export class OverlayManager {
         gender: chosenGender,
       });
     };
-    formBox.appendChild(createBtn);
+    nameInput.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") {
+        e.preventDefault();
+        createBtn.click();
+      }
+    };
+    actionsRow.appendChild(createBtn);
+    formBox.appendChild(actionsRow);
     modal.appendChild(formBox);
 
     this.modalLayer.appendChild(modal);

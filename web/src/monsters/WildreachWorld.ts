@@ -3,6 +3,7 @@ import type { Level } from "./Graphics";
 import { sceneryBatch } from "./Scenery";
 import { atmosphere } from "./Atmosphere";
 import { wayside } from "./Wayside";
+import { fieldDetails, springs } from "./FieldDetails";
 import {
   BADGES,
   BADGE_ORDER,
@@ -1088,6 +1089,7 @@ type Zone = {
   reserved: Circle[];
   story: Story[];
   ticks: Tick[];
+  cleanup: Array<() => void>;
   block: (x: number, z: number, r: number) => void;
 };
 
@@ -1118,6 +1120,17 @@ function populateWilds(zone: Zone) {
       roll: windRoll,
       targetHeight,
     });
+    // Coppiced birches grow from a common base; no new collision or spawn sites.
+    if (!coast && x < 46 && z > -11 && z < 118 && sin(x + z) > -.24) {
+      const side = cos(yaw), depth = sin(yaw);
+      const h = targetHeight * .66;
+      kit.line(0xe7dfc8, [x, y, z], [x + side, y + h, z + depth], .126 * s);
+      for (let j = 0; j < 3; j++) {
+        const a = j * 2.1, r = (1.34 - j * .19) * s;
+        part("rock", art.leaf, [0x508539, 0x84ae36, 0xb3c842][j], x + side + .6 * cos(a),
+          y + h - .61 + j * .8, z + depth + .68 * sin(a), r, r * 1.14, r, 0, a);
+      }
+    }
     shadow(x, y, z, s * 2);
     block(x, z, s * (birch ? 0.32 : 0.56));
   }
@@ -1473,6 +1486,18 @@ function lodge(zone: Zone, x: number, z: number, yaw: number, roof: number, hall
       if (!fallback.parent) return;
       fallback.parent.add(glb);
       fallback.visible = false;
+      if (zone.id === VALLEY) {
+        // Keep the baked window mask. Do not modify cached template materials.
+        glb.traverse((mesh) => {
+          if (!(mesh instanceof THREE.Mesh) || !(mesh.material instanceof THREE.MeshStandardMaterial)) return;
+          if (!mesh.material.emissiveMap) return;
+          const panes = mesh.material = mesh.material.clone();
+          zone.cleanup.push(() => panes.dispose());
+          zone.ticks.push(() => {
+            panes.emissiveIntensity = .88 + art.dusk.value * (2.9 + .14 * sin(art.wind.value * 3 + z));
+          });
+        });
+      }
     });
   });
 }
@@ -1721,7 +1746,15 @@ function beaconTown(zone: Zone) {
         yaw: s < 0 ? PI / 2 : -PI / 2,
         targetHeight: 4.15,
       });
-      halo(gold, x - s * 0.62, ly + 3.05, z, 1.75);
+      const light = halo(gold, x - s * 0.62, ly + 3.05, z, 1.75);
+      ticks.push(() => {
+        const t = art.wind.value;
+        light.scale.setScalar(1.2 + art.dusk.value * (.44 + .16 * sin(7 * t + z) + .09 * cos(13 * t + s)));
+      });
+      if (z === -29) {
+        round(timber, x, ly + 4.04, z, .063, .62);
+        part("gem", art.lit, gold, x, ly + 4.39, z, .13, .18, .13);
+      }
       block(x, z, 0.65);
     }
   fence(zone, -29, -37, 2, 0, 7);
@@ -1835,6 +1868,41 @@ function meadow(zone: Zone) {
       });
     }
   }
+  // Flowering shallows and rushes around the pond; leave the central view open.
+  for (let i = 0; i < 37; i++) {
+    const a = i * 2.4, x = -56 + 16.8 * cos(a), z = 36 + 12.8 * sin(a);
+    if (height(x, z) > .02) continue;
+    for (let j = 0; j < 4; j++) {
+      const u = x + sin(9 * j) * .27, v = z + cos(9 * j) * .26;
+      const h = .65 + .24 * cos(i + j * 2);
+      part("gem", art.leaf, 0x83ac43, u, .14, v, .085, h, .064, .22 * sin(j), a, .32 * cos(j));
+      if (j === 0) {
+        round(0x749044, u, .33, v, .025, 1.24);
+        round(0x9f522b, u, .95, v, .063, .32);
+      }
+    }
+    const px = -56 + 14.6 * cos(a), pz = 36 + 11.8 * sin(a);
+    part("rock", art.leaf, 0x398960, px, .048, pz, .41, .046, .32, 0, a);
+    for (let j = 0; j < 6; j++) {
+      const b = j * PI / 3;
+      part("gem", art.paint, j % 2 ? 0xff91af : 0xffdddc, px + .09 * sin(b), .162,
+        pz + .09 * cos(b), .083, .16, .082, .84, b);
+    }
+    part("gem", art.lit, gold, px, .19, pz, .072, .09, .072);
+  }
+  // Twin springs on the west bank, clear of the bridge and its approaches.
+  for (const springZ of springs) {
+    const lip = creek(springZ) - 4.9;
+    for (let j = -2; j <= 2; j++) {
+      const h = abs(j) === 2 ? 2.08 : 1.42;
+      const x = lip - .97 - .16 * sin(j), z = springZ + j * .91;
+      part("rock", art.stone, 0x647a76, x, .21, z, 1.52, h, 1.13, .07, j);
+      part("rock", art.leaf, moss, x - .33, .21 + h * .84, z, 1.24, .29, .91, 0, j);
+    }
+    for (const s of [-1, 1]) {
+      part("rock", art.stone, 0x4c6666, lip + 1.27, .12, springZ + s * 1.28, .78, .53, .65);
+    }
+  }
   // Grand Pebblebrook Stone Arch Bridge (x in [48, 76], z = 142)
   for (let i = 0; i < 56; i++) {
     const x = 48.25 + i * 0.5,
@@ -1930,6 +1998,15 @@ function meadow(zone: Zone) {
     round(0xd39d37, x, y + 0.44, z, 0.048, 0.9, art.paint);
     part("gem", art.paint, gold, x, y + 0.96, z, 0.13, 0.38, 0.13, 0, 0, 0.28);
   }
+  // Layered ochre shelves at the ridge skyline, beyond the playable path.
+  for (let i = 0; i < 14; i++) {
+    const z = 54 - i * 7, x = 272 + 3 * cos(i), rise = 23 + 9 * sin(i * 1.45);
+    for (let j = 0; j < 4; j++) {
+      const r = 7.5 - j * 1.15;
+      part("taper", art.stone, [0x975144, 0xd77b47, 0xab5540, 0xffbd6a][j],
+        x, 2 + j * rise * .39, z, r, rise * .48, r * .94, 0, i, .085 * sin(i));
+    }
+  }
   // Sunstone Ridge stepping stones & terracotta boulders ascending north toward Moss Courtyard
   for (let i = 0; i < 24; i++) {
     const z = 44 - i * 3.1,
@@ -1946,6 +2023,11 @@ function meadow(zone: Zone) {
         targetHeight: 1.75 + rng() * 1.05,
         color: i % 2 ? 0xf2c596 : 0xe8a97b,
       });
+      for (let band = 0; band < 3; band++) {
+        const r = 1.81 - band * .21;
+        part("rock", art.stone, [0x934838, 0xd5743a, 0xffc172][band], a, height(a,z) + band * .43,
+          z, r, .46, r * .91, .02, i * 1.9, .12);
+      }
       block(a, z, 1.85);
     }
   }
@@ -2044,16 +2126,39 @@ function saltpray(zone: Zone) {
       for (let i = -1; i <= 1; i++)
         part("gem", art.paint, 0x8fe2de, x + i * 0.26, height(x, z) + 1, z, 0.13, 0.14, 0.48);
   }
+  // Caustic ribbons on the arch itself, not a full-screen pass or extra light.
+  const wetStone = art.stone.clone();
+  wetStone.onBeforeCompile = (shader) => {
+    shader.uniforms.tide = art.wind;
+    shader.vertexShader = "varying vec3 rockPos;\n" + shader.vertexShader.replace(
+      "#include <begin_vertex>", `#include <begin_vertex>
+      rockPos = (instanceMatrix * vec4(position,1.)).xyz;`);
+    shader.fragmentShader = "varying vec3 rockPos; uniform float tide;\n" + shader.fragmentShader.replace(
+      "#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+      float u = dot(rockPos.xz,vec2(2.1,1.3));
+      float arc = sin(rockPos.y*5.+sin(u+tide)+.6*sin(u*1.8-tide*1.3)+tide);
+      float shimmer = sin(rockPos.y*3.8-u*.63+sin(u*.7+tide*1.5)-tide);
+      float light = smoothstep(.49,1.,arc*.64+shimmer*.36)*(1.-smoothstep(1.,6.5,rockPos.y));
+      totalEmissiveRadiance += vec3(.02,.69,.83)*(.06+light*.36);`);
+  };
+  zone.cleanup.push(() => wetStone.dispose());
+  for (const s of [-1, 1]) for (let i = 0; i < 17; i++) {
+    const z = 25 + i * .39, x = 48 + s * (4.32 + .46 * sin(i * 4));
+    const y = height(x, z), h = .57 + .34 * sin(i * 9);
+    part("gem", art.paint, 0x297888, x, y + h * .45, z, .091, h * .75, .086, 0, i, .19);
+    part("rock", art.jewel, i % 2 ? 0x50ffd6 : 0x8fb9ff, x, y + h, z, .32, .16, .31, .16, i);
+    part("gem", art.jewel, 0xcaffff, x - s * .13, y + h + .09, z, .081, .061, .068);
+  }
   // Carve an arch out of overlapping tilted cliff strata, leaving the tidecave path clear.
   for (const s of [-1, 1]) {
     for (let j = 0; j < 5; j++) {
       const x = 48 + s * (6.8 - j * 0.89),
         y = 1 + j * 1.7;
-      part("rock", art.stone, j % 2 ? 0x8c9296 : 0xaaa7a0, x, y, 28, 2.5, 2.54, 3.25, 0.15, j, s * 0.32);
+      part("rock", wetStone, j % 2 ? 0x466475 : 0x586879, x, y, 28, 2.5, 2.54, 3.25, 0.15, j, s * 0.32);
     }
     block(48 + s * 6.8, 28, 2.5);
   }
-  part("rock", art.stone, stone, 48, 9, 28, 4.52, 2.63, 3.43);
+  part("rock", wetStone, 0x516472, 48, 9, 28, 4.52, 2.63, 3.43);
   part("rock", art.leaf, moss, 48, 10.79, 28, 4.82, 1.15, 3.3);
   const loot = moving("Lighthouse Prism", 48, height(48, 32), 32, () => {
     part("gem", art.jewel, gold, 0, 2.05, 0, 0.56, 0.89, 0.56);
@@ -2109,6 +2214,8 @@ function lighthouse(zone: Zone) {
   const base = height(54, -55),
     angle = (-7 * PI) / 180;
   const dome: XYZ = [54 - 14.4 * sin(angle), base + 14.4 * cos(angle), -55];
+  const lens: XYZ = [53.03, base + 12.64, -55.25];
+  const alignMirrors: Array<() => void> = [];
   block(54, -55, 3.85);
   round(stone, 54, base - 0.09, -47, 4, 0.32, art.stone, "disc");
   ring(gold, 54, base + 0.08, -47, 3.66);
@@ -2154,14 +2261,31 @@ function lighthouse(zone: Zone) {
       if (!lhFallback.parent) return;
       lhFallback.parent.add(glb);
       lhFallback.visible = false;
+      sweep.position.set(...lens);
+      for (const align of alignMirrors) align();
     });
   });
+  // The loaded model leans in the opposite direction to the fallback.
+  // Preserve the mirror puzzle: the sweep only starts once the lenses are aligned.
   const sweep = moving("Lighthouse beacon", ...dome, () => {
     halo(gold, 0, 0, 0, 10);
-    line(gold, [0, 0, 84], [0, 0, 0], 5, art.beam, "cone");
-    line(ivory, [0, 0, 0], [0, 0, 73], 0.21, art.beam);
   });
-  ticks.push((_, t) => (sweep.rotation.y = t * 0.62));
+  const cone = new THREE.CylinderGeometry(.52, 6.4, 96, 16, 12, true);
+  const fade = new THREE.BufferAttribute(new Float32Array(cone.attributes.position.count * 4), 4);
+  for (let i = 0; i < fade.count; i++) {
+    const v = cone.attributes.uv.getY(i);
+    fade.setXYZW(i, 1, .76 + .18 * v, .42 + .36 * v, v * v);
+  }
+  cone.setAttribute("color", fade);
+  cone.rotateX(-PI / 2).translate(0, 0, 48);
+  const ray = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true });
+  zone.cleanup.push(() => ray.dispose());
+  sweep.add(new THREE.Mesh(cone, ray));
+  ticks.push(() => {
+    sweep.rotation.y = art.reduced.matches ? -.73 : art.time.value * .48;
+    ray.opacity = .22 + art.dusk.value * .34;
+  });
   const mirrors = SANCTUM_SWITCHES.filter((s) => s.zoneId === COAST);
   story.push((p) => (sweep.visible = mirrors.every((s) => p.storyFlags.includes(s.flagId))));
   for (const { x, z, id, flagId } of mirrors) {
@@ -2178,15 +2302,21 @@ function lighthouse(zone: Zone) {
       line(0xffea8d, [0, 0, 0], target, 0.056, art.jewel);
       halo(0x6fffff, 0, 0, 0, 3.45);
     });
+    alignMirrors.push(() => {
+      const from = new THREE.Vector3(...dome).sub(beam.position);
+      const to = new THREE.Vector3(...lens).sub(beam.position);
+      beam.scale.setScalar(to.length() / from.length());
+      beam.quaternion.setFromUnitVectors(from.normalize(), to.normalize());
+    });
     story.push((p) => (beam.visible = p.storyFlags.includes(flagId)));
     ticks.push((dt, t) => {
       mirror.rotation.y = THREE.MathUtils.damp(
         mirror.rotation.y,
-        beam.visible ? Math.atan2(dome[0] - x, dome[2] - z) : 0,
+        beam.visible ? Math.atan2(sweep.position.x - x, sweep.position.z - z) : 0,
         5,
         dt,
       );
-      beam.scale.x = 1 + 0.002 * sin(6 * t);
+      beam.scale.x = beam.scale.y * (1 + 0.002 * sin(6 * t));
     });
   }
 }
@@ -2216,6 +2346,19 @@ function courtyard(zone: Zone) {
       targetHeight: h,
     });
     block(x, z, 0.95);
+    const top = height(x,z) + h - .16;
+    zone.kit.part("rock", art.leaf, 0x759939, x, top, z, h * .19, .21, h * .19);
+    for (let strand = 0; strand < 3; strand++) {
+      const dir = a + PI + (strand - 1) * .69;
+      const u = x + h * .155 * sin(dir), v = z + h * .155 * cos(dir);
+      const len = h * (.36 + .22 * cos(i + strand * 23));
+      zone.kit.line(0x387348, [u, top, v], [u, top - len, v], .039, art.leaf);
+      for (let j = 0; j < len / .28; j++) {
+        const s = j % 2 ? 1 : -1;
+        zone.kit.part("gem", art.leaf, j % 3 ? 0x65a43e : 0xb2d93f, u + s * .1 * cos(dir),
+          top - j * .28, v - s * .1 * sin(dir), .175, .26, .084, .18, dir, s * .62);
+      }
+    }
     for (let j = 1; j <= 3; j++) {
       const r = 15.1 + j;
       box(stone, 172 + r * sin(a), 3.21 + j * 0.25, -62 + r * cos(a), r * 0.265, 0.52, 1.14, art.stone, 0, a);
@@ -2494,6 +2637,7 @@ function buildZone(
     block: (x, z, r) => colliders.push({ x, z, r }),
     story: [],
     ticks: [],
+    cleanup: [],
   };
   if (id === VALLEY) {
     beaconTown(zone);
@@ -2521,12 +2665,18 @@ function buildZone(
     if (y < .08 || reserved.some(p => (x-p.x)**2 + (z-p.z)**2 < p.r**2)) return null;
     return y;
   });
+  const details = fieldDetails(root, id === COAST, zone.height, creek, art.ripples);
+  // Add solid banks after tree generation so scenery elsewhere doesn't move.
+  if (id === VALLEY) for (const z of springs) {
+    for (const j of [-2, 0, 2]) zone.block(creek(z) - 5.87 - .16 * sin(j), z + j * .91, 1.12);
+  }
   const fixed = colliders.length;
   return {
     ground,
     water,
     colliders,
     flowers,
+    details,
     scenery: kit.scenery,
     stats: { groveTriangles, treeSpecies },
     ticks: zone.ticks,
@@ -2536,6 +2686,7 @@ function buildZone(
     },
     dispose() {
       kit.retire();
+      for (const release of zone.cleanup) release();
       const geometries = new Set<THREE.BufferGeometry>(Object.values(kit.shapes));
       root.traverse((obj) => {
         if (obj instanceof THREE.InstancedMesh) obj.dispose();
@@ -3017,6 +3168,7 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
     if (!envPropsGroup.visible) return;
     camera.updateMatrixWorld();
     zone.flowers(camera.position, detail);
+    zone.details(camera, detail, art.time.value, art.dusk.value, art.reduced.matches);
     weather(camera, focus, detail, current === COAST, art.time.value, curNightFactor, curSunsetFactor, art.sunDir.value);
     fitView(view, camera);
     const pondView = reflect && current === VALLEY && hypot(camera.position.x + 56, camera.position.z - 36) < 44;

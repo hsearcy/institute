@@ -20,6 +20,19 @@ import {
 } from "./monsters";
 
 describe("monsters catalog & combat math", () => {
+  test("trainer counters use trained damage without inheriting player streaks", () => {
+    const hit = {
+      attackerSpeciesId: "puffowl", attackerLevel: 5,
+      defenderSpeciesId: "puffowl", defenderLevel: 5,
+      move: MONSTER_SPECIES.puffowl.moves[0]!,
+    } as const;
+    const base = calculateMoveDamage(hit);
+    const counter = calculateMoveDamage({ ...hit, isWild: true, isTrainerOpponent: true, streak: 2 });
+    expect(counter).toEqual(base);
+    expect(calculateMoveDamage({ ...hit, isWild: true }).damage).toBe(16);
+    expect(calculateMoveDamage({ ...hit, streak: 2 }).isCrit).toBe(true);
+  });
+
   test("all 43 Wildling species exist with full Lv 1..54 learnsets and exclude Sporecap", () => {
     expect(MONSTER_SPECIES_IDS.length).toBe(43);
     expect(MONSTER_SPECIES_IDS).not.toContain("sporecap" as never);

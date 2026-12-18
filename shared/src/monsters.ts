@@ -6033,8 +6033,8 @@ export function calculateMoveDamage(input: {
   const isCrit = !input.isWild && streak >= 2 && streak % 2 === 0;
   const streakBonus = input.isWild ? 1.0 : 1 + Math.min(streak, 5) * 0.04;
   const critBonus = isCrit ? 1.25 : 1.0;
-  // Use the same damage scale on both sides of wild encounters. Trainer duels keep their tuning.
-  const combatTuning = input.isWild && input.isTrainerOpponent ? 0.56 : 0.94;
+  // Wild stats already account for the training advantage. All attacks share one scale.
+  const combatTuning = 0.94;
   const atkMult =
     statStageMultiplier(input.attackerAtkStage ?? 0) * (input.attackerBurned ? 0.78 : 1.0);
   const defMult = statStageMultiplier(input.defenderDefStage ?? 0);

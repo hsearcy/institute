@@ -327,6 +327,7 @@ export class MonsterGame {
 
   private partner: CreatureActor | null = null;
   private partnerSpeciesId: MonsterSpeciesId | null = null;
+  private partnerLoadSeq = 0;
   private partnerPos = new THREE.Vector3(1.5, 0, -34.2);
   private partnerYaw = 0;
 
@@ -1894,12 +1895,7 @@ export class MonsterGame {
     if (!lead) return;
     if (this.partner && this.partnerSpeciesId === lead.speciesId) return;
 
-    if (this.partner) {
-      this.scene.remove(this.partner.anchor);
-      this.partner.dispose();
-      this.partner = null;
-    }
-
+    const seq = ++this.partnerLoadSeq;
     const sp = MONSTER_SPECIES[lead.speciesId];
     if (this.mode !== "battle") {
       this.partnerPos.set(
@@ -1908,7 +1904,7 @@ export class MonsterGame {
         this.tamerPos.z + 0.6,
       );
     }
-    this.partner = await createCreatureActor(sp.modelPath, {
+    const nextActor = await createCreatureActor(sp.modelPath, {
       rigKind: sp.rigKind,
       targetHeight: this.wildlingTargetHeight(lead.speciesId, "world"),
       position: this.partnerPos,
@@ -1916,9 +1912,24 @@ export class MonsterGame {
       eyeLightHex: sp.accentHex,
       mass: massForSpecies(lead.speciesId),
     });
+    if (seq !== this.partnerLoadSeq) {
+      nextActor.dispose();
+      return;
+    }
+
+    if (this.partner) {
+      this.scene.remove(this.partner.anchor);
+      this.partner.dispose();
+      this.partner = null;
+    }
+
+    this.partner = nextActor;
     this.partner.setMood(this.world.getMood());
     this.partnerSpeciesId = lead.speciesId;
     this.scene.add(this.partner.anchor);
+    if (this.mode === "battle") {
+      this.applyBattleStance(this.partner, this.partnerPos, this.partnerYaw);
+    }
   }
 
   private async enterExploreMode() {
@@ -2073,30 +2084,39 @@ export class MonsterGame {
     }
     if (isActiveReorder && target?.partySlot === slot) return;
 
-    const prevLeadId = getPartyMonsters(this.state)[0]?.id ?? null;
+    const prevParty = getPartyMonsters(this.state);
+    const prevEffectiveLead = prevParty.find((m) => m.hp > 0) ?? prevParty[0] ?? null;
     const res = await this.client.sendAction(this.state, {
       type: "swap_party",
       monsterId,
       slot,
     });
     this.state = res.state;
-    const nextLead = getPartyMonsters(this.state)[0] ?? null;
-    const leadChanged = Boolean(nextLead && nextLead.id !== prevLeadId);
+    const nextParty = getPartyMonsters(this.state);
+    const nextEffectiveLead = nextParty.find((m) => m.hp > 0) ?? nextParty[0] ?? null;
+    const leadChanged = Boolean(
+      nextEffectiveLead && nextEffectiveLead.id !== prevEffectiveLead?.id,
+    );
+    const partnerOutOfSync = Boolean(
+      nextEffectiveLead &&
+        this.partnerSpeciesId &&
+        this.partnerSpeciesId !== nextEffectiveLead.speciesId,
+    );
     this.sound?.playUiPop(1.2);
-    if (leadChanged || !isActiveReorder) {
+    if (leadChanged || partnerOutOfSync || !isActiveReorder) {
       await this.ensureLeadPartnerActor();
     }
     if (!isActiveReorder) {
       await this.refreshMeadowPasture();
     }
     if (isActiveReorder) {
-      if (leadChanged && nextLead) {
+      if (leadChanged && nextEffectiveLead) {
         this.partner?.playAction("cheer");
         this.vfx?.spawnHealBurst(this.partnerPos);
         const leadName =
-          nextLead.speciesId && MONSTER_SPECIES[nextLead.speciesId]
-            ? monsterDisplayName(nextLead)
-            : nextLead.nickname?.trim() || "Wildling";
+          nextEffectiveLead.speciesId && MONSTER_SPECIES[nextEffectiveLead.speciesId]
+            ? monsterDisplayName(nextEffectiveLead)
+            : nextEffectiveLead.nickname?.trim() || "Wildling";
         this.ui.toast(`${leadName} is now leading your party!`);
       } else {
         this.ui.toast("Swapped party order!");
@@ -3658,9 +3678,7 @@ export class MonsterGame {
           });
           this.state = swapped.state;
           joinedParty = true;
-          if (swapIntoSlot === 0) {
-            await this.ensureLeadPartnerActor();
-          }
+          await this.ensureLeadPartnerActor();
         }
         if (this.state && !this.state.storyFlags.includes("first_capture_tutorial_done")) {
           const flagged = await this.client.sendAction(this.state, {
@@ -4512,6 +4530,10 @@ export class MonsterGame {
     };
     if (ambush) {
       this.ui.pulseBattleCard("wild");
+    }
+
+    if (!this.partner || this.partnerSpeciesId !== activeLead.speciesId) {
+      void this.ensureLeadPartnerActor(activeLead.id);
     }
 
     this.syncBattleHudSideAlignment();

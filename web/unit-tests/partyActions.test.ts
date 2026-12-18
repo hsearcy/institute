@@ -779,4 +779,49 @@ describe("party action paths", () => {
     expect(waits).toEqual([850]);
     expect(forcedPickers).toEqual([true]);
   });
+
+  test("reordering into the first conscious slot when slot 0 is fainted refreshes the follower partner actor", async () => {
+    const { game, messages } = fixture();
+    const faintedLead = createOwnedMonster("emberfox", 8, "slot0_fainted", {
+      inParty: true,
+      partySlot: 0,
+    });
+    faintedLead.hp = 0;
+    const gale = createOwnedMonster("galeblade", 8, "slot1_gale", {
+      inParty: true,
+      partySlot: 1,
+    });
+    const volt = createOwnedMonster("voltkit", 8, "slot2_volt", {
+      inParty: true,
+      partySlot: 2,
+    });
+    game.state = {
+      ...game.state,
+      monsters: [faintedLead, gale, volt],
+    };
+    game.partnerSpeciesId = "galeblade";
+    game.partner = { playAction: () => {} };
+    game.vfx = { spawnHealBurst: () => {} };
+
+    let refreshCount = 0;
+    game.ensureLeadPartnerActor = async () => {
+      refreshCount += 1;
+      const party = game.state.monsters
+        .filter((m: any) => m.inParty)
+        .sort((a: any, b: any) => (a.partySlot ?? 99) - (b.partySlot ?? 99));
+      const effective = party.find((m: any) => m.hp > 0) ?? party[0];
+      game.partnerSpeciesId = effective?.speciesId ?? null;
+    };
+
+    const offlineClient = new MathGateClient();
+    game.client.sendAction = async (state: any, action: any) =>
+      offlineClient.applyOfflineAction(state, action);
+
+    // Drag Voltkit (slot 2) onto Galeblade (slot 1) while slot 0 is fainted
+    await game.swapPartySlot(volt.id, 1);
+
+    expect(refreshCount).toBe(1);
+    expect(game.partnerSpeciesId).toBe("voltkit");
+    expect(messages.at(-1)).toBe("Voltkit is now leading your party!");
+  });
 });

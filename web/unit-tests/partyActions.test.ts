@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createOwnedMonster, getActiveMonsterMoves } from "@institute/shared";
 import { MonsterGame } from "../src/monsters/MonsterGame";
 
 function fixture() {
@@ -70,5 +71,197 @@ describe("party action paths", () => {
     expect(menus[1].mode).toBe("battle");
     menus[1].onBattlePick("active");
     expect(picked).toEqual([["active", false]]);
+  });
+
+  test("field catch auto-joins party without sending sendToCamp", async () => {
+    const { game, actions, messages } = fixture();
+    const starter = createOwnedMonster("emberfox", 5, "m_starter", { inParty: true, partySlot: 0 });
+    const caught = createOwnedMonster("twigkin", 4, "m_caught", { inParty: true, partySlot: 1 });
+    game.state = {
+      monsters: [starter],
+      storyFlags: ["first_capture_tutorial_done"],
+    };
+    game.firstHuntTutorial = null;
+    game.tamer = { playAction: () => {} };
+    game.partner = { playAction: () => {} };
+    game.enterExploreMode = async () => {};
+    game.ui.setExploreTutorialOverlay = () => {};
+
+    let modalOpts: any;
+    let finishModal: ((nickname: string, swapIntoSlot?: number | null) => Promise<void>) | null = null;
+    game.ui.showCatchNicknameModal = (_mon: any, onDone: any, opts: any) => {
+      finishModal = onDone;
+      modalOpts = opts;
+    };
+    game.client.sendAction = async (state: any, action: any) => {
+      actions.push(action);
+      if (action.type === "catch") {
+        return {
+          state: { ...state, monsters: [...state.monsters, caught] },
+          meta: { monster: caught },
+        };
+      }
+      return { state };
+    };
+
+    const target = {
+      active: true,
+      respawnTimer: 0,
+      spec: { speciesId: "twigkin", level: 4 },
+      actor: { anchor: { visible: true }, setCaptured: () => {} },
+    };
+    await game.completeCatch(target, true);
+
+    expect(actions[0]).toEqual({
+      type: "catch",
+      speciesId: "twigkin",
+      level: 4,
+      usedOrb: true,
+    });
+    expect("sendToCamp" in actions[0]).toBe(false);
+    expect(modalOpts?.party).toBeUndefined();
+
+    await finishModal!("Sparky", null);
+    expect(actions.map((a) => a.type)).toEqual(["catch", "nickname"]);
+    expect(messages[0]).toBe("Sparky joined your party!");
+  });
+
+  test("full-party field catch swaps into chosen slot away from camp", async () => {
+    const { game, actions, messages } = fixture();
+    const party = [
+      createOwnedMonster("emberfox", 6, "m0", { nickname: "Blaze", inParty: true, partySlot: 0 }),
+      createOwnedMonster("dewshell", 5, "m1", { inParty: true, partySlot: 1 }),
+      createOwnedMonster("twigkin", 5, "m2", { inParty: true, partySlot: 2 }),
+      createOwnedMonster("galeblade", 5, "m3", { inParty: true, partySlot: 3 }),
+      createOwnedMonster("gritclaw", 5, "m4", { inParty: true, partySlot: 4 }),
+      createOwnedMonster("brimhorn", 5, "m5", { inParty: true, partySlot: 5 }),
+    ];
+    const caught = createOwnedMonster("glimstar", 6, "m_caught", { inParty: false, partySlot: null });
+    game.state = {
+      monsters: party,
+      storyFlags: ["first_capture_tutorial_done"],
+    };
+    game.firstHuntTutorial = null;
+    game.tamer = { playAction: () => {} };
+    game.partner = { playAction: () => {} };
+    game.enterExploreMode = async () => {};
+    game.ui.setExploreTutorialOverlay = () => {};
+
+    let leadRefreshes = 0;
+    game.ensureLeadPartnerActor = async () => {
+      leadRefreshes += 1;
+    };
+
+    let modalOpts: any;
+    let finishModal: ((nickname: string, swapIntoSlot?: number | null) => Promise<void>) | null = null;
+    game.ui.showCatchNicknameModal = (_mon: any, onDone: any, opts: any) => {
+      finishModal = onDone;
+      modalOpts = opts;
+    };
+    game.client.sendAction = async (state: any, action: any) => {
+      actions.push(action);
+      if (action.type === "catch") {
+        return {
+          state: { ...state, monsters: [...state.monsters, caught] },
+          meta: { monster: caught },
+        };
+      }
+      return { state };
+    };
+
+    const target = {
+      active: true,
+      respawnTimer: 0,
+      spec: { speciesId: "glimstar", level: 6 },
+      actor: { anchor: { visible: true }, setCaptured: () => {} },
+    };
+    await game.completeCatch(target, true);
+
+    expect(modalOpts?.party).toHaveLength(6);
+    await finishModal!("Luna", 0);
+
+    expect(actions.map((a) => a.type)).toEqual(["catch", "nickname", "swap_party"]);
+    expect(actions[2]).toEqual({
+      type: "swap_party",
+      monsterId: caught.id,
+      slot: 0,
+    });
+    expect(leadRefreshes).toBe(1);
+    expect(messages[0]).toBe("Luna joined your party! Blaze headed to camp.");
+  });
+
+  test("battle hotkeys trigger moves and orb, and ignore input during math gate or busy", () => {
+    const { game } = fixture();
+    const lead = createOwnedMonster("emberfox", 12, "m_lead", { inParty: true, partySlot: 0 });
+    const ally = createOwnedMonster("dewshell", 10, "m_ally", { inParty: true, partySlot: 1 });
+    const moves = getActiveMonsterMoves(lead);
+    const triggeredMoves: string[] = [];
+    let orbCount = 0;
+    let partyOpens = 0;
+    let flees = 0;
+    let mathOpen = false;
+
+    game.mode = "battle";
+    game.keys = new Set();
+    game.sound = { unlock: () => {} };
+    game.state = { monsters: [lead, ally], orbs: 3 };
+    game.battle = {
+      playerMonsterId: lead.id,
+      busy: false,
+      trainer: undefined,
+      tutorialLock: null,
+    };
+    game.battleVictoryContinue = null;
+    game.compassActivating = null;
+    game.blackoutInProgress = false;
+    game.ui = {
+      isBlackoutActive: () => false,
+      isDialogueOpen: () => false,
+      isExplorerMenuOpen: () => false,
+      isWorldMapOpen: () => false,
+      isQuestJournalOpen: () => false,
+      isIdeaOpen: () => false,
+      isShopOpen: () => false,
+      isPartyOpen: () => false,
+      isMathGateOpen: () => mathOpen,
+      isAnyOverlayOpen: () => false,
+    };
+    game.triggerBattleMove = (mv: any) => { triggeredMoves.push(mv.id); };
+    game.triggerBattleOrb = () => { orbCount += 1; };
+    game.openBattlePartyPicker = () => { partyOpens += 1; };
+    game.fleeBattle = () => { flees += 1; };
+
+    const press = (code: string) => {
+      let prevented = false;
+      game.handleKeyDown({
+        code,
+        target: null,
+        preventDefault: () => { prevented = true; },
+      } as unknown as KeyboardEvent);
+      return prevented;
+    };
+
+    expect(press("Digit1")).toBe(true);
+    expect(press("Numpad2")).toBe(moves.length >= 2);
+    expect(press("KeyQ")).toBe(true);
+    expect(press("KeyP")).toBe(true);
+    expect(press("KeyR")).toBe(true);
+    expect(triggeredMoves).toEqual(moves.slice(0, 2).map((m) => m.id));
+    expect([orbCount, partyOpens, flees]).toEqual([1, 1, 1]);
+
+    // Blocked while Math Gate is open
+    mathOpen = true;
+    expect(press("Digit1")).toBe(false);
+    expect(press("KeyQ")).toBe(false);
+    expect(triggeredMoves).toHaveLength(Math.min(2, moves.length));
+    expect(orbCount).toBe(1);
+
+    // Blocked while battle is busy
+    mathOpen = false;
+    game.battle.busy = true;
+    expect(press("Digit1")).toBe(false);
+    expect(press("KeyQ")).toBe(false);
+    expect(triggeredMoves).toHaveLength(Math.min(2, moves.length));
+    expect(orbCount).toBe(1);
   });
 });

@@ -954,11 +954,12 @@ body,
 }
 
 .iw-move-btn {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 172px;
-  padding: 9px 14px 10px 11px;
+  padding: 9px 32px 10px 11px;
   border-radius: 16px;
   border: 2.4px solid var(--iw-outline);
   background: linear-gradient(180deg, var(--btn-top, #fb923c) 0%, var(--btn-bottom, #ea580c) 100%);
@@ -1391,6 +1392,34 @@ body,
   height: 54px;
   padding: 0 14px 0 8px;
   gap: 8px;
+}
+
+.iw-battle-keycap,
+.iw-move-keycap,
+.iw-orb-keycap {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.iw-move-keycap {
+  position: absolute;
+  top: 6px;
+  right: 7px;
+  background: linear-gradient(180deg, #fffdf8 0%, #f5e6c8 100%);
+  color: var(--iw-ink);
+  box-shadow: 0 1.5px 0 rgba(58, 43, 33, 0.34);
+}
+
+.iw-orb-keycap {
+  position: absolute;
+  left: -5px;
+  top: -5px;
+  box-shadow: 0 2px 5px rgba(24, 17, 12, 0.34);
 }
 
 .iw-swap-avatar {
@@ -2548,6 +2577,151 @@ body,
 .iw-catch-portrait {
   width: 92px;
   height: 92px;
+}
+
+.iw-catch-status-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 6px auto 10px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-family: var(--iw-font-display);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.iw-catch-status-pill.is-joined {
+  background: #e6f8ec;
+  border: 1.8px solid #2e9e5b;
+  color: #196b3b;
+}
+
+.iw-catch-status-pill.is-full {
+  background: #fff4da;
+  border: 1.8px solid #d98216;
+  color: #8c4a08;
+}
+
+.iw-catch-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.iw-catch-swap-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 14px 0 16px;
+}
+
+.iw-catch-swap-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 11px;
+  border-radius: 18px;
+  background: #ffffff;
+  border: 2.2px solid var(--iw-outline);
+  box-shadow: 0 3px 0 rgba(75, 59, 49, 0.2);
+  color: var(--iw-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.1s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.iw-catch-swap-card:hover {
+  transform: translateY(-2px);
+  border-color: #2e9e5b;
+  background: #f4fdf7;
+}
+
+.iw-catch-swap-card:active {
+  transform: translateY(1px);
+}
+
+.iw-catch-swap-card.is-lead {
+  background: #fff9e8;
+  border-color: #d98216;
+}
+
+.iw-catch-swap-card.is-lead:hover {
+  background: #fff2cc;
+  border-color: #c26d0a;
+}
+
+.iw-catch-swap-avatar {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+}
+
+.iw-catch-swap-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.iw-catch-swap-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.iw-catch-swap-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-family: var(--iw-font-display);
+  font-size: 14.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.iw-catch-swap-lead {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #ffe69c;
+  border: 1.4px solid #d98216;
+  color: #8c4a08;
+  font-family: var(--iw-font-body);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.iw-catch-swap-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: var(--iw-font-display);
+  font-size: 12px;
+  color: var(--iw-ink-soft);
+}
+
+.iw-catch-swap-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 560px) {
+  .iw-catch-actions,
+  .iw-catch-swap-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* ---------- Starter Shrine HUD ---------- */

@@ -1424,6 +1424,7 @@ export class MonsterGame {
   private mathGateTutorHooks() {
     return {
       onSpeak: (t: string) => void this.client.speakText(t),
+      onStopSpeech: () => this.client.stopSpeech(),
       onFetchDemo: (topicId: string) => this.client.fetchDemo(topicId),
       onFetchExplain: (p: Problem) => this.client.fetchExplain(p),
       onFetchWalkthrough: (p: Problem) => this.client.fetchWalkthrough(p),
@@ -3536,7 +3537,6 @@ export class MonsterGame {
       speciesId: target.spec.speciesId,
       level: target.spec.level,
       usedOrb,
-      sendToCamp: !this.canManageRoster(),
     });
     this.state = res.state;
     const newMon =
@@ -3549,72 +3549,97 @@ export class MonsterGame {
     this.partner?.playAction("cheer");
 
     const activeTutorial = this.firstHuntTutorial;
-    this.ui.showCatchNicknameModal(newMon, async (nickname) => {
-      if (nickname && this.state) {
-        const renamed = await this.client.sendAction(this.state, {
-          type: "nickname",
-          monsterId: newMon.id,
-          nickname,
-        });
-        this.state = renamed.state;
-      }
-      if (this.state && !this.state.storyFlags.includes("first_capture_tutorial_done")) {
-        const flagged = await this.client.sendAction(this.state, {
-          type: "set_flag",
-          flagId: "first_capture_tutorial_done",
-        });
-        this.state = flagged.state;
-      }
-      this.firstHuntTutorial = null;
-      this.ui.setExploreTutorialOverlay(null);
-      await this.enterExploreMode();
-      await this.refreshMeadowPasture();
-      this.ui.toast(
-        newMon.inParty
-          ? `${nickname || MONSTER_SPECIES[newMon.speciesId].name} joined your party!`
-          : `${nickname || MONSTER_SPECIES[newMon.speciesId].name} is resting at camp!`,
-        3000,
-      );
-      if (catchPendingEvo && this.state) {
-        await this.promptPendingEvolution(catchPendingEvo);
-      }
-      if (activeTutorial && this.state) {
-        const aresNpc = activeTutorial.aresNpc ?? this.npcs.find((n) => n.id === "prof_ares") ?? null;
-        if (aresNpc) {
-          const ax = this.tamerPos.x - 2.1;
-          const az = this.tamerPos.z - 0.8;
-          aresNpc.actor.anchor.position.set(ax, terrainHeight(ax, az), az);
-          this.faceNpcInDialogue(aresNpc);
-          aresNpc.actor.playEmote("cheer");
-          this.vfx.spawnHealBurst(this.tamerPos);
-          this.sound.playVictory();
+    this.ui.showCatchNicknameModal(
+      newMon,
+      async (nickname, swapIntoSlot) => {
+        if (nickname && this.state) {
+          const renamed = await this.client.sendAction(this.state, {
+            type: "nickname",
+            monsterId: newMon.id,
+            nickname,
+          });
+          this.state = renamed.state;
         }
-        const celeb = getFirstHuntTutorialDialogue(this.state, "caught");
-        this.ui.showDialogue({
-          speaker: celeb.speaker,
-          role: celeb.role ?? "Head of the Institute Frontier Survey",
-          portraitId: celeb.portraitId ?? "prof_ares",
-          lines: celeb.lines,
-          onClose: () => {
-            if (aresNpc) {
-              // Prof. Ares walks smoothly back through Beacon Town's gate instead of vanishing!
-              this.queueNpcWalk(
-                aresNpc,
-                [
-                  new THREE.Vector3(-1.4, terrainHeight(-1.4, -22.0), -22.0),
-                  new THREE.Vector3(-7.6, terrainHeight(-7.6, -24.8), -24.8),
-                ],
-                5.2,
-                () => {
-                  aresNpc.actor.anchor.position.copy(aresNpc.pos);
-                  aresNpc.actor.setFacing(aresNpc.baseYaw);
-                },
-              );
-            }
-          },
-        });
-      }
-    });
+        const caughtName = nickname || MONSTER_SPECIES[newMon.speciesId].name;
+        let replacedName: string | null = null;
+        let joinedParty = newMon.inParty;
+        if (typeof swapIntoSlot === "number" && this.state) {
+          const outgoing = getPartyMonsters(this.state).find(
+            (m) => m.partySlot === swapIntoSlot,
+          );
+          replacedName = outgoing ? monsterDisplayName(outgoing) : null;
+          const swapped = await this.client.sendAction(this.state, {
+            type: "swap_party",
+            monsterId: newMon.id,
+            slot: swapIntoSlot,
+          });
+          this.state = swapped.state;
+          joinedParty = true;
+          if (swapIntoSlot === 0) {
+            await this.ensureLeadPartnerActor();
+          }
+        }
+        if (this.state && !this.state.storyFlags.includes("first_capture_tutorial_done")) {
+          const flagged = await this.client.sendAction(this.state, {
+            type: "set_flag",
+            flagId: "first_capture_tutorial_done",
+          });
+          this.state = flagged.state;
+        }
+        this.firstHuntTutorial = null;
+        this.ui.setExploreTutorialOverlay(null);
+        await this.enterExploreMode();
+        await this.refreshMeadowPasture();
+        this.ui.toast(
+          replacedName
+            ? `${caughtName} joined your party! ${replacedName} headed to camp.`
+            : joinedParty
+              ? `${caughtName} joined your party!`
+              : `${caughtName} is resting at camp!`,
+          3000,
+        );
+        if (catchPendingEvo && this.state) {
+          await this.promptPendingEvolution(catchPendingEvo);
+        }
+        if (activeTutorial && this.state) {
+          const aresNpc = activeTutorial.aresNpc ?? this.npcs.find((n) => n.id === "prof_ares") ?? null;
+          if (aresNpc) {
+            const ax = this.tamerPos.x - 2.1;
+            const az = this.tamerPos.z - 0.8;
+            aresNpc.actor.anchor.position.set(ax, terrainHeight(ax, az), az);
+            this.faceNpcInDialogue(aresNpc);
+            aresNpc.actor.playEmote("cheer");
+            this.vfx.spawnHealBurst(this.tamerPos);
+            this.sound.playVictory();
+          }
+          const celeb = getFirstHuntTutorialDialogue(this.state, "caught");
+          this.ui.showDialogue({
+            speaker: celeb.speaker,
+            role: celeb.role ?? "Head of the Institute Frontier Survey",
+            portraitId: celeb.portraitId ?? "prof_ares",
+            lines: celeb.lines,
+            onClose: () => {
+              if (aresNpc) {
+                // Prof. Ares walks smoothly back through Beacon Town's gate instead of vanishing!
+                this.queueNpcWalk(
+                  aresNpc,
+                  [
+                    new THREE.Vector3(-1.4, terrainHeight(-1.4, -22.0), -22.0),
+                    new THREE.Vector3(-7.6, terrainHeight(-7.6, -24.8), -24.8),
+                  ],
+                  5.2,
+                  () => {
+                    aresNpc.actor.anchor.position.copy(aresNpc.pos);
+                    aresNpc.actor.setFacing(aresNpc.baseYaw);
+                  },
+                );
+              }
+            },
+          });
+        }
+      },
+      { party: !newMon.inParty ? getPartyMonsters(this.state) : undefined },
+    );
   }
 
   // ---- Fluid Overworld Moving-Attack Ambush -> Seamless Meadow Battle ----
@@ -5890,6 +5915,10 @@ export class MonsterGame {
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
+    this.handleKeyDown(e);
+  };
+
+  private handleKeyDown(e: KeyboardEvent) {
     this.sound.unlock();
     if (this.isTypingTarget(e.target)) return;
     if (this.compassActivating || this.blackoutInProgress || this.ui.isBlackoutActive()) return;
@@ -5931,10 +5960,72 @@ export class MonsterGame {
 
     this.keys.add(code);
 
-    if (this.mode === "battle" && this.battleVictoryContinue) {
-      if (code === "Space" || code === "Enter") {
-        e.preventDefault();
-        this.battleVictoryContinue();
+    if (this.mode === "battle") {
+      if (this.battleVictoryContinue) {
+        if (code === "Space" || code === "Enter") {
+          e.preventDefault();
+          this.battleVictoryContinue();
+        }
+        return;
+      }
+      if (
+        this.battle &&
+        !this.battle.busy &&
+        !this.ui.isMathGateOpen() &&
+        !this.ui.isAnyOverlayOpen()
+      ) {
+        const moveKeyIdx =
+          code === "Digit1" || code === "Numpad1"
+            ? 0
+            : code === "Digit2" || code === "Numpad2"
+              ? 1
+              : code === "Digit3" || code === "Numpad3"
+                ? 2
+                : code === "Digit4" || code === "Numpad4"
+                  ? 3
+                  : -1;
+        if (moveKeyIdx >= 0) {
+          if (this.battle.tutorialLock !== "orb_only") {
+            const player = this.getBattlePlayer();
+            const moves = player ? getActiveMonsterMoves(player) : [];
+            const mv = moves[moveKeyIdx];
+            if (mv) {
+              e.preventDefault();
+              void this.triggerBattleMove(mv);
+            }
+          }
+          return;
+        }
+        if (code === "KeyQ" || code === "KeyC") {
+          if (
+            !this.battle.trainer &&
+            (this.state?.orbs ?? 0) > 0 &&
+            this.battle.tutorialLock !== "attack_only"
+          ) {
+            e.preventDefault();
+            void this.triggerBattleOrb();
+          }
+          return;
+        }
+        if (code === "KeyP") {
+          if (!this.battle.tutorialLock && this.state) {
+            const hasAliveAlt = getPartyMonsters(this.state).some(
+              (m) => m.id !== this.battle!.playerMonsterId && m.hp > 0,
+            );
+            if (hasAliveAlt) {
+              e.preventDefault();
+              this.openBattlePartyPicker(false);
+            }
+          }
+          return;
+        }
+        if (code === "KeyR") {
+          if (!this.battle.trainer && !this.battle.tutorialLock) {
+            e.preventDefault();
+            void this.fleeBattle();
+          }
+          return;
+        }
       }
       return;
     }

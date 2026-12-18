@@ -269,6 +269,9 @@ export class MathGateClient {
   private nextWrong: Problem | null = null;
   private lastOutcome: "right" | "wrong" | undefined = undefined;
   private currentAudio: HTMLAudioElement | null = null;
+  private currentAudioUrl: string | null = null;
+  private speechSeq = 0;
+  private speechAbort: AbortController | null = null;
 
   setProfile(profileId: string, gradeBand: GradeBand) {
     this.profileId = profileId;
@@ -1132,25 +1135,93 @@ export class MathGateClient {
     }
   }
 
-  async speakText(text: string): Promise<void> {
+  stopSpeech(): void {
+    this.speechSeq += 1;
+    this.speechAbort?.abort();
+    this.speechAbort = null;
     if (this.currentAudio) {
-      this.currentAudio.pause();
+      const audio = this.currentAudio;
       this.currentAudio = null;
+      audio.onended = null;
+      try {
+        audio.pause();
+        audio.currentTime = 0;
+      } catch {
+        /* ignore media reset errors */
+      }
     }
+    if (this.currentAudioUrl) {
+      const url = this.currentAudioUrl;
+      this.currentAudioUrl = null;
+      URL.revokeObjectURL(url);
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+  }
+
+  async speakText(text: string): Promise<void> {
+    this.stopSpeech();
+    const seq = this.speechSeq;
+    const controller = new AbortController();
+    this.speechAbort = controller;
     try {
       const res = await fetch(`${apiBase()}/tts`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text }),
+        signal: controller.signal,
       });
+      if (seq !== this.speechSeq) return;
       if (!res.ok) throw new Error("tts unavailable");
       const blob = await res.blob();
+      if (seq !== this.speechSeq) return;
+      if (this.speechAbort === controller) {
+        this.speechAbort = null;
+      }
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
       this.currentAudio = audio;
-      audio.onended = () => URL.revokeObjectURL(url);
+      this.currentAudioUrl = url;
+      audio.onended = () => {
+        URL.revokeObjectURL(url);
+        if (this.currentAudio === audio) {
+          this.currentAudio = null;
+        }
+        if (this.currentAudioUrl === url) {
+          this.currentAudioUrl = null;
+        }
+      };
       await audio.play();
+      if (seq !== this.speechSeq) {
+        try {
+          audio.pause();
+          audio.currentTime = 0;
+        } catch {
+          /* ignore */
+        }
+      }
     } catch {
+      if (this.speechAbort === controller) {
+        this.speechAbort = null;
+      }
+      if (seq !== this.speechSeq) return;
+      if (this.currentAudio) {
+        const audio = this.currentAudio;
+        this.currentAudio = null;
+        audio.onended = null;
+        try {
+          audio.pause();
+          audio.currentTime = 0;
+        } catch {
+          /* ignore */
+        }
+      }
+      if (this.currentAudioUrl) {
+        const url = this.currentAudioUrl;
+        this.currentAudioUrl = null;
+        URL.revokeObjectURL(url);
+      }
       // Fallback to browser SpeechSynthesis if available
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
         window.speechSynthesis.cancel();

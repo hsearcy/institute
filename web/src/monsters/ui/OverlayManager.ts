@@ -136,6 +136,7 @@ export interface MathGatePromptOpts {
   problem: Problem;
   streak: number;
   onSpeak: (text: string) => void;
+  onStopSpeech?: () => void;
   onResolve: (result: MathGateResult) => void;
   onCancel?: () => void;
   onFetchDemo?: (topicId: string) => Promise<MathGateDemo | null>;
@@ -1746,7 +1747,7 @@ export class OverlayManager {
         );
         btn.type = "button";
         btn.disabled = b.busy || moveLockedByTutorial;
-        btn.title = mv.description;
+        btn.title = `${mv.description} [${idx + 1}]`;
         btn.setAttribute("data-move-id", mv.id);
         btn.style.setProperty("--btn-top", isPower ? th.powerTop : th.btnTop);
         btn.style.setProperty("--btn-bottom", isPower ? th.powerBottom : th.btnBottom);
@@ -1764,6 +1765,7 @@ export class OverlayManager {
             <span class="iw-move-title">${escapeHtml(mv.name)}${tagHtml}</span>
             <span class="iw-move-sub">${subMeta}</span>
           </span>
+          <span class="iw-keycap iw-move-keycap" aria-hidden="true">${idx + 1}</span>
         `;
         btn.onclick = () => this.cb.onBattleMove(mv);
         moveGrid.appendChild(btn);
@@ -1783,10 +1785,10 @@ export class OverlayManager {
         );
         orbBtn.type = "button";
         orbBtn.disabled = b.busy || b.orbs <= 0 || orbLockedByTutorial;
-        orbBtn.title = `Throw Capture Orb (${b.orbs} left)`;
+        orbBtn.title = `Throw Capture Orb [Q] (${b.orbs} left)`;
         orbBtn.setAttribute("aria-label", `Capture Orb (${b.orbs})`);
         orbBtn.setAttribute("data-battle-orb", "true");
-        orbBtn.innerHTML = `${UI_ICONS.orb(44)}<span class="iw-orb-count">×${b.orbs}</span>`;
+        orbBtn.innerHTML = `${UI_ICONS.orb(44)}<span class="iw-keycap iw-orb-keycap" aria-hidden="true">Q</span><span class="iw-orb-count">×${b.orbs}</span>`;
         orbBtn.onclick = () => this.cb.onBattleOrb();
         utilRow.appendChild(orbBtn);
       }
@@ -1805,8 +1807,8 @@ export class OverlayManager {
         partyBtn.disabled =
           b.busy || aliveAlternates.length === 0 || partyLockedByTutorial;
         partyBtn.setAttribute("data-battle-party", "true");
-        partyBtn.title = "Switch Wildling from your party";
-        partyBtn.innerHTML = `${UI_ICONS.party(20)}<span>Party</span>`;
+        partyBtn.title = "Switch Wildling from your party [P]";
+        partyBtn.innerHTML = `${UI_ICONS.party(20)}<span>Party</span><span class="iw-keycap iw-battle-keycap" aria-hidden="true">P</span>`;
         partyBtn.onclick = () => this.cb.onBattleOpenParty();
         utilRow.appendChild(partyBtn);
       }
@@ -1820,7 +1822,8 @@ export class OverlayManager {
         );
         runBtn.type = "button";
         runBtn.disabled = b.busy || runLockedByTutorial;
-        runBtn.innerHTML = `${UI_ICONS.run(18)}<span>Run</span>`;
+        runBtn.title = "Flee from battle [R]";
+        runBtn.innerHTML = `${UI_ICONS.run(18)}<span>Run</span><span class="iw-keycap iw-battle-keycap" aria-hidden="true">R</span>`;
         runBtn.onclick = () => this.cb.onBattleRun();
         utilRow.appendChild(runBtn);
       }
@@ -2029,6 +2032,7 @@ export class OverlayManager {
     let settled = false;
 
     const closeDock = () => {
+      opts.onStopSpeech?.();
       this.mathLayer.classList.add("iw-hidden");
       const bar = this.battleLayer.querySelector(".iw-battle-actions");
       if (bar) bar.classList.remove("iw-hidden");
@@ -2462,6 +2466,7 @@ export class OverlayManager {
           tryBtn.type = "button";
           tryBtn.setAttribute("data-math-demo-go", "true");
           tryBtn.onclick = () => {
+            opts.onStopSpeech?.();
             this.seenDemoTopics.add(topicId);
             renderProblemPhase();
           };
@@ -2479,49 +2484,179 @@ export class OverlayManager {
 
   showCatchNicknameModal(
     monster: OwnedMonster,
-    onDone: (nickname: string) => void,
+    onDone: (nickname: string, swapIntoSlot?: number | null) => void,
+    opts?: { party?: OwnedMonster[] },
   ) {
     const sp = MONSTER_SPECIES[monster.speciesId];
+    const party = opts?.party ?? [];
+    const canSwapIntoParty = !monster.inParty && party.length > 0;
+    let enteredNickname = monster.nickname ?? "";
+
     this.modalLayer.innerHTML = "";
     this.modalLayer.classList.remove("iw-hidden");
 
     const modal = el("div", "iw-modal");
-    modal.style.maxWidth = "460px";
-    modal.style.textAlign = "center";
-    modal.innerHTML = `
-      <div class="iw-catch-portrait-wrap">
-        ${portraitHtml(monster.speciesId, "iw-catch-portrait", true)}
-      </div>
-      <div class="iw-brand-badge">${UI_ICONS.orb(16)}<span>New Friend Caught!</span></div>
-      <h2 class="iw-title" style="margin-top:4px;">You caught ${escapeHtml(sp.name)}!</h2>
-      <p class="iw-subtitle">${escapeHtml(sp.lore)}</p>
-    `;
-
-    const input = el("input", "iw-input") as HTMLInputElement;
-    input.placeholder = `Give ${sp.name} a nickname (optional)`;
-    input.value = monster.nickname ?? "";
-    input.maxLength = 24;
-    input.style.textAlign = "center";
-    input.style.marginBottom = "14px";
-    input.setAttribute("data-nickname-input", "true");
-
-    const saveBtn = el("button", "iw-btn iw-btn-emerald", "Welcome to the Team!");
-    saveBtn.type = "button";
-    saveBtn.style.width = "100%";
-    saveBtn.setAttribute("data-nickname-save", "true");
-    const finish = () => {
-      this.modalLayer.classList.add("iw-hidden");
-      onDone(input.value.trim());
-    };
-    saveBtn.onclick = finish;
-    input.onkeydown = (e) => {
-      e.stopPropagation();
-      if (e.key === "Enter") finish();
-    };
-
-    modal.append(input, saveBtn);
     this.modalLayer.appendChild(modal);
-    window.setTimeout(() => input.focus(), 40);
+
+    const finish = (swapIntoSlot?: number | null) => {
+      this.modalLayer.classList.add("iw-hidden");
+      onDone(enteredNickname.trim(), swapIntoSlot);
+    };
+
+    const renderSwapStep = () => {
+      const caughtLabel = enteredNickname.trim() || sp.name;
+      modal.innerHTML = "";
+      modal.style.maxWidth = "600px";
+      modal.style.textAlign = "center";
+
+      modal.innerHTML = `
+        <div class="iw-brand-badge">${UI_ICONS.party(16)}<span>Party Full (${party.length}/${MAX_PARTY_SIZE})</span></div>
+        <h2 class="iw-title" style="margin-top:6px;">Choose a Wildling to send to camp</h2>
+        <p class="iw-subtitle" style="margin-bottom:0;">Pick a teammate to head to camp so ${escapeHtml(caughtLabel)} can join your active party.</p>
+      `;
+
+      const grid = el("div", "iw-catch-swap-grid");
+      party.forEach((mon, idx) => {
+        const slot = mon.partySlot ?? idx;
+        const isLead = slot === 0;
+        const ratio = mon.hp / Math.max(1, mon.maxHp);
+        const card = el(
+          "button",
+          `iw-catch-swap-card${isLead ? " is-lead" : ""}`,
+        );
+        card.type = "button";
+        card.setAttribute("data-catch-swap-slot", String(slot));
+        card.innerHTML = `
+          ${portraitHtml(mon.speciesId, "iw-catch-swap-avatar", isLead)}
+          <div class="iw-catch-swap-body">
+            <div class="iw-catch-swap-top">
+              <span class="iw-catch-swap-name">
+                ${isLead ? '<span class="iw-catch-swap-lead">Lead</span>' : ""}
+                <span style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(monsterDisplayName(mon))}</span>
+              </span>
+              ${speciesElementsHtml(mon.speciesId, 10)}
+            </div>
+            <div class="iw-catch-swap-meta">
+              <span>Lv. ${mon.level}</span>
+              <span class="iw-num">${mon.hp}/${mon.maxHp} HP</span>
+            </div>
+            <div class="iw-hp-track" style="height:7px;">
+              <div class="iw-hp-fill ${hpClass(ratio)}" style="width:${Math.round(ratio * 100)}%"></div>
+            </div>
+          </div>
+        `;
+        card.onclick = () => finish(slot);
+        grid.appendChild(card);
+      });
+
+      const footer = el("div", "iw-catch-swap-footer");
+      const backBtn = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Back");
+      backBtn.type = "button";
+      backBtn.setAttribute("data-catch-swap-back", "true");
+      backBtn.onclick = () => renderNicknameStep();
+
+      const sendCampBtn = el(
+        "button",
+        "iw-btn iw-btn-secondary iw-btn-sm",
+        `Send ${caughtLabel} to Camp Instead`,
+      );
+      sendCampBtn.type = "button";
+      sendCampBtn.setAttribute("data-catch-send-camp", "true");
+      sendCampBtn.onclick = () => finish(null);
+
+      footer.append(backBtn, sendCampBtn);
+      modal.append(grid, footer);
+    };
+
+    const renderNicknameStep = () => {
+      modal.innerHTML = "";
+      modal.style.maxWidth = "460px";
+      modal.style.textAlign = "center";
+
+      const statusHtml = monster.inParty
+        ? `<div class="iw-catch-status-pill is-joined">${UI_ICONS.party(14)}<span>${
+            typeof monster.partySlot === "number"
+              ? `Party #${monster.partySlot + 1} · Joined your active party!`
+              : "Joined your active party!"
+          }</span></div>`
+        : canSwapIntoParty
+          ? `<div class="iw-catch-status-pill is-full">${UI_ICONS.party(14)}<span>Your party is full (${party.length}/${MAX_PARTY_SIZE})!</span></div>`
+          : "";
+
+      modal.innerHTML = `
+        <div class="iw-catch-portrait-wrap">
+          ${portraitHtml(monster.speciesId, "iw-catch-portrait", true)}
+        </div>
+        <div class="iw-brand-badge">${UI_ICONS.orb(16)}<span>New Friend Caught!</span></div>
+        <h2 class="iw-title" style="margin-top:4px;">You caught ${escapeHtml(sp.name)}!</h2>
+        ${statusHtml}
+        <p class="iw-subtitle">${escapeHtml(sp.lore)}</p>
+      `;
+
+      const input = el("input", "iw-input") as HTMLInputElement;
+      input.placeholder = `Give ${sp.name} a nickname (optional)`;
+      input.value = enteredNickname;
+      input.maxLength = 24;
+      input.style.textAlign = "center";
+      input.style.marginBottom = "14px";
+      input.setAttribute("data-nickname-input", "true");
+      input.oninput = () => {
+        enteredNickname = input.value;
+      };
+
+      if (canSwapIntoParty) {
+        const actions = el("div", "iw-catch-actions");
+
+        const swapBtn = el("button", "iw-btn iw-btn-emerald", "Swap Into Party");
+        swapBtn.type = "button";
+        swapBtn.setAttribute("data-catch-swap-open", "true");
+        swapBtn.onclick = () => {
+          enteredNickname = input.value;
+          renderSwapStep();
+        };
+
+        const campBtn = el("button", "iw-btn iw-btn-secondary", "Send to Camp");
+        campBtn.type = "button";
+        campBtn.setAttribute("data-catch-send-camp", "true");
+        campBtn.onclick = () => {
+          enteredNickname = input.value;
+          finish(null);
+        };
+
+        input.onkeydown = (e) => {
+          e.stopPropagation();
+          if (e.key === "Enter") {
+            enteredNickname = input.value;
+            renderSwapStep();
+          }
+        };
+
+        actions.append(swapBtn, campBtn);
+        modal.append(input, actions);
+      } else {
+        const saveBtn = el("button", "iw-btn iw-btn-emerald", "Welcome to the Team!");
+        saveBtn.type = "button";
+        saveBtn.style.width = "100%";
+        saveBtn.setAttribute("data-nickname-save", "true");
+        saveBtn.onclick = () => {
+          enteredNickname = input.value;
+          finish(null);
+        };
+        input.onkeydown = (e) => {
+          e.stopPropagation();
+          if (e.key === "Enter") {
+            enteredNickname = input.value;
+            finish(null);
+          }
+        };
+
+        modal.append(input, saveBtn);
+      }
+
+      window.setTimeout(() => input.focus(), 40);
+    };
+
+    renderNicknameStep();
   }
 
   showMoveLearnModal(opts: {
@@ -3314,6 +3449,10 @@ export class OverlayManager {
       this.blackoutLayer.innerHTML = "";
       this.blackoutActive = false;
     }
+  }
+
+  isMathGateOpen(): boolean {
+    return !this.mathLayer.classList.contains("iw-hidden");
   }
 
   isAnyOverlayOpen(): boolean {

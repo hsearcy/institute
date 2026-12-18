@@ -5741,7 +5741,6 @@ export class MonsterGame {
     action: MonsterAction;
     leadId: string;
     preSnapshot: OwnedMonster;
-    xpGain: number;
     openingBanner:
       | { title: string; subtitle: string }
       | ((meta: Record<string, unknown> | undefined) => { title: string; subtitle: string });
@@ -5777,7 +5776,7 @@ export class MonsterGame {
         : [
             {
               monsterId: opts.leadId,
-              xpGain: Number(res.meta?.perMonsterXp ?? opts.xpGain),
+              xpGain: Number(res.meta?.perMonsterXp ?? 0),
               leveledUp: Boolean(res.meta?.leveledUp),
               oldLevel: Number(res.meta?.oldLevel ?? opts.preSnapshot.level),
               newLevel: Number(res.meta?.newLevel ?? postPlayer.level),
@@ -5797,7 +5796,7 @@ export class MonsterGame {
     const activeAward =
       xpAwards.find((a) => a.monsterId === opts.leadId) ?? xpAwards[0];
     const perMonsterXp = Number(
-      res.meta?.perMonsterXp ?? activeAward?.xpGain ?? opts.xpGain,
+      res.meta?.perMonsterXp ?? activeAward?.xpGain ?? 0,
     );
     const leveledUp = Boolean(activeAward?.leveledUp ?? res.meta?.leveledUp);
     const oldLevel = Number(activeAward?.oldLevel ?? opts.preSnapshot.level);
@@ -5815,9 +5814,12 @@ export class MonsterGame {
       const mon = this.state?.monsters.find((m) => m.id === a.monsterId);
       return mon ? monsterDisplayName(mon) : partnerName;
     });
-    const xpHeadline = isSplit
-      ? `${this.formatParticipantNames(participantNames)} each gained ${perMonsterXp} XP!`
-      : `${partnerName} gained ${perMonsterXp} XP!`;
+    let xpHeadline = `${partnerName} gained ${perMonsterXp} XP!`;
+    if (isSplit) {
+      xpHeadline = xpAwards.every(a => a.xpGain === perMonsterXp)
+        ? `${this.formatParticipantNames(participantNames)} each gained ${perMonsterXp} XP!`
+        : xpAwards.map((a, i) => `${participantNames[i]} +${a.xpGain} XP`).join(" • ");
+    }
 
     const offFieldNotes: string[] = [];
     let offFieldLeveledUp = false;
@@ -6213,7 +6215,6 @@ export class MonsterGame {
       const trainerName = resolveTrainerName(tr.def, this.state.gender);
       if (tr.teamIndex + 1 < tr.team.length) {
         const defeatedMember = tr.team[tr.teamIndex];
-        const koXp = Math.round(22 + defeatedMember.level * 13);
         const partyHp = Object.fromEntries(this.state.monsters.map((m) => [m.id, m.hp]));
         const remainingCount = tr.team.length - (tr.teamIndex + 1);
 
@@ -6227,12 +6228,11 @@ export class MonsterGame {
             type: "award_battle_xp",
             leadMonsterId: leadId,
             participantIds,
-            xpGain: koXp,
+            opponent: { speciesId: defeatedMember.speciesId, level: defeatedMember.level },
             partyHp,
           },
           leadId,
           preSnapshot: { ...prePlayer },
-          xpGain: koXp,
           openingBanner: {
             title: `${trainerName}'s ${wildSp.name} was knocked out!`,
             subtitle: `${trainerName} has ${remainingCount} Wildling${remainingCount === 1 ? "" : "s"} left!`,
@@ -6273,9 +6273,7 @@ export class MonsterGame {
     const trainerName = trainerCtx
       ? resolveTrainerName(trainerCtx.def, this.state.gender)
       : null;
-    const xpGain = trainerCtx
-      ? Math.round(22 + wild.spec.level * 13) + 16
-      : 18 + wild.spec.level * 12;
+    const opponent = { speciesId: wild.spec.speciesId, level: wild.spec.level };
     const partyHp = Object.fromEntries(this.state.monsters.map((m) => [m.id, m.hp]));
 
     this.battle.busy = true;
@@ -6293,7 +6291,7 @@ export class MonsterGame {
           trainerId: trainerCtx.def.id,
           leadMonsterId: leadId,
           participantIds,
-          xpGain,
+          opponent,
           coinReward: trainerCtx.def.rewardCoins,
           badgeId: trainerCtx.def.rewardBadgeId,
           setsFlag: trainerCtx.def.grantsFlag,
@@ -6303,7 +6301,7 @@ export class MonsterGame {
           type: "battle_victory",
           leadMonsterId: leadId,
           participantIds,
-          xpGain,
+          opponent,
           orbReward: 0,
           partyHp,
         };
@@ -6312,7 +6310,6 @@ export class MonsterGame {
       action: finalAction,
       leadId,
       preSnapshot,
-      xpGain,
       openingBanner: (meta) => {
         const coinsWon = Number(meta?.coinReward ?? 0);
         const earnedBadgeId = (meta?.earnedBadge as string | null | undefined) ?? null;

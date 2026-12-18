@@ -11,6 +11,31 @@ import {
   type BattleXpAwardEntry,
 } from "./monsters";
 
+test("KO awards scale each conscious participant independently and persist", () => {
+  const db = makeTestDb();
+  const { profile: { profileId } } = createMonsterProfile(db, {
+    name: "XpTest", cloakColor: "sage", gradeBand: "g23",
+  });
+  const picked = applyMonsterAction(db, { type: "pick_starter", profileId, speciesId: "emberfox" });
+  const junior = picked.state.monsters[0].id;
+  const caught = applyMonsterAction(db, {
+    type: "catch", profileId, speciesId: "twigkin", level: 12, usedOrb: false,
+  });
+  const leadMonsterId = caught.state.monsters[1].id;
+  const fields = { profileId, leadMonsterId, participantIds: [junior, leadMonsterId],
+    opponent: { speciesId: "puffowl", level: 5 } };
+  const result = applyMonsterAction(db, ActionSchema.parse({ ...fields, type: "award_battle_xp" }));
+  expect((result.meta?.xpAwards as BattleXpAwardEntry[]).map(a => a.xpGain)).toEqual([100, 50]);
+  expect(result.meta?.perMonsterXp).toBe(50);
+  expect(getMonsterState(db, profileId).monsters[1].xp).toBe(50);
+  for (const type of ["battle_victory", "defeat_trainer", "award_battle_xp"]) {
+    const win = applyMonsterAction(db, ActionSchema.parse({ ...fields, type, trainerId: "tr_r1_milo",
+      opponent: { speciesId: "nighttalon", level: 99 }, participantIds: [leadMonsterId] }));
+    expect(win.meta?.perMonsterXp).toBe(type === "battle_victory" ? 1700 : 2550);
+  }
+  db.close();
+});
+
 function makeTestDb(): Database {
   const db = new Database(":memory:");
   db.exec(`

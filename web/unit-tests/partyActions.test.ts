@@ -580,12 +580,12 @@ describe("party action paths", () => {
       type: "award_battle_xp",
       leadMonsterId: ally.id,
       participantIds: [lead.id, ally.id],
-      xpGain: Math.round(22 + 6 * 13),
+      opponent: team[0],
     });
     expect(nextMembersSent).toBe(1);
     expect([...game.battle.participants]).toEqual([ally.id]);
     expect(
-      victoryBanners.some((b) => b.title === "Emberfox & Dewshell each gained 50 XP!"),
+      victoryBanners.some((b) => b.title === "Emberfox & Dewshell each gained 110 XP!"),
     ).toBe(true);
     expect(
       victoryBanners.some((b) => (b.subtitle ?? "").includes("Emberfox grew to Lv.")),
@@ -595,7 +595,7 @@ describe("party action paths", () => {
     ]);
     expect(game.battle.deferredEvolutions).toEqual([fakePendingEvo]);
 
-    // 3. Final trainer KO sends defeat_trainer with only the reset participant & final KO XP + bonus
+    // 3. Final trainer KO sends defeat_trainer with only the reset participant and the final opponent
     await game.handleBattleVictory();
 
     expect(actions).toHaveLength(2);
@@ -604,7 +604,7 @@ describe("party action paths", () => {
       trainerId: "tr_test",
       leadMonsterId: ally.id,
       participantIds: [ally.id],
-      xpGain: Math.round(22 + 7 * 13) + 16,
+      opponent: team[1],
     });
     expect(promptedMoves).toEqual([{ monsterId: lead.id, moveIds: ["ember_nova"] }]);
     expect(promptedEvos).toEqual([lead.id]);

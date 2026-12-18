@@ -7323,6 +7323,132 @@ export function monsterStatsForLevel(
   return trained;
 }
 
+export type BattleOpponent = { speciesId: MonsterSpeciesId; level: number };
+
+// Interpolate the base form reward without changing saved XP or level thresholds.
+const BATTLE_XP_CURVE = [
+  [1, 22], [4, 105], [5, 133], [7, 160], [10, 176], [14, 192], [18, 260],
+  [20, 298], [30, 348], [36, 444], [40, 500], [50, 582], [60, 676],
+  [80, 835], [99, 1000],
+] as const;
+
+export function battleXpReward(opponent: BattleOpponent, trainer: boolean, recipientLevel: number): number {
+  const level = Math.min(99, Math.max(1, opponent.level));
+  const end = BATTLE_XP_CURVE.findIndex(([at], i) => i > 0 && level <= at);
+  const [lo, lowXp] = BATTLE_XP_CURVE[end - 1];
+  const [hi, highXp] = BATTLE_XP_CURVE[end];
+  const base = lowXp + (level - lo) * (highXp - lowXp) / (hi - lo);
+  const stage = getEvolutionChain(opponent.speciesId).findIndex(s => s.speciesId === opponent.speciesId);
+  const form = stage >= 2 ? 1.7 : stage === 1 ? 1.35 : 1;
+  const full = Math.round(base * form * (trainer ? 1.5 : 1));
+  const reduction = Math.min(5, Math.max(0, recipientLevel - level - 2));
+  return Math.round(full * (10 - reduction) / 10);
+}
+
+export interface BattleXpAwardEntry {
+  monsterId: string;
+  xpGain: number;
+  leveledUp: boolean;
+  oldLevel: number;
+  newLevel: number;
+  statGains: { maxHp: number; attack: number; defense: number; speed: number };
+  learnedMoves: MonsterMove[];
+  pendingMovesToLearn: MonsterMove[];
+  pendingEvolution: PendingEvolution | null;
+}
+
+export interface BattleXpSplitMeta {
+  leveledUp: boolean;
+  oldLevel: number;
+  newLevel: number;
+  statGains: { maxHp: number; attack: number; defense: number; speed: number };
+  learnedMoves: MonsterMove[];
+  pendingMovesToLearn: MonsterMove[];
+  pendingEvolution: PendingEvolution | null;
+  xpAwards: BattleXpAwardEntry[];
+  perMonsterXp: number;
+}
+
+export function applyBattleXpSplit(
+  state: MonsterSaveState,
+  opts: {
+    leadMonsterId: string;
+    participantIds?: string[];
+    xpGain?: number; // Legacy clients send a fixed pool instead of the opponent.
+    opponent?: BattleOpponent;
+    trainer: boolean;
+    partyHp?: Record<string, number>;
+  },
+): { monsters: OwnedMonster[]; meta: BattleXpSplitMeta } {
+  const syncedMonsters = state.monsters.map((m) => {
+    const syncedHp =
+      opts.partyHp && opts.partyHp[m.id] !== undefined
+        ? Math.max(0, Math.min(m.maxHp, opts.partyHp[m.id]))
+        : m.hp;
+    return { ...m, hp: syncedHp };
+  });
+
+  const monsterById = new Map(syncedMonsters.map((m) => [m.id, m]));
+  const requestedIds =
+    opts.participantIds && opts.participantIds.length > 0
+      ? opts.participantIds
+      : [opts.leadMonsterId];
+  const uniqueIds = Array.from(new Set(requestedIds));
+  let eligibleIds = uniqueIds.filter((id) => {
+    const mon = monsterById.get(id);
+    return mon !== undefined && mon.hp > 0;
+  });
+  if (eligibleIds.length === 0 && monsterById.has(opts.leadMonsterId)) {
+    eligibleIds = [opts.leadMonsterId];
+  }
+
+  const updatedById = new Map<string, OwnedMonster>();
+  const xpAwards: BattleXpAwardEntry[] = [];
+
+  for (const id of eligibleIds) {
+    const base = monsterById.get(id);
+    if (!base) continue;
+    // Only the overleveled participant loses XP. Never discount a teammate's share.
+    const pool = opts.opponent
+      ? battleXpReward(opts.opponent, opts.trainer, base.level)
+      : (opts.xpGain ?? 0);
+    const splitXp = Math.ceil(pool / eligibleIds.length);
+    const r = applyMonsterXp(base, splitXp);
+    const pendingEvolution = r.leveledUp ? getPendingEvolution(r.monster) : null;
+    updatedById.set(id, r.monster);
+    xpAwards.push({
+      monsterId: id,
+      xpGain: splitXp,
+      leveledUp: r.leveledUp,
+      oldLevel: r.oldLevel,
+      newLevel: r.newLevel,
+      statGains: r.statGains,
+      learnedMoves: r.learnedMoves,
+      pendingMovesToLearn: r.pendingMovesToLearn,
+      pendingEvolution,
+    });
+  }
+
+  const monsters = syncedMonsters.map((m) => updatedById.get(m.id) ?? m);
+  const primary =
+    xpAwards.find((a) => a.monsterId === opts.leadMonsterId) ?? xpAwards[0];
+
+  return {
+    monsters,
+    meta: {
+      leveledUp: primary?.leveledUp ?? false,
+      oldLevel: primary?.oldLevel ?? 1,
+      newLevel: primary?.newLevel ?? 1,
+      statGains: primary?.statGains ?? { maxHp: 0, attack: 0, defense: 0, speed: 0 },
+      learnedMoves: primary?.learnedMoves ?? [],
+      pendingMovesToLearn: primary?.pendingMovesToLearn ?? [],
+      pendingEvolution: primary?.pendingEvolution ?? null,
+      xpAwards,
+      perMonsterXp: primary?.xpGain ?? 0,
+    },
+  };
+}
+
 export function monsterXpForNextLevel(level: number): number {
   const step = Math.max(0, Math.floor(level) - 1);
   return 35 + step * 24 + Math.floor(step * step * 2.2);

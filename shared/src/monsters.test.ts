@@ -4,6 +4,7 @@ import {
   MONSTER_SPECIES_IDS,
   STARTER_SPECIES_IDS,
   applyMonsterXp,
+  battleXpReward,
   calculateCatchChance,
   calculateMoveDamage,
   createOwnedMonster,
@@ -21,6 +22,27 @@ import {
 } from "./monsters";
 
 describe("monsters catalog & combat math", () => {
+  test("battle XP follows the defeated form, trainer bonus and recipient level", () => {
+    for (const [speciesId, wild, trainer] of [
+      ["puffowl", 348, 522], ["screechwing", 470, 705], ["nighttalon", 592, 887],
+    ] as const) {
+      expect(battleXpReward({ speciesId, level: 30 }, false, 30)).toBe(wild);
+      expect(battleXpReward({ speciesId, level: 30 }, true, 30)).toBe(trainer);
+    }
+    expect([1, 5, 7, 8, 9, 10, 11, 12, 99].map(level =>
+      battleXpReward({ speciesId: "puffowl", level: 5 }, true, level),
+    )).toEqual([200, 200, 200, 180, 160, 140, 120, 100, 100]);
+    for (const speciesId of MONSTER_SPECIES_IDS) {
+      let previous = 0;
+      for (let level = 1; level <= 99; level++) {
+        const wild = battleXpReward({ speciesId, level }, false, level);
+        expect(wild).toBeGreaterThan(previous);
+        expect(battleXpReward({ speciesId, level }, true, level)).toBeGreaterThan(wild);
+        previous = wild;
+      }
+    }
+  });
+
   test("late neutral matchups take about six strong hits with correct answers", () => {
     for (const level of [35, 40, 50, 53, 60, 80, 99]) {
       const forms = MONSTER_SPECIES_IDS.filter((id) =>

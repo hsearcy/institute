@@ -11,6 +11,7 @@ import {
   evolveMonster,
   getActiveMonsterMoves,
   getEvolutionChain,
+  getMonsterMoves,
   getPendingEvolution,
   getSpeciesElements,
   monsterDisplayName,
@@ -20,6 +21,35 @@ import {
 } from "./monsters";
 
 describe("monsters catalog & combat math", () => {
+  test("late neutral matchups take about six strong hits with correct answers", () => {
+    for (const level of [35, 40, 50, 53, 60, 80, 99]) {
+      const forms = MONSTER_SPECIES_IDS.filter((id) =>
+        !MONSTER_SPECIES[id].isGuardian &&
+        getEvolutionChain(id).filter((stage) => (stage.evolvesAtLevel ?? 1) <= level).at(-1)?.speciesId === id,
+      );
+      const counts: number[] = [];
+      for (const attackerSpeciesId of forms) {
+        const moves = getMonsterMoves(attackerSpeciesId, level);
+        for (const defenderSpeciesId of forms) {
+          const attacks = moves.map((move) => ({
+            attackerSpeciesId, attackerLevel: level, defenderSpeciesId, defenderLevel: level, move,
+          }));
+          const best = attacks.sort((a, b) => calculateMoveDamage(b).damage - calculateMoveDamage(a).damage)[0]!;
+          const hit = calculateMoveDamage(best);
+          if (hit.effectiveness !== "normal" || !hit.damage) continue;
+          let hp = monsterStatsForLevel(defenderSpeciesId, level).maxHp;
+          let streak = 0;
+          while (hp > 0) hp -= calculateMoveDamage({ ...best, streak: ++streak }).damage;
+          counts.push(streak);
+        }
+      }
+      expect(counts.length).toBeGreaterThan(100);
+      const mean = counts.reduce((sum, n) => sum + n, 0) / counts.length;
+      expect(mean).toBeGreaterThanOrEqual(5.5);
+      expect(mean).toBeLessThanOrEqual(6.5);
+    }
+  });
+
   test("trainer counters use trained damage without inheriting player streaks", () => {
     const hit = {
       attackerSpeciesId: "puffowl", attackerLevel: 5,

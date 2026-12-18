@@ -6033,8 +6033,12 @@ export function calculateMoveDamage(input: {
   const isCrit = !input.isWild && streak >= 2 && streak % 2 === 0;
   const streakBonus = input.isWild ? 1.0 : 1 + Math.min(streak, 5) * 0.04;
   const critBonus = isCrit ? 1.25 : 1.0;
-  // Wild stats already account for the training advantage. All attacks share one scale.
-  const combatTuning = 0.94;
+  // Keep early battles unchanged. Ease the HP gap before the final moves at 42 and 54,
+  // then scale with HP once move power stops growing. Same curve for both sides.
+  const level = Math.min(99, input.attackerLevel);
+  const midLevels = Math.max(0, Math.min(level, 44) - 24);
+  const postLearnsetLevels = Math.max(0, level - 54);
+  const combatTuning = 0.94 * (1 + midLevels * 0.015 + postLearnsetLevels * 0.017);
   const atkMult =
     statStageMultiplier(input.attackerAtkStage ?? 0) * (input.attackerBurned ? 0.78 : 1.0);
   const defMult = statStageMultiplier(input.defenderDefStage ?? 0);

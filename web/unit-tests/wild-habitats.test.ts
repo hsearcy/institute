@@ -99,10 +99,25 @@ test("Driftglass Coast features the 10 unevolved coastal species, water-speciali
     expect(coastSpecies.has(coastal)).toBe(true);
   }
 
-  // Keep Zone 1 wild habitats free of Voltkit, reserving it for Driftglass Coast's lighthouse bluffs
+  // Keep Zone 1 wild habitats free of Voltkit and all three starters
   const valleySpecies = new Set(HABITATS.r1_sunmeadow.flatMap(s => Object.keys(s.weights)));
   expect(valleySpecies.has("voltkit")).toBe(false);
+  expect(valleySpecies.has("emberfox")).toBe(false);
+  expect(valleySpecies.has("twigkin")).toBe(false);
+  expect(valleySpecies.has("dewshell")).toBe(false);
   expect(coastSpecies.has("voltkit")).toBe(true);
+  expect(coastSpecies.has("dewshell")).toBe(true);
+
+  // Galeblade, Brimhorn, and Gritclaw are strictly ultra-rare (<= 5%) on eastern ridge/cliffs only in Zone 1
+  for (const rare of ["galeblade", "brimhorn", "gritclaw"] as const) {
+    const sitesWithRare = HABITATS.r1_sunmeadow.filter(s => (s.weights[rare] ?? 0) > 0);
+    expect(sitesWithRare.length).toBeGreaterThan(0);
+    for (const s of sitesWithRare) {
+      expect(s.id.startsWith("ridge-") || s.id.startsWith("eastcliffs-")).toBe(true);
+      const total = Object.values(s.weights).reduce((sum, w) => sum + (w ?? 0), 0);
+      expect((s.weights[rare] ?? 0) / total).toBeLessThanOrEqual(0.05);
+    }
+  }
 
   // Keep Zone 2 wild habitats free of premature evolved Zone 1 forms
   for (const evolved of ["tideback", "screechwing", "velvetail", "grumbear", "trailbound", "flarefang", "craghorn"]) {
@@ -129,14 +144,14 @@ test("Driftglass Coast features the 10 unevolved coastal species, water-speciali
   expect(fierce.temperament).toBe("territorial");
 });
 
-test("banks favor water; ridge Gritclaws vary in temperament and never repeat at one site", () => {
-  const pond = HABITATS.r1_sunmeadow.find(s => s.id === "pond-0")!;
+test("ridge Gritclaws are ultra-rare, vary in temperament, and never repeat at one site", () => {
   const ridge = HABITATS.r1_sunmeadow.find(s => s.id === "ridge-0")!;
   const rolls = Array.from({ length: 100 }, (_, i) => (i + 0.5) / 100);
-  expect(rolls.filter(r => rollWild(pond, undefined, () => r).speciesId === "dewshell")).toHaveLength(70);
+  expect(rolls.filter(r => rollWild(ridge, undefined, () => r).speciesId === "gritclaw")).toHaveLength(4);
   for (const r of rolls) expect(rollWild(ridge, "gritclaw", () => r).speciesId).not.toBe("gritclaw");
   for (const mood of [0.2, 0.6, 0.9]) {
-    const draws = [0.8, mood, 0.5];
+    // gritclaw sits at index [23..24) of total weight 25 -> roll 0.94 picks gritclaw
+    const draws = [0.94, mood, 0.5];
     const wild = rollWild(ridge, undefined, () => draws.shift()!);
     expect(wild.speciesId).toBe("gritclaw");
     expect(wild.temperament).toBe(mood < 0.4 ? "territorial" : mood > 0.75 ? "skittish" : "curious");

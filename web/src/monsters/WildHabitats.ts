@@ -93,10 +93,10 @@ export const SCRIPTED: Record<PlayableZoneId, WildSpawnSpec[]> = {
   r2_driftglass: [],
 };
 
-const bank = { dewshell: 7, puffowl: 2, twigkin: 1 };
+const bank = { puffowl: 5, burrpup: 5, nappaw: 4, pipwool: 4, cheeknut: 3, mallowbun: 1 };
 export const HABITATS: Record<PlayableZoneId, HabitatSite[]> = {
   r1_sunmeadow: [
-    ...sites("meadow", 2, 5, { cheeknut: 5, pipwool: 5, puffowl: 4, burrpup: 3, twigkin: 3, nappaw: 2, mallowbun: 1 }, [
+    ...sites("meadow", 2, 5, { cheeknut: 6, pipwool: 6, puffowl: 5, burrpup: 4, nappaw: 2, mallowbun: 1 }, [
       [-14, 18, 8], [24, 14, 8.5], [-16, 44, 8], [36, 34, 8.5], [18, 54, 9], [-8, 60, 8.5],
       [-46, 16, 7.5], [-62, 68, 9], [10, 82, 8.5], [-28, 86, 6.5], [-94, 18, 9.5],
       // Wide off-path glades across west, northwest, east, and southwest Birchlight Meadow
@@ -105,21 +105,21 @@ export const HABITATS: Record<PlayableZoneId, HabitatSite[]> = {
       [-34, -8, 8.5], [36, -6, 8.5],
     ]),
     // Northwoods behind Beacon Town's north wall and flanking the west wall & northwestern timberline
-    ...sites("northwoods", 2, 6, { cheeknut: 5, pipwool: 5, puffowl: 4, twigkin: 4, burrpup: 3, nappaw: 2, mallowbun: 2 }, [
+    ...sites("northwoods", 2, 6, { cheeknut: 6, pipwool: 5, puffowl: 5, burrpup: 4, nappaw: 2, mallowbun: 1 }, [
       [0, -82, 9], [-36, -82, 9], [38, -80, 9],
       [-54, -46, 9], [-76, -80, 9.5], [-104, -50, 9.5], [-126, -80, 9.5],
       [-162, -74, 9.5], [-156, -34, 9.5],
     ]),
     // Northern highland glades between Beacon Town's east wall and the Moss Courtyard approach
-    ...sites("northhighland", 5, 9, { pipwool: 4, puffowl: 4, twigkin: 4, brimhorn: 3, nappaw: 3, burrpup: 2, mallowbun: 1 }, [
+    ...sites("northhighland", 5, 9, { pipwool: 5, puffowl: 5, burrpup: 4, cheeknut: 4, nappaw: 3, mallowbun: 1 }, [
       [48, -44, 9], [76, -78, 9.5], [84, -44, 9], [112, -82, 8.5],
     ]),
     // Far west woods, Birch Hollow perimeter & western knoll glades
-    ...sites("westwoods", 3, 7, { cheeknut: 4, twigkin: 5, burrpup: 4, pipwool: 4, puffowl: 3, nappaw: 3, mallowbun: 2 }, [
+    ...sites("westwoods", 3, 7, { cheeknut: 5, burrpup: 5, pipwool: 4, nappaw: 4, puffowl: 3, mallowbun: 1 }, [
       [-160, 10, 9.5], [-158, 58, 9.5], [-156, 106, 10],
       [-122, 136, 9.5], [-160, 156, 9.5], [-114, 182, 9.5], [-158, 206, 9.5],
     ]),
-    // Ring all four shores of Pebble Pond so Dewshell is reliably spotted from any approach!
+    // Ring all four shores of Pebble Pond with thirsty meadow foraging squads
     ...sites("pond", 3, 5, bank, [
       [-34, 38, 5.5], [-56, 17, 5.5], [-82, 30, 5.5], [-52, 54, 5.5],
     ]),
@@ -127,32 +127,33 @@ export const HABITATS: Record<PlayableZoneId, HabitatSite[]> = {
     ...sites("creek", 5, 7, bank, [
       [49, 118, 6.5], [53, 176, 6.5], [48, 72, 6.5], [76, 102, 6.5], [74, 206, 7], [50, 248, 7],
     ]),
-    ...sites("crossing", 5, 7, { twigkin: 4, nappaw: 3, burrpup: 4, puffowl: 2 }, [
+    ...sites("crossing", 5, 7, { burrpup: 5, nappaw: 4, pipwool: 4, cheeknut: 3, puffowl: 3 }, [
       [14, 152, 9], [36, 152, 6.5], [94, 134, 8], [98, 168, 9],
       // Broad southern and southeastern valley clearings off the main bridge road
       [-64, 168, 9.5], [-18, 192, 10], [26, 204, 9.5], [108, 202, 10], [154, 184, 9.5], [196, 152, 9],
       [-16, 160, 9],
     ]),
     // Far south valley meadows & southern bluffs overlooking Pebblebrook's lower basin
-    ...sites("southbluffs", 6, 10, { twigkin: 4, burrpup: 4, nappaw: 4, brimhorn: 3, puffowl: 3, mallowbun: 2 }, [
+    ...sites("southbluffs", 6, 10, { burrpup: 5, nappaw: 5, pipwool: 4, puffowl: 4, cheeknut: 3, mallowbun: 1 }, [
       [-156, 256, 9.5], [-110, 232, 9.5], [-108, 272, 9.5],
       [-64, 224, 9.5], [-60, 270, 9.5], [-10, 248, 9.5], [12, 274, 9.5],
       [94, 252, 9.5], [138, 236, 9.5], [142, 274, 9.5],
       [186, 212, 9.5], [190, 262, 9.5], [226, 236, 9.5], [226, 272, 9.5],
     ]),
-    ...sites("windmill", 7, 10, { puffowl: 5, galeblade: 4, brimhorn: 4, pipwool: 3, mallowbun: 2 }, [
+    ...sites("windmill", 7, 10, { puffowl: 6, pipwool: 5, burrpup: 4, cheeknut: 3, nappaw: 3, mallowbun: 1 }, [
       [124, 126, 8.5], [118, 92, 7.5], [104, 58, 7.5], [156, 134, 7.5], [186, 114, 8.5], [142, 72, 8.5],
       // Outer Windmill hillsides & far eastern foothills
       [210, 96, 8.5], [168, 156, 8.5], [110, 26, 8.5],
       [226, 182, 8.5], [228, 132, 8.5], [228, 66, 8.5],
     ]),
-    ...sites("ridge", 9, 12, { pebblit: 6, brimhorn: 5, galeblade: 4, gritclaw: 3, twigkin: 2, emberfox: 1 }, [
+    // Sunstone Ridge: rocky Pebblit country with ultra-rare (~4% each) Brimhorn, Gritclaw & Galeblade
+    ...sites("ridge", 9, 12, { pebblit: 7, pipwool: 4, puffowl: 4, nappaw: 4, burrpup: 3, brimhorn: 1, gritclaw: 1, galeblade: 1 }, [
       [136, 20, 8], [154, 42, 7.5], [122, 12, 7], [166, 6, 8], [174, 24, 7], [176, -12, 7.5], [158, -18, 7], [134, -24, 7.5],
       // Eastern Sunstone bluffs & western Sanctum glade
       [206, 36, 8], [202, -16, 8], [112, -32, 7.5], [140, -52, 8],
     ]),
-    // Far northeastern cliffs & outer Moss Courtyard rim
-    ...sites("eastcliffs", 9, 13, { pebblit: 5, brimhorn: 5, galeblade: 5, gritclaw: 4, emberfox: 2 }, [
+    // Far northeastern cliffs & outer Moss Courtyard rim (ultra-rare Brimhorn, Gritclaw & Galeblade)
+    ...sites("eastcliffs", 9, 13, { pebblit: 7, nappaw: 5, puffowl: 4, burrpup: 4, mallowbun: 2, brimhorn: 1, gritclaw: 1, galeblade: 1 }, [
       [228, 16, 8], [228, -38, 8], [222, -80, 8], [188, -82, 8], [144, -80, 8], [194, -46, 8],
     ]),
   ],

@@ -484,7 +484,7 @@ export class OverlayManager {
 
     const controls = el("div", "iw-controls-hint");
     controls.innerHTML =
-      "<span><b>WASD</b> Move</span><span><b>Space</b> Jump</span><span><b>E</b> Talk</span><span><b>F</b> Battle</span><span><b>Q</b> Orb</span><span><b>M</b> Map</span><span><b>Tab</b> Menu</span>";
+      "<span><b>WASD</b> Move</span><span><b>Arrows</b> Camera</span><span><b>Space</b> Jump</span><span><b>E</b> Talk</span><span><b>F</b> Battle</span><span><b>Q</b> Orb</span><span><b>M</b> Map</span><span><b>Tab</b> Menu</span>";
 
     this.zoneMinimap = new ZoneMinimap({
       onClick: () => this.cb.onOpenMap("local"),

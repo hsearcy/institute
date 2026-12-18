@@ -6106,6 +6106,13 @@ export class MonsterGame {
       } else if (code === "Tab" || code === "Escape") {
         e.preventDefault();
         this.openExplorerMenu();
+      } else if (
+        code === "ArrowUp" ||
+        code === "ArrowDown" ||
+        code === "ArrowLeft" ||
+        code === "ArrowRight"
+      ) {
+        e.preventDefault();
       } else if (code === "KeyQ" && !this.sneakBusy) {
         this.sneakAiming = true;
       }
@@ -6423,10 +6430,24 @@ export class MonsterGame {
       this.firstHuntTutorial?.stage === "ares_approaching" ||
       this.firstHuntTutorial?.stage === "lead_out";
     if (!overlayBlocking) {
-      if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) inZ -= 1;
-      if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) inZ += 1;
-      if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) inX -= 1;
-      if (this.keys.has("KeyD") || this.keys.has("ArrowRight")) inX += 1;
+      if (this.keys.has("KeyW")) inZ -= 1;
+      if (this.keys.has("KeyS")) inZ += 1;
+      if (this.keys.has("KeyA")) inX -= 1;
+      if (this.keys.has("KeyD")) inX += 1;
+
+      const camYawInput =
+        (this.keys.has("ArrowLeft") ? 1 : 0) - (this.keys.has("ArrowRight") ? 1 : 0);
+      const camPitchInput =
+        (this.keys.has("ArrowDown") ? 1 : 0) - (this.keys.has("ArrowUp") ? 1 : 0);
+      if (camYawInput !== 0 || camPitchInput !== 0) {
+        this.exploreCamTransition = null;
+        this.camYaw = wrapAngle(this.camYaw + camYawInput * 2.15 * dt);
+        this.camPitch = THREE.MathUtils.clamp(
+          this.camPitch + camPitchInput * 1.15 * dt,
+          0.1,
+          0.95,
+        );
+      }
     }
 
     const moving = inX !== 0 || inZ !== 0;

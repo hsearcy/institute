@@ -28,6 +28,7 @@ import {
   type MonsterProfile,
   type MonsterSaveState,
   type MonsterSpeciesId,
+  type OwnedMonster,
   type PendingEvolution,
   type PlayerGender,
 } from "@institute/shared";
@@ -398,6 +399,108 @@ function ensureDiscovered(
     : [...state.discoveredSpecies, speciesId];
 }
 
+export interface BattleXpAwardEntry {
+  monsterId: string;
+  xpGain: number;
+  leveledUp: boolean;
+  oldLevel: number;
+  newLevel: number;
+  statGains: { maxHp: number; attack: number; defense: number; speed: number };
+  learnedMoves: MonsterMove[];
+  pendingMovesToLearn: MonsterMove[];
+  pendingEvolution: PendingEvolution | null;
+}
+
+export interface BattleXpSplitMeta {
+  leveledUp: boolean;
+  oldLevel: number;
+  newLevel: number;
+  statGains: { maxHp: number; attack: number; defense: number; speed: number };
+  learnedMoves: MonsterMove[];
+  pendingMovesToLearn: MonsterMove[];
+  pendingEvolution: PendingEvolution | null;
+  xpAwards: BattleXpAwardEntry[];
+  perMonsterXp: number;
+}
+
+function applyBattleXpSplit(
+  state: MonsterSaveState,
+  opts: {
+    leadMonsterId: string;
+    participantIds?: string[];
+    xpGain: number;
+    partyHp?: Record<string, number>;
+  },
+): { monsters: OwnedMonster[]; meta: BattleXpSplitMeta } {
+  const syncedMonsters = state.monsters.map((m) => {
+    const syncedHp =
+      opts.partyHp && opts.partyHp[m.id] !== undefined
+        ? Math.max(0, Math.min(m.maxHp, opts.partyHp[m.id]))
+        : m.hp;
+    return { ...m, hp: syncedHp };
+  });
+
+  const monsterById = new Map(syncedMonsters.map((m) => [m.id, m]));
+  const requestedIds =
+    opts.participantIds && opts.participantIds.length > 0
+      ? opts.participantIds
+      : [opts.leadMonsterId];
+  const uniqueIds = Array.from(new Set(requestedIds));
+  let eligibleIds = uniqueIds.filter((id) => {
+    const mon = monsterById.get(id);
+    return mon !== undefined && mon.hp > 0;
+  });
+  if (eligibleIds.length === 0 && monsterById.has(opts.leadMonsterId)) {
+    eligibleIds = [opts.leadMonsterId];
+  }
+
+  const splitXp =
+    opts.xpGain > 0 && eligibleIds.length > 0
+      ? Math.max(1, Math.ceil(opts.xpGain / eligibleIds.length))
+      : 0;
+
+  const updatedById = new Map<string, OwnedMonster>();
+  const xpAwards: BattleXpAwardEntry[] = [];
+
+  for (const id of eligibleIds) {
+    const base = monsterById.get(id);
+    if (!base) continue;
+    const r = applyMonsterXp(base, splitXp);
+    const pendingEvolution = r.leveledUp ? getPendingEvolution(r.monster) : null;
+    updatedById.set(id, r.monster);
+    xpAwards.push({
+      monsterId: id,
+      xpGain: splitXp,
+      leveledUp: r.leveledUp,
+      oldLevel: r.oldLevel,
+      newLevel: r.newLevel,
+      statGains: r.statGains,
+      learnedMoves: r.learnedMoves,
+      pendingMovesToLearn: r.pendingMovesToLearn,
+      pendingEvolution,
+    });
+  }
+
+  const monsters = syncedMonsters.map((m) => updatedById.get(m.id) ?? m);
+  const primary =
+    xpAwards.find((a) => a.monsterId === opts.leadMonsterId) ?? xpAwards[0];
+
+  return {
+    monsters,
+    meta: {
+      leveledUp: primary?.leveledUp ?? false,
+      oldLevel: primary?.oldLevel ?? 1,
+      newLevel: primary?.newLevel ?? 1,
+      statGains: primary?.statGains ?? { maxHp: 0, attack: 0, defense: 0, speed: 0 },
+      learnedMoves: primary?.learnedMoves ?? [],
+      pendingMovesToLearn: primary?.pendingMovesToLearn ?? [],
+      pendingEvolution: primary?.pendingEvolution ?? null,
+      xpAwards,
+      perMonsterXp: splitXp,
+    },
+  };
+}
+
 const CreateProfileSchema = z.object({
   name: z.string().min(1).max(24),
   cloakColor: z.enum(CLOAK_COLOR_IDS).default("sage"),
@@ -405,7 +508,7 @@ const CreateProfileSchema = z.object({
   gender: z.enum(["boy", "girl"]).default("boy"),
 });
 
-const ActionSchema = z.discriminatedUnion("type", [
+export const ActionSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("pick_starter"),
     profileId: z.string().min(1),
@@ -443,9 +546,18 @@ const ActionSchema = z.discriminatedUnion("type", [
     profileId: z.string().min(1),
   }),
   z.object({
+    type: z.literal("award_battle_xp"),
+    profileId: z.string().min(1),
+    leadMonsterId: z.string().min(1),
+    participantIds: z.array(z.string().min(1)).optional(),
+    xpGain: z.number().int().min(1).max(1500),
+    partyHp: z.record(z.string(), z.number().int().min(0)).optional(),
+  }),
+  z.object({
     type: z.literal("battle_victory"),
     profileId: z.string().min(1),
     leadMonsterId: z.string().min(1),
+    participantIds: z.array(z.string().min(1)).optional(),
     xpGain: z.number().int().min(1).max(1500),
     orbReward: z.number().int().min(0).max(10).default(0),
     partyHp: z.record(z.string(), z.number().int().min(0)).optional(),
@@ -479,7 +591,8 @@ const ActionSchema = z.discriminatedUnion("type", [
     profileId: z.string().min(1),
     trainerId: z.string().min(1),
     leadMonsterId: z.string().min(1),
-    xpGain: z.number().int().min(1).max(2500),
+    participantIds: z.array(z.string().min(1)).optional(),
+    xpGain: z.number().int().min(0).max(2500).default(0),
     coinReward: z.number().int().min(0).max(500).default(40),
     badgeId: z.string().optional(),
     setsFlag: z.string().optional(),
@@ -693,34 +806,29 @@ export function applyMonsterAction(
       };
     }
 
+    case "award_battle_xp": {
+      const { monsters, meta } = applyBattleXpSplit(state, {
+        leadMonsterId: action.leadMonsterId,
+        participantIds: action.participantIds,
+        xpGain: action.xpGain,
+        partyHp: action.partyHp,
+      });
+      const next = saveMonsterState(db, {
+        ...state,
+        monsters,
+      });
+      return {
+        state: next,
+        meta: { ...meta },
+      };
+    }
+
     case "battle_victory": {
-      let leveledUp = false;
-      let oldLevel = 1;
-      let newLevel = 1;
-      let statGains = { maxHp: 0, attack: 0, defense: 0, speed: 0 };
-      let learnedMoves: MonsterMove[] = [];
-      let pendingMovesToLearn: MonsterMove[] = [];
-      let pendingEvolution: PendingEvolution | null = null;
-      const monsters = state.monsters.map((m) => {
-        const syncedHp =
-          action.partyHp && action.partyHp[m.id] !== undefined
-            ? Math.max(0, Math.min(m.maxHp, action.partyHp[m.id]))
-            : m.hp;
-        const base = { ...m, hp: syncedHp };
-        if (m.id === action.leadMonsterId) {
-          const r = applyMonsterXp(base, action.xpGain);
-          leveledUp = r.leveledUp;
-          oldLevel = r.oldLevel;
-          newLevel = r.newLevel;
-          statGains = r.statGains;
-          learnedMoves = r.learnedMoves;
-          pendingMovesToLearn = r.pendingMovesToLearn;
-          if (r.leveledUp) {
-            pendingEvolution = getPendingEvolution(r.monster);
-          }
-          return r.monster;
-        }
-        return base;
+      const { monsters, meta } = applyBattleXpSplit(state, {
+        leadMonsterId: action.leadMonsterId,
+        participantIds: action.participantIds,
+        xpGain: action.xpGain,
+        partyHp: action.partyHp,
       });
       const next = saveMonsterState(db, {
         ...state,
@@ -730,15 +838,7 @@ export function applyMonsterAction(
       });
       return {
         state: next,
-        meta: {
-          leveledUp,
-          oldLevel,
-          newLevel,
-          statGains,
-          learnedMoves,
-          pendingMovesToLearn,
-          pendingEvolution,
-        },
+        meta: { ...meta },
       };
     }
 
@@ -838,33 +938,11 @@ export function applyMonsterAction(
         return { state, meta: { locked: true } };
       }
       const alreadyDefeated = state.defeatedTrainers.includes(action.trainerId);
-      let leveledUp = false;
-      let oldLevel = 1;
-      let newLevel = 1;
-      let statGains = { maxHp: 0, attack: 0, defense: 0, speed: 0 };
-      let learnedMoves: MonsterMove[] = [];
-      let pendingMovesToLearn: MonsterMove[] = [];
-      let pendingEvolution: PendingEvolution | null = null;
-      const monsters = state.monsters.map((m) => {
-        const syncedHp =
-          action.partyHp && action.partyHp[m.id] !== undefined
-            ? Math.max(0, Math.min(m.maxHp, action.partyHp[m.id]))
-            : m.hp;
-        const base = { ...m, hp: syncedHp };
-        if (m.id === action.leadMonsterId) {
-          const r = applyMonsterXp(base, action.xpGain);
-          leveledUp = r.leveledUp;
-          oldLevel = r.oldLevel;
-          newLevel = r.newLevel;
-          statGains = r.statGains;
-          learnedMoves = r.learnedMoves;
-          pendingMovesToLearn = r.pendingMovesToLearn;
-          if (r.leveledUp) {
-            pendingEvolution = getPendingEvolution(r.monster);
-          }
-          return r.monster;
-        }
-        return base;
+      const { monsters, meta: xpMeta } = applyBattleXpSplit(state, {
+        leadMonsterId: action.leadMonsterId,
+        participantIds: action.participantIds,
+        xpGain: action.xpGain,
+        partyHp: action.partyHp,
       });
       const defeatedTrainers = alreadyDefeated
         ? state.defeatedTrainers
@@ -894,13 +972,7 @@ export function applyMonsterAction(
       return {
         state: next,
         meta: {
-          leveledUp,
-          oldLevel,
-          newLevel,
-          statGains,
-          learnedMoves,
-          pendingMovesToLearn,
-          pendingEvolution,
+          ...xpMeta,
           coinReward: coinsEarned,
           earnedBadge,
           alreadyDefeated,

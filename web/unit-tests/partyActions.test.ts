@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { createOwnedMonster, getActiveMonsterMoves } from "@institute/shared";
+import { createOwnedMonster, getActiveMonsterMoves, getPartyMonsters, monsterXpForNextLevel } from "@institute/shared";
+import { MathGateClient } from "../src/monsters/MathGateClient";
 import { MonsterGame } from "../src/monsters/MonsterGame";
 
 function fixture() {
@@ -320,5 +321,462 @@ describe("party action paths", () => {
       { mode: "explore", canManageRoster: false },
       { mode: "explore", canManageRoster: false },
     ]);
+  });
+
+  test("reordering active party slots works anywhere in explore mode while camp swaps remain blocked in the field", async () => {
+    const { game, actions, messages } = fixture();
+    const m0 = createOwnedMonster("emberfox", 6, "active0", { nickname: "Blaze", inParty: true, partySlot: 0 });
+    const m1 = createOwnedMonster("dewshell", 5, "active1", { nickname: "Bubbles", inParty: true, partySlot: 1 });
+    const m2 = createOwnedMonster("twigkin", 5, "active2", { nickname: "Sprout", inParty: true, partySlot: 2 });
+    const reserve = createOwnedMonster("glimstar", 4, "reserve0", { inParty: false, partySlot: null });
+    game.state = { monsters: [m0, m1, m2, reserve] };
+
+    const client = Object.create(MathGateClient.prototype) as any;
+    const popPitches: number[] = [];
+    let leadRefreshes = 0;
+    let pastureRefreshes = 0;
+    let partyRerenders = 0;
+    game.sound = { playUiPop: (pitch: number) => popPitches.push(pitch) };
+    game.ensureLeadPartnerActor = async () => { leadRefreshes += 1; };
+    game.refreshMeadowPasture = async () => { pastureRefreshes += 1; };
+    game.ui.isPartyOpen = () => true;
+    game.ui.showPartyMenu = () => { partyRerenders += 1; };
+    game.client.sendAction = async (state: any, action: any) => {
+      actions.push(action);
+      return client.applyOfflineAction(state, action);
+    };
+
+    // Camp reserve -> party and active -> camp are still blocked in the field
+    await game.swapPartySlot("reserve0", 1);
+    await game.swapPartySlot("active1", null);
+    expect(actions).toEqual([]);
+    expect(messages).toHaveLength(2);
+
+    // Non-lead active reorder (slot 1 <-> slot 2) works away from camp without reloading lead actor
+    await game.swapPartySlot("active1", 2);
+    expect(actions).toEqual([{ type: "swap_party", monsterId: "active1", slot: 2 }]);
+    expect(leadRefreshes).toBe(0);
+    expect(pastureRefreshes).toBe(0);
+    expect(messages[2]).toBe("Swapped party order!");
+
+    // Active reorder into slot 0 (new lead) works away from camp and refreshes lead actor
+    await game.swapPartySlot("active2", 0);
+    expect(actions[1]).toEqual({ type: "swap_party", monsterId: "active2", slot: 0 });
+    expect(leadRefreshes).toBe(1);
+    expect(pastureRefreshes).toBe(0);
+    expect(popPitches).toEqual([1.2, 1.2]);
+    expect(messages[3]).toBe("Sprout is now leading your party!");
+    expect(partyRerenders).toBe(2);
+    expect(getPartyMonsters(game.state).map((m) => [m.id, m.partySlot])).toEqual([
+      ["active2", 0],
+      ["active0", 1],
+      ["active1", 2],
+    ]);
+  });
+
+  test("MathGateClient swap_party swaps slot 5 and slot 0 1-for-1 cleanly", () => {
+    const client = Object.create(MathGateClient.prototype) as any;
+    const party = [
+      createOwnedMonster("emberfox", 6, "slot0", { inParty: true, partySlot: 0 }),
+      createOwnedMonster("dewshell", 5, "slot1", { inParty: true, partySlot: 1 }),
+      createOwnedMonster("twigkin", 5, "slot2", { inParty: true, partySlot: 2 }),
+      createOwnedMonster("galeblade", 5, "slot3", { inParty: true, partySlot: 3 }),
+      createOwnedMonster("gritclaw", 5, "slot4", { inParty: true, partySlot: 4 }),
+      createOwnedMonster("brimhorn", 5, "slot5", { inParty: true, partySlot: 5 }),
+    ];
+    const state = { monsters: party, updatedAt: 0 };
+
+    const { state: swapped } = client.applyOfflineAction(state, {
+      type: "swap_party",
+      monsterId: "slot5",
+      slot: 0,
+    });
+
+    expect(getPartyMonsters(swapped).map((m) => [m.id, m.partySlot])).toEqual([
+      ["slot5", 0],
+      ["slot1", 1],
+      ["slot2", 2],
+      ["slot3", 3],
+      ["slot4", 4],
+      ["slot0", 5],
+    ]);
+  });
+
+  test("trainer mid-KO sends award_battle_xp for both swapped-in participants, resets participants, and flushes deferred rewards on final KO", async () => {
+    const { game, actions } = fixture();
+    const offlineClient = Object.create(MathGateClient.prototype) as any;
+
+    const lead = createOwnedMonster("emberfox", 5, "m_lead", { inParty: true, partySlot: 0 });
+    lead.xp = Math.max(0, monsterXpForNextLevel(5) - 10); // 50 split XP pushes Lv. 5 Emberfox past Lv. 6!
+    const ally = createOwnedMonster("dewshell", 5, "m_ally", { inParty: true, partySlot: 1 });
+
+    game.mode = "battle";
+    game.state = {
+      profileId: "test_profile",
+      name: "Alex",
+      gender: "boy",
+      orbs: 5,
+      coins: 0,
+      xpBerries: 0,
+      tonics: 0,
+      battlesWon: 0,
+      badges: [],
+      defeatedTrainers: [],
+      storyFlags: [],
+      chestsOpened: [],
+      collectedItems: [],
+      claimedQuests: [],
+      monsters: [lead, ally],
+      updatedAt: 0,
+    };
+
+    const victoryBanners: Array<{ title: string; subtitle?: string }> = [];
+    const promptedMoves: Array<{ monsterId: string; moveIds: string[] }> = [];
+    const promptedEvos: string[] = [];
+    let nextMembersSent = 0;
+
+    game.waitMs = async () => {};
+    game.animateBattleXpSegment = async () => {};
+    game.applyBattleStance = () => {};
+    game.executeWildCounterattack = () => {};
+    game.renderBattleHud = () => {};
+    game.hasCaughtSpecies = () => false;
+    game.partnerPos = { x: 0, y: 0, z: 0 };
+    game.tamer = { playAction: () => {} };
+    game.partner = { playAction: () => {} };
+    game.vfx = { spawnDustPuff: () => {}, spawnHealBurst: () => {} };
+    game.sound = {
+      playLevelUp: () => {},
+      playVictory: () => {},
+      playMathCorrect: () => {},
+      playXpTick: () => {},
+      playUiPop: () => {},
+    };
+    game.ui = {
+      renderBattleHud: (hud: any) => {
+        if (hud.victoryBanner) victoryBanners.push(hud.victoryBanner);
+      },
+      setBattleVictoryBanner: (banner: any) => {
+        victoryBanners.push(banner);
+        if (banner.canContinue && banner.onContinue) {
+          banner.onContinue();
+        } else if (Array.isArray(banner.actions) && banner.actions.length > 0) {
+          // Click "Keep ..." on the Shift prompt so ally stays active for the reset assertion
+          banner.actions[1]?.onClick();
+        }
+      },
+      updateBattleXpBar: () => {},
+      resetBattleHpGhosts: () => {},
+      showDialogue: () => {},
+    };
+    game.enterExploreMode = async () => {
+      game.battle = null;
+      game.mode = "explore";
+    };
+    game.promptPendingMovesToLearn = async (monsterId: string, moves: any[]) => {
+      promptedMoves.push({ monsterId, moveIds: moves.map((m) => m.id) });
+    };
+    game.promptPendingEvolution = async (evo: any) => {
+      promptedEvos.push(evo.monsterId);
+    };
+
+    const trainerDef = {
+      id: "tr_test",
+      displayName: "Ranger Test",
+      portraitId: "trainer_scout",
+      title: "Scout",
+      rewardCoins: 40,
+      victoryLine: "Great match!",
+    };
+    const team = [
+      { speciesId: "twigkin", level: 6 },
+      { speciesId: "brimhorn", level: 7 },
+    ];
+    const makeWild = (speciesId: string, level: number) => ({
+      spec: { id: `tr_${speciesId}`, speciesId, level },
+      actor: { anchor: { visible: true } },
+      pos: { clone: () => ({ x: 1, y: 0, z: 1 }) },
+      yaw: 0,
+      active: true,
+      respawnTimer: 0,
+    });
+
+    game.battle = {
+      wild: makeWild("twigkin", 6),
+      playerMonsterId: lead.id,
+      wildHp: 40,
+      wildMaxHp: 40,
+      streak: 1,
+      busy: false,
+      statusText: "",
+      playerAtkStage: 0,
+      playerDefStage: 0,
+      wildAtkStage: 0,
+      wildDefStage: 0,
+      trainer: {
+        def: trainerDef,
+        npc: { actor: { playEmote: () => {} } },
+        team,
+        teamIndex: 0,
+      },
+      participants: new Set([lead.id]),
+      deferredPendingMoves: [],
+      deferredEvolutions: [],
+    };
+
+    const fakePendingEvo = {
+      monsterId: lead.id,
+      fromSpeciesId: "emberfox",
+      toSpeciesId: "flaremane",
+      atLevel: 10,
+    };
+    const fakePendingMove = {
+      id: "ember_nova",
+      name: "Ember Nova",
+      element: "fire",
+      power: 55,
+      slot: "power",
+      category: "damage",
+      description: "Test move",
+    };
+
+    game.client.sendAction = async (state: any, action: any) => {
+      actions.push(action);
+      const res = offlineClient.applyOfflineAction(state, action);
+      if (action.type === "award_battle_xp" && Array.isArray(res.meta?.xpAwards)) {
+        res.meta.xpAwards = res.meta.xpAwards.map((entry: any) =>
+          entry.monsterId === lead.id
+            ? {
+                ...entry,
+                pendingMovesToLearn: [fakePendingMove],
+                pendingEvolution: fakePendingEvo,
+              }
+            : entry,
+        );
+      }
+      return res;
+    };
+
+    game.sendOutNextTrainerMember = async (tr: any) => {
+      nextMembersSent += 1;
+      tr.teamIndex += 1;
+      const next = tr.team[tr.teamIndex];
+      game.battle.wild = makeWild(next.speciesId, next.level);
+      game.battle.wildHp = 50;
+      game.battle.wildMaxHp = 50;
+      game.battle.busy = false;
+    };
+
+    // 1. Voluntary battle swap adds ally to battle participants
+    await game.triggerBattleSwap(ally.id, false);
+    expect([...game.battle.participants]).toEqual([lead.id, ally.id]);
+    expect(game.battle.playerMonsterId).toBe(ally.id);
+
+    // 2. First trainer KO sends award_battle_xp for both participants and resets participants
+    await game.handleBattleVictory();
+
+    expect(actions).toHaveLength(1);
+    expect(actions[0]).toMatchObject({
+      type: "award_battle_xp",
+      leadMonsterId: ally.id,
+      participantIds: [lead.id, ally.id],
+      xpGain: Math.round(22 + 6 * 13),
+    });
+    expect(nextMembersSent).toBe(1);
+    expect([...game.battle.participants]).toEqual([ally.id]);
+    expect(
+      victoryBanners.some((b) => b.title === "Emberfox & Dewshell each gained 50 XP!"),
+    ).toBe(true);
+    expect(
+      victoryBanners.some((b) => (b.subtitle ?? "").includes("Emberfox grew to Lv.")),
+    ).toBe(true);
+    expect(game.battle.deferredPendingMoves).toEqual([
+      { monsterId: lead.id, moves: [fakePendingMove] },
+    ]);
+    expect(game.battle.deferredEvolutions).toEqual([fakePendingEvo]);
+
+    // 3. Final trainer KO sends defeat_trainer with only the reset participant & final KO XP + bonus
+    await game.handleBattleVictory();
+
+    expect(actions).toHaveLength(2);
+    expect(actions[1]).toMatchObject({
+      type: "defeat_trainer",
+      trainerId: "tr_test",
+      leadMonsterId: ally.id,
+      participantIds: [ally.id],
+      xpGain: Math.round(22 + 7 * 13) + 16,
+    });
+    expect(promptedMoves).toEqual([{ monsterId: lead.id, moveIds: ["ember_nova"] }]);
+    expect(promptedEvos).toEqual([lead.id]);
+    expect(
+      victoryBanners.some((b) => b.title === "Ranger Test's Twigkin was knocked out!"),
+    ).toBe(true);
+    expect(
+      victoryBanners.some((b) => b.title === "Ranger Test's Brimhorn was knocked out!"),
+    ).toBe(true);
+  });
+
+  test("pre-sendout Shift switch swaps cleanly for free, updates participants, and handlePlayerFaint announces knockout first", async () => {
+    const { game } = fixture();
+    const offlineClient = Object.create(MathGateClient.prototype) as any;
+
+    const lead = createOwnedMonster("emberfox", 6, "m_lead", { inParty: true, partySlot: 0 });
+    const ally = createOwnedMonster("dewshell", 6, "m_ally", { inParty: true, partySlot: 1 });
+
+    game.mode = "battle";
+    game.state = {
+      profileId: "test_profile",
+      name: "Alex",
+      gender: "boy",
+      orbs: 5,
+      coins: 0,
+      xpBerries: 0,
+      tonics: 0,
+      battlesWon: 0,
+      badges: [],
+      defeatedTrainers: [],
+      storyFlags: [],
+      chestsOpened: [],
+      collectedItems: [],
+      claimedQuests: [],
+      monsters: [lead, ally],
+      updatedAt: 0,
+    };
+
+    const banners: any[] = [];
+    const partyMenuCalls: any[] = [];
+    const reloadedActors: string[] = [];
+    let counterattacks = 0;
+    let nextMembersSent = 0;
+
+    game.waitMs = async () => {};
+    game.animateBattleXpSegment = async () => {};
+    game.applyBattleStance = () => {};
+    game.executeWildCounterattack = () => { counterattacks += 1; };
+    game.ensureLeadPartnerActor = async (id: string) => { reloadedActors.push(id); };
+    game.renderBattleHud = () => {};
+    game.hasCaughtSpecies = () => false;
+    game.partnerPos = { x: 0, y: 0, z: 0 };
+    game.tamer = { playAction: () => {} };
+    game.partner = { playAction: () => {} };
+    game.vfx = { spawnDustPuff: () => {}, spawnHealBurst: () => {} };
+    game.sound = {
+      playLevelUp: () => {},
+      playVictory: () => {},
+      playMathCorrect: () => {},
+      playXpTick: () => {},
+      playUiPop: () => {},
+    };
+    game.ui = {
+      renderBattleHud: (hud: any) => {
+        if (hud.victoryBanner) banners.push(hud.victoryBanner);
+      },
+      setBattleVictoryBanner: (banner: any) => {
+        banners.push(banner);
+        if (Array.isArray(banner.actions) && banner.actions.length > 0) {
+          // Click "Switch Wildling" on the pre-sendout Shift prompt
+          banner.actions[0].onClick();
+        }
+      },
+      showPartyMenu: (_state: any, opts: any) => {
+        partyMenuCalls.push(opts);
+        opts.onBattlePick(ally.id);
+      },
+      updateBattleXpBar: () => {},
+      resetBattleHpGhosts: () => {},
+    };
+    game.client.sendAction = async (state: any, action: any) =>
+      offlineClient.applyOfflineAction(state, action);
+
+    const trainerDef = {
+      id: "tr_shift",
+      displayName: "Ranger Shift",
+      portraitId: "trainer_scout",
+      title: "Scout",
+      rewardCoins: 40,
+      victoryLine: "Nicely played!",
+    };
+    const team = [
+      { speciesId: "twigkin", level: 5 },
+      { speciesId: "brimhorn", level: 7 },
+    ];
+    game.battle = {
+      wild: {
+        spec: { id: "tr_twigkin", speciesId: "twigkin", level: 5 },
+        actor: { anchor: { visible: true } },
+        pos: { clone: () => ({ x: 1, y: 0, z: 1 }) },
+        yaw: 0,
+        active: true,
+        respawnTimer: 0,
+      },
+      playerMonsterId: lead.id,
+      wildHp: 35,
+      wildMaxHp: 35,
+      streak: 1,
+      busy: false,
+      statusText: "",
+      playerAtkStage: 2,
+      playerDefStage: 1,
+      playerStatus: "burn",
+      wildAtkStage: 0,
+      wildDefStage: 0,
+      trainer: {
+        def: trainerDef,
+        npc: { actor: { playEmote: () => {} } },
+        team,
+        teamIndex: 0,
+      },
+      participants: new Set([lead.id]),
+      deferredPendingMoves: [],
+      deferredEvolutions: [],
+    };
+    game.sendOutNextTrainerMember = async (tr: any) => {
+      nextMembersSent += 1;
+      tr.teamIndex += 1;
+    };
+
+    await game.handleBattleVictory();
+
+    const shiftBanner = banners.find(
+      (b) => b.title === "Ranger Shift is about to send out Brimhorn (Lv. 7)!",
+    );
+    expect(shiftBanner).toBeDefined();
+    expect(shiftBanner.subtitle).toBe("Do you want to switch Wildlings?");
+    expect(shiftBanner.actions.map((a: any) => a.label)).toEqual([
+      "Switch Wildling",
+      "Keep Emberfox",
+    ]);
+    expect(partyMenuCalls[0]).toMatchObject({
+      mode: "battle",
+      activeBattleId: lead.id,
+      mustChoose: false,
+      freeSwitch: true,
+    });
+    expect(game.battle.playerMonsterId).toBe(ally.id);
+    expect(reloadedActors).toEqual([ally.id]);
+    expect(game.battle.playerAtkStage).toBe(0);
+    expect(game.battle.playerDefStage).toBe(0);
+    expect(game.battle.playerStatus).toBeUndefined();
+    expect(counterattacks).toBe(0);
+    expect([...game.battle.participants]).toEqual([ally.id]);
+    expect(nextMembersSent).toBe(1);
+
+    // Verify handlePlayerFaint announces knockout before opening forced switch picker
+    const hudStatuses: string[] = [];
+    const forcedPickers: boolean[] = [];
+    const waits: number[] = [];
+    game.blackoutInProgress = false;
+    game.waitMs = async (ms: number) => { waits.push(ms); };
+    game.renderBattleHud = () => { hudStatuses.push(game.battle.statusText); };
+    game.openBattlePartyPicker = (mustChoose: boolean) => { forcedPickers.push(mustChoose); };
+    game.state.monsters = game.state.monsters.map((m: any) =>
+      m.id === ally.id ? { ...m, hp: 0 } : m,
+    );
+
+    await game.handlePlayerFaint();
+
+    expect(hudStatuses).toEqual(["Dewshell was knocked out!", "Choose your next Wildling!"]);
+    expect(waits).toEqual([850]);
+    expect(forcedPickers).toEqual([true]);
   });
 });

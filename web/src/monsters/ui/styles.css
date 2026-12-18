@@ -1007,6 +1007,13 @@ body,
   flex: 1;
 }
 
+.iw-victory-action-slot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .iw-victory-portrait {
   width: 48px;
   height: 48px;
@@ -1128,6 +1135,23 @@ body,
   margin-bottom: 14px;
 }
 
+.iw-party-drag-hint {
+  margin: 4px 0 0;
+  font-family: var(--iw-font-display);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--iw-ink-muted);
+  letter-spacing: 0.01em;
+}
+
+.iw-party-modal.is-dragging-party,
+.iw-party-modal.is-dragging-party *,
+.iw-modal-backdrop.is-dragging-party {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grabbing !important;
+}
+
 .iw-party-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -1145,13 +1169,143 @@ body,
   border: 2.3px solid var(--iw-outline);
   box-shadow: 0 4px 0 rgba(75, 59, 49, 0.2);
   text-align: left;
-  transition: transform 0.1s ease, border-color 0.12s ease;
+  transition: transform 0.12s ease, border-color 0.14s ease, box-shadow 0.14s ease, opacity 0.14s ease;
+}
+
+.iw-party-card.is-draggable {
+  cursor: grab;
+  touch-action: none;
+}
+
+.iw-party-card.is-draggable:hover:not(.is-dragging-source):not(.is-swap-target) {
+  transform: translateY(-1.5px);
+  box-shadow: 0 6px 0 rgba(75, 59, 49, 0.22);
 }
 
 .iw-party-card.is-lead {
   background: #fff9e8;
   border-color: #d98216;
   box-shadow: 0 0 0 2px #ffe69c, 0 4px 0 rgba(140, 82, 14, 0.26);
+}
+
+.iw-party-card.is-lead.is-draggable:hover:not(.is-dragging-source):not(.is-swap-target) {
+  box-shadow: 0 0 0 2px #ffe69c, 0 6px 0 rgba(140, 82, 14, 0.28);
+}
+
+.iw-party-drag-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 28px;
+  flex-shrink: 0;
+  color: rgba(75, 59, 49, 0.36);
+  margin-left: -4px;
+  margin-right: -2px;
+  transition: color 0.12s ease;
+}
+
+.iw-party-card.is-draggable:hover .iw-party-drag-grip {
+  color: rgba(75, 59, 49, 0.72);
+}
+
+.iw-party-card.is-dragging-source {
+  opacity: 0.35;
+  border-style: dashed;
+  border-color: #d98216;
+  background: rgba(255, 245, 224, 0.7);
+  box-shadow: none;
+  transform: scale(0.985);
+}
+
+.iw-party-card.is-swap-target {
+  border-color: #1fa89a;
+  background: linear-gradient(180deg, #fffdf4 0%, #edfdf8 100%);
+  box-shadow:
+    0 0 0 3px rgba(247, 194, 68, 0.85),
+    0 0 18px rgba(31, 168, 154, 0.42),
+    0 5px 0 rgba(18, 111, 125, 0.28);
+  z-index: 2;
+}
+
+.iw-party-swap-pill {
+  position: absolute;
+  top: -11px;
+  right: 14px;
+  z-index: 4;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 11px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f8be3a 0%, #1fa89a 100%);
+  border: 2px solid var(--iw-outline);
+  box-shadow: 0 3px 0 rgba(75, 59, 49, 0.28), 0 6px 14px rgba(24, 17, 12, 0.22);
+  color: #ffffff;
+  font-family: var(--iw-font-display);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-shadow: 0 1px 1px rgba(45, 30, 18, 0.45);
+}
+
+.iw-party-drag-ghost {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+  margin: 0;
+  opacity: 0.97;
+  border-color: #d98216;
+  transform: scale(1.04) rotate(-1.5deg);
+  box-shadow:
+    0 20px 38px rgba(32, 22, 14, 0.34),
+    0 7px 14px rgba(32, 22, 14, 0.2),
+    0 0 0 2.5px rgba(255, 224, 130, 0.92);
+  transition: none;
+  will-change: left, top;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .iw-party-card.is-just-swapped {
+    animation: iw-party-swap-pop 0.34s cubic-bezier(0.22, 1.32, 0.36, 1) both;
+  }
+
+  .iw-party-card.is-swap-target {
+    animation: iw-party-swap-shake 0.42s ease-in-out infinite;
+  }
+}
+
+@keyframes iw-party-swap-shake {
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(0deg) scale(1.015);
+  }
+  22% {
+    transform: translate(-2px, -1px) rotate(-2.2deg) scale(1.02);
+  }
+  48% {
+    transform: translate(2px, 1px) rotate(2.2deg) scale(1.02);
+  }
+  74% {
+    transform: translate(-1.5px, 0.5px) rotate(-1.6deg) scale(1.015);
+  }
+  90% {
+    transform: translate(1.5px, -0.5px) rotate(1.3deg) scale(1.015);
+  }
+}
+
+@keyframes iw-party-swap-pop {
+  0% {
+    transform: scale(0.92);
+    box-shadow: 0 0 0 4px rgba(247, 194, 68, 0.78), 0 4px 0 rgba(75, 59, 49, 0.2);
+  }
+  58% {
+    transform: scale(1.045);
+    box-shadow: 0 0 0 3px rgba(31, 168, 154, 0.52), 0 6px 14px rgba(31, 168, 154, 0.22);
+  }
+  100% {
+    transform: scale(1);
+  }
 }
 
 .iw-party-card.is-empty {

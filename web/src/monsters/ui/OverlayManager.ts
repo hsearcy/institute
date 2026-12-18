@@ -164,6 +164,7 @@ export interface BattleVictoryBanner {
   learnedMoves?: MonsterMove[];
   canContinue?: boolean;
   onContinue?: () => void;
+  actions?: Array<{ label: string; primary?: boolean; onClick: () => void }>;
 }
 
 export interface BattleHudState {
@@ -370,6 +371,9 @@ export class OverlayManager {
 
   private modalLayer: HTMLDivElement;
   private partyLayer: HTMLDivElement;
+  private partyDragCleanup: (() => void) | null = null;
+  private pendingSwapPopIds: string[] = [];
+  private onPartyMenuClose: (() => void) | null = null;
   private menuLayer: HTMLDivElement;
   private dialogueLayer: HTMLDivElement;
   private dialogueTypeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1301,9 +1305,22 @@ export class OverlayManager {
     return true;
   }
 
+  private cleanupPartyDrag() {
+    if (this.partyDragCleanup) {
+      const fn = this.partyDragCleanup;
+      this.partyDragCleanup = null;
+      fn();
+    }
+  }
+
   closePartyMenu() {
+    this.cleanupPartyDrag();
+    this.pendingSwapPopIds = [];
     this.partyLayer.classList.add("iw-hidden");
     this.partyLayer.innerHTML = "";
+    const onClose = this.onPartyMenuClose;
+    this.onPartyMenuClose = null;
+    onClose?.();
   }
 
   showPartyMenu(
@@ -1313,12 +1330,20 @@ export class OverlayManager {
       canManageRoster?: boolean;
       activeBattleId?: string;
       mustChoose?: boolean;
+      freeSwitch?: boolean;
       onBattlePick?: (monsterId: string) => void;
+      onClose?: () => void;
     },
   ) {
+    this.cleanupPartyDrag();
+    this.onPartyMenuClose = opts?.onClose ?? null;
+    const popIds = new Set(this.pendingSwapPopIds);
+    this.pendingSwapPopIds = [];
+
     const mode = opts?.mode ?? "explore";
     const party = getPartyMonsters(state);
     const camp = state.monsters.filter((m) => !m.inParty);
+    const canDrag = mode === "explore" && party.length > 1;
 
     this.partyLayer.innerHTML = "";
     this.partyLayer.classList.remove("iw-hidden");
@@ -1327,8 +1352,9 @@ export class OverlayManager {
     const head = el("div", "iw-party-head");
     const headLeft = el("div");
     headLeft.innerHTML = `
-      <div class="iw-brand-badge">${UI_ICONS.party(16)}<span>${mode === "battle" ? (opts?.mustChoose ? "Choose Your Next Wildling" : "Switching uses your turn") : `Active Party · ${party.length} / ${MAX_PARTY_SIZE}`}</span></div>
+      <div class="iw-brand-badge">${UI_ICONS.party(16)}<span>${mode === "battle" ? (opts?.mustChoose ? "Choose Your Next Wildling" : opts?.freeSwitch ? "Free Switch" : "Switching uses your turn") : `Active Party · ${party.length} / ${MAX_PARTY_SIZE}`}</span></div>
       <h2 class="iw-title" style="font-size:25px;">${mode === "battle" ? "Switch Wildling" : "Your Wildling Party"}</h2>
+      ${canDrag ? `<p class="iw-party-drag-hint">Drag cards to swap positions (Slot 1 leads)</p>` : ""}
     `;
     head.appendChild(headLeft);
 
@@ -1366,10 +1392,18 @@ export class OverlayManager {
 
       const card = el(
         "div",
-        `iw-party-card${isLead || isActiveBattle ? " is-lead" : ""}${fainted ? " is-fainted" : ""}`,
+        `iw-party-card${isLead || isActiveBattle ? " is-lead" : ""}${fainted ? " is-fainted" : ""}${canDrag ? " is-draggable" : ""}${popIds.has(mon.id) ? " is-just-swapped" : ""}`,
       );
+      card.dataset.partySlot = String(slot);
+      card.dataset.monsterId = mon.id;
+      if (popIds.has(mon.id)) {
+        card.addEventListener("animationend", () => card.classList.remove("is-just-swapped"), {
+          once: true,
+        });
+      }
       card.innerHTML = `
         <div class="iw-party-card-top">
+          ${canDrag ? `<span class="iw-party-drag-grip" aria-hidden="true" title="Drag to swap"><svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor"><circle cx="2.5" cy="2.5" r="1.4"/><circle cx="7.5" cy="2.5" r="1.4"/><circle cx="2.5" cy="8" r="1.4"/><circle cx="7.5" cy="8" r="1.4"/><circle cx="2.5" cy="13.5" r="1.4"/><circle cx="7.5" cy="13.5" r="1.4"/></svg></span>` : ""}
           ${portraitHtml(mon.speciesId, "iw-party-card-avatar", isLead || isActiveBattle)}
           <div style="flex:1;min-width:0;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
@@ -1411,17 +1445,13 @@ export class OverlayManager {
         sendBtn.type = "button";
         sendBtn.disabled = isActiveBattle || fainted;
         sendBtn.onclick = () => {
+          this.onPartyMenuClose = null;
           this.closePartyMenu();
           opts?.onBattlePick?.(mon.id);
         };
         actRow.appendChild(sendBtn);
       } else {
-        if (!isLead) {
-          const leadBtn = el("button", "iw-btn iw-btn-emerald iw-btn-sm", "Make Lead");
-          leadBtn.type = "button";
-          leadBtn.onclick = () => this.cb.onSwapLead(mon.id);
-          actRow.appendChild(leadBtn);
-        } else {
+        if (isLead) {
           actRow.appendChild(
             el("span", "iw-pill-subtag", "Lead Wildling"),
           );
@@ -1469,6 +1499,9 @@ export class OverlayManager {
       grid.appendChild(card);
     }
     modal.appendChild(grid);
+    if (canDrag) {
+      this.attachPartyCardDrag(modal, grid);
+    }
 
     if (mode === "explore" && camp.length > 0) {
       const campBox = el("div", "iw-camp-section");
@@ -1532,6 +1565,164 @@ export class OverlayManager {
     }
 
     this.partyLayer.appendChild(modal);
+  }
+
+  private attachPartyCardDrag(modal: HTMLElement, grid: HTMLElement) {
+    let activeCleanup: (() => void) | null = null;
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      if (this.hasPartyRenamePopover()) return;
+      const target = e.target as Element | null;
+      if (!target || target.closest("button, input, a")) return;
+      const card = target.closest<HTMLElement>(".iw-party-card[data-party-slot]");
+      if (!card || !grid.contains(card)) return;
+
+      const draggedSlot = Number(card.dataset.partySlot);
+      const draggedMonsterId = card.dataset.monsterId;
+      if (!Number.isFinite(draggedSlot) || !draggedMonsterId) return;
+
+      activeCleanup?.();
+
+      const pointerId = e.pointerId;
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const rect = card.getBoundingClientRect();
+      const offsetX = e.clientX - rect.left;
+      const offsetY = e.clientY - rect.top;
+
+      let dragging = false;
+      let ghost: HTMLElement | null = null;
+      let hoveredCard: HTMLElement | null = null;
+      let hoveredSlot: number | null = null;
+      let hoveredMonsterId: string | null = null;
+
+      const clearHovered = () => {
+        if (hoveredCard) {
+          hoveredCard.classList.remove("is-swap-target");
+          hoveredCard.querySelector(".iw-party-swap-pill")?.remove();
+          hoveredCard = null;
+        }
+        hoveredSlot = null;
+        hoveredMonsterId = null;
+      };
+
+      const finish = () => {
+        window.removeEventListener("pointermove", onPointerMove);
+        window.removeEventListener("pointerup", onPointerUp);
+        window.removeEventListener("pointercancel", onPointerCancel);
+        window.removeEventListener("keydown", onKeyDown, true);
+        clearHovered();
+        if (ghost) {
+          ghost.remove();
+          ghost = null;
+        }
+        card.classList.remove("is-dragging-source");
+        modal.classList.remove("is-dragging-party");
+        this.partyLayer.classList.remove("is-dragging-party");
+        if (activeCleanup === finish) {
+          activeCleanup = null;
+        }
+      };
+
+      const onPointerMove = (mv: PointerEvent) => {
+        if (mv.pointerId !== pointerId) return;
+        const dx = mv.clientX - startX;
+        const dy = mv.clientY - startY;
+        if (!dragging) {
+          if (Math.hypot(dx, dy) <= 6) return;
+          dragging = true;
+          grid
+            .querySelectorAll(".iw-party-card.is-just-swapped")
+            .forEach((el) => el.classList.remove("is-just-swapped"));
+          modal.classList.add("is-dragging-party");
+          this.partyLayer.classList.add("is-dragging-party");
+          ghost = card.cloneNode(true) as HTMLElement;
+          ghost.classList.remove("is-just-swapped", "is-swap-target", "is-dragging-source");
+          ghost.classList.add("iw-party-drag-ghost");
+          ghost.removeAttribute("data-party-slot");
+          ghost.removeAttribute("data-monster-id");
+          ghost.style.width = `${rect.width}px`;
+          ghost.style.height = `${rect.height}px`;
+          ghost.style.left = `${mv.clientX - offsetX}px`;
+          ghost.style.top = `${mv.clientY - offsetY}px`;
+          this.partyLayer.appendChild(ghost);
+          card.classList.add("is-dragging-source");
+        }
+
+        if (ghost) {
+          ghost.style.left = `${mv.clientX - offsetX}px`;
+          ghost.style.top = `${mv.clientY - offsetY}px`;
+        }
+
+        let hit: HTMLElement | null = null;
+        const candidates = grid.querySelectorAll<HTMLElement>(".iw-party-card[data-party-slot]");
+        for (const candidate of candidates) {
+          const slotNum = Number(candidate.dataset.partySlot);
+          if (!Number.isFinite(slotNum) || slotNum === draggedSlot) continue;
+          const r = candidate.getBoundingClientRect();
+          if (
+            mv.clientX >= r.left &&
+            mv.clientX <= r.right &&
+            mv.clientY >= r.top &&
+            mv.clientY <= r.bottom
+          ) {
+            hit = candidate;
+            break;
+          }
+        }
+
+        if (hit !== hoveredCard) {
+          clearHovered();
+          if (hit) {
+            hoveredCard = hit;
+            hoveredSlot = Number(hit.dataset.partySlot);
+            hoveredMonsterId = hit.dataset.monsterId ?? null;
+            hoveredCard.classList.add("is-swap-target");
+            hoveredCard.appendChild(el("span", "iw-party-swap-pill", "Swap!"));
+          }
+        }
+      };
+
+      const onPointerUp = (up: PointerEvent) => {
+        if (up.pointerId !== pointerId) return;
+        const didDrag = dragging;
+        const targetSlot = hoveredSlot;
+        const targetMonId = hoveredMonsterId;
+        finish();
+        if (didDrag && targetSlot !== null && targetSlot !== draggedSlot) {
+          this.pendingSwapPopIds = targetMonId
+            ? [draggedMonsterId, targetMonId]
+            : [draggedMonsterId];
+          this.cb.onSwapPartySlot(draggedMonsterId, targetSlot);
+        }
+      };
+
+      const onPointerCancel = (cancel: PointerEvent) => {
+        if (cancel.pointerId !== pointerId) return;
+        finish();
+      };
+
+      const onKeyDown = (keyEvent: KeyboardEvent) => {
+        if (keyEvent.key === "Escape" && dragging) {
+          keyEvent.preventDefault();
+          keyEvent.stopImmediatePropagation();
+          finish();
+        }
+      };
+
+      activeCleanup = finish;
+      window.addEventListener("pointermove", onPointerMove);
+      window.addEventListener("pointerup", onPointerUp);
+      window.addEventListener("pointercancel", onPointerCancel);
+      window.addEventListener("keydown", onKeyDown, true);
+    };
+
+    grid.addEventListener("pointerdown", onPointerDown);
+    this.partyDragCleanup = () => {
+      activeCleanup?.();
+      grid.removeEventListener("pointerdown", onPointerDown);
+    };
   }
 
   private showPartyRenamePopover(monster: OwnedMonster) {
@@ -1973,13 +2164,7 @@ export class OverlayManager {
     row.appendChild(lead);
 
     const actionSlot = el("div", "iw-victory-action-slot");
-    if (banner.canContinue && banner.onContinue) {
-      const contBtn = el("button", "iw-btn iw-btn-emerald", "Continue");
-      contBtn.type = "button";
-      contBtn.setAttribute("data-battle-continue", "true");
-      contBtn.onclick = () => banner.onContinue?.();
-      actionSlot.appendChild(contBtn);
-    }
+    this.populateVictoryActionSlot(actionSlot, banner);
     row.appendChild(actionSlot);
     box.appendChild(row);
 
@@ -2088,6 +2273,32 @@ export class OverlayManager {
     }
   }
 
+  private populateVictoryActionSlot(
+    actionSlot: HTMLElement,
+    banner: BattleVictoryBanner,
+  ) {
+    actionSlot.innerHTML = "";
+    if (banner.actions && banner.actions.length > 0) {
+      for (const act of banner.actions) {
+        const btn = el(
+          "button",
+          `iw-btn ${act.primary ? "iw-btn-emerald" : "iw-btn-secondary"}`,
+          act.label,
+        );
+        btn.type = "button";
+        btn.setAttribute("data-battle-banner-action", act.label);
+        btn.onclick = () => act.onClick();
+        actionSlot.appendChild(btn);
+      }
+    } else if (banner.canContinue && banner.onContinue) {
+      const contBtn = el("button", "iw-btn iw-btn-emerald", "Continue");
+      contBtn.type = "button";
+      contBtn.setAttribute("data-battle-continue", "true");
+      contBtn.onclick = () => banner.onContinue?.();
+      actionSlot.appendChild(contBtn);
+    }
+  }
+
   /** Updates the victory box text/pills/button in-place so the bottom EXP bar never flickers! */
   setBattleVictoryBanner(banner: BattleVictoryBanner) {
     const bottom = this.battleLayer.querySelector<HTMLElement>('[data-battle-bottom="true"]');
@@ -2105,14 +2316,7 @@ export class OverlayManager {
 
     const actionSlot = existing.querySelector<HTMLElement>(".iw-victory-action-slot");
     if (actionSlot) {
-      actionSlot.innerHTML = "";
-      if (banner.canContinue && banner.onContinue) {
-        const contBtn = el("button", "iw-btn iw-btn-emerald", "Continue");
-        contBtn.type = "button";
-        contBtn.setAttribute("data-battle-continue", "true");
-        contBtn.onclick = () => banner.onContinue?.();
-        actionSlot.appendChild(contBtn);
-      }
+      this.populateVictoryActionSlot(actionSlot, banner);
     }
 
     const pills = existing.querySelector<HTMLElement>(".iw-victory-pills");

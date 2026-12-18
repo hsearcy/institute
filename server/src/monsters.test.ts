@@ -2,11 +2,13 @@ import { MAX_PARTY_SIZE, getMonsterMoves, getPartyMonsters } from "@institute/sh
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import {
+  ActionSchema,
   applyMonsterAction,
   createMonsterProfile,
   ensureMonsterSchema,
   getMonsterState,
   listMonsterProfiles,
+  type BattleXpAwardEntry,
 } from "./monsters";
 
 function makeTestDb(): Database {
@@ -360,7 +362,7 @@ describe("server monsters persistence & multi-kid profiles", () => {
     expect(win.meta?.leveledUp).toBe(true);
     expect(win.meta?.newLevel).toBe(5);
     expect((win.meta?.learnedMoves as Array<{ name: string }>).map((m) => m.name)).toEqual([
-      "Tail Glow",
+      "Ember Lob",
     ]);
     expect(getMonsterMoves("emberfox", 8).length).toBe(3);
     expect(getMonsterMoves("emberfox", 12).length).toBe(4);
@@ -371,10 +373,10 @@ describe("server monsters persistence & multi-kid profiles", () => {
       type: "learn_move",
       profileId: profile.profileId,
       monsterId: leadId,
-      newMoveId: "ember_lob",
+      newMoveId: "tail_glow",
       replaceMoveId: "scratch",
     });
-    expect(replaced.state.monsters[0].knownMoveIds).toContain("ember_lob");
+    expect(replaced.state.monsters[0].knownMoveIds).toContain("tail_glow");
 
     // Catch 6 more wildlings -> first 5 fill party slots 1..5 (6 total), 7th goes to camp
     for (const sp of ["twigkin", "dewshell", "voltkit", "pebblit", "puffowl", "briarstag"] as const) {
@@ -537,5 +539,190 @@ describe("server monsters persistence & multi-kid profiles", () => {
     expect(evolved.state.monsters[0].speciesId).toBe("flarefang");
     expect(evolved.state.monsters[0].nickname).toBe("Blaze");
     expect(evolved.state.discoveredSpecies).toContain("flarefang");
+  });
+
+  test("award_battle_xp grants mid-battle split XP to conscious participants without incrementing battlesWon or defeating trainers", () => {
+    const db = makeTestDb();
+    const { profile } = createMonsterProfile(db, {
+      name: "SplitTamer",
+      cloakColor: "sage",
+      gradeBand: "g23",
+    });
+
+    const picked = applyMonsterAction(db, {
+      type: "pick_starter",
+      profileId: profile.profileId,
+      speciesId: "emberfox",
+    });
+    const leadId = picked.state.monsters[0].id;
+    const caught1 = applyMonsterAction(db, {
+      type: "catch",
+      profileId: profile.profileId,
+      speciesId: "twigkin",
+      level: 3,
+      usedOrb: false,
+    });
+    const secondId = caught1.state.monsters[1].id;
+    const caught2 = applyMonsterAction(db, {
+      type: "catch",
+      profileId: profile.profileId,
+      speciesId: "dewshell",
+      level: 3,
+      usedOrb: false,
+    });
+    const thirdId = caught2.state.monsters[2].id;
+
+    // Validate schema parsing for award_battle_xp
+    const parsed = ActionSchema.parse({
+      type: "award_battle_xp",
+      profileId: profile.profileId,
+      leadMonsterId: leadId,
+      participantIds: [leadId, secondId, thirdId, secondId],
+      xpGain: 55,
+      partyHp: { [leadId]: 0, [secondId]: 14, [thirdId]: 18 },
+    });
+
+    const xpBeforeLead = caught2.state.monsters[0].xp;
+    const res = applyMonsterAction(db, parsed);
+
+    // Does NOT increment battlesWon or mark any trainer defeated
+    expect(res.state.battlesWon).toBe(0);
+    expect(res.state.defeatedTrainers).toEqual([]);
+
+    // Lead fainted (hp: 0) -> excluded; second & third are conscious (deduped) -> ceil(55 / 2) = 28 each
+    expect(res.meta?.perMonsterXp).toBe(28);
+    const awards = res.meta?.xpAwards as BattleXpAwardEntry[];
+    expect(awards.map((a) => a.monsterId)).toEqual([secondId, thirdId]);
+    expect(awards.every((a) => a.xpGain === 28)).toBe(true);
+
+    const leadAfter = res.state.monsters.find((m) => m.id === leadId)!;
+    const secondAfter = res.state.monsters.find((m) => m.id === secondId)!;
+    const thirdAfter = res.state.monsters.find((m) => m.id === thirdId)!;
+
+    expect(leadAfter.hp).toBe(0);
+    expect(leadAfter.xp).toBe(xpBeforeLead);
+    expect(secondAfter.hp).toBe(14);
+    expect(secondAfter.xp).toBe(28);
+    expect(thirdAfter.hp).toBe(18);
+    expect(thirdAfter.xp).toBe(28);
+
+    // Top-level meta falls back to first conscious award when lead fainted
+    expect(res.meta?.oldLevel).toBe(awards[0].oldLevel);
+    expect(res.meta?.newLevel).toBe(awards[0].newLevel);
+    expect(res.meta?.leveledUp).toBe(awards[0].leveledUp);
+  });
+
+  test("battle_victory and defeat_trainer split XP with independent level-ups and pendingEvolution while staying backward compatible", () => {
+    const db = makeTestDb();
+    const { profile } = createMonsterProfile(db, {
+      name: "SquadLeader",
+      cloakColor: "cobalt",
+      gradeBand: "g23",
+    });
+
+    const picked = applyMonsterAction(db, {
+      type: "pick_starter",
+      profileId: profile.profileId,
+      speciesId: "emberfox",
+    });
+    const leadId = picked.state.monsters[0].id;
+    const caught = applyMonsterAction(db, {
+      type: "catch",
+      profileId: profile.profileId,
+      speciesId: "twigkin",
+      level: 15,
+      usedOrb: false,
+    });
+    const allyId = caught.state.monsters[1].id;
+
+    // 1) Backward-compatible battle_victory without participantIds
+    const soloWin = applyMonsterAction(db, {
+      type: "battle_victory",
+      profileId: profile.profileId,
+      leadMonsterId: leadId,
+      xpGain: 30,
+      orbReward: 1,
+    });
+    expect(soloWin.state.battlesWon).toBe(1);
+    expect(soloWin.meta?.perMonsterXp).toBe(30);
+    const soloAwards = soloWin.meta?.xpAwards as BattleXpAwardEntry[];
+    expect(soloAwards.length).toBe(1);
+    expect(soloAwards[0].monsterId).toBe(leadId);
+    expect(soloAwards[0].xpGain).toBe(30);
+
+    // 2) Multi-participant battle_victory where ally (Lv. 15 -> 16+) hits pendingEvolution independently of lead
+    const duoWin = applyMonsterAction(db, {
+      type: "battle_victory",
+      profileId: profile.profileId,
+      leadMonsterId: leadId,
+      participantIds: [leadId, allyId],
+      xpGain: 1650,
+      orbReward: 0,
+      partyHp: { [leadId]: 20, [allyId]: 30 },
+    });
+    expect(duoWin.state.battlesWon).toBe(2);
+    expect(duoWin.meta?.perMonsterXp).toBe(825);
+    const duoAwards = duoWin.meta?.xpAwards as BattleXpAwardEntry[];
+    expect(duoAwards.map((a) => a.monsterId)).toEqual([leadId, allyId]);
+
+    const leadAward = duoAwards.find((a) => a.monsterId === leadId)!;
+    const allyAward = duoAwards.find((a) => a.monsterId === allyId)!;
+    expect(leadAward.leveledUp).toBe(true);
+    expect(leadAward.pendingEvolution).toBeNull();
+    expect(allyAward.leveledUp).toBe(true);
+    expect(allyAward.newLevel).toBeGreaterThanOrEqual(16);
+    expect(allyAward.pendingEvolution).toEqual({
+      monsterId: allyId,
+      fromSpeciesId: "twigkin",
+      toSpeciesId: "thornkin",
+      requiredLevel: 16,
+    });
+    // Top-level meta mirrors leadMonsterId
+    expect(duoWin.meta?.newLevel).toBe(leadAward.newLevel);
+    expect(duoWin.meta?.pendingEvolution).toBeNull();
+
+    // 3) defeat_trainer splits XP across participantIds and also accepts xpGain: 0
+    const parsedZeroTrainer = ActionSchema.parse({
+      type: "defeat_trainer",
+      profileId: profile.profileId,
+      trainerId: "tr_r1_fern",
+      leadMonsterId: leadId,
+      participantIds: [leadId, allyId],
+      xpGain: 0,
+      coinReward: 35,
+      partyHp: { [leadId]: 15, [allyId]: 25 },
+    });
+    const zeroWin = applyMonsterAction(db, parsedZeroTrainer);
+    expect(zeroWin.state.battlesWon).toBe(3);
+    expect(zeroWin.state.defeatedTrainers).toContain("tr_r1_fern");
+    expect(zeroWin.meta?.perMonsterXp).toBe(0);
+    expect(zeroWin.meta?.leveledUp).toBe(false);
+    expect((zeroWin.meta?.xpAwards as BattleXpAwardEntry[]).map((a) => a.monsterId)).toEqual([
+      leadId,
+      allyId,
+    ]);
+
+    const trainerSplit = applyMonsterAction(db, {
+      type: "defeat_trainer",
+      profileId: profile.profileId,
+      trainerId: "tr_r1_jasper",
+      leadMonsterId: leadId,
+      participantIds: [leadId, allyId],
+      xpGain: 99,
+      coinReward: 40,
+      partyHp: { [leadId]: 18, [allyId]: 22 },
+    });
+    expect(trainerSplit.state.battlesWon).toBe(4);
+    expect(trainerSplit.state.defeatedTrainers).toContain("tr_r1_jasper");
+    expect(trainerSplit.meta?.perMonsterXp).toBe(50);
+    expect(
+      (trainerSplit.meta?.xpAwards as BattleXpAwardEntry[]).map((a) => ({
+        id: a.monsterId,
+        xp: a.xpGain,
+      })),
+    ).toEqual([
+      { id: leadId, xp: 50 },
+      { id: allyId, xp: 50 },
+    ]);
   });
 });

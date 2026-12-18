@@ -2141,13 +2141,37 @@ export function createElementalVfx(
       return;
     }
 
-    // ---- 8, 9, 10: SCRATCH / QUICK DASH / TACKLE (element-tinted when non-normal!) ----
+    // Tackle: keep the silhouettes visible through contact. Reuse shared geometry.
+    if (kind === "tackle") {
+      const fx = timeline(0.093, "wind");
+      for (let i = 0; i < 9; i++) {
+        const angle = i * 2.4;
+        const dir = new V(cos(angle), sin(angle), 0);
+        const chip = fx.solid(pebble, i % 3 ? (isNormalPal ? 0xffec9e : primary) : core);
+        if (view) {
+          dir.applyQuaternion(view.quaternion);
+          chip.quaternion.copy(view.quaternion);
+        }
+        chip.rotateZ(angle);
+        chip.material.depthTest = false;
+        chip.renderOrder = 5;
+        fx.track((t) => {
+          const u = sat(t / 0.093);
+          const d = 0.1 + (0.21 + 0.088 * (i % 3)) * (1 - (1 - u) ** 2);
+          chip.position.copy(center).addScaledVector(dir, d);
+          chip.scale.set(0.085, 0.017, 0.013).multiplyScalar(1 - u);
+        });
+      }
+      fx.sample(0);
+      return;
+    }
+
+    // Scratch and Quick Dash
     const scratch = kind === "scratch";
     const dash = kind === "quick_dash";
     const isBeat1 = scratch && opts?.beat === 1;
-    const fxDur = dash ? 0.24 : scratch ? (isBeat1 ? 0.28 : 0.36) : 0.42;
-    const fx = timeline(fxDur, "wind");
-    worldHooks.onShake?.(scratch ? (isBeat1 ? 0.08 : 0.15) : dash ? 0.13 : 0.16);
+    const fx = timeline(dash ? 0.24 : isBeat1 ? 0.28 : 0.36, "wind");
+    worldHooks.onShake?.(scratch ? (isBeat1 ? 0.08 : 0.15) : 0.13);
 
     if (scratch) {
       // 2-beat cross-slash: Beat 1 sweeps upper-left -> lower-right (-0.88 rad);
@@ -2297,151 +2321,9 @@ export function createElementalVfx(
       });
 
       spawnStepDust(center, normal, 0.85, "skid");
-    } else {
-      // Tackle: 3 side-camera-readable shockwave layers (NO edge-on vertical ring!)
-      const tRingCol = isNormalPal ? 0xfff0b8 : core;
-      const tHaloCol = isNormalPal ? 0xffd268 : primary;
-      const tCamCol = isNormalPal ? 0xfff6d2 : core;
-      const tCamHaloCol = isNormalPal ? 0xffc84e : primary;
-      const tStreakA = isNormalPal ? 0xffffff : core;
-      const tStreakB = isNormalPal ? 0xffe9a8 : primary;
-
-      spawnDashDust(center);
-      const flash = fx.mote(starTex, isNormalPal ? 0xffefad : core, true);
-      flash.material.depthTest = false;
-      flash.renderOrder = 6;
-      flash.position.copy(center);
-      fx.track((t) => {
-        const u = sat(t / 0.16);
-        flash.visible = u < 1;
-        flash.scale.setScalar(1.28 * (1 - u * u));
-        flash.material.rotation = 0.32 + u * 0.5;
-        flash.material.opacity = (1 - u) ** 2;
-      });
-
-      worldHooks.triggerGrassBlast(base, 0.86, { radial: true });
-
-      // Layer A: Ground-hugging horizontal shockwave ring in XZ plane (0.28m -> 1.95m over 0.28s).
-      const groundRingGeo = surface(48, 1, (u, v) => {
-        const r = 0.78 + 0.22 * v;
-        return new V(cos(u * tau) * r, 0, sin(u * tau) * r);
-      });
-      const groundRing = fx.solid(groundRingGeo, tRingCol);
-      groundRing.position.copy(base);
-      groundRing.renderOrder = 2;
-      const groundHaloGeo = surface(48, 1, (u, v) => {
-        const r = 0.68 + 0.38 * v;
-        return new V(cos(u * tau) * r, 0.01, sin(u * tau) * r);
-      });
-      const groundHalo = fx.solid(groundHaloGeo, tHaloCol);
-      groundHalo.position.copy(base);
-      groundHalo.material.blending = THREE.AdditiveBlending;
-      groundHalo.renderOrder = 1;
-      fx.track((t) => {
-        const u = sat(t / 0.28);
-        const vis = u < 1;
-        groundRing.visible = vis;
-        groundHalo.visible = vis;
-        if (!vis) return;
-        const sc = 0.28 + (1.95 - 0.28) * (1 - (1 - u) ** 3);
-        groundRing.scale.set(sc, 1, sc);
-        groundRing.material.opacity = 0.92 * (1 - u * u);
-        groundHalo.scale.set(sc * 1.04, 1, sc * 1.04);
-        groundHalo.material.opacity = 0.44 * (1 - u) ** 2;
-      });
-
-      // Layer B: Crisp, fast-fading camera-facing kinetic impact burst ring at contact (0.20 -> 0.96 over 0.13s).
-      const camRingGeo = surface(40, 1, (u, v) => {
-        const r = 0.84 + 0.16 * v;
-        return new V(cos(u * tau) * r, sin(u * tau) * r, 0);
-      });
-      const camRing = fx.solid(camRingGeo, tCamCol);
-      camRing.position.copy(center);
-      camRing.material.depthTest = false;
-      camRing.renderOrder = 5;
-      const camHaloGeo = surface(40, 1, (u, v) => {
-        const r = 0.78 + 0.24 * v;
-        return new V(cos(u * tau) * r, sin(u * tau) * r, 0);
-      });
-      const camHalo = fx.solid(camHaloGeo, tCamHaloCol);
-      camHalo.position.copy(center);
-      camHalo.material.depthTest = false;
-      camHalo.material.blending = THREE.AdditiveBlending;
-      camHalo.renderOrder = 4;
-      fx.track((t) => {
-        const u = sat(t / 0.13);
-        const vis = u < 1;
-        camRing.visible = vis;
-        camHalo.visible = vis;
-        if (!vis) return;
-        if (view) {
-          camRing.quaternion.copy(view.quaternion);
-          camHalo.quaternion.copy(view.quaternion);
-        } else {
-          camRing.quaternion.identity();
-          camHalo.quaternion.identity();
-        }
-        const sc = 0.2 + (0.96 - 0.2) * (1 - (1 - u) ** 3);
-        camRing.scale.setScalar(sc);
-        camRing.material.opacity = 0.68 * (1 - u) ** 2;
-        camHalo.scale.setScalar(sc * 1.05);
-        camHalo.material.opacity = 0.34 * (1 - u) ** 2.4;
-      });
-
-      // Layer C: 6 directional forward kinetic blast streaks/cones shooting forward along normal past defender!
-      const coneGeo = surface(8, 10, (u, v) => {
-        const a = u * tau;
-        const r = sin(Math.pow(v, 0.6) * PI) * (1 - v * 0.42) * 0.09;
-        return new V(cos(a) * r, sin(a) * r, (v - 0.5) * 1.0);
-      });
-      for (let i = 0; i < 6; i++) {
-        const spreadSide = ((i % 3) - 1) * 0.36 + (rand(i + 11) - 0.5) * 0.14;
-        const spreadUp = (i < 3 ? 0.18 : -0.1) + (rand(i + 23) - 0.5) * 0.16;
-        const dir = normal
-          .clone()
-          .addScaledVector(side, spreadSide)
-          .add(new V(0, spreadUp, 0))
-          .normalize();
-        const cone = fx.solid(coneGeo, i % 2 === 0 ? tStreakA : tStreakB);
-        cone.material.depthTest = false;
-        cone.material.blending = THREE.AdditiveBlending;
-        cone.renderOrder = 4;
-        cone.quaternion.setFromUnitVectors(axis, dir);
-        const travelDist = 1.15 + rand(i + 3) * 0.65;
-        const baseLen = 0.58 + rand(i + 7) * 0.42;
-        const baseWidth = 0.78 + rand(i) * 0.36;
-        fx.track((t) => {
-          const u = sat(t / 0.24);
-          cone.visible = u < 1;
-          if (!cone.visible) return;
-          const dist = 0.22 + travelDist * (1 - (1 - u) ** 2.6);
-          cone.position
-            .copy(center)
-            .addScaledVector(side, spreadSide * 0.2)
-            .addScaledVector(dir, dist);
-          const w = baseWidth * (1 - u * 0.62);
-          const len = baseLen * (0.72 + 0.52 * sin(u * PI));
-          cone.scale.set(w, w, len);
-          cone.material.opacity = 0.94 * (1 - u * u);
-        });
-      }
-
-      // Existing turf & meadow grass chips kicked from the impact site.
-      for (let i = 0; i < 8; i++) {
-        const grass = i % 2 === 0;
-        const chip = grass ? fx.solid(vane, 0xa5d450, 0) : fx.solid(pebble, 0x977252);
-        const dir = polar(i * 2.4, 0.6 + rand(i) * 0.5);
-        fx.track((t) => {
-          const u = sat(t / 0.42);
-          chip.position.copy(base).addScaledVector(dir, u);
-          chip.position.y += (grass ? 2.1 : 1.4) * u * (1 - u);
-          chip.rotation.set(i + u * 7, i * 4, u * 9);
-          chip.scale.setScalar((grass ? 0.19 : 0.048) * sat((1 - u) * 4));
-        });
-      }
     }
 
-    const count = dash ? 14 : scratch ? (isBeat1 ? 6 : 11) : 10;
+    const count = dash ? 14 : isBeat1 ? 6 : 11;
     for (let i = 0; i < count; i++) {
       const angle = ((i + rand(i) * 0.4) * tau) / count;
       if (dash) {
@@ -2468,34 +2350,22 @@ export function createElementalVfx(
         });
       } else {
         const sparkColor = isNormalPal
-          ? scratch
-            ? isBeat1
-              ? i % 2
-                ? 0xfffdeb
-                : 0xff9a24
-              : i % 2
-                ? 0xfffef0
-                : 0xff6a12
-            : i % 2
-              ? 0xfffae1
-              : 0xffbd37
-          : i % 2
-            ? core
-            : primary;
-        const spark = fx.mote(scratch ? sparkTex : starTex, sparkColor, scratch);
+          ? isBeat1 ? (i % 2 ? 0xfffdeb : 0xff9a24) : (i % 2 ? 0xfffef0 : 0xff6a12)
+          : i % 2 ? core : primary;
+        const spark = fx.mote(sparkTex, sparkColor, true);
         spark.material.depthTest = false;
         spark.renderOrder = 5;
         const dir = new V(cos(angle), sin(angle), 0);
         if (view) dir.applyQuaternion(view.quaternion);
-        const radius = (scratch && !isBeat1 ? 0.82 : 0.66) + rand(i + 5) * 0.52;
-        const sparkDur = scratch ? (isBeat1 ? 0.22 : 0.28) : 0.29;
+        const radius = (isBeat1 ? 0.66 : 0.82) + rand(i + 5) * 0.52;
+        const sparkDur = isBeat1 ? 0.22 : 0.28;
         fx.track((t) => {
-          const u = sat((t + 0.016 - (scratch ? (i % 3) * 0.014 : 0)) / sparkDur);
+          const u = sat((t + 0.016 - (i % 3) * 0.014) / sparkDur);
           spark.visible = u > 0 && u < 1;
           if (!spark.visible) return;
           spark.position.copy(center).addScaledVector(dir, radius * (1 - (1 - u) ** 3));
           spark.scale.setScalar((0.23 + rand(i) * 0.25) * (1 - u * u));
-          spark.material.rotation = scratch ? angle : angle + 3 * u;
+          spark.material.rotation = angle;
           spark.material.opacity = sat(u * 12) * (1 - u * u);
         });
       }

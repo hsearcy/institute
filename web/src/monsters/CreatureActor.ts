@@ -5,6 +5,7 @@ import type { MonsterRigKind } from "@institute/shared";
 import { terrainHeight } from "./WildreachWorld";
 import { computeFastBindBox, enqueueGlbDecode } from "./WorldGlbLoader";
 import type { MeleeKind } from "./MoveChoreography";
+import { TACKLE_END, TACKLE_HIT, stepBack, tackleAdvance, type TackleRecovery } from "./Tackle";
 
 export type { MeleeKind };
 
@@ -180,6 +181,7 @@ export function massForSpecies(speciesId: string): number {
 }
 
 export interface ActorActionOptions {
+  tackle?: TackleRecovery;
   dur?: number;
   triggerAt?: number;
   castStyle?: CastStyle;
@@ -520,6 +522,7 @@ export interface BlinkDebugState {
 export type MeleeStepKind = "launch" | "stride" | "skid";
 
 export interface MeleeStrikeOptions {
+  tackle?: TackleRecovery;
   homePos: THREE.Vector3;
   targetPos: THREE.Vector3;
   kind: MeleeKind;
@@ -1175,6 +1178,7 @@ export async function createCreatureActor(
     triggerAt: number;
     castStyle: CastStyle;
     hitStyle: HitStyle;
+    tackle?: TackleRecovery;
     heavy: boolean;
     onTrigger?: () => void;
   } | null = null;
@@ -1256,7 +1260,7 @@ export async function createCreatureActor(
   function meleeTimings(kind: MeleeKind): [number, number, number, number] {
     switch (kind) {
       case "tackle":
-        return [1.08, 0.47, -1, -1];
+        return [TACKLE_END, TACKLE_HIT, -1, -1];
       case "scratch":
         return [1.16, 0.62, 0.48, -1];
       case "quick_dash":
@@ -1280,6 +1284,7 @@ export async function createCreatureActor(
 
   function playMeleeStrike(options: MeleeStrikeOptions) {
     chargedStrikes.delete(anchor.position);
+    if (melee?.tackle || action?.tackle) cancelMelee();
     const homePos = options.homePos.clone();
     const forward = options.targetPos.clone().sub(homePos).setY(0);
     const distance = forward.length();
@@ -1328,7 +1333,15 @@ export async function createCreatureActor(
 
   function cancelMelee() {
     chargedStrikes.delete(anchor.position);
+    if (action?.tackle) {
+      action.tackle.cancel();
+      action = null;
+    }
     if (melee) {
+      if (melee.tackle) {
+        melee.tackle.cancel();
+        anchor.position.copy(melee.homePos);
+      }
       melee = null;
       resetMeleePoseState();
     }
@@ -1462,92 +1475,46 @@ export async function createCreatureActor(
     let passAdvance = 0;
 
     if (kind === "tackle") {
-      const ramDist = clamp(sumR * 0.86, 0.52, Math.max(0.52, distance - 0.25));
-      ramAdvance = Math.max(0, distance - ramDist);
-      ramPre = Math.max(0, ramAdvance - 0.24);
-      const ramPeak = ramAdvance + 0.08;
-      const ramRecoil = Math.max(0, ramAdvance - 0.42);
-
-      if (age <= 0.16) {
-        const u = clamp(age / 0.16, 0, 1);
-        const s = smoothstep(u, 0, 1);
-        fwd = -0.14 * s;
-        coil = s;
-        bPitch = 0.14 * s;
-        hPitch = 0.24 * s;
-        sy = lerp(1, 0.8, s);
-        sx = lerp(1, 1.11, s);
-        sz = lerp(1, 1.1, s);
-        pz = -0.05 * s;
-        owlWingLift = 0.45 * s;
-      } else if (age <= 0.44) {
-        const u = clamp((age - 0.16) / 0.28, 0, 1);
-        fwd = lerp(-0.14, ramPre, u ** 1.35);
-        sprint = smoothstep(u, 0, 0.22);
-        coil = 1 - smoothstep(u, 0, 0.18);
-        isGallop = true;
-        legCycle = smoothstep(u, 0, 0.16);
-        allowStrideStep = true;
-        strideIntensity = 0.56 + 0.34 * u;
-        bPitch = lerp(0.14, 0.3, sprint) + 0.06 * u;
-        hPitch = lerp(0.24, 0.34, sprint);
-        sy = lerp(0.8, 0.92, smoothstep(u, 0, 0.24));
-        sx = lerp(1.11, 0.94, smoothstep(u, 0, 0.24));
-        sz = lerp(1.1, 1.12, smoothstep(u, 0, 0.28));
-        owlFlapAmp = 0.78;
-      } else if (age <= 0.51) {
-        if (age <= 0.47) {
-          const u = clamp((age - 0.44) / 0.03, 0, 1);
-          fwd = lerp(ramPre, ramAdvance, smoothstep(u, 0, 1));
-        } else {
-          const u = clamp((age - 0.47) / 0.04, 0, 1);
-          fwd = lerp(ramAdvance, ramPeak, smoothstep(u, 0, 1));
-        }
-        ramCrunch = pulse(age, 0.44, 0.47, 0.52);
-        sprint = 1 - smoothstep(age, 0.47, 0.51);
-        legCycle = 0.35 * sprint;
-        bPitch = 0.36 + 0.08 * ramCrunch;
-        hPitch = 0.36 + 0.08 * ramCrunch;
-        sx = 1 + 0.18 * ramCrunch;
-        sy = 1 + 0.18 * ramCrunch;
-        sz = 1 - 0.26 * ramCrunch;
-        pz = 0.06 * ramCrunch;
-        owlWingLift = -0.35 * ramCrunch;
-      } else if (age <= 0.64) {
-        const u = clamp((age - 0.51) / 0.13, 0, 1);
-        fwd = lerp(ramPeak, ramRecoil, smoothstep(u, 0, 1));
-        recoilPose = sin(u * PI);
-        brakePose = smoothstep(u, 0.25, 0.8);
+      const load = smoothstep(age, 0, 0.155);
+      const u = clamp((age - 0.155) / 0.315, 0, 1);
+      const plant = pulse(age, 0.535, 0.676, 0.97);
+      const release = smoothstep(age, 0.68, 1.08);
+      fwd = tackleAdvance(age, distance, sumR, strike.tackle?.room);
+      coil = load * (1 - smoothstep(age, 0.155, 0.25));
+      sprint = smoothstep(age, 0.155, 0.25) * (1 - smoothstep(age, 0.46, 0.715));
+      ramCrunch = pulse(age, 0.432, 0.492, 0.65);
+      brakePose = plant;
+      legCycle =
+        smoothstep(age, 0.15, 0.2) * (1 - smoothstep(age, 0.41, 0.485)) +
+        0.48 * pulse(age, 0.5, 0.575, 0.69);
+      isGallop = age < TACKLE_HIT;
+      allowStrideStep = age < 0.445;
+      strideIntensity = 0.38 + 0.24 * u;
+      bPitch = 0.23 * load + 0.24 * sprint + 0.15 * ramCrunch + 0.09 * plant - 0.23 * release;
+      bYaw = -0.26 * coil + 0.29 * sprint + 0.16 * ramCrunch;
+      bRoll = 0.08 * plant - 0.1 * sprint;
+      hPitch = 0.17 * coil - 0.13 * sprint + 0.13 * ramCrunch - 0.12 * plant;
+      hYaw = -0.8 * bYaw;
+      sy = 1 - 0.13 * coil - 0.085 * sprint - 0.155 * pulse(age, 0.34, 0.47, 0.64) - 0.085 * plant;
+      sx = 1 + 0.055 * coil + 0.05 * ramCrunch;
+      sz = 1 + 0.04 * coil + 0.04 * sprint - 0.095 * ramCrunch;
+      if (age > 0.775) {
+        const gather = pulse(age, 0.775, 0.866, 0.967);
+        const retreat = stepBack(age);
+        const stride = smoothstep(age, 0.815, 0.914) * (1 - smoothstep(age, 1.39, 1.54));
+        const brace = pulse(age, 1.43, 1.515, TACKLE_END);
+        lat = 0.118 * sin(PI * retreat);
         isBackpedal = true;
-        legCycle = 0.45 * smoothstep(u, 0.35, 1);
-        bPitch = lerp(0.32, -0.18, smoothstep(u, 0, 0.55));
-        hPitch = lerp(0.3, -0.12, smoothstep(u, 0, 0.55));
-        sy = 1 - 0.1 * brakePose;
-        sx = 1 + 0.06 * brakePose;
-        sz = 1 + 0.06 * brakePose;
-        owlFlapAmp = 0.55;
-      } else if (age <= 1.0) {
-        const u = clamp((age - 0.64) / 0.36, 0, 1);
-        fwd = lerp(ramRecoil, 0, smoothstep(u, 0, 1));
-        isBackpedal = true;
-        legCycle = 0.88 * (1 - smoothstep(u, 0.82, 1));
-        allowStrideStep = true;
-        strideIntensity = 0.55 * (1 - 0.35 * u);
-        const fade = 1 - smoothstep(u, 0.72, 1);
-        bPitch = -0.14 * fade;
-        hPitch = 0.08 * fade;
-        sy = 1 - 0.04 * fade;
-        owlFlapAmp = 0.68 * fade;
-      } else {
-        const u = clamp((age - 1.0) / 0.08, 0, 1);
-        const settle = sin(u * PI);
-        fwd = 0;
-        landBounce = settle * 0.55;
-        sy = 1 - 0.09 * settle;
-        sx = 1 + 0.05 * settle;
-        sz = 1 + 0.05 * settle;
-        bPitch = 0.07 * settle;
-        hPitch = -0.04 * settle;
+        legCycle = 0.99 * stride;
+        gaitMul = 0;
+        bPitch += -0.22 * stride + 0.085 * brace;
+        hPitch += 0.16 * stride - 0.05 * brace;
+        bYaw += 0.125 * stride * cos(PI * 4 * retreat);
+        hYaw = -bYaw * 0.85;
+        bRoll += 0.065 * stride * sin(PI * 4 * retreat);
+        sy -= 0.056 * gather + 0.063 * brace;
+        brakePose += 0.36 * gather + 0.4 * brace;
+        strike.gaitPhase = PI * 4 * retreat;
       }
     } else if (kind === "scratch") {
       const strikeDist = clamp(sumR + 0.06, 0.58, Math.max(0.58, distance - 0.2));
@@ -2477,27 +2444,7 @@ export async function createCreatureActor(
     let lift = 0;
     const gaitAbs = Math.abs(sin(strike.gaitPhase));
     if (kind === "tackle") {
-      if (age <= 0.16) {
-        lift = 0;
-      } else if (age <= 0.44) {
-        const u = clamp((age - 0.16) / 0.28, 0, 1);
-        lift = isOwl
-          ? lerp(0.06, 0.18, smoothstep(u, 0, 0.25)) + 0.04 * sin(u * PI)
-          : gaitAbs * 0.055 * smoothstep(u, 0, 0.2) * (1 - smoothstep(u, 0.85, 1));
-      } else if (age <= 0.51) {
-        const u = clamp((age - 0.44) / 0.07, 0, 1);
-        lift = isOwl ? lerp(0.18, 0.09, u) : 0.015 * (1 - smoothstep(u, 0, 0.45));
-      } else if (age <= 0.64) {
-        const u = clamp((age - 0.51) / 0.13, 0, 1);
-        lift = isOwl ? lerp(0.09, 0.19, u) : sin(u * PI) * 0.068;
-      } else if (age <= 1.0) {
-        const u = clamp((age - 0.64) / 0.36, 0, 1);
-        lift = isOwl
-          ? lerp(0.18, 0.22, sin(u * PI)) * (1 - smoothstep(u, 0.78, 1))
-          : gaitAbs * 0.092 * sin(u * PI);
-      } else {
-        lift = 0;
-      }
+      lift = (age < 0.8 ? 0.029 : 0.048) * gaitAbs * legCycle;
     } else if (kind === "scratch") {
       if (age <= 0.13) {
         lift = 0;
@@ -2715,7 +2662,10 @@ export async function createCreatureActor(
 
     if (kind === "tackle") {
       fireCue(1, 0.15, 0.86, "launch");
-      fireCue(2, 0.58, 0.78, "skid");
+      fireCue(2, 0.635, 0.62, "skid");
+      fireCue(4, 1.032, 0.36, "stride");
+      fireCue(8, 1.19, 0.28, "stride");
+      fireCue(16, 1.51, 0.39, "skid");
     } else if (kind === "scratch") {
       fireCue(1, 0.12, 0.82, "launch");
       fireCue(2, 0.37, 0.86, "skid");
@@ -2923,6 +2873,7 @@ export async function createCreatureActor(
             0.3 * coil +
             sign * 0.24 * slashStance +
             sign * 0.22 * brakePose +
+            (kind === "tackle" ? sign * 0.52 * pulse(age, 0.39, 0.482, 0.65) : 0) +
             0.18 * recoilPose -
             0.62 * slamTuck +
             0.38 * slamSplay +
@@ -2994,7 +2945,9 @@ export async function createCreatureActor(
         const relaxRoll = -sign * 0.18 * (1 - clamp(strikeBlend + spinFlare + slamSplay, 0, 1));
         turn(
           "arm" + side,
-          lerp(basePitch, strikePitch, strikeBlend),
+          kind === "tackle"
+            ? lerp(basePitch, -0.92 + sign * 0.27, pulse(age, 0.31, 0.46, 0.735))
+            : lerp(basePitch, strikePitch, strikeBlend),
           strikeYaw,
           relaxRoll + strikeRoll,
         );
@@ -3115,10 +3068,11 @@ export async function createCreatureActor(
     action = {
       type,
       age: 0,
-      dur: actionOpts.dur ?? d,
+      dur: actionOpts.tackle ? TACKLE_END - TACKLE_HIT : actionOpts.dur ?? d,
       triggerAt: actionOpts.triggerAt ?? trig,
       castStyle: actionOpts.castStyle ?? "lob",
       hitStyle: actionOpts.hitStyle ?? "push",
+      tackle: actionOpts.tackle,
       heavy: Boolean(actionOpts.heavy),
       onTrigger: actionOpts.onTrigger,
     };
@@ -3135,12 +3089,12 @@ export async function createCreatureActor(
       const h = (action.heavy ? 1.32 : 0.94) * invMass;
       const style = action.hitStyle;
       const comp = heavyBody ? 0.26 : 0.2;
-      const squashSy = clamp(1 - comp * (action.heavy ? 1.15 : 1.0), 0.68, 0.82);
+      const squashSy = action.tackle ? 0.89 : clamp(1 - comp * (action.heavy ? 1.15 : 1.0), 0.68, 0.82);
       const spread = 1 / Math.sqrt(squashSy);
 
       poseX = 0;
       poseY = 0;
-      poseZ = -Math.max(0.08 * h, style === "crush" ? 0.12 * h : 0.14 * h);
+      poseZ = action.tackle ? 0 : -Math.max(0.08 * h, style === "crush" ? 0.12 * h : 0.14 * h);
       posePitch = style === "crush" ? 0.22 * h : -0.18 * h;
       poseYaw = heavyBody ? 0.2 : style === "snap" ? 0.14 * h : 0.08 * h;
       poseRoll = 0.08 * h;
@@ -3159,7 +3113,7 @@ export async function createCreatureActor(
       }
       turn("head", poseHeadPitch, poseHeadYaw, poseHeadRoll);
 
-      flashStrength.value = 1.0;
+      flashStrength.value = action.tackle ? 0.48 : 1;
       lastBlinkClosed = qaBlinkOverride ?? 0.88;
       blinkUniform.value = lastBlinkClosed;
     }
@@ -3277,6 +3231,7 @@ export async function createCreatureActor(
         res = poseMelee(strike, next);
       }
 
+      strike.tackle?.sample(next);
       lastBlinkClosed = qaBlinkOverride ?? 0;
       gaitPhase = strike.gaitPhase;
       updateAppearance(
@@ -3298,6 +3253,7 @@ export async function createCreatureActor(
         anchor.rotation.y = strike.targetYaw;
         resetMeleePoseState();
         strike.onComplete?.();
+        strike.tackle?.finish();
       }
       return;
     }
@@ -3318,7 +3274,9 @@ export async function createCreatureActor(
       inBattle = false,
     } = movement;
 
-    const targetSpeedNorm = maxSpeed > 0 ? clamp(speed / maxSpeed, 0, 1) : 0;
+    const targetSpeedNorm = cur?.tackle
+      ? clamp(cur.tackle.speed / 4.75, 0, 1)
+      : maxSpeed > 0 ? clamp(speed / maxSpeed, 0, 1) : 0;
     const prevSpeedNorm = speedNorm;
     // Responsive start-up, weighty deceleration ease into idle
     speedNorm = damp(speedNorm, targetSpeedNorm, targetSpeedNorm > speedNorm ? 10.5 : 8.5, dt);
@@ -3685,6 +3643,24 @@ export async function createCreatureActor(
         actionArmL = -0.65 * h * (flinch * 0.5 + shove);
         actionArmR = -0.65 * h * (flinch * 0.5 + shove);
         actionWing = 0.8 * h * shove;
+      } else if (cur!.tackle) {
+        const slip = pulse(age, 0, 0.092, 0.31),
+          catchStep = pulse(age, 0.15, 0.31, 0.59);
+        x = 0.038 * slip;
+        y = 0;
+        z = 0;
+        pitch += -0.47 * slip + 0.315 * catchStep;
+        yaw += 0.29 * slip - 0.16 * catchStep;
+        roll += 0.14 * slip - 0.13 * catchStep;
+        headPitch += -0.28 * pulse(age, 0.025, 0.125, 0.29) + 0.23 * pulse(age, 0.2, 0.36, 0.61);
+        headYaw -= 0.22 * catchStep;
+        sx = sz = 1 + 0.06 * crunch + 0.055 * catchStep;
+        sy = 1 - 0.1 * crunch - 0.15 * catchStep;
+        actionArmL = -1.38 * slip + 0.38 * catchStep;
+        actionArmR = -0.55 * slip - 0.9 * catchStep;
+        actionWing = 0.7 * slip;
+        actionFrontLeg = 0.55 * slip;
+        actionBackLeg = -0.38 * slip;
       } else {
         // "push": immediate grounded impact crunch -> brisk backward slide peaking at t=0.22!
         const slide = pulse(t, 0.0, 0.22, 0.76);
@@ -3704,7 +3680,7 @@ export async function createCreatureActor(
       }
       // Enforce crisp frame-0..35ms compressed impact crunch with volume preservation
       const compression = heavyBody ? 0.26 : 0.2;
-      const targetSy = clamp(1 - compression * (cur!.heavy ? 1.15 : 1.0), 0.68, 0.82);
+      const targetSy = cur!.tackle ? 0.89 : clamp(1 - compression * (cur!.heavy ? 1.15 : 1.0), 0.68, 0.82);
       sy = Math.min(sy, lerp(1, targetSy, crunch));
       const targetSpread = 1 / Math.sqrt(Math.max(0.65, sy));
       sx = Math.max(sx, lerp(1, targetSpread, crunch));
@@ -4081,8 +4057,12 @@ export async function createCreatureActor(
       const idleStaggerR = idleRest * (-0.08 * Math.max(0, -stanceShift) + 0.03);
       const battleStaggerL = battleStance * (1 - legCycle) * -0.1;
       const battleStaggerR = battleStance * (1 - legCycle) * 0.1;
-      turn("legL", idleStaggerL + battleStaggerL + beat * swing * legCycle + air * 0.28 + slopeLeg, 0, sideRoll);
-      turn("legR", idleStaggerR + battleStaggerR - beat * swing * legCycle + air * -0.22 + slopeLeg, 0, -sideRoll);
+      const stagger = cur?.tackle
+        ? 0.84 * pulse(cur.age, 0.005, 0.091, 0.21) - 0.66 * pulse(cur.age, 0.13, 0.237, 0.37)
+          + 0.27 * pulse(cur.age, 0.3, 0.4, 0.59)
+        : 0;
+      turn("legL", idleStaggerL + battleStaggerL + beat * swing * legCycle + air * 0.28 + slopeLeg + stagger, 0, sideRoll + 0.16 * Math.abs(stagger));
+      turn("legR", idleStaggerR + battleStaggerR - beat * swing * legCycle + air * -0.22 + slopeLeg - stagger, 0, -sideRoll - 0.12 * Math.abs(stagger));
     }
 
     // Fire action trigger callback at peak frame
@@ -4107,7 +4087,7 @@ export async function createCreatureActor(
     const blinkClosed = lastBlinkClosed;
     flashTimer = Math.max(0, flashTimer - dt);
     const flash = smoothstep(flashTimer, 0, flashRecovery) ** 2;
-    flashStrength.value = flash;
+    flashStrength.value = action?.tackle ? 0.48 * flash : flash;
     // Lively emissive pulse & brief natural blink dip (zero dynamic scene PointLights!)
     for (const em of emissiveMaterials) {
       em.mat.emissiveIntensity =
@@ -4235,6 +4215,7 @@ export async function createCreatureActor(
   }
 
   function dispose() {
+    cancelMelee();
     for (const m of clonedMaterials) m.dispose();
     contactShadowGeo.dispose();
     penumbraMat.dispose();

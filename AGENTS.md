@@ -1,5 +1,9 @@
 # Institute: The Wildreach — Agent Guidelines
 
+## Shared physical attacks
+
+Follow the [combat animation standard](docs/wildreach-combat-animation.md). Use Tackle as the reference for weight transfer and staggered recovery. Both Wildlings must step back to their own marks before the next turn.
+
 ## Mandatory Wildling Creation & Upgrade Workflow
 
 Whenever creating, redesigning, or polishing Wildling 3D models or portraits for *Institute: The Wildreach*, you **MUST** read and follow:

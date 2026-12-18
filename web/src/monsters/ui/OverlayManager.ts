@@ -241,6 +241,7 @@ export interface OverlayCallbacks {
   onFeedBerryFromParty: (monsterId: string) => void;
   onUseTonicFromParty: (monsterId: string) => void;
   onEvolveFromParty: (monsterId: string) => void;
+  onRenameFromParty?: (monsterId: string, nickname: string) => void;
   onOpenBestiary: () => void;
   onCloseBestiary: () => void;
   onOpenMap: (initialTab?: "local" | "world") => void;
@@ -1289,6 +1290,17 @@ export class OverlayManager {
     return !this.partyLayer.classList.contains("iw-hidden");
   }
 
+  hasPartyRenamePopover(): boolean {
+    return this.partyLayer.querySelector(".iw-rename-backdrop") !== null;
+  }
+
+  closePartyRenamePopover(): boolean {
+    const existing = this.partyLayer.querySelector(".iw-rename-backdrop");
+    if (!existing) return false;
+    existing.remove();
+    return true;
+  }
+
   closePartyMenu() {
     this.partyLayer.classList.add("iw-hidden");
     this.partyLayer.innerHTML = "";
@@ -1443,6 +1455,15 @@ export class OverlayManager {
           campBtn.onclick = () => this.cb.onSwapPartySlot(mon.id, null);
           actRow.appendChild(campBtn);
         }
+        const renameBtn = el(
+          "button",
+          "iw-btn iw-btn-secondary iw-btn-sm iw-party-rename-btn",
+          "Rename",
+        );
+        renameBtn.type = "button";
+        renameBtn.setAttribute("data-rename-monster", mon.id);
+        renameBtn.onclick = () => this.showPartyRenamePopover(mon);
+        actRow.appendChild(renameBtn);
       }
       card.appendChild(actRow);
       grid.appendChild(card);
@@ -1494,6 +1515,15 @@ export class OverlayManager {
           evoBtn.onclick = () => this.cb.onEvolveFromParty(mon.id);
           campActs.appendChild(evoBtn);
         }
+        const renameBtn = el(
+          "button",
+          "iw-btn iw-btn-secondary iw-btn-sm iw-party-rename-btn",
+          "Rename",
+        );
+        renameBtn.type = "button";
+        renameBtn.setAttribute("data-rename-monster", mon.id);
+        renameBtn.onclick = () => this.showPartyRenamePopover(mon);
+        campActs.appendChild(renameBtn);
         row.appendChild(campActs);
         campGrid.appendChild(row);
       }
@@ -1502,6 +1532,98 @@ export class OverlayManager {
     }
 
     this.partyLayer.appendChild(modal);
+  }
+
+  private showPartyRenamePopover(monster: OwnedMonster) {
+    this.closePartyRenamePopover();
+
+    const sp = MONSTER_SPECIES[monster.speciesId];
+    const backdrop = el("div", "iw-customize-backdrop iw-rename-backdrop");
+    backdrop.setAttribute("data-party-rename-popover", "true");
+    const box = el("div", "iw-customize-card iw-rename-card");
+
+    const closePopover = () => {
+      backdrop.remove();
+    };
+
+    const head = el("div", "iw-customize-head");
+    const preview = el("div", "iw-rename-preview");
+    preview.innerHTML = `
+      ${portraitHtml(monster.speciesId, "iw-rename-avatar")}
+      <div class="iw-rename-meta">
+        <h3 class="iw-section-heading">Rename Wildling</h3>
+        <div class="iw-rename-species">Lv. ${monster.level} · ${escapeHtml(sp.name)}</div>
+      </div>
+    `;
+    head.appendChild(preview);
+    const closeX = el("button", "iw-math-mini-btn", "Close");
+    closeX.type = "button";
+    closeX.onclick = closePopover;
+    head.appendChild(closeX);
+    box.appendChild(head);
+
+    const field = el("div", "iw-field");
+    field.appendChild(el("label", "", "Nickname"));
+    const input = el("input", "iw-input") as HTMLInputElement;
+    input.type = "text";
+    input.maxLength = 24;
+    input.placeholder = sp.name;
+    input.value = monster.nickname ?? "";
+    input.setAttribute("data-party-rename-input", "true");
+    field.appendChild(input);
+    field.appendChild(
+      el("div", "iw-rename-hint", `Leave blank to use ${sp.name}.`),
+    );
+    box.appendChild(field);
+
+    const submit = () => {
+      const nextNickname = input.value.trim();
+      closePopover();
+      this.cb.onRenameFromParty?.(monster.id, nextNickname);
+    };
+
+    input.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") {
+        e.preventDefault();
+        submit();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        closePopover();
+      }
+    };
+
+    backdrop.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closePopover();
+      }
+    };
+
+    const actions = el("div", "iw-customize-actions");
+    const cancelBtn = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Cancel");
+    cancelBtn.type = "button";
+    cancelBtn.setAttribute("data-party-rename-cancel", "true");
+    cancelBtn.onclick = closePopover;
+
+    const saveBtn = el("button", "iw-btn iw-btn-emerald iw-btn-sm", "Save");
+    saveBtn.type = "button";
+    saveBtn.setAttribute("data-party-rename-save", "true");
+    saveBtn.onclick = submit;
+
+    actions.append(cancelBtn, saveBtn);
+    box.appendChild(actions);
+
+    backdrop.onclick = (e) => {
+      if (e.target === backdrop) closePopover();
+    };
+    backdrop.appendChild(box);
+    this.partyLayer.appendChild(backdrop);
+    window.setTimeout(() => {
+      input.focus();
+      input.select();
+    }, 20);
   }
 
   spawnDamagePopup(opts: {

@@ -264,4 +264,61 @@ describe("party action paths", () => {
     expect(triggeredMoves).toHaveLength(Math.min(2, moves.length));
     expect(orbCount).toBe(1);
   });
+
+  test("renameFromParty renames active and camp Wildlings away from camp and clears nicknames cleanly", async () => {
+    const { game, actions, messages } = fixture();
+    const active = createOwnedMonster("emberfox", 6, "m_active", { inParty: true, partySlot: 0 });
+    const reserve = createOwnedMonster("twigkin", 4, "m_reserve", { inParty: false, partySlot: null });
+    game.state = { monsters: [active, reserve] };
+
+    const popPitches: number[] = [];
+    let hudSyncs = 0;
+    const partyRerenders: any[] = [];
+    game.sound = { playUiPop: (pitch: number) => popPitches.push(pitch) };
+    game.syncExploreHud = () => { hudSyncs += 1; };
+    game.ui.isPartyOpen = () => true;
+    game.ui.showPartyMenu = (_state: any, opts: any) => partyRerenders.push(opts);
+    game.client.sendAction = async (state: any, action: any) => {
+      actions.push(action);
+      if (action.type === "nickname") {
+        const clean = String(action.nickname ?? "").trim().slice(0, 24);
+        return {
+          state: {
+            ...state,
+            monsters: state.monsters.map((m: any) =>
+              m.id === action.monsterId ? { ...m, nickname: clean || undefined } : m,
+            ),
+          },
+        };
+      }
+      return { state };
+    };
+
+    // Rename active party Wildling while away from camp
+    await game.renameFromParty(active.id, "  Blaze  ");
+    // Rename camp reserve Wildling while away from camp
+    await game.renameFromParty(reserve.id, "Sprout");
+    // Clear nickname back to species name
+    await game.renameFromParty(active.id, "   ");
+
+    expect(actions).toEqual([
+      { type: "nickname", monsterId: active.id, nickname: "Blaze" },
+      { type: "nickname", monsterId: reserve.id, nickname: "Sprout" },
+      { type: "nickname", monsterId: active.id, nickname: "" },
+    ]);
+    expect(game.state.monsters.find((m: any) => m.id === active.id)?.nickname).toBeUndefined();
+    expect(game.state.monsters.find((m: any) => m.id === reserve.id)?.nickname).toBe("Sprout");
+    expect(popPitches).toEqual([1.2, 1.2, 1.2]);
+    expect(messages).toEqual([
+      "Renamed to Blaze!",
+      "Renamed to Sprout!",
+      "Restored name to Emberfox!",
+    ]);
+    expect(hudSyncs).toBe(3);
+    expect(partyRerenders).toEqual([
+      { mode: "explore", canManageRoster: false },
+      { mode: "explore", canManageRoster: false },
+      { mode: "explore", canManageRoster: false },
+    ]);
+  });
 });

@@ -549,6 +549,7 @@ export class MonsterGame {
       onFeedBerryFromParty: (mid) => void this.feedBerryFromParty(mid),
       onUseTonicFromParty: (mid) => void this.useTonicFromParty(mid),
       onEvolveFromParty: (mid) => void this.evolveFromParty(mid),
+      onRenameFromParty: (mid, nick) => void this.renameFromParty(mid, nick),
       onOpenBestiary: () => void this.openBestiary(),
       onCloseBestiary: () => this.closeBestiary(),
       onOpenMap: (initialTab) => this.openWorldMap(initialTab),
@@ -2126,6 +2127,31 @@ export class MonsterGame {
     if (partyWasOpen) this.ui.closePartyMenu();
     await this.promptPendingEvolution(pending);
     if (partyWasOpen && this.state) {
+      this.showExplorePartyMenu();
+    }
+  }
+
+  private async renameFromParty(monsterId: string, nickname: string) {
+    if (!this.state) return;
+    const existing = this.state.monsters.find((m) => m.id === monsterId);
+    if (!existing) return;
+    const clean = nickname.trim().slice(0, 24);
+    const res = await this.client.sendAction(this.state, {
+      type: "nickname",
+      monsterId,
+      nickname: clean,
+    });
+    this.state = res.state;
+    const updated = this.state.monsters.find((m) => m.id === monsterId) ?? existing;
+    const spName = MONSTER_SPECIES[updated.speciesId]?.name ?? "Wildling";
+    this.sound?.playUiPop(1.2);
+    this.ui.toast(
+      clean.length > 0
+        ? `Renamed to ${monsterDisplayName(updated)}!`
+        : `Restored name to ${spName}!`,
+    );
+    this.syncExploreHud();
+    if (this.ui.isPartyOpen()) {
       this.showExplorePartyMenu();
     }
   }
@@ -5952,8 +5978,13 @@ export class MonsterGame {
       return;
     }
     if (this.ui.isPartyOpen()) {
-      if (code === "Escape" || (code === "KeyP" && this.mode === "explore")) {
+      if (code === "Escape") {
+        if (this.ui.closePartyRenamePopover?.()) return;
         this.ui.closePartyMenu();
+      } else if (code === "KeyP" && this.mode === "explore") {
+        if (!this.ui.hasPartyRenamePopover?.()) {
+          this.ui.closePartyMenu();
+        }
       }
       return;
     }

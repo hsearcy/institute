@@ -6,6 +6,7 @@ import { terrainHeight } from "./WildreachWorld";
 import { computeFastBindBox, enqueueGlbDecode } from "./WorldGlbLoader";
 import type { MeleeKind } from "./MoveChoreography";
 import { TACKLE_END, TACKLE_HIT, stepBack, tackleAdvance, type TackleRecovery } from "./Tackle";
+import { SCRATCH_END, SCRATCH_HIT, SCRATCH_LEAD, scratchAdvance, scratchExit, scratchTurn, type ScratchRecovery } from "./Scratch";
 
 export type { MeleeKind };
 
@@ -182,6 +183,7 @@ export function massForSpecies(speciesId: string): number {
 
 export interface ActorActionOptions {
   tackle?: TackleRecovery;
+  scratch?: ScratchRecovery;
   dur?: number;
   triggerAt?: number;
   castStyle?: CastStyle;
@@ -523,6 +525,7 @@ export type MeleeStepKind = "launch" | "stride" | "skid";
 
 export interface MeleeStrikeOptions {
   tackle?: TackleRecovery;
+  scratch?: ScratchRecovery;
   homePos: THREE.Vector3;
   targetPos: THREE.Vector3;
   kind: MeleeKind;
@@ -1179,6 +1182,7 @@ export async function createCreatureActor(
     castStyle: CastStyle;
     hitStyle: HitStyle;
     tackle?: TackleRecovery;
+    scratch?: ScratchRecovery;
     heavy: boolean;
     onTrigger?: () => void;
   } | null = null;
@@ -1262,7 +1266,7 @@ export async function createCreatureActor(
       case "tackle":
         return [TACKLE_END, TACKLE_HIT, -1, -1];
       case "scratch":
-        return [1.16, 0.62, 0.48, -1];
+        return [SCRATCH_END, SCRATCH_HIT, SCRATCH_LEAD, -1];
       case "quick_dash":
         return [0.98, 0.35, -1, -1];
       case "peck":
@@ -1284,7 +1288,7 @@ export async function createCreatureActor(
 
   function playMeleeStrike(options: MeleeStrikeOptions) {
     chargedStrikes.delete(anchor.position);
-    if (melee?.tackle || action?.tackle) cancelMelee();
+    if (melee?.tackle || melee?.scratch || action?.tackle || action?.scratch) cancelMelee();
     const homePos = options.homePos.clone();
     const forward = options.targetPos.clone().sub(homePos).setY(0);
     const distance = forward.length();
@@ -1333,13 +1337,15 @@ export async function createCreatureActor(
 
   function cancelMelee() {
     chargedStrikes.delete(anchor.position);
-    if (action?.tackle) {
-      action.tackle.cancel();
+    if (action?.tackle || action?.scratch) {
+      action.tackle?.cancel();
+      action.scratch?.cancel();
       action = null;
     }
     if (melee) {
-      if (melee.tackle) {
-        melee.tackle.cancel();
+      if (melee.tackle || melee.scratch) {
+        melee.tackle?.cancel();
+        melee.scratch?.cancel();
         anchor.position.copy(melee.homePos);
       }
       melee = null;
@@ -1517,147 +1523,51 @@ export async function createCreatureActor(
         strike.gaitPhase = PI * 4 * retreat;
       }
     } else if (kind === "scratch") {
-      const strikeDist = clamp(sumR + 0.06, 0.58, Math.max(0.58, distance - 0.2));
-      strikeAdvance = Math.max(0, distance - strikeDist);
-      const recoilPos = Math.max(0, strikeAdvance - 0.28);
+      // Drive to an outside plant. The first sweep winds the opposite shoulder;
+      // the second cuts back through the line, then the rear foot takes the weight.
+      const plant = pulse(age, 0.33, 0.425, 0.52);
+      const first = smoothstep(age, 0.438, 0.52);
+      const cross = smoothstep(age, 0.568, 0.661);
+      const release = smoothstep(age, 0.703, 0.885);
+      const gather = pulse(age, 0.642, 0.742, 0.842);
+      const retreat = scratchExit(age);
+      const stride = smoothstep(age, 0.74, 0.8) * (1 - smoothstep(age, 1.015, 1.095));
+      const settle = pulse(age, 1.016, 1.078, SCRATCH_END);
+      const wind = smoothstep(age, 0.245, 0.43);
+      const twist = (-0.5 * wind + 1.07 * first - 1.26 * cross) * (1 - release);
       facingYaw = strike.startYaw + strike.turnBy * smoothstep(age, 0, 0.12);
-
-      if (age <= 0.13) {
-        const u = clamp(age / 0.13, 0, 1);
-        const s = smoothstep(u, 0, 1);
-        fwd = -0.1 * s;
-        coil = s;
-        bPitch = 0.16 * s;
-        hPitch = -0.08 * s;
-        sy = lerp(1, 0.82, s);
-        sx = lerp(1, 1.09, s);
-        sz = lerp(1, 1.09, s);
-        pz = -0.04 * s;
-        owlWingLift = 0.42 * s;
-      } else if (age <= 0.36) {
-        const u = clamp((age - 0.13) / 0.23, 0, 1);
-        fwd = lerp(-0.1, strikeAdvance, u ** 1.2);
-        sprint = smoothstep(u, 0, 0.2);
-        coil = 1 - smoothstep(u, 0, 0.18);
-        isGallop = true;
-        legCycle = smoothstep(u, 0, 0.14);
-        allowStrideStep = true;
-        strideIntensity = 0.58 + 0.3 * u;
-        bPitch = lerp(0.16, 0.24, sprint);
-        hPitch = -0.12 * sprint;
-        sy = lerp(0.82, 0.94, smoothstep(u, 0, 0.25));
-        sx = lerp(1.09, 0.96, smoothstep(u, 0, 0.25));
-        sz = lerp(1.09, 1.08, smoothstep(u, 0, 0.25));
-        owlFlapAmp = 0.85;
-      } else if (age <= 0.44) {
-        const u = clamp((age - 0.36) / 0.08, 0, 1);
-        const s = smoothstep(u, 0, 1);
-        fwd = strikeAdvance + 0.06 * s;
-        brakePose = s;
-        cockL = s;
-        bPitch = lerp(0.24, isQuad ? -0.3 : -0.1, s);
-        bYaw = lerp(0, -0.44, s);
-        bRoll = lerp(0, -0.14, s);
-        sy = lerp(0.94, isQuad ? 0.94 : 0.88, s);
-        sx = lerp(0.96, 1.06, s);
-        sz = lerp(1.08, 1.04, s);
-        hPitch = isQuad ? 0.18 * s : -0.06 * s;
-        hYaw = -0.68 * bYaw;
-        hRoll = -0.45 * bRoll;
-      } else if (age <= 0.54) {
-        const u = clamp((age - 0.44) / 0.1, 0, 1);
-        const whip1 = smoothstep(u, 0, 0.52);
-        const hitPop = pulse(age, 0.455, 0.48, 0.53);
-        fwd = strikeAdvance + 0.06 + 0.04 * hitPop;
-        cockL = 1 - smoothstep(u, 0, 0.35);
-        slashL = smoothstep(u, 0, 0.42) * (1 - smoothstep(u, 0.72, 1));
-        cockR = smoothstep(u, 0.38, 1);
-        bPitch =
-          lerp(isQuad ? -0.3 : -0.1, isQuad ? 0.14 : 0.16, whip1) -
-          (isQuad ? 0.28 : 0.14) * cockR;
-        bYaw = lerp(-0.44, 0.52, whip1);
-        bRoll = lerp(-0.14, 0.24, whip1);
-        sy = 0.92 - 0.06 * hitPop;
-        sx = 1.05 + 0.07 * hitPop;
-        sz = 1.03 + 0.06 * hitPop;
-        pz = 0.05 * hitPop;
-        hPitch = isQuad ? lerp(0.18, 0.06, whip1) + 0.08 * cockR : 0.04 * whip1;
-        hYaw = -0.68 * bYaw;
-        hRoll = -0.45 * bRoll;
-      } else if (age <= 0.69) {
-        if (age <= 0.58) {
-          // 40ms chamber tension before Beat 2 finisher (quadrupeds rear chest high with hind paws planted!)
-          const u = clamp((age - 0.54) / 0.04, 0, 1);
-          fwd = strikeAdvance + 0.06;
-          cockR = 1.0;
-          bPitch = lerp(isQuad ? -0.14 : 0.02, isQuad ? -0.34 : -0.12, u);
-          bYaw = lerp(0.52, 0.56, u);
-          bRoll = 0.24;
-          sy = lerp(0.92, isQuad ? 0.95 : 0.86, u);
-          sx = lerp(1.05, 1.08, u);
-          sz = 1.04;
-          hPitch = isQuad ? lerp(0.14, 0.22, u) : -0.08 * u;
-          hYaw = -0.68 * bYaw;
-          hRoll = -0.45 * bRoll;
-        } else {
-          // Explosive Beat 2 cross-slash finisher (R -> L) + +0.18m step-in!
-          const u = clamp((age - 0.58) / 0.11, 0, 1);
-          const stepIn = smoothstep(u, 0, 0.42);
-          const whip2 = smoothstep(u, 0, 0.46);
-          const hitPop = pulse(age, 0.59, 0.62, 0.68);
-          fwd = strikeAdvance + lerp(0.06, 0.18, stepIn);
-          cockR = 1 - smoothstep(u, 0, 0.32);
-          slashR = smoothstep(u, 0, 0.38) * (1 - smoothstep(u, 0.76, 1));
-          bPitch = lerp(isQuad ? -0.34 : -0.12, isQuad ? 0.26 : 0.22, whip2);
-          bYaw = lerp(0.56, -0.58, whip2);
-          bRoll = lerp(0.24, -0.28, whip2);
-          sy = 0.9 - 0.08 * hitPop;
-          sx = 1.06 + 0.09 * hitPop;
-          sz = 1.04 + 0.09 * hitPop;
-          pz = 0.08 * hitPop;
-          hPitch = isQuad ? lerp(0.22, -0.04, whip2) : 0.08 * whip2;
-          hYaw = -0.68 * bYaw;
-          hRoll = -0.45 * bRoll;
-        }
-      } else if (age <= 0.77) {
-        const u = clamp((age - 0.69) / 0.08, 0, 1);
-        const s = smoothstep(u, 0, 1);
-        fwd = lerp(strikeAdvance + 0.18, recoilPos, s);
-        recoilPose = sin(u * PI);
+      fwd = scratchAdvance(age, distance, sumR + (isQuad ? 0.085 * targetHeight : 0));
+      lat = (0.18 * wind - 0.17 * first - 0.19 * cross) * (1 - retreat)
+        - 0.12 * stride * sin(PI * retreat);
+      coil = pulse(age, 0, 0.125, 0.225);
+      sprint = smoothstep(age, 0.12, 0.205) * (1 - smoothstep(age, 0.29, 0.41));
+      brakePose = 0.5 * plant + 0.74 * gather + 0.4 * settle;
+      isGallop = age < 0.42;
+      allowStrideStep = age > 0.15 && age < 0.345;
+      strideIntensity = 0.44;
+      legCycle = sprint + stride;
+      if (age >= 0.74) {
         isBackpedal = true;
-        legCycle = 0.5 * s;
-        bPitch = lerp(isQuad ? 0.26 : 0.22, -0.16, s);
-        bYaw = lerp(-0.58, 0, s);
-        bRoll = lerp(-0.28, 0, s);
-        sy = lerp(0.92, 1.04, recoilPose);
-        sx = lerp(1.06, 0.97, recoilPose);
-        sz = lerp(1.04, 0.97, recoilPose);
-        hYaw = -0.68 * bYaw;
-        hRoll = -0.45 * bRoll;
-        owlFlapAmp = 0.65;
-      } else if (age <= 1.08) {
-        const u = clamp((age - 0.77) / 0.31, 0, 1);
-        fwd = lerp(recoilPos, 0, smoothstep(u, 0, 1));
-        isBackpedal = true;
-        legCycle = 0.92 * (1 - smoothstep(u, 0.84, 1));
-        allowStrideStep = age >= 0.88;
-        strideIntensity = 0.56 * (1 - 0.3 * u);
-        const fade = 1 - smoothstep(u, 0.74, 1);
-        const bound = age < 0.9 ? sin(((age - 0.77) / 0.13) * PI) : 0;
-        bPitch = -0.14 * fade - 0.08 * bound;
-        hPitch = 0.08 * fade;
-        sy = 1 + 0.06 * bound - 0.04 * (1 - bound) * fade;
-        owlFlapAmp = 0.72 * fade;
-      } else {
-        const u = clamp((age - 1.08) / 0.08, 0, 1);
-        const settle = sin(u * PI);
-        fwd = 0;
-        landBounce = settle * 0.52;
-        sy = 1 - 0.08 * settle;
-        sx = 1 + 0.045 * settle;
-        sz = 1 + 0.045 * settle;
-        bPitch = 0.06 * settle;
+        strike.gaitPhase = -3 * PI * retreat;
+        gaitMul = 0;
       }
+      cockL = wind * (1 - smoothstep(age, 0.476, 0.536));
+      slashL = pulse(age, 0.479, 0.535, 0.606);
+      cockR = smoothstep(age, 0.484, 0.56) * (1 - smoothstep(age, 0.61, 0.673));
+      slashR = pulse(age, 0.618, 0.679, 0.814);
+      const raised = cockL + cockR;
+      const rake = 0.68 * slashL + slashR;
+      bPitch = 0.2 * coil + 0.24 * sprint - (isQuad ? 0.36 : 0.18) * raised
+        + 0.15 * rake + 0.095 * gather - 0.16 * stride + 0.08 * settle;
+      bYaw = twist + 0.11 * stride * sin(PI * 3 * retreat);
+      bRoll = 0.38 * twist - 0.07 * sprint - 0.08 * gather;
+      hYaw = -0.74 * bYaw;
+      hRoll = -0.54 * bRoll;
+      hPitch = -0.58 * bPitch + 0.08 * rake;
+      sy = 1 - 0.16 * coil - 0.08 * sprint - 0.09 * plant - 0.09 * rake - 0.1 * gather - 0.075 * settle;
+      sx = 1 + 0.045 * (coil + rake + gather);
+      sz = 1 + 0.06 * sprint + 0.035 * rake;
+      owlFlapAmp = 0.7 * (sprint + stride) + 0.4 * raised;
     } else if (kind === "quick_dash") {
       // Quick Dash: blazing curved flank sprint -> pass-through swipe -> drift U-turn -> zip-sprint return!
       flankLat = sumR * 0.76;
@@ -1997,6 +1907,7 @@ export async function createCreatureActor(
       const whipDist = clamp(sumR + 0.16, 0.68, Math.max(0.68, distance - 0.2));
       const whipAdvance = Math.max(0, distance - whipDist);
       const recoilPos = Math.max(0, whipAdvance - 0.18);
+
 
       if (age <= 0.12) {
         const u = clamp(age / 0.12, 0, 1);
@@ -2446,35 +2357,7 @@ export async function createCreatureActor(
     if (kind === "tackle") {
       lift = (age < 0.8 ? 0.029 : 0.048) * gaitAbs * legCycle;
     } else if (kind === "scratch") {
-      if (age <= 0.13) {
-        lift = 0;
-      } else if (age <= 0.36) {
-        const u = clamp((age - 0.13) / 0.23, 0, 1);
-        lift = isOwl
-          ? lerp(0.06, 0.2, smoothstep(u, 0, 0.24)) + 0.04 * sin(u * PI)
-          : gaitAbs * 0.048 * smoothstep(u, 0, 0.2) * (1 - smoothstep(u, 0.84, 1));
-      } else if (age <= 0.44) {
-        const u = clamp((age - 0.36) / 0.08, 0, 1);
-        lift = isOwl ? lerp(0.2, 0.1, u) : 0;
-      } else if (age <= 0.69) {
-        lift = isOwl ? 0.1 + 0.04 * sin((age - 0.44) * PI * 4) : 0;
-      } else if (age <= 0.77) {
-        const u = clamp((age - 0.69) / 0.08, 0, 1);
-        lift = isOwl ? lerp(0.1, 0.2, u) : sin(u * PI) * 0.058;
-      } else if (age <= 1.08) {
-        const u = clamp((age - 0.77) / 0.31, 0, 1);
-        if (isOwl) {
-          lift = 0.2 * (1 - smoothstep(u, 0.76, 1));
-        } else if (age < 0.9) {
-          const ub = clamp((age - 0.77) / 0.13, 0, 1);
-          lift = sin(ub * PI) * 0.128;
-        } else {
-          const ut = clamp((age - 0.9) / 0.18, 0, 1);
-          lift = gaitAbs * 0.038 * (1 - smoothstep(ut, 0.78, 1));
-        }
-      } else {
-        lift = 0;
-      }
+      lift = isOwl ? 0.15 * pulse(age, 0.13, 0.46, 1.095) : 0.04 * gaitAbs * legCycle;
     } else {
       // Quick Dash lift
       if (kind === "quick_dash") {
@@ -2667,9 +2550,10 @@ export async function createCreatureActor(
       fireCue(8, 1.19, 0.28, "stride");
       fireCue(16, 1.51, 0.39, "skid");
     } else if (kind === "scratch") {
-      fireCue(1, 0.12, 0.82, "launch");
-      fireCue(2, 0.37, 0.86, "skid");
-      fireCue(4, 0.74, 0.76, "launch");
+      fireCue(1, 0.135, 0.52, "launch");
+      fireCue(2, 0.412, 0.46, "skid");
+      fireCue(4, 0.743, 0.37, "stride");
+      fireCue(8, 1.07, 0.34, "skid");
     } else if (kind === "quick_dash") {
       fireCue(1, 0.1, 0.92, "launch");
       fireCue(2, 0.46, 0.88, "skid");
@@ -3073,6 +2957,7 @@ export async function createCreatureActor(
       castStyle: actionOpts.castStyle ?? "lob",
       hitStyle: actionOpts.hitStyle ?? "push",
       tackle: actionOpts.tackle,
+      scratch: actionOpts.scratch,
       heavy: Boolean(actionOpts.heavy),
       onTrigger: actionOpts.onTrigger,
     };
@@ -3084,6 +2969,12 @@ export async function createCreatureActor(
 
       // Instant frame-0 impact crunch pose (zero lag; ready immediately for hitstop freeze-frame!)
       hitstopTremorAge = 0;
+      if (action.scratch) {
+        // The reverse cut must continue the existing pose, not snap back to neutral.
+        action.dur = SCRATCH_END - SCRATCH_LEAD;
+        flashStrength.value = 0.36;
+        return;
+      }
       const heavyBody = actorMass >= 1.4;
       const invMass = clamp(actorMass ** -1.2, 0.56, 1.5);
       const h = (action.heavy ? 1.32 : 0.94) * invMass;
@@ -3232,6 +3123,7 @@ export async function createCreatureActor(
       }
 
       strike.tackle?.sample(next);
+      if (strike.scratch) strike.scratch.age = next;
       lastBlinkClosed = qaBlinkOverride ?? 0;
       gaitPhase = strike.gaitPhase;
       updateAppearance(
@@ -3254,11 +3146,12 @@ export async function createCreatureActor(
         resetMeleePoseState();
         strike.onComplete?.();
         strike.tackle?.finish();
+        strike.scratch?.finish();
       }
       return;
     }
     const cur = action;
-    if (cur) cur.age += dt;
+    if (cur) cur.age = cur.scratch ? cur.scratch.age - SCRATCH_LEAD : cur.age + dt;
     const t = cur ? Math.min(1, cur.age / cur.dur) : 0;
     const type = cur?.type;
 
@@ -3597,7 +3490,25 @@ export async function createCreatureActor(
       const headDelay = pulse(t, 0.04, 0.22, 0.62); // Crisp head whiplash lag behind torso!
       const wob = spring(t, 0.44, 26, 6.2);
 
-      if (style === "crush") {
+      if (cur!.scratch) {
+        // Use the attacker's clock across both callbacks. Keep the feet underneath
+        // the shoulders instead of applying two independent launch impulses.
+        const q = cur!.scratch.age;
+        const twist = scratchTurn(q);
+        const catchStep = pulse(q, 0.68, 0.82, 1.055);
+        const press = pulse(q, 0.608, 0.738, 1.055);
+        x = -0.12 * twist;
+        z = -0.055 * Math.abs(twist) - 0.16 * press;
+        yaw += 0.46 * twist;
+        roll += 0.27 * twist;
+        pitch += -0.25 * press + 0.21 * catchStep;
+        headYaw += 0.36 * scratchTurn(q - 0.018);
+        headPitch -= 0.16 * Math.abs(twist);
+        sy = 1 - 0.1 * catchStep;
+        actionArmL = -0.35 * catchStep - 0.4 * twist;
+        actionArmR = -0.35 * catchStep + 0.4 * twist;
+        actionWing = 0.45 * Math.abs(twist);
+      } else if (style === "crush") {
         // Immediate downward compression crunch + crisp outward rebound skid (feet never sink below ground!)
         const crushEnv = Math.max(crunch, pulse(t, 0.0, 0.12, 0.3));
         const rebound = pulse(t, 0.0, 0.24, 0.76);
@@ -3680,12 +3591,12 @@ export async function createCreatureActor(
       }
       // Enforce crisp frame-0..35ms compressed impact crunch with volume preservation
       const compression = heavyBody ? 0.26 : 0.2;
-      const targetSy = cur!.tackle ? 0.89 : clamp(1 - compression * (cur!.heavy ? 1.15 : 1.0), 0.68, 0.82);
+      const targetSy = cur!.scratch ? 0.955 : cur!.tackle ? 0.89 : clamp(1 - compression * (cur!.heavy ? 1.15 : 1.0), 0.68, 0.82);
       sy = Math.min(sy, lerp(1, targetSy, crunch));
       const targetSpread = 1 / Math.sqrt(Math.max(0.65, sy));
       sx = Math.max(sx, lerp(1, targetSpread, crunch));
       sz = Math.max(sz, lerp(1, targetSpread, crunch));
-      if (heavyBody) {
+      if (heavyBody && !cur!.scratch) {
         yaw += 0.2 * crunch - 0.1 * pulse(age, 0.08, 0.18, 0.36);
         headYaw -= 0.12 * crunch;
       }
@@ -3777,8 +3688,9 @@ export async function createCreatureActor(
     poseHeadYaw = damp(poseHeadYaw, headYaw, poseLambda, dt);
     poseHeadRoll = damp(poseHeadRoll, headRoll, poseLambda, dt);
 
+    if (cur?.scratch && t >= 1) poseX = poseZ = 0;
     motionRoot.position.set(poseX, poseY, poseZ);
-    if (type === "hit" && rawDt > dt * 2) {
+    if (type === "hit" && !cur!.scratch && rawDt > dt * 2) {
       hitstopTremorAge += rawDt;
       motionRoot.position.x =
         poseX + sin(hitstopTremorAge * 170) * 0.038 * (cur!.heavy ? 1.3 : 0.9);
@@ -4057,7 +3969,7 @@ export async function createCreatureActor(
       const idleStaggerR = idleRest * (-0.08 * Math.max(0, -stanceShift) + 0.03);
       const battleStaggerL = battleStance * (1 - legCycle) * -0.1;
       const battleStaggerR = battleStance * (1 - legCycle) * 0.1;
-      const stagger = cur?.tackle
+      const stagger = cur?.scratch ? 0.54 * pulse(cur.scratch.age, 0.69, 0.81, 1.03) : cur?.tackle
         ? 0.84 * pulse(cur.age, 0.005, 0.091, 0.21) - 0.66 * pulse(cur.age, 0.13, 0.237, 0.37)
           + 0.27 * pulse(cur.age, 0.3, 0.4, 0.59)
         : 0;
@@ -4087,7 +3999,7 @@ export async function createCreatureActor(
     const blinkClosed = lastBlinkClosed;
     flashTimer = Math.max(0, flashTimer - dt);
     const flash = smoothstep(flashTimer, 0, flashRecovery) ** 2;
-    flashStrength.value = action?.tackle ? 0.48 * flash : flash;
+    flashStrength.value = (action?.scratch ? 0.36 : action?.tackle ? 0.48 : 1) * flash;
     // Lively emissive pulse & brief natural blink dip (zero dynamic scene PointLights!)
     for (const em of emissiveMaterials) {
       em.mat.emissiveIntensity =

@@ -1,3 +1,4 @@
+import { StrikeRecovery } from "./StrikeRecovery";
 import { MathUtils, Vector3 } from "three";
 
 const { smoothstep, clamp } = MathUtils;
@@ -28,14 +29,12 @@ export function tackleAdvance(age: number, distance: number, sumR: number, room 
 
 // Sample both actors from the strike clock, regardless of actor update order or hitstop.
 // Only the rendered foot moves. Never write through to a wild spawn or party position.
-export class TackleRecovery {
+export class TackleRecovery extends StrikeRecovery {
   readonly room: number;
   private readonly home: Vector3;
   private readonly axis: Vector3;
   private age = 0;
   private returned = 0;
-  private state: "active" | "finished" | "cancelled" = "active";
-  private pending?: () => void;
   speed = 0;
 
   constructor(
@@ -51,6 +50,7 @@ export class TackleRecovery {
       kind: "skid" | "stride",
     ) => void,
   ) {
+    super();
     this.home = mark.clone();
     this.axis = mark.clone().sub(from).setY(0).normalize();
     // Probe once per attack, not per frame. Scale the attacker's drive by the same clearance.
@@ -86,27 +86,17 @@ export class TackleRecovery {
     this.returned = returned;
   }
 
-  // A wall-clock KO/UI timer can expire while simulation time is paused or slowed.
-  afterReturn(next: () => void) {
-    if (this.state === "finished") next();
-    else if (this.state === "active") this.pending = next;
-  }
-
-  finish() {
+  override finish() {
     if (this.state !== "active") return;
     this.foot.copy(this.home);
     this.speed = 0;
-    this.state = "finished";
-    const next = this.pending;
-    this.pending = undefined;
-    next?.();
+    super.finish();
   }
 
-  cancel() {
+  override cancel() {
     if (this.state !== "active") return;
     this.foot.copy(this.home);
     this.speed = 0;
-    this.state = "cancelled";
-    this.pending = undefined;
+    super.cancel();
   }
 }

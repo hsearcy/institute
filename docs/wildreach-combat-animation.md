@@ -21,3 +21,11 @@ The return is part of the performance. Don't teleport the actors home, pull them
 - In `MonsterGame.ts`, a timer expiring is not proof the animation finished. Check tutorial controls, a knockout, a replacement and the transition from ambush to battle. Cancellation must restore the marks without firing a stale transition.
 - Keep the effect small on Laptop settings. Use brief contact cues in `ElementalVfx.ts`, not a screen-filling flash or a new rendering pass.
 - Run `bun --no-env-file test web/unit-tests/tackle.test.ts` and check an actual encounter on a disposable profile. Watch both directions at full speed and inspect contact and recovery frame by frame. Check a slope, a blocked retreat, slow frames and an interruption. Expect a single impact and no drift across turns.
+
+## Scratch: check, cross, plant
+
+Scratch borrows Tackle’s commitment to contact, not its shove. Close on an angle, set the outside foot, and let the first paw wind the opposite shoulder. The second paw cuts back through the line. The defender turns with each swipe, catches its weight on one foot and squares up as the attacker finishes three quick steps out. Keep claw trails short enough to see that turn.
+
+- One move, two visual beats. The lead at 0.48 s is a reaction only. The cross at 0.62 s is the **only** damage event. The attacker plants by 1.09 s; the defender settles just after it. Both are home by 1.16 s.
+- `Scratch.ts` uses the attacker's clock through hitstop. Only the defender’s local pose moves. `StrikeRecovery.ts` gates UI and ambush handoffs for both Scratch and Tackle; cancellation must not run a pending handoff.
+- Run `bun --no-env-file test web/unit-tests/scratch.test.ts web/unit-tests/tackle.test.ts`. Check both directions on a disposable profile: no HP change on the lead, one on the cross, no drift at the next turn. Check the tutorial, a knockout and an ambush too.

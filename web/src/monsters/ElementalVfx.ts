@@ -2170,43 +2170,22 @@ export function createElementalVfx(
     const scratch = kind === "scratch";
     const dash = kind === "quick_dash";
     const isBeat1 = scratch && opts?.beat === 1;
-    const fx = timeline(dash ? 0.24 : isBeat1 ? 0.28 : 0.36, "wind");
-    worldHooks.onShake?.(scratch ? (isBeat1 ? 0.08 : 0.15) : 0.13);
+    const fx = timeline(dash ? 0.24 : isBeat1 ? 0.12 : 0.16, "wind");
+    worldHooks.onShake?.(scratch ? (isBeat1 ? 0.035 : 0.065) : 0.13);
 
     if (scratch) {
-      // 2-beat cross-slash: Beat 1 sweeps upper-left -> lower-right (-0.88 rad);
-      // Beat 2 sweeps upper-right -> lower-left (+0.84 rad) to carve an unmistakable X!
-      const slashScale = isBeat1 ? 0.9 : 1.2;
-      const slashDur = isBeat1 ? 0.22 : 0.28;
-      const slashAngle = isBeat1 ? -0.88 : 0.84;
-      const widthBoost = isBeat1 ? 1.0 : 1.18;
-      const layers: Array<[number, number, number, number]> = isNormalPal
-        ? isBeat1
-          ? [
-              [0.2, 0xff7e14, 0.34, 3],
-              [0.135, 0xff9a24, 0.84, 4],
-              [0.062, 0xfffdeb, 1.0, 5],
-            ]
-          : [
-              [0.24, 0xff4c08, 0.42, 3],
-              [0.155, 0xff6a12, 0.9, 4],
-              [0.072, 0xfffef0, 1.0, 5],
-            ]
-        : isBeat1
-          ? [
-              [0.2, secondary, 0.38, 3],
-              [0.135, primary, 0.86, 4],
-              [0.062, core, 1.0, 5],
-            ]
-          : [
-              [0.24, secondary, 0.46, 3],
-              [0.155, primary, 0.92, 4],
-              [0.072, core, 1.0, 5],
-            ];
+      // Short tapered claw trails follow the paws. Leave the face and planted foot visible.
+      const slashScale = isBeat1 ? 0.36 : 0.47;
+      const slashDur = isBeat1 ? 0.105 : 0.145;
+      const slashAngle = isBeat1 ? -0.78 : 0.94;
+      const layers: Array<[number, number, number, number]> = [
+        [0.135, isNormalPal ? 0xffac39 : primary, 0.65, 3],
+        [0.065, isNormalPal ? 0xfffdeb : core, 1, 5],
+      ];
 
       for (let i = 0; i < 3; i++) {
         for (const [span, color, opacity, order] of layers) {
-          const s = span * slashScale * widthBoost;
+          const s = span * slashScale;
           const arcLen = (i === 1 ? 1.98 : 1.68) * slashScale;
           const arc = surface(1, 32, (v, u) => {
             const width = s * (v - 0.5);
@@ -2222,7 +2201,7 @@ export function createElementalVfx(
           slash.renderOrder = order;
           fx.track((t) => {
             // Pre-advance lead claw so t = 0 (hitstop frame 0!) is already 40%+ drawn!
-            const age = t + 0.022 - i * 0.02;
+            const age = t + 0.019 - i * 0.007;
             slash.visible = age >= 0 && age < slashDur;
             if (!slash.visible) return;
             const start = Math.floor(32 * sat((age - slashDur * 0.44) / (slashDur * 0.56)));
@@ -2236,29 +2215,6 @@ export function createElementalVfx(
         }
       }
 
-      // Immediate contact hot-flash star at the slash intersection (visible on frame 0!).
-      const flashColor = isNormalPal ? (isBeat1 ? 0xfff1c4 : 0xfffef0) : core;
-      const flash = fx.mote(starTex, flashColor, true);
-      flash.material.depthTest = false;
-      flash.renderOrder = 5;
-      flash.position.copy(center);
-      const flashDur = isBeat1 ? 0.11 : 0.15;
-      const flashMax = isBeat1 ? 0.72 : 1.15;
-      fx.track((t) => {
-        const u = sat(t / flashDur);
-        flash.visible = u < 1;
-        flash.scale.setScalar(flashMax * (1 - u * u));
-        flash.material.rotation = slashAngle + u * 0.45;
-        flash.material.opacity = (1 - u) ** 1.8;
-      });
-
-      if (!isBeat1) {
-        worldHooks.triggerGrassBlast(ground(center.x, center.z, 0.05), 0.72, {
-          radial: false,
-          dirX: normal.x,
-          dirZ: normal.z,
-        });
-      }
     } else if (dash) {
       // Quick Dash: razor-sharp kinetic slice ribbon angled along flankSign + crisp flash star!
       const sliceAngle = flankSign * 0.36;
@@ -2323,7 +2279,7 @@ export function createElementalVfx(
       spawnStepDust(center, normal, 0.85, "skid");
     }
 
-    const count = dash ? 14 : isBeat1 ? 6 : 11;
+    const count = dash ? 14 : isBeat1 ? 2 : 4;
     for (let i = 0; i < count; i++) {
       const angle = ((i + rand(i) * 0.4) * tau) / count;
       if (dash) {
@@ -2357,14 +2313,14 @@ export function createElementalVfx(
         spark.renderOrder = 5;
         const dir = new V(cos(angle), sin(angle), 0);
         if (view) dir.applyQuaternion(view.quaternion);
-        const radius = (isBeat1 ? 0.66 : 0.82) + rand(i + 5) * 0.52;
-        const sparkDur = isBeat1 ? 0.22 : 0.28;
+        const radius = (isBeat1 ? 0.23 : 0.3) + rand(i + 5) * 0.13;
+        const sparkDur = isBeat1 ? 0.11 : 0.15;
         fx.track((t) => {
           const u = sat((t + 0.016 - (i % 3) * 0.014) / sparkDur);
           spark.visible = u > 0 && u < 1;
           if (!spark.visible) return;
           spark.position.copy(center).addScaledVector(dir, radius * (1 - (1 - u) ** 3));
-          spark.scale.setScalar((0.23 + rand(i) * 0.25) * (1 - u * u));
+          spark.scale.setScalar((0.09 + rand(i) * 0.07) * (1 - u * u));
           spark.material.rotation = angle;
           spark.material.opacity = sat(u * 12) * (1 - u * u);
         });

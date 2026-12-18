@@ -580,7 +580,7 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
     modelPath: "/assets/monsters/voltkit.glb",
     scale: 0.96,
     accentHex: "#f2c138",
-    habitat: "Sunlit Meadow",
+    habitat: "Leaning Lighthouse Bluffs",
     lore: "A zippy golden storm-squirrel with cheek sparks and a jagged lightning tail that crackles when it bounds through tall grass.",
     baseHp: 44,
     baseAtk: 16,

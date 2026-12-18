@@ -99,6 +99,11 @@ test("Driftglass Coast features the 10 unevolved coastal species, water-speciali
     expect(coastSpecies.has(coastal)).toBe(true);
   }
 
+  // Keep Zone 1 wild habitats free of Voltkit, reserving it for Driftglass Coast's lighthouse bluffs
+  const valleySpecies = new Set(HABITATS.r1_sunmeadow.flatMap(s => Object.keys(s.weights)));
+  expect(valleySpecies.has("voltkit")).toBe(false);
+  expect(coastSpecies.has("voltkit")).toBe(true);
+
   // Keep Zone 2 wild habitats free of premature evolved Zone 1 forms
   for (const evolved of ["tideback", "screechwing", "velvetail", "grumbear", "trailbound", "flarefang", "craghorn"]) {
     expect(coastSpecies.has(evolved)).toBe(false);

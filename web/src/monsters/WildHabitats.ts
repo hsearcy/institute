@@ -111,7 +111,7 @@ export const HABITATS: Record<PlayableZoneId, HabitatSite[]> = {
       [-162, -74, 9.5], [-156, -34, 9.5],
     ]),
     // Northern highland glades between Beacon Town's east wall and the Moss Courtyard approach
-    ...sites("northhighland", 5, 9, { pipwool: 4, puffowl: 4, twigkin: 4, voltkit: 4, brimhorn: 3, nappaw: 2, mallowbun: 1 }, [
+    ...sites("northhighland", 5, 9, { pipwool: 4, puffowl: 4, twigkin: 4, brimhorn: 3, nappaw: 3, burrpup: 2, mallowbun: 1 }, [
       [48, -44, 9], [76, -78, 9.5], [84, -44, 9], [112, -82, 8.5],
     ]),
     // Far west woods, Birch Hollow perimeter & western knoll glades
@@ -134,13 +134,13 @@ export const HABITATS: Record<PlayableZoneId, HabitatSite[]> = {
       [-16, 160, 9],
     ]),
     // Far south valley meadows & southern bluffs overlooking Pebblebrook's lower basin
-    ...sites("southbluffs", 6, 10, { twigkin: 4, burrpup: 4, nappaw: 4, brimhorn: 3, voltkit: 3, puffowl: 2, mallowbun: 2 }, [
+    ...sites("southbluffs", 6, 10, { twigkin: 4, burrpup: 4, nappaw: 4, brimhorn: 3, puffowl: 3, mallowbun: 2 }, [
       [-156, 256, 9.5], [-110, 232, 9.5], [-108, 272, 9.5],
       [-64, 224, 9.5], [-60, 270, 9.5], [-10, 248, 9.5], [12, 274, 9.5],
       [94, 252, 9.5], [138, 236, 9.5], [142, 274, 9.5],
       [186, 212, 9.5], [190, 262, 9.5], [226, 236, 9.5], [226, 272, 9.5],
     ]),
-    ...sites("windmill", 7, 10, { voltkit: 6, puffowl: 4, galeblade: 3, brimhorn: 3, mallowbun: 1 }, [
+    ...sites("windmill", 7, 10, { puffowl: 5, galeblade: 4, brimhorn: 4, pipwool: 3, mallowbun: 2 }, [
       [124, 126, 8.5], [118, 92, 7.5], [104, 58, 7.5], [156, 134, 7.5], [186, 114, 8.5], [142, 72, 8.5],
       // Outer Windmill hillsides & far eastern foothills
       [210, 96, 8.5], [168, 156, 8.5], [110, 26, 8.5],
@@ -152,7 +152,7 @@ export const HABITATS: Record<PlayableZoneId, HabitatSite[]> = {
       [206, 36, 8], [202, -16, 8], [112, -32, 7.5], [140, -52, 8],
     ]),
     // Far northeastern cliffs & outer Moss Courtyard rim
-    ...sites("eastcliffs", 9, 13, { pebblit: 5, brimhorn: 5, galeblade: 5, gritclaw: 4, voltkit: 3, emberfox: 2 }, [
+    ...sites("eastcliffs", 9, 13, { pebblit: 5, brimhorn: 5, galeblade: 5, gritclaw: 4, emberfox: 2 }, [
       [228, 16, 8], [228, -38, 8], [222, -80, 8], [188, -82, 8], [144, -80, 8], [194, -46, 8],
     ]),
   ],
@@ -175,7 +175,7 @@ export const HABITATS: Record<PlayableZoneId, HabitatSite[]> = {
       [36, 26, 3.6], [42, 16, 3.6], [58, 24, 3.6], [54, 36, 3.6],
     ]),
     // Northern Headland and Leaning Lighthouse bluffs
-    ...sites("cliffs", 22, 26, { tuskip: 4, prismite: 5, wicklet: 5, dunecko: 4, knuckrill: 3, inklet: 2 }, [
+    ...sites("cliffs", 22, 26, { tuskip: 4, prismite: 5, wicklet: 5, dunecko: 4, knuckrill: 3, inklet: 2, voltkit: 3 }, [
       [46, -4, 3.6], [40, -20, 3.8], [50, -24, 3.4], [60, -22, 3.4],
       [42, -42, 3.8], [62, -42, 3.8], [44, -54, 3.6], [64, -54, 3.6],
     ]),

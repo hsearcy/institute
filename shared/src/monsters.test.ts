@@ -15,6 +15,7 @@ import {
   getSpeciesElements,
   monsterDisplayName,
   monsterStatsForLevel,
+  normalizeMonsterSave,
   replaceMonsterMove,
 } from "./monsters";
 
@@ -282,5 +283,51 @@ describe("monsters catalog & combat math", () => {
     const m = createOwnedMonster("dewshell", 2, "m2", { nickname: "Splashy" });
     expect(monsterDisplayName(m)).toBe("Splashy");
     expect(monsterDisplayName({ ...m, nickname: "   " })).toBe("Dewshell");
+  });
+
+  test("normalizeMonsterSave backfills swapped Lv 5/8 moves for existing saves cleanly", () => {
+    const preSwapLv6 = {
+      ...createOwnedMonster("emberfox", 6, "fox_lv6"),
+      knownMoveIds: ["scratch", "tail_glow"],
+    };
+    const missedLv8 = {
+      ...createOwnedMonster("emberfox", 8, "fox_lv8"),
+      knownMoveIds: ["scratch", "tail_glow"],
+    };
+    const tankLv6 = {
+      ...createOwnedMonster("dewshell", 6, "dew_lv6"),
+      knownMoveIds: ["bubble_pop", "shell_curl"],
+    };
+    const fullMovesLv16 = {
+      ...createOwnedMonster("emberfox", 16, "fox_lv16"),
+      knownMoveIds: ["scratch", "tail_glow", "quick_dash", "flame_dash"],
+    };
+
+    const normalized = normalizeMonsterSave({
+      profileId: "test_backfill",
+      monsters: [preSwapLv6, missedLv8, tankLv6, fullMovesLv16],
+    });
+
+    const [nFox6, nFox8, nDew6, nFox16] = normalized.monsters;
+    // Lv 5-7 pre-swap Wildling swaps old Lv 5 buff -> new Lv 5 attack, then learns buff at Lv 8
+    expect(nFox6.knownMoveIds).toEqual(["scratch", "ember_lob"]);
+    const leveled8 = applyMonsterXp(nFox6, 500);
+    expect(leveled8.newLevel).toBeGreaterThanOrEqual(8);
+    expect(leveled8.learnedMoves.map((m) => m.id)).toContain("tail_glow");
+    expect(leveled8.monster.knownMoveIds).toContain("ember_lob");
+    expect(leveled8.monster.knownMoveIds).toContain("tail_glow");
+
+    // Lv 8+ with a free slot missing the Lv 5 move gets it inserted before Lv 8 move
+    expect(nFox8.knownMoveIds).toEqual(["scratch", "ember_lob", "tail_glow"]);
+
+    // Unswapped tank and 4-move higher-level Wildlings are untouched
+    expect(nDew6.knownMoveIds).toEqual(["bubble_pop", "shell_curl"]);
+    expect(nFox16.knownMoveIds).toEqual(["scratch", "tail_glow", "quick_dash", "flame_dash"]);
+
+    // Idempotent across repeated normalizations
+    const again = normalizeMonsterSave(normalized);
+    expect(again.monsters.map((m) => m.knownMoveIds)).toEqual(
+      normalized.monsters.map((m) => m.knownMoveIds),
+    );
   });
 });

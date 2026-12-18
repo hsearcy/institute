@@ -5744,6 +5744,38 @@ export const MonsterSaveStateSchema = z.object({
 });
 export type MonsterSaveState = z.infer<typeof MonsterSaveStateSchema>;
 
+function backfillSwappedEarlyMoves(monster: OwnedMonster): OwnedMonster {
+  const sp = MONSTER_SPECIES[monster.speciesId];
+  if (!sp || !Array.isArray(monster.knownMoveIds) || monster.knownMoveIds.length === 0) {
+    return monster;
+  }
+  const mv5 = sp.moves.find((mv) => (mv.learnLevel ?? 1) === 5);
+  const mv8 = sp.moves.find((mv) => (mv.learnLevel ?? 1) === 8);
+  if (!mv5 || !mv8 || mv5.id === mv8.id) return monster;
+
+  const has5 = monster.knownMoveIds.includes(mv5.id);
+  const idx8 = monster.knownMoveIds.indexOf(mv8.id);
+  if (has5 || idx8 < 0) return monster;
+
+  // Pre-swap Lv 5-7 Wildling has the old Lv 5 move (now Lv 8) without the new Lv 5 attack:
+  // swap it to the new Lv 5 move so it gets the attack now and learns the Lv 8 move at Lv 8.
+  if (monster.level >= 5 && monster.level < 8) {
+    const nextIds = [...monster.knownMoveIds];
+    nextIds[idx8] = mv5.id;
+    return { ...monster, knownMoveIds: nextIds };
+  }
+
+  // If a Lv 5-7 Wildling already leveled to Lv 8+ while missing the swapped Lv 5 move and still
+  // has a free move slot, backfill the Lv 5 move right before the Lv 8 move.
+  if (monster.level >= 8 && monster.knownMoveIds.length < MAX_MONSTER_MOVES) {
+    const nextIds = [...monster.knownMoveIds];
+    nextIds.splice(idx8, 0, mv5.id);
+    return { ...monster, knownMoveIds: nextIds };
+  }
+
+  return monster;
+}
+
 export function normalizeMonsterSave(
   raw: Partial<MonsterSaveState> & { profileId: string },
 ): MonsterSaveState {
@@ -5767,7 +5799,9 @@ export function normalizeMonsterSave(
     battlesWon: typeof raw.battlesWon === "number" ? Math.max(0, raw.battlesWon) : 0,
     chestsOpened: Array.isArray(raw.chestsOpened) ? raw.chestsOpened : [],
     discoveredSpecies: Array.isArray(raw.discoveredSpecies) ? raw.discoveredSpecies : [],
-    monsters: Array.isArray(raw.monsters) ? raw.monsters : [],
+    monsters: Array.isArray(raw.monsters)
+      ? raw.monsters.map(backfillSwappedEarlyMoves)
+      : [],
     badges: Array.isArray(raw.badges) ? raw.badges : [],
     defeatedTrainers: Array.isArray(raw.defeatedTrainers) ? raw.defeatedTrainers : [],
     storyFlags: Array.isArray(raw.storyFlags) ? raw.storyFlags : [],

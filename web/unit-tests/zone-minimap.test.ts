@@ -5,6 +5,7 @@ import { terrainHeight } from "../src/monsters/WildreachWorld";
 import {
   DEFAULT_MINIMAP_WORLD_RADIUS,
   ZONE_BOUNDS,
+  getMinimapWorldRadius,
   getZoneMapLabels,
   playerArrowAngle,
   playerFacingVector,
@@ -22,8 +23,8 @@ const close = (actual: number, expected: number, eps = 1e-6) => {
 };
 
 describe("ZoneMinimap coordinate projection (north-up)", () => {
-  test("maps zone bounds corners accurately for Sunmeadow Valley and Driftglass Coast", () => {
-    for (const zoneId of ["r1_sunmeadow", "r2_driftglass"] as const) {
+  test("maps zone bounds corners accurately for Sunmeadow Valley, Driftglass Coast, and Whispering Canopy", () => {
+    for (const zoneId of ["r1_sunmeadow", "r2_driftglass", "r3_canopy"] as const) {
       const b = ZONE_BOUNDS[zoneId];
       // Northwest corner (-X, -Z) -> (0, 0)
       const nw = worldToZoneUv(b.minX, b.minZ, zoneId);
@@ -82,6 +83,22 @@ describe("ZoneMinimap coordinate projection (north-up)", () => {
 
     assert.ok(saltpray.u < causeway.u && causeway.u < lighthouse.u);
     assert.ok(lighthouse.v < causeway.v, "Leaning Lighthouse should be north of the causeway");
+  });
+
+  test("places Whispering Canopy landmarks in accurate cardinal positions and uses world radius 95", () => {
+    assert.equal(getMinimapWorldRadius("r3_canopy"), 95);
+    assert.deepEqual(ZONE_BOUNDS.r3_canopy, { minX: -130, maxX: 130, minZ: -120, maxZ: 120 });
+
+    const fernhollow = worldToZoneUv(-86, 74, "r3_canopy");
+    const lanternBoughs = worldToZoneUv(18, 22, "r3_canopy");
+    const fireflyHollow = worldToZoneUv(52, -46, "r3_canopy");
+    const treetopRing = worldToZoneUv(82, -76, "r3_canopy");
+    const cinderArch = worldToZoneUv(98, -92, "r3_canopy");
+
+    assert.ok(fernhollow.u < lanternBoughs.u && lanternBoughs.u < fireflyHollow.u);
+    assert.ok(fireflyHollow.u < treetopRing.u && treetopRing.u < cinderArch.u);
+    assert.ok(cinderArch.v < treetopRing.v && treetopRing.v < fireflyHollow.v);
+    assert.ok(fireflyHollow.v < lanternBoughs.v && lanternBoughs.v < fernhollow.v);
   });
 
   test("projects cardinal offsets accurately on the player-centered minimap", () => {
@@ -178,8 +195,10 @@ describe("ZoneMinimap sub-area labels and headless rendering safety", () => {
     const coastLabels = getZoneMapLabels("r2_driftglass");
     assert.equal(coastLabels.length, REGION_PODS.r2_driftglass.subAreas.length);
 
-    for (const zoneId of ["r1_sunmeadow", "r2_driftglass"] as const) {
-      for (const label of getZoneMapLabels(zoneId)) {
+    for (const zoneId of ["r1_sunmeadow", "r2_driftglass", "r3_canopy"] as const) {
+      const labels = getZoneMapLabels(zoneId);
+      assert.ok(labels.length > 0, `Zone ${zoneId} should have map labels`);
+      for (const label of labels) {
         const { u, v } = worldToZoneUv(label.x, label.z, zoneId);
         assert.ok(u >= 0 && u <= 1 && v >= 0 && v <= 1, `Label ${label.name} out of bounds`);
       }
@@ -268,5 +287,24 @@ describe("ZoneMinimap sub-area labels and headless rendering safety", () => {
     assert.ok(drawnTexts.includes("Pebblebrook Crossing"), "should draw Pebblebrook Crossing label");
     assert.ok(drawnTexts.includes("N"), "should draw compass rose N label");
     assert.ok(drawnTexts.includes("You"), "should draw legend You entry");
+
+    drawnTexts.length = 0;
+    const canopyFrame: ZoneMinimapFrame = {
+      zoneId: "r3_canopy",
+      playerX: -88,
+      playerZ: 76,
+      playerYaw: 0.7,
+      areaLabel: "Fernhollow Outpost",
+      markers: [
+        { x: -82, z: 70, kind: "campfire", label: "Fernhollow Outpost" },
+        { x: 18, z: 22, kind: "campfire", label: "Lantern Boughs" },
+        { x: 52, z: -46, kind: "campfire", label: "Firefly Hollow" },
+        { x: 84, z: -76, kind: "warden" },
+        { x: 98, z: -92, kind: "wayarch" },
+      ],
+    };
+    renderZoneMapToCanvas(mockCanvas, canopyFrame);
+    assert.ok(drawnTexts.includes("Whispering Canopy"), "should draw Whispering Canopy zone title");
+    assert.ok(drawnTexts.includes("Fernhollow Outpost"), "should draw Fernhollow Outpost label");
   });
 });

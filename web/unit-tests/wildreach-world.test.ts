@@ -93,3 +93,79 @@ test("Pebblebrook and the full causeway network carry the player above the water
     }
   }
 });
+
+test("Whispering Canopy story locations, chests, bridges, and Treetop Ring have dry, walkable ground", () => {
+  const canopyPoints: Array<[string, number, number]> = [
+    ["spawn", -88, 76],
+    ["arch_r3_to_r2", -98, 82],
+    ["arch_r3_to_r4", 98, -92],
+    ["camp_fernhollow", -82, 70],
+    ["camp_lantern_boughs", 18, 22],
+    ["camp_firefly_hollow", 52, -46],
+    ["npc_outpost_1", -78, 66],
+    ["npc_outpost_2", -84, 62],
+    ["tr_1", -36, 48],
+    ["tr_2", -58, 6],
+    ["tr_3", -10, 32],
+    ["tr_4", 68, 38],
+    ["tr_5", 26, 4],
+    ["tr_6", 34, -8],
+    ["tr_7", 44, -12],
+    ["tr_8", 38, -32],
+    ["tr_9", 60, -54],
+    ["tr_10", 72, -68],
+    ["tr_11", 88, -64],
+    ["tr_12", 76, -86],
+    ["tr_13", 84, -76],
+    ["col_1", -46, 62],
+    ["col_2", -18, 44],
+    ["col_3", 28, 30],
+    ["col_4", 46, -28],
+    ["col_5", -64, -2],
+    ["chest_1", -104, 52],
+    ["chest_2", -78, -14],
+    ["chest_3", -18, 86],
+    ["chest_4", 80, 42],
+    ["chest_5", 56, -8],
+    ["chest_6", 44, -84],
+  ];
+
+  for (const [label, x, z] of canopyPoints) {
+    const y = terrainHeight(x, z, "r3_canopy");
+    const slope = terrainSlope(x, z, "r3_canopy");
+    assert(y >= 0.15, `Canopy point ${label} (${x}, ${z}) height ${y} < 0.15`);
+    assert(slope < 0.4, `Canopy point ${label} (${x}, ${z}) slope ${slope} >= 0.4`);
+  }
+
+  // Entire playable forest stays dry (no ocean/water border)
+  for (let x = -130; x <= 130; x += 10) {
+    for (let z = -120; z <= 120; z += 10) {
+      assert(terrainHeight(x, z, "r3_canopy") >= 0.15, `Canopy floor dry at (${x}, ${z})`);
+    }
+  }
+
+  // All 3 suspended rope bridges and the Treetop Ring ramp transition smoothly step-by-step
+  const spans: Array<[string, number, number, number, number]> = [
+    ["mossroot_bridge", -5, 30, 11, 24],
+    ["boughwalk_bridge", 20, 17, 24.5, 8.5],
+    ["eastbough_bridge", 34, 31.5, 58, 36.5],
+    ["treetop_ramp", 59, -53, 70, -64],
+  ];
+  for (const [name, x0, z0, x1, z1] of spans) {
+    const steps = 32;
+    let prevY = terrainHeight(x0, z0, "r3_canopy");
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const x = x0 + (x1 - x0) * t;
+      const z = z0 + (z1 - z0) * t;
+      const y = terrainHeight(x, z, "r3_canopy");
+      assert(y >= 0.15, `${name} step ${i} dry`);
+      assert(Math.abs(y - prevY) < 0.12, `${name} step ${i} smooth delta=${Math.abs(y - prevY)}`);
+      prevY = y;
+    }
+  }
+
+  // Treetop Ring central sanctum plateau sits elevated at ~3.25m above Firefly Hollow
+  assert(terrainHeight(82, -76, "r3_canopy") > 3.1);
+  assert(terrainHeight(98, -92, "r3_canopy") > 3.1);
+});

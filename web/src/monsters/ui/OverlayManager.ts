@@ -4267,7 +4267,11 @@ export class OverlayManager {
     };
 
     let selectedId: RegionId =
-      state.currentZoneId === "r2_driftglass" ? "r2_driftglass" : "beacon_town";
+      state.currentZoneId === "r3_canopy"
+        ? "r3_canopy"
+        : state.currentZoneId === "r2_driftglass"
+          ? "r2_driftglass"
+          : "beacon_town";
 
     const detailBar = el("div", "iw-map-detail");
     const pinEls = new Map<string, HTMLButtonElement>();
@@ -4320,9 +4324,17 @@ export class OverlayManager {
           : "";
 
       const targetZone: PlayableZoneId =
-        pod.id === "r2_driftglass" ? "r2_driftglass" : "r1_sunmeadow";
+        pod.id === "r3_canopy"
+          ? "r3_canopy"
+          : pod.id === "r2_driftglass"
+            ? "r2_driftglass"
+            : "r1_sunmeadow";
       const homeHubName =
-        targetZone === "r2_driftglass" ? "Saltpray Post" : "Beacon Town";
+        targetZone === "r3_canopy"
+          ? "Fernhollow Outpost"
+          : targetZone === "r2_driftglass"
+            ? "Saltpray Post"
+            : "Beacon Town";
       const fastTravelNote = isPlayable
         ? isHere
           ? `<div class="iw-map-detail-note">Fast Travel returns you to ${escapeHtml(homeHubName)} in this region.</div>`

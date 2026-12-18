@@ -63,8 +63,8 @@ describe("monsters catalog & combat math", () => {
     expect(calculateMoveDamage({ ...hit, streak: 2 }).isCrit).toBe(true);
   });
 
-  test("all 43 Wildling species exist with full Lv 1..54 learnsets and exclude Sporecap", () => {
-    expect(MONSTER_SPECIES_IDS.length).toBe(43);
+  test("all 55 Wildling species exist with full Lv 1..54 learnsets and exclude Sporecap", () => {
+    expect(MONSTER_SPECIES_IDS.length).toBe(55);
     expect(MONSTER_SPECIES_IDS).not.toContain("sporecap" as never);
     expect(STARTER_SPECIES_IDS).toEqual(["emberfox", "twigkin", "dewshell"]);
     for (const id of MONSTER_SPECIES_IDS) {
@@ -74,7 +74,7 @@ describe("monsters catalog & combat math", () => {
       expect(sp.moves[sp.moves.length - 1].learnLevel).toBe(54);
       expect(sp.modelPath).toBe(`/assets/monsters/${id}.glb`);
     }
-    // Verify all 26 new Wildlings (8 base + 18 evolutions) use dash-free kid-facing copy
+    // Verify all newer Wildlings (including Area 3 Canopy species) use dash-free kid-facing copy
     const newIds = [
       "cheeknut",
       "pipwool",
@@ -112,6 +112,18 @@ describe("monsters catalog & combat math", () => {
       "knuckrill",
       "prismite",
       "wicklet",
+      "barkit",
+      "barklynx",
+      "wispoot",
+      "hollowoot",
+      "saplet",
+      "sapfang",
+      "snapbud",
+      "sporemaw",
+      "fernwhisk",
+      "loomcap",
+      "mothwick",
+      "gliderin",
     ] as const;
     for (const id of newIds) {
       const sp = MONSTER_SPECIES[id];
@@ -153,10 +165,33 @@ describe("monsters catalog & combat math", () => {
     expect(elementMultiplier("steel", "fairy")).toBeGreaterThan(1);
     expect(elementMultiplier("ground", "steel")).toBeGreaterThan(1);
 
+    // Ghost, Poison, and Psychic authentic Pokemon type matchups
+    expect(elementMultiplier("ghost", "ghost")).toBeGreaterThan(1);
+    expect(elementMultiplier("ghost", "psychic")).toBeGreaterThan(1);
+    expect(elementMultiplier("ghost", "dark")).toBeLessThan(1);
+    expect(elementMultiplier("ghost", "normal")).toBeLessThan(1);
+    expect(elementMultiplier("normal", "ghost")).toBeLessThan(1);
+    expect(elementMultiplier("fighting", "ghost")).toBeLessThan(1);
+    expect(elementMultiplier("dark", "ghost")).toBeGreaterThan(1);
+    expect(elementMultiplier("dark", "psychic")).toBeGreaterThan(1);
+    expect(elementMultiplier("bug", "psychic")).toBeGreaterThan(1);
+    expect(elementMultiplier("poison", "grass")).toBeGreaterThan(1);
+    expect(elementMultiplier("poison", "fairy")).toBeGreaterThan(1);
+    expect(elementMultiplier("poison", "steel")).toBeLessThan(1);
+    expect(elementMultiplier("ground", "poison")).toBeGreaterThan(1);
+    expect(elementMultiplier("psychic", "fighting")).toBeGreaterThan(1);
+    expect(elementMultiplier("psychic", "poison")).toBeGreaterThan(1);
+    expect(elementMultiplier("psychic", "dark")).toBeLessThan(1);
+    expect(elementMultiplier("psychic", "steel")).toBeLessThan(1);
+
     // Dual-type combined multipliers: Grass vs Abysshell (Water/Rock) = double weakness
     expect(elementMultiplier("grass", "water", "rock")).toBeGreaterThan(1.5);
     // Fire vs Glaivewing (Bug/Steel) = double weakness
     expect(elementMultiplier("fire", "bug", "steel")).toBeGreaterThan(1.5);
+    // Bug vs Fernwhisk (Grass/Psychic) = double weakness
+    expect(elementMultiplier("bug", "grass", "psychic")).toBeGreaterThan(1.5);
+    // Poison vs Loomcap (Grass/Fairy) = double weakness
+    expect(elementMultiplier("poison", "grass", "fairy")).toBeGreaterThan(1.5);
     // Water vs Elderhorn (Grass/Fighting) = resisted
     expect(elementMultiplier("water", "grass", "fighting")).toBeLessThan(1);
     // Fire vs Abysshell (Water/Rock) = double resist
@@ -166,6 +201,14 @@ describe("monsters catalog & combat math", () => {
     expect(getSpeciesElements("scuttlet")).toEqual(["water", "rock"]);
     expect(getSpeciesElements("prismite")).toEqual(["electric", "bug"]);
     expect(getSpeciesElements("tuskip")).toEqual(["steel", "water"]);
+    expect(getSpeciesElements("barklynx")).toEqual(["grass", "dark"]);
+    expect(getSpeciesElements("hollowoot")).toEqual(["ghost", "grass"]);
+    expect(getSpeciesElements("sapfang")).toEqual(["bug", "rock"]);
+    expect(getSpeciesElements("sporemaw")).toEqual(["dark", "poison"]);
+    expect(getSpeciesElements("fernwhisk")).toEqual(["grass", "psychic"]);
+    expect(getSpeciesElements("loomcap")).toEqual(["grass", "fairy"]);
+    expect(getSpeciesElements("mothwick")).toEqual(["bug", "fairy"]);
+    expect(getSpeciesElements("gliderin")).toEqual(["flying", "electric"]);
   });
 
   test("evolution chains, level thresholds, stat boosts, and move continuity work", () => {
@@ -183,6 +226,36 @@ describe("monsters catalog & combat math", () => {
       { speciesId: "galeblade", evolvesAtLevel: undefined },
       { speciesId: "glaivewing", evolvesAtLevel: 30 },
     ]);
+    expect(getEvolutionChain("barkit")).toEqual([
+      { speciesId: "barkit", evolvesAtLevel: undefined },
+      { speciesId: "barklynx", evolvesAtLevel: 34 },
+    ]);
+    expect(getEvolutionChain("wispoot")).toEqual([
+      { speciesId: "wispoot", evolvesAtLevel: undefined },
+      { speciesId: "hollowoot", evolvesAtLevel: 34 },
+    ]);
+    expect(getEvolutionChain("saplet")).toEqual([
+      { speciesId: "saplet", evolvesAtLevel: undefined },
+      { speciesId: "sapfang", evolvesAtLevel: 34 },
+    ]);
+    expect(getEvolutionChain("snapbud")).toEqual([
+      { speciesId: "snapbud", evolvesAtLevel: undefined },
+      { speciesId: "sporemaw", evolvesAtLevel: 34 },
+    ]);
+
+    for (const [baseId, evoId, sigMoveId] of [
+      ["barkit", "barklynx", "bough_stalker"],
+      ["wispoot", "hollowoot", "lantern_requiem"],
+      ["saplet", "sapfang", "amber_pincer"],
+      ["snapbud", "sporemaw", "venom_maul"],
+    ] as const) {
+      const base34 = createOwnedMonster(baseId, 34, `m_${baseId}`);
+      const res = evolveMonster(base34);
+      expect(res.evolved).toBe(true);
+      expect(res.toSpeciesId).toBe(evoId);
+      const offered = [...res.learnedMoves, ...res.pendingMovesToLearn].map((m) => m.id);
+      expect(offered).toContain(sigMoveId);
+    }
 
     const fox15 = createOwnedMonster("emberfox", 15, "m_evo");
     expect(getPendingEvolution(fox15)).toBeNull();
@@ -372,5 +445,12 @@ describe("monsters catalog & combat math", () => {
     expect(again.monsters.map((m) => m.knownMoveIds)).toEqual(
       normalized.monsters.map((m) => m.knownMoveIds),
     );
+
+    // Accepts r3_canopy as a first-class playable zone
+    const canopySave = normalizeMonsterSave({
+      profileId: "canopy_explorer",
+      currentZoneId: "r3_canopy",
+    });
+    expect(canopySave.currentZoneId).toBe("r3_canopy");
   });
 });

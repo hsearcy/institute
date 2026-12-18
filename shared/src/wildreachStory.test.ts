@@ -2,14 +2,19 @@ import { describe, expect, test } from "bun:test";
 import { normalizeMonsterSave, type MonsterSaveState } from "./monsters";
 import {
   FRIENDLY_NPCS,
+  REGION_PODS,
   TRAINERS,
+  WAY_ARCHES,
   WILDREACH_QUESTS,
+  WORLD_COLLECTIBLES,
   getActiveObjectiveSummary,
+  remainingApprentices,
 } from "./wildreach";
 import {
   STORY_DISCOVERY_BEATS,
   findNextStoryDiscoveryBeat,
   getArrivalIntroDialogue,
+  getCompassActivationDialogue,
   getFirstHuntTutorialDialogue,
   getFriendlyNpcDialogue,
   getGateNoStarterDialogue,
@@ -134,6 +139,56 @@ describe("wildreachStory", () => {
           ],
         }),
       },
+      {
+        label: "canopy_mid",
+        state: makeState({
+          currentZoneId: "r3_canopy",
+          badges: ["badge_sunleaf", "badge_tidecrest"],
+          storyFlags: ["r1_mill_cleared", "r2_prism_recovered"],
+          collectedItems: ["item_firefly_jar_1", "item_hollow_sketchbook"],
+        }),
+      },
+      {
+        label: "canopy_pillars_cleared",
+        state: makeState({
+          currentZoneId: "r3_canopy",
+          badges: ["badge_sunleaf", "badge_tidecrest"],
+          storyFlags: ["r1_mill_cleared", "r2_prism_recovered", "r3_pillars_cleared"],
+          collectedItems: [
+            "item_firefly_jar_1",
+            "item_firefly_jar_2",
+            "item_firefly_jar_3",
+            "item_firefly_jar_4",
+            "item_hollow_sketchbook",
+          ],
+        }),
+      },
+      {
+        label: "lantern_earned",
+        state: makeState({
+          currentZoneId: "r3_canopy",
+          badges: ["badge_sunleaf", "badge_tidecrest", "badge_lantern"],
+          storyFlags: ["r1_mill_cleared", "r2_prism_recovered", "r3_pillars_cleared"],
+          claimedQuests: ["q_r3_firefly_jars", "q_r3_hollow_sketchbook"],
+          discoveredSpecies: [
+            "emberfox",
+            "twigkin",
+            "dewshell",
+            "voltkit",
+            "pebblit",
+            "puffowl",
+            "briarstag",
+            "barkit",
+            "barklynx",
+            "wispoot",
+            "hollowoot",
+            "saplet",
+            "snapbud",
+            "fernwhisk",
+            "mothwick",
+          ],
+        }),
+      },
     ];
 
     for (const npc of FRIENDLY_NPCS) {
@@ -187,8 +242,8 @@ describe("wildreachStory", () => {
   });
 
   test("discovery beats have unique IDs/flags, dash-free text, and match area/near/milestone triggers", () => {
-    expect(STORY_DISCOVERY_BEATS.length).toBeGreaterThanOrEqual(10);
-    expect(STORY_DISCOVERY_BEATS.length).toBeLessThanOrEqual(14);
+    expect(STORY_DISCOVERY_BEATS.length).toBeGreaterThanOrEqual(16);
+    expect(STORY_DISCOVERY_BEATS.length).toBeLessThanOrEqual(20);
 
     const ids = new Set<string>();
     const flags = new Set<string>();
@@ -293,6 +348,42 @@ describe("wildreachStory", () => {
       areaLabel: "Sea Stack Causeway",
     });
     expect(causeway?.beat.id).toBe("beat_r2_causeway");
+
+    // Whispering Canopy arrival & area triggers
+    const canopyArrival = findNextStoryDiscoveryBeat({
+      state: makeState({ starterChosen: true, currentZoneId: "r3_canopy" }),
+      zoneId: "r3_canopy",
+      x: -88,
+      z: 76,
+      areaLabel: "Mossroot Floor & Fernhollow",
+    });
+    expect(canopyArrival?.beat.id).toBe("beat_r3_canopy_arrival");
+
+    const lanternBoughs = findNextStoryDiscoveryBeat({
+      state: makeState({
+        starterChosen: true,
+        currentZoneId: "r3_canopy",
+        storyFlags: ["story_beat_canopy_arrival"],
+      }),
+      zoneId: "r3_canopy",
+      x: 10,
+      z: 18,
+      areaLabel: "Lantern Boughs",
+    });
+    expect(lanternBoughs?.beat.id).toBe("beat_r3_lantern_boughs");
+
+    const fireflyHollow = findNextStoryDiscoveryBeat({
+      state: makeState({
+        starterChosen: true,
+        currentZoneId: "r3_canopy",
+        storyFlags: ["story_beat_canopy_arrival", "story_beat_lantern_boughs"],
+      }),
+      zoneId: "r3_canopy",
+      x: 56,
+      z: -36,
+      areaLabel: "Firefly Hollow",
+    });
+    expect(fireflyHollow?.beat.id).toBe("beat_r3_firefly_hollow");
   });
 
   test("all milestone dialogues are vibrant and dash-free", () => {
@@ -303,6 +394,7 @@ describe("wildreachStory", () => {
       "way_arch_unlocked",
       "prism_recovered",
       "tidecrest_badge",
+      "lantern_badge",
     ];
 
     for (const id of milestones) {
@@ -310,6 +402,69 @@ describe("wildreachStory", () => {
       const girlPayload = getMilestoneDialogue(id, makeState({ gender: "girl", name: "Maya" }));
       assertCleanPayload(boyPayload, `milestone:${id}:boy`);
       assertCleanPayload(girlPayload, `milestone:${id}:girl`);
+    }
+
+    for (const badgeId of ["badge_sunleaf", "badge_tidecrest", "badge_lantern"] as const) {
+      assertCleanPayload(
+        getCompassActivationDialogue(badgeId, makeState({ gender: "boy", name: "Alex" })),
+        `compass:${badgeId}:boy`,
+      );
+      assertCleanPayload(
+        getCompassActivationDialogue(badgeId, makeState({ gender: "girl", name: "Maya" })),
+        `compass:${badgeId}:girl`,
+      );
+    }
+  });
+
+  test("Area 3 Whispering Canopy data, apprentices, way arches, collectibles, and quests are complete and dash-free", () => {
+    expect(REGION_PODS.r3_canopy.playableZoneId).toBe("r3_canopy");
+    expect(REGION_PODS.r3_canopy.spawnX).toBe(-88);
+    expect(REGION_PODS.r3_canopy.spawnZ).toBe(76);
+    expect(REGION_PODS.r3_canopy.subAreas.length).toBe(4);
+
+    const archToR3 = WAY_ARCHES.find((a) => a.id === "arch_r2_to_r3");
+    expect(archToR3?.targetZoneId).toBe("r3_canopy");
+    expect(WAY_ARCHES.find((a) => a.id === "arch_r3_to_r2")?.targetZoneId).toBe("r2_driftglass");
+    expect(WAY_ARCHES.find((a) => a.id === "arch_r3_to_r4")?.unlockRequiresBadgeId).toBe(
+      "badge_lantern",
+    );
+
+    const r3Trainers = TRAINERS.filter((t) => t.zoneId === "r3_canopy");
+    expect(r3Trainers.length).toBe(13);
+    for (const t of r3Trainers) {
+      const nameStr = typeof t.displayName === "string" ? t.displayName : `${t.displayName.boy} ${t.displayName.girl}`;
+      for (const s of [nameStr, t.title, t.introLine, t.victoryLine, t.defeatLine, t.postDefeatLine]) {
+        expect(ANY_DASH.test(s), `r3 trainer ${t.id} has dash: ${s}`).toBe(false);
+      }
+    }
+
+    // remainingApprentices for Warden Kael requires Wren, Alder, and Moss
+    expect(remainingApprentices("tr_r3_kael", []).map((t) => t.id)).toEqual([
+      "tr_r3_wren",
+      "tr_r3_alder",
+      "tr_r3_moss",
+    ]);
+    expect(
+      remainingApprentices("tr_r3_kael", ["tr_r3_wren", "tr_r3_alder"]).map((t) => t.id),
+    ).toEqual(["tr_r3_moss"]);
+    expect(
+      remainingApprentices("tr_r3_kael", ["tr_r3_wren", "tr_r3_alder", "tr_r3_moss"]),
+    ).toEqual([]);
+
+    const r3Collectibles = WORLD_COLLECTIBLES.filter((c) => c.zoneId === "r3_canopy");
+    expect(r3Collectibles.length).toBe(5);
+    for (const c of r3Collectibles) {
+      expect(ANY_DASH.test(c.label), `r3 collectible ${c.id} has dash`).toBe(false);
+    }
+
+    const r3Quests = WILDREACH_QUESTS.filter((q) => q.regionId === "r3_canopy");
+    expect(r3Quests.map((q) => q.id)).toContain("q_r3_firefly_jars");
+    expect(r3Quests.map((q) => q.id)).toContain("q_r3_hollow_sketchbook");
+    expect(r3Quests.map((q) => q.id)).toContain("q_r3_atlas_15");
+    expect(r3Quests.map((q) => q.id)).toContain("q_main_canopy");
+    for (const q of r3Quests) {
+      expect(ANY_DASH.test(q.title), `r3 quest ${q.id} title has dash`).toBe(false);
+      expect(ANY_DASH.test(q.description), `r3 quest ${q.id} desc has dash`).toBe(false);
     }
   });
 

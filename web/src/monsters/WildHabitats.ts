@@ -36,6 +36,13 @@ const TERRITORIAL_WILD_SPECIES = new Set<MonsterSpeciesId>([
   "tuskip",
   "inklet",
   "knuckrill",
+  "barkit",
+  "barklynx",
+  "hollowoot",
+  "saplet",
+  "sapfang",
+  "snapbud",
+  "sporemaw",
 ]);
 
 const WATER_SPECIALISTS = new Set<MonsterSpeciesId>([
@@ -49,6 +56,13 @@ const WATER_SPECIALISTS = new Set<MonsterSpeciesId>([
   "tuskip",
   "inklet",
   "knuckrill",
+  "barkit",
+  "barklynx",
+  "hollowoot",
+  "saplet",
+  "sapfang",
+  "snapbud",
+  "sporemaw",
 ]);
 
 export function isInSafeSettlement(zoneId: PlayableZoneId, x: number, z: number): boolean {
@@ -57,6 +71,9 @@ export function isInSafeSettlement(zoneId: PlayableZoneId, x: number, z: number)
   }
   if (zoneId === "r2_driftglass") {
     return Math.hypot(x + 32, z - 8) <= 8;
+  }
+  if (zoneId === "r3_canopy") {
+    return Math.hypot(x + 86, z - 74) <= 18;
   }
   return false;
 }
@@ -91,6 +108,7 @@ export const SCRIPTED: Record<PlayableZoneId, WildSpawnSpec[]> = {
     },
   ],
   r2_driftglass: [],
+  r3_canopy: [],
 };
 
 const bank = { puffowl: 5, burrpup: 5, nappaw: 4, pipwool: 4, cheeknut: 3, mallowbun: 1 };
@@ -179,6 +197,38 @@ export const HABITATS: Record<PlayableZoneId, HabitatSite[]> = {
     ...sites("cliffs", 22, 26, { tuskip: 4, prismite: 5, wicklet: 5, dunecko: 4, knuckrill: 3, inklet: 2, voltkit: 3 }, [
       [46, -4, 3.6], [40, -20, 3.8], [50, -24, 3.4], [60, -22, 3.4],
       [42, -42, 3.8], [62, -42, 3.8], [44, -54, 3.6], [64, -54, 3.6],
+    ]),
+  ],
+  r3_canopy: [
+    // Mossroot Floor (SW & South forest clearings outside Fernhollow Outpost)
+    ...sites("mossroot", 27, 30, { barkit: 6, wispoot: 5, saplet: 5, snapbud: 5, twigkin: 4, brambloon: 3, nappaw: 3, fernwhisk: 1 }, [
+      [-114, 102, 7.5], [-114, 52, 7.5], [-76, 104, 7.5], [-62, 62, 7.5],
+      [-46, 88, 8.0], [-32, 50, 7.5], [-12, 102, 8.0], [-12, 68, 8.0], [-6, 36, 7.5],
+    ]),
+    // Deep Hollows (West & Northwest shadowed ancient redwood hollows)
+    ...sites("hollows", 29, 32, { wispoot: 6, loomcap: 6, mothwick: 5, saplet: 4, snapbud: 4, gritclaw: 3, grumbear: 3, fernwhisk: 1 }, [
+      [-114, 16, 8.0], [-114, -22, 8.0], [-114, -60, 8.0], [-112, -98, 8.0],
+      [-76, 22, 8.0], [-74, -14, 7.5], [-76, -52, 8.0], [-74, -96, 8.0],
+      [-38, 12, 8.0], [-38, -24, 8.0], [-38, -62, 8.0], [-36, -100, 8.0],
+      [-2, -2, 8.0], [-2, -40, 8.0], [-2, -78, 8.0],
+    ]),
+    // Lantern Boughs (Central & Southeast elevated canopy glades and bough spurs)
+    ...sites("boughs", 30, 34, { gliderin: 6, barkit: 5, mothwick: 5, snapbud: 4, galeblade: 4, screechwing: 4, brimhorn: 3, fernwhisk: 1 }, [
+      [26, 98, 8.0], [26, 62, 8.0], [22, 32, 7.0],
+      [64, 102, 8.0], [64, 68, 8.0], [54, 42, 7.5],
+      [106, 102, 8.0], [108, 66, 8.0], [106, 32, 8.0],
+    ]),
+    // High Canopy (North-Central & East towering redwood shelves)
+    ...sites("highcanopy", 32, 36, { gliderin: 6, loomcap: 5, saplet: 5, barkit: 4, prismite: 4, galeblade: 4, gritclaw: 3, brimhorn: 3, grumbear: 2, fernwhisk: 1 }, [
+      [32, 6, 7.0], [34, -26, 7.5], [34, -64, 8.0],
+      [2, -104, 8.0], [36, -102, 8.0],
+      [72, 10, 8.0], [72, -22, 8.0],
+      [110, -4, 8.0], [110, -38, 8.0],
+    ]),
+    // Firefly Hollow (NE twilight glade & Treetop Ring perimeter with rare Stage 2 alphas!)
+    ...sites("firefly", 34, 38, { mothwick: 6, loomcap: 6, gliderin: 5, wispoot: 4, prismite: 4, screechwing: 3, fernwhisk: 2, barklynx: 1, hollowoot: 1, sporemaw: 1, glaivewing: 1 }, [
+      [62, -52, 6.5], [96, -54, 7.0], [58, -86, 7.5],
+      [74, -106, 7.5], [112, -74, 7.5], [114, -106, 7.0],
     ]),
   ],
 };

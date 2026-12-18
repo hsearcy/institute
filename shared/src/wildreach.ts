@@ -11,7 +11,7 @@ export type RegionId =
   | "r5_frostspire"
   | "c1_starfall_citadel";
 
-export type PlayableZoneId = "r1_sunmeadow" | "r2_driftglass";
+export type PlayableZoneId = "r1_sunmeadow" | "r2_driftglass" | "r3_canopy";
 
 export type BadgeId =
   | "badge_sunleaf"
@@ -70,7 +70,17 @@ export type NpcPortraitId =
   | "watcher_eli"
   | "lookout_nadia"
   | "deckhand_penn"
-  | "navigator_cora";
+  | "navigator_cora"
+  | "warden_kael"
+  | "apprentice_wren"
+  | "apprentice_alder"
+  | "apprentice_moss"
+  | "climber_ivy"
+  | "scout_bramble"
+  | "ranger_vance"
+  | "botanist_mae"
+  | "collector_orlo"
+  | "keeper_soren";
 
 export interface BadgeDef {
   id: BadgeId;
@@ -256,9 +266,9 @@ export const REGION_PODS: Record<RegionId, RegionPod> = {
   },
   r3_canopy: {
     id: "r3_canopy",
-    playableZoneId: null,
+    playableZoneId: "r3_canopy",
     name: "Whispering Canopy",
-    subtitle: "Giant Redwoods, Rope Bridges & The Treetop Ring",
+    subtitle: "Mossroot Floor, Lantern Boughs & The Treetop Ring",
     chapter: 1,
     unlockRequiresBadgeId: "badge_tidecrest",
     badgeId: "badge_lantern",
@@ -267,9 +277,14 @@ export const REGION_PODS: Record<RegionId, RegionPod> = {
     mapX: 22,
     mapY: 48,
     accentHex: "#3aa66d",
-    spawnX: 0,
-    spawnZ: 0,
-    subAreas: [],
+    spawnX: -88,
+    spawnZ: 76,
+    subAreas: [
+      { id: "r3_floor", name: "Mossroot Floor & Fernhollow", x: -66, z: 54, radius: 52 },
+      { id: "r3_boughs", name: "Lantern Boughs", x: 10, z: 18, radius: 54 },
+      { id: "r3_hollow", name: "Firefly Hollow", x: 56, z: -36, radius: 44 },
+      { id: "r3_sanctum", name: "The Treetop Ring", x: 82, z: -76, radius: 28 },
+    ],
     connectedTo: ["r1_sunmeadow", "r2_driftglass", "r4_cindersteppe"],
   },
   r4_cindersteppe: {
@@ -381,9 +396,35 @@ export const WAY_ARCHES: WayArchDef[] = [
     x: 68,
     z: -46,
     yaw: -Math.PI * 0.5,
-    targetZoneId: null,
+    targetZoneId: "r3_canopy",
+    targetSpawnX: -88,
+    targetSpawnZ: 76,
     targetRegionName: "Whispering Canopy",
     unlockRequiresBadgeId: "badge_tidecrest",
+  },
+  {
+    id: "arch_r3_to_r2",
+    label: "Driftglass Way Arch",
+    zoneId: "r3_canopy",
+    x: -98,
+    z: 82,
+    yaw: 0.8,
+    targetZoneId: "r2_driftglass",
+    targetSpawnX: 60,
+    targetSpawnZ: -44,
+    targetRegionName: "Driftglass Coast",
+    unlockRequiresBadgeId: null,
+  },
+  {
+    id: "arch_r3_to_r4",
+    label: "Cindersteppe Way Arch",
+    zoneId: "r3_canopy",
+    x: 98,
+    z: -92,
+    yaw: -2.3,
+    targetZoneId: null,
+    targetRegionName: "Cindersteppe Basin",
+    unlockRequiresBadgeId: "badge_lantern",
   },
 ];
 
@@ -1021,6 +1062,339 @@ export const TRAINERS: TrainerDef[] = [
     rewardCoins: 380,
     rewardBadgeId: "badge_tidecrest",
   },
+
+  // ============ REGION 3: WHISPERING CANOPY ============
+  {
+    id: "tr_r3_ivy",
+    zoneId: "r3_canopy",
+    regionId: "r3_canopy",
+    subAreaId: "r3_floor",
+    role: "gatekeeper",
+    displayName: "Canopy Climber Ivy",
+    title: "Mossroot Trail Climber",
+    visualKind: "hiker",
+    portraitId: "climber_ivy",
+    x: -36,
+    z: 48,
+    yaw: -2.2,
+    blocksGateId: "gate_r3_floor",
+    lineOfSightRadius: 5.5,
+    introLine: "Hold it right there, climber! The roots above Mossroot Floor rise steep and wild. Beat my canopy squad before you head up!",
+    victoryLine: "Clean footing and sharp calls! You earned the climb up toward Lantern Boughs.",
+    defeatLine: "The canopy took that round! Patch up at Fernhollow Camp and climb back stronger.",
+    postDefeatLine: "Watch for Mushroom Scout Bramble ahead on the hanging rope trail. His spore squad hits fast.",
+    team: [
+      { speciesId: "loomcap", level: 30 },
+      { speciesId: "gliderin", level: 31 },
+      { speciesId: "barkit", level: 32 },
+    ],
+    rewardCoins: 170,
+  },
+  {
+    id: "tr_r3_mae",
+    zoneId: "r3_canopy",
+    regionId: "r3_canopy",
+    subAreaId: "r3_floor",
+    role: "optional",
+    displayName: "Botanist Mae",
+    title: "Fernhollow Botanist",
+    visualKind: "villager",
+    portraitId: "botanist_mae",
+    x: -58,
+    z: 6,
+    yaw: 0.4,
+    introLine: "Rare glowcaps and amber beetles thrive in this quiet fern grove! Battle my research squad before you scout the hollow!",
+    victoryLine: "Brilliant tactics! Keep exploring these deep ferns for Sketcher Pip's lost notebook.",
+    defeatLine: "My woodland specimens held their ground! Rest up at Fernhollow and swing back anytime.",
+    postDefeatLine: "Poison moves slice right through Grass and Fairy Wildlings in these woods.",
+    team: [
+      { speciesId: "twigkin", level: 31 },
+      { speciesId: "saplet", level: 32 },
+      { speciesId: "loomcap", level: 33 },
+    ],
+    rewardCoins: 165,
+  },
+  {
+    id: "tr_r3_bramble",
+    zoneId: "r3_canopy",
+    regionId: "r3_canopy",
+    subAreaId: "r3_boughs",
+    role: "gatekeeper",
+    displayName: "Mushroom Scout Bramble",
+    title: "Lantern Bough Scout",
+    visualKind: "scout_rookie",
+    portraitId: "scout_bramble",
+    x: -10,
+    z: 32,
+    yaw: -2.0,
+    blocksGateId: "gate_r3_boughs",
+    lineOfSightRadius: 5.5,
+    introLine: "Nobody swings onto the Lantern Boughs without passing my trail check! Show me what two badges can do!",
+    victoryLine: "Whoa, straight through my spore screen! The upper boughs are open to you.",
+    defeatLine: "Caught in the canopy mist! Heal at Fernhollow Camp and bring a sharper plan.",
+    postDefeatLine: "Trouble ahead by the lantern pillars. Stray Crown scouts in purple scarves swarmed the bridges.",
+    team: [
+      { speciesId: "snapbud", level: 32 },
+      { speciesId: "mothwick", level: 33 },
+      { speciesId: "grumbear", level: 34 },
+    ],
+    rewardCoins: 185,
+  },
+  {
+    id: "tr_r3_orlo",
+    zoneId: "r3_canopy",
+    regionId: "r3_canopy",
+    subAreaId: "r3_boughs",
+    role: "optional",
+    displayName: "Lantern Collector Orlo",
+    title: "Canopy Lantern Hunter",
+    visualKind: "villager",
+    portraitId: "collector_orlo",
+    x: 68,
+    z: 38,
+    yaw: -0.9,
+    introLine: "You climbed all the way out to my glowing bough perch! Let our lantern squads light up the whole redwood!",
+    victoryLine: "Dazzling fight! Your team shines brighter than a hundred firefly jars.",
+    defeatLine: "My lantern team stole the spotlight! Patch up and challenge me again anytime.",
+    postDefeatLine: "Dark moves hit Ghost and Psychic Wildlings hard across Firefly Hollow.",
+    team: [
+      { speciesId: "prismite", level: 34 },
+      { speciesId: "mothwick", level: 35 },
+      { speciesId: "wispoot", level: 36 },
+    ],
+    rewardCoins: 195,
+  },
+  {
+    id: "tr_r3_grunt3a",
+    zoneId: "r3_canopy",
+    regionId: "r3_canopy",
+    subAreaId: "r3_boughs",
+    role: "villain_grunt",
+    displayName: "Stray Crown Scout",
+    title: "Stray Crown",
+    visualKind: "stray_grunt",
+    portraitId: "stray_grunt",
+    x: 26,
+    z: 4,
+    yaw: -2.2,
+    blocksGateId: "gate_r3_pillars",
+    lineOfSightRadius: 5.5,
+    introLine: "Stay off the Lantern Pillars, Institute rookie! Bram and Trix ordered this whole walkway locked down for Captain Rook!",
+    victoryLine: "Gah! Sound the alarm! That meddling Institute kid just smashed our bridge line!",
+    defeatLine: "Heh! Turn around and climb back down to the ferns where you belong!",
+    postDefeatLine: "Go on ahead if you dare! Our second scout and both Lieutenants are right up the bridge.",
+    team: [
+      { speciesId: "barkit", level: 33 },
+      { speciesId: "snapbud", level: 34 },
+      { speciesId: "saplet", level: 35 },
+    ],
+    rewardCoins: 185,
+  },
+  {
+    id: "tr_r3_grunt3b",
+    zoneId: "r3_canopy",
+    regionId: "r3_canopy",
+    subAreaId: "r3_boughs",
+    role: "villain_grunt",
+    displayName: "Stray Crown Scout",
+    title: "Stray Crown",
+    visualKind: "stray_grunt",
+    portraitId: "stray_grunt",
+    x: 34,
+    z: -8,
+    yaw: -2.2,
+    lineOfSightRadius: 5.5,
+    introLine: "You beat the first guard? Big mistake! Nobody interrupts Bram and Trix while they siphon the Canopy Lanterns!",
+    victoryLine: "No way! Lieutenants, we cannot hold this bridge!",
+    defeatLine: "Not a chance! The Stray Crown owns these treetops now!",
+    postDefeatLine: "Bram and Trix are right across the span with their fully evolved squad. Good luck.",
+    team: [
+      { speciesId: "wispoot", level: 34 },
+      { speciesId: "galeblade", level: 35 },
+      { speciesId: "snapbud", level: 36 },
+    ],
+    rewardCoins: 195,
+  },
+  {
+    id: "tr_r3_bram_trix3",
+    zoneId: "r3_canopy",
+    regionId: "r3_canopy",
+    subAreaId: "r3_hollow",
+    role: "villain_boss",
+    displayName: "Bram & Trix",
+    title: "Stray Crown Lieutenants",
+    visualKind: "stray_bram",
+    portraitId: "stray_duo",
+    x: 44,
+    z: -12,
+    yaw: -2.1,
+    grantsFlag: "r3_pillars_cleared",
+    introLine: "Bram and Trix are back with a fully evolved squad! Captain Rook needs the Canopy Lantern cores, and we are NOT losing to you a third time!",
+    victoryLine: "Tch! Fall back to Cindersteppe Basin, Bram! Keep your glowing pillars, rookie. Captain Rook will handle you himself next!",
+    defeatLine: "Hah! Finally crushed you! Our evolved Canopy squad is unstoppable!",
+    postDefeatLine: "The Lantern Pillars are yours for now. Just wait until you see what Captain Rook is preparing in Cindersteppe Basin.",
+    team: [
+      { speciesId: "barklynx", level: 36 },
+      { speciesId: "sapfang", level: 36 },
+      { speciesId: "sporemaw", level: 37 },
+      { speciesId: "glaivewing", level: 38 },
+    ],
+    rewardCoins: 290,
+  },
+  {
+    id: "tr_r3_rival3",
+    zoneId: "r3_canopy",
+    regionId: "r3_canopy",
+    subAreaId: "r3_hollow",
+    role: "rival",
+    displayName: { boy: "Flint", girl: "Briar" },
+    title: "Rival Explorer",
+    visualKind: { boy: "rival_flint", girl: "rival_briar" },
+    portraitId: { boy: "rival_flint", girl: "rival_briar" },
+    x: 38,
+    z: -32,
+    yaw: 0.4,
+    lineOfSightRadius: 12,
+    grantsFlag: "rival_r3_done",
+    introLine: "Hold up in Firefly Hollow! I evolved my whole crew up here in the redwoods, and I am NOT letting you take the Lantern Badge before me. Let us clash right now!",
+    victoryLine: "Argh, you pulled it off again! Fine, your squad is the real deal. Beat Warden Kael if you can, because I am not done chasing you!",
+    defeatLine: "Hah! Took the crown right back in Firefly Hollow! Patch up and come back when you can match my pace!",
+    postDefeatLine: "Bridge Ranger Vance guards the high span into the Treetop Ring. Go show Warden Kael what Beacon Town explorers are made of.",
+    team: [
+      { speciesId: "gliderin", level: 36 },
+      { speciesId: "hollowoot", level: 37 },
+      { speciesId: "barklynx", level: 38 },
+      { speciesId: "flarefang", level: 39 },
+    ],
+    rewardCoins: 260,
+  },
+  {
+    id: "tr_r3_vance",
+    zoneId: "r3_canopy",
+    regionId: "r3_canopy",
+    subAreaId: "r3_hollow",
+    role: "gatekeeper",
+    displayName: "Bridge Ranger Vance",
+    title: "Treetop Bridge Guard",
+    visualKind: "scout_rookie",
+    portraitId: "ranger_vance",
+    x: 60,
+    z: -54,
+    yaw: -2.3,
+    blocksGateId: "gate_r3_sanctum",
+    requiresFlag: "r3_pillars_cleared",
+    lineOfSightRadius: 5.5,
+    introLine: "You saved the Lantern Pillars from the Stray Crown! Now pass my bridge trial to step onto the Treetop Ring!",
+    victoryLine: "Fearless command! Defeat all three Treetop Apprentices inside the ring to earn Warden Kael's trial.",
+    defeatLine: "Steady your footing and train in Firefly Hollow before crossing again!",
+    postDefeatLine: "Acrobat Wren, Scout Alder, and Lantern Keeper Moss all await you inside the Treetop Ring.",
+    team: [
+      { speciesId: "thornkin", level: 35 },
+      { speciesId: "gliderin", level: 36 },
+      { speciesId: "galeblade", level: 37 },
+    ],
+    rewardCoins: 215,
+  },
+  {
+    id: "tr_r3_wren",
+    zoneId: "r3_canopy",
+    regionId: "r3_canopy",
+    subAreaId: "r3_sanctum",
+    role: "sanctum_apprentice",
+    displayName: "Acrobat Wren",
+    title: "Treetop Apprentice",
+    visualKind: "scout_rookie",
+    portraitId: "apprentice_wren",
+    x: 72,
+    z: -68,
+    yaw: -2.3,
+    introLine: "Welcome high above the clouds! Up in the Treetop Ring, speed decides everything. Keep up if you can!",
+    victoryLine: "What reflexes! You tracked every swoop without blinking.",
+    defeatLine: "Too fast on the high wire! Patch up and swing back for another round.",
+    postDefeatLine: "Beat Scout Alder and Lantern Keeper Moss too before stepping up to Warden Kael.",
+    team: [
+      { speciesId: "gliderin", level: 37 },
+      { speciesId: "mothwick", level: 38 },
+      { speciesId: "barklynx", level: 39 },
+    ],
+    rewardCoins: 225,
+  },
+  {
+    id: "tr_r3_alder",
+    zoneId: "r3_canopy",
+    regionId: "r3_canopy",
+    subAreaId: "r3_sanctum",
+    role: "sanctum_apprentice",
+    displayName: "Scout Alder",
+    title: "Treetop Apprentice",
+    visualKind: "hiker",
+    portraitId: "apprentice_alder",
+    x: 88,
+    z: -64,
+    yaw: -2.6,
+    introLine: "The redwoods remember every battle fought on these boughs. Show me your squad's balance and grit!",
+    victoryLine: "Resolute and sharp! You cut clean through my canopy guard.",
+    defeatLine: "Strong roots hold the bough! Heal up and come challenge me again.",
+    postDefeatLine: "Warden Kael's Fernwhisk reads every move ahead of time. Bring Bug or Dark strikes!",
+    team: [
+      { speciesId: "loomcap", level: 38 },
+      { speciesId: "sapfang", level: 39 },
+      { speciesId: "fernwhisk", level: 40 },
+    ],
+    rewardCoins: 235,
+  },
+  {
+    id: "tr_r3_moss",
+    zoneId: "r3_canopy",
+    regionId: "r3_canopy",
+    subAreaId: "r3_sanctum",
+    role: "sanctum_apprentice",
+    displayName: "Lantern Keeper Moss",
+    title: "Treetop Apprentice",
+    visualKind: "scout_rookie",
+    portraitId: "apprentice_moss",
+    x: 76,
+    z: -86,
+    yaw: -1.6,
+    introLine: "Twilight wisps and deep spores guard the last lantern of the ring. Let us see if your light stays steady!",
+    victoryLine: "Brilliant! Every lantern in the ring shines in answer to your squad.",
+    defeatLine: "The hollow shadows won this round! Regroup and face the lanterns again.",
+    postDefeatLine: "Warden Kael awaits you at the center of the Treetop Ring. Give it everything!",
+    team: [
+      { speciesId: "wispoot", level: 39 },
+      { speciesId: "sporemaw", level: 40 },
+      { speciesId: "hollowoot", level: 41 },
+    ],
+    rewardCoins: 245,
+  },
+  {
+    id: "tr_r3_kael",
+    zoneId: "r3_canopy",
+    regionId: "r3_canopy",
+    subAreaId: "r3_sanctum",
+    role: "warden",
+    displayName: "Warden Kael",
+    title: "Canopy Sanctum Warden",
+    visualKind: "warden_rowan",
+    portraitId: "warden_kael",
+    x: 84,
+    z: -76,
+    yaw: -2.3,
+    grantsFlag: "town_upgrade_lantern_tower",
+    introLine: "Welcome to the Treetop Ring, challenger. You saved our Lantern Pillars and cleared all three of my apprentices. Now face the full canopy!",
+    victoryLine: "Unforgettable! Take the Lantern Badge and the Cinder Way Key. The ancient redwoods salute a true frontier champion!",
+    defeatLine: "Fierce spirit under the lantern light! Rest at Fernhollow and climb back up for round two.",
+    postDefeatLine: "With the Lantern Badge shining on your coat, the Cindersteppe Way Arch awaits beyond the high boughs!",
+    team: [
+      { speciesId: "mothwick", level: 40 },
+      { speciesId: "gliderin", level: 41 },
+      { speciesId: "barklynx", level: 42 },
+      { speciesId: "hollowoot", level: 43 },
+      { speciesId: "fernwhisk", level: 44 },
+    ],
+    rewardCoins: 480,
+    rewardBadgeId: "badge_lantern",
+  },
 ];
 
 export interface FriendlyNpcDef {
@@ -1115,6 +1489,31 @@ export const FRIENDLY_NPCS: FriendlyNpcDef[] = [
     yaw: -0.6,
     role: "merchant",
     questId: "q_seaglass_lanterns",
+  },
+  {
+    id: "npc_keeper_soren",
+    zoneId: "r3_canopy",
+    name: "Keeper Soren",
+    title: "Fernhollow Camp Keeper",
+    visualKind: "hiker",
+    portraitId: "keeper_soren",
+    x: -78,
+    z: 66,
+    yaw: 0.7,
+    role: "quest_giver",
+    questId: "q_r3_firefly_jars",
+  },
+  {
+    id: "npc_sketcher_pip",
+    zoneId: "r3_canopy",
+    name: "Sketcher Pip",
+    title: "Canopy Field Artist",
+    visualKind: "villager",
+    x: -84,
+    z: 62,
+    yaw: 0.9,
+    role: "quest_giver",
+    questId: "q_r3_hollow_sketchbook",
   },
 ];
 
@@ -1280,6 +1679,56 @@ export const WORLD_COLLECTIBLES: WorldCollectibleDef[] = [
     colorHex: "#69e0c8",
     kind: "bottle",
   },
+  {
+    id: "item_firefly_jar_1",
+    itemId: "firefly_jar",
+    label: "Glowing Firefly Jar",
+    zoneId: "r3_canopy",
+    x: -46,
+    z: 62,
+    colorHex: "#f5d742",
+    kind: "bottle",
+  },
+  {
+    id: "item_firefly_jar_2",
+    itemId: "firefly_jar",
+    label: "Glowing Firefly Jar",
+    zoneId: "r3_canopy",
+    x: -18,
+    z: 44,
+    colorHex: "#f5d742",
+    kind: "bottle",
+  },
+  {
+    id: "item_firefly_jar_3",
+    itemId: "firefly_jar",
+    label: "Glowing Firefly Jar",
+    zoneId: "r3_canopy",
+    x: 28,
+    z: 30,
+    colorHex: "#f5d742",
+    kind: "bottle",
+  },
+  {
+    id: "item_firefly_jar_4",
+    itemId: "firefly_jar",
+    label: "Glowing Firefly Jar",
+    zoneId: "r3_canopy",
+    x: 46,
+    z: -28,
+    colorHex: "#f5d742",
+    kind: "bottle",
+  },
+  {
+    id: "item_hollow_sketchbook",
+    itemId: "hollow_sketchbook",
+    label: "Pip's Hollow Sketchbook",
+    zoneId: "r3_canopy",
+    x: -64,
+    z: -2,
+    colorHex: "#a86b3a",
+    kind: "satchel",
+  },
 ];
 
 export interface SanctumSwitchDef {
@@ -1423,6 +1872,46 @@ export const GATE_BARRIERS: GateBarrierDef[] = [
     yaw: 0.2,
     label: "Lighthouse Stairs Gate",
   },
+  {
+    id: "gate_r3_floor",
+    zoneId: "r3_canopy",
+    trainerId: "tr_r3_ivy",
+    x: -32,
+    z: 44,
+    width: 6.5,
+    yaw: 0.8,
+    label: "Mossroot Ascent Gate",
+  },
+  {
+    id: "gate_r3_boughs",
+    zoneId: "r3_canopy",
+    trainerId: "tr_r3_bramble",
+    x: -6,
+    z: 28,
+    width: 6.5,
+    yaw: 0.8,
+    label: "Lantern Bough Rope Gate",
+  },
+  {
+    id: "gate_r3_pillars",
+    zoneId: "r3_canopy",
+    trainerId: "tr_r3_grunt3a",
+    x: 30,
+    z: 0,
+    width: 6.5,
+    yaw: 0.8,
+    label: "Lantern Pillars Barricade",
+  },
+  {
+    id: "gate_r3_sanctum",
+    zoneId: "r3_canopy",
+    trainerId: "tr_r3_vance",
+    x: 64,
+    z: -58,
+    width: 6.5,
+    yaw: 0.8,
+    label: "Treetop Ring Bridge Gate",
+  },
 ];
 
 export type QuestType =
@@ -1529,14 +2018,50 @@ export function getNpcTurnInInfo(npcId: string): NpcTurnInInfo {
       regionId: "r2_driftglass",
     };
   }
+  if (npcId === "npc_keeper_soren") {
+    return {
+      npcId,
+      npcName: "Keeper Soren",
+      location: "Fernhollow Camp in Whispering Canopy",
+      shortLocation: "Fernhollow Camp",
+      portraitId: "keeper_soren",
+      zoneId: "r3_canopy",
+      regionId: "r3_canopy",
+    };
+  }
+  if (npcId === "npc_sketcher_pip") {
+    return {
+      npcId,
+      npcName: "Sketcher Pip",
+      location: "Fernhollow Camp in Whispering Canopy",
+      shortLocation: "Fernhollow Camp",
+      zoneId: "r3_canopy",
+      regionId: "r3_canopy",
+    };
+  }
   return {
     npcId,
     npcName: friendly?.name ?? "Professor Ares",
-    location: friendly?.zoneId === "r2_driftglass" ? "Saltpray Post" : "Beacon Town",
-    shortLocation: friendly?.zoneId === "r2_driftglass" ? "Saltpray Post" : "Beacon Town",
+    location:
+      friendly?.zoneId === "r3_canopy"
+        ? "Fernhollow Camp"
+        : friendly?.zoneId === "r2_driftglass"
+          ? "Saltpray Post"
+          : "Beacon Town",
+    shortLocation:
+      friendly?.zoneId === "r3_canopy"
+        ? "Fernhollow Camp"
+        : friendly?.zoneId === "r2_driftglass"
+          ? "Saltpray Post"
+          : "Beacon Town",
     portraitId: friendly?.portraitId,
     zoneId: friendly?.zoneId ?? "r1_sunmeadow",
-    regionId: friendly?.zoneId === "r2_driftglass" ? "r2_driftglass" : "beacon_town",
+    regionId:
+      friendly?.zoneId === "r3_canopy"
+        ? "r3_canopy"
+        : friendly?.zoneId === "r2_driftglass"
+          ? "r2_driftglass"
+          : "beacon_town",
   };
 }
 
@@ -1724,6 +2249,76 @@ export const WILDREACH_QUESTS: QuestDef[] = [
     rewardOrbs: 6,
     rewardBerries: 4,
   },
+  {
+    id: "q_main_canopy_pillars",
+    type: "main_story",
+    regionId: "r3_canopy",
+    title: "The Lantern Pillars Raid",
+    description: "Drive Bram and Trix off the Lantern Pillars in Whispering Canopy and report back to Keeper Soren at Fernhollow Camp.",
+    giverNpcId: "npc_keeper_soren",
+    objective: { kind: "flag", flagId: "r3_pillars_cleared" },
+    rewardCoins: 210,
+    rewardOrbs: 5,
+  },
+  {
+    id: "q_main_canopy",
+    type: "sanctum_trial",
+    regionId: "r3_canopy",
+    title: "Secrets of Whispering Canopy",
+    description: "Ascend past Mossroot Floor, Lantern Boughs, and Firefly Hollow to earn the Lantern Badge at the Treetop Ring, then report back to Professor Ares in Beacon Town.",
+    giverNpcId: "prof_ares",
+    objective: { kind: "earn_badge", badgeId: "badge_lantern" },
+    rewardCoins: 340,
+    rewardOrbs: 6,
+  },
+  {
+    id: "q_r3_firefly_jars",
+    type: "town_request",
+    regionId: "r3_canopy",
+    title: "Firefly Lanterns for Fernhollow",
+    description: "Collect four Glowing Firefly Jars across Mossroot Floor, Lantern Boughs, and Firefly Hollow and bring them to Keeper Soren at Fernhollow Camp.",
+    giverNpcId: "npc_keeper_soren",
+    objective: { kind: "collect_item", itemId: "firefly_jar", count: 4 },
+    rewardCoins: 185,
+    rewardOrbs: 5,
+    rewardTonics: 2,
+  },
+  {
+    id: "q_r3_hollow_sketchbook",
+    type: "town_request",
+    regionId: "r3_canopy",
+    title: "Pip's Hollow Sketchbook",
+    description: "Find Sketcher Pip's lost Hollow Sketchbook hidden deep among the western ferns of Mossroot Floor and return it to Fernhollow Camp.",
+    giverNpcId: "npc_sketcher_pip",
+    objective: { kind: "collect_item", itemId: "hollow_sketchbook", count: 1 },
+    rewardCoins: 165,
+    rewardBerries: 3,
+    rewardTonics: 2,
+  },
+  {
+    id: "q_r3_atlas_15",
+    type: "field_atlas",
+    regionId: "r3_canopy",
+    title: "Canopy Field Survey",
+    description: "Chart fifteen unique Wildlings in your Field Atlas and share your canopy findings with Keeper Soren at Fernhollow Camp.",
+    giverNpcId: "npc_keeper_soren",
+    objective: { kind: "atlas_count", count: 15 },
+    rewardCoins: 260,
+    rewardOrbs: 5,
+    rewardBerries: 3,
+  },
+  {
+    id: "q_r3_canopy_master",
+    type: "sanctum_trial",
+    regionId: "r3_canopy",
+    title: "Whispering Canopy Champion",
+    description: "Defeat every trainer across Whispering Canopy and report your sweep to Keeper Soren at Fernhollow Camp.",
+    giverNpcId: "npc_keeper_soren",
+    objective: { kind: "region_trainers", regionId: "r3_canopy" },
+    rewardCoins: 360,
+    rewardOrbs: 6,
+    rewardBerries: 4,
+  },
 ];
 
 export interface DailyVillagerQuestDef {
@@ -1851,7 +2446,16 @@ export function isCompassBadgeActivated(
   if (
     badgeId === "badge_sunleaf" &&
     (state.currentZoneId === "r2_driftglass" ||
-      state.badges.includes("badge_tidecrest"))
+      state.currentZoneId === "r3_canopy" ||
+      state.badges.includes("badge_tidecrest") ||
+      state.badges.includes("badge_lantern"))
+  ) {
+    return true;
+  }
+  if (
+    badgeId === "badge_tidecrest" &&
+    (state.currentZoneId === "r3_canopy" ||
+      state.badges.includes("badge_lantern"))
   ) {
     return true;
   }
@@ -2004,5 +2608,72 @@ export function getActiveObjectiveSummary(state: {
     };
   }
 
-  return { title: "Two Frontier Badges Earned!", detail: "Complete town quests, chart rare evolutions, and defeat every trainer" };
+  if (state.currentZoneId !== "r3_canopy" && !badge("badge_lantern")) {
+    return {
+      title: "Journey to Whispering Canopy",
+      detail: "Activate the Canopy Way Arch north of the Leaning Lighthouse",
+    };
+  }
+
+  if (!badge("badge_lantern")) {
+    if (!has("tr_r3_ivy")) {
+      return {
+        title: "Explore Mossroot Floor",
+        detail: "Meet Keeper Soren in Fernhollow and challenge Canopy Climber Ivy",
+      };
+    }
+    if (!has("tr_r3_bramble")) {
+      return {
+        title: "Climb the Lantern Boughs",
+        detail: "Battle Mushroom Scout Bramble along the hanging bough trail",
+      };
+    }
+    if (!flag("r3_pillars_cleared")) {
+      return {
+        title: "The Lantern Pillars Raid",
+        detail: "Drive Bram and Trix off the Lantern Pillars in Whispering Canopy",
+      };
+    }
+    if (!has("tr_r3_rival3")) {
+      return {
+        title: "Rival in Firefly Hollow!",
+        detail: "Push into Firefly Hollow to face your rival",
+      };
+    }
+    if (!has("tr_r3_vance")) {
+      return {
+        title: "Bridge to the Treetop Ring",
+        detail: "Challenge Bridge Ranger Vance to cross into the high canopy ring",
+      };
+    }
+    const r3Remaining = remainingApprentices("tr_r3_kael", state.defeatedTrainers);
+    if (r3Remaining.length) {
+      return {
+        title: "The Treetop Ring",
+        detail: `Defeat ${r3Remaining.map((t) => t.displayName).join(" and ")} inside the ring`,
+      };
+    }
+    if (charted < 15) {
+      return {
+        title: "Chart Fifteen Wildlings",
+        detail: `Chart ${15 - charted} more unique Wildling${15 - charted === 1 ? "" : "s"} across the frontier before facing Warden Kael`,
+      };
+    }
+    return {
+      title: "Challenge Warden Kael",
+      detail: "Defeat Warden Kael's five Wildling team inside the Treetop Ring",
+    };
+  }
+
+  if (!isCompassBadgeActivated("badge_lantern", state)) {
+    return {
+      title: "Light the Grand Compass",
+      detail: "Return to Beacon Town and set the Lantern Badge into the Grand Compass ring",
+    };
+  }
+
+  return {
+    title: "Three Frontier Badges Earned!",
+    detail: "Complete canopy quests, evolve your squad, and prepare for Cindersteppe Basin",
+  };
 }

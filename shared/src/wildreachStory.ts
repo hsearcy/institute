@@ -46,6 +46,7 @@ export type StoryMilestoneId =
   | "sunleaf_badge"
   | "prism_recovered"
   | "tidecrest_badge"
+  | "lantern_badge"
   | "first_catch"
   | "way_arch_unlocked";
 
@@ -259,6 +260,24 @@ export function getFriendlyNpcDialogue(
           lines: [
             `We really need your help exploring what lies beyond the Veil, ${player}! Ready to pick your very first Wildling partner?`,
             "Step right up here at Survey Hall whenever you are set, and we will launch your expedition into Sunmeadow Valley!",
+          ],
+        };
+      }
+
+      if (hasBadge(state, "badge_lantern")) {
+        const atlasNote =
+          discoveredCount >= 15
+            ? `And ${discoveredCount} unique Wildlings already logged in your Field Atlas! You are charting the entire frontier faster than our mapmakers can ink it!`
+            : `Your Field Atlas tracks ${discoveredCount} unique Wildlings so far. Keep hunting through Mossroot Floor and Firefly Hollow to chart every canopy species!`;
+
+        return {
+          speaker: "Professor Ares",
+          role: "Lead Field Researcher",
+          portraitId: "prof_ares",
+          lines: [
+            `Three Frontier Badges blazing on your coat, ${player}! Warden Kael sent word straight from the Treetop Ring about how your squad outlasted the entire canopy!`,
+            "With your Lantern Badge awake, Beacon Town's new Lantern Watchtower shines over the valley, and the Cindersteppe Way Arch beyond the redwoods is beginning to hum!",
+            atlasNote,
           ],
         };
       }
@@ -629,6 +648,131 @@ export function getFriendlyNpcDialogue(
         lines: [
           `Surprise, ${player}! The moment you opened the Coastline Way Arch, I rolled my supply wagon right through to Saltpray Post!`,
           "If you bring me four glowing driftglass shards from the Shellwind Cove tidepools, I will craft sea glass lanterns for the boardwalk and pay you handsomely!",
+        ],
+      };
+    }
+
+    case "npc_keeper_soren": {
+      const jars = countCollectedByItemId(state, "firefly_jar");
+      const jarsClaimed = state.claimedQuests.includes("q_r3_firefly_jars");
+      const pillarsCleared = hasFlag(state, "r3_pillars_cleared");
+      const hasLantern = hasBadge(state, "badge_lantern");
+
+      if (hasLantern && jarsClaimed) {
+        return {
+          speaker: "Keeper Soren",
+          role: "Fernhollow Camp Keeper",
+          portraitId: "keeper_soren",
+          lines: [
+            `Look at Fernhollow Camp glowing warm gold beneath the redwoods, ${player}! Warden Kael himself hailed your victory at the Treetop Ring!`,
+            "Those four Firefly Jars keep every trail lantern burning bright, and our scouts are already charting the high rim toward Cindersteppe Basin.",
+          ],
+        };
+      }
+
+      if (jars >= 4 && !jarsClaimed) {
+        return {
+          speaker: "Keeper Soren",
+          role: "Fernhollow Camp Keeper",
+          portraitId: "keeper_soren",
+          lines: [
+            `Four full Glowing Firefly Jars, ${player}! Listen to those golden sparks hum!`,
+            pillarsCleared
+              ? "Fernhollow Camp will shine like midday tonight! Claim your reward, and climb proud toward Bridge Ranger Vance and the Treetop Ring!"
+              : "Fernhollow Camp will shine like midday tonight! Claim your reward, and stay sharp up by the Lantern Pillars where Stray Crown scouts are causing trouble!",
+          ],
+        };
+      }
+
+      if (hasLantern) {
+        return {
+          speaker: "Keeper Soren",
+          role: "Fernhollow Camp Keeper",
+          portraitId: "keeper_soren",
+          lines: [
+            `Lantern Champion ${player}! Word of your clash with Warden Kael echoed down every redwood trunk!`,
+            jars > 0
+              ? `You already found ${jars} Glowing Firefly Jar${jars === 1 ? "" : "s"} out on the boughs! Gather ${4 - jars} more whenever you swing back through camp.`
+              : "If you roam back across Mossroot Floor and Firefly Hollow, keep an eye out for four Glowing Firefly Jars to relight our camp!",
+          ],
+        };
+      }
+
+      if (pillarsCleared) {
+        return {
+          speaker: "Keeper Soren",
+          role: "Fernhollow Camp Keeper",
+          portraitId: "keeper_soren",
+          lines: [
+            `You sent Bram and Trix packing off the Lantern Pillars, ${player}! The whole canopy breathes easier tonight!`,
+            jars > 0
+              ? `Bridge Ranger Vance opened the way to the Treetop Ring! Oh, and you already have ${jars} of my four Glowing Firefly Jars. Bring back ${4 - jars} more anytime!`
+              : "Bridge Ranger Vance is ready to test you for the Treetop Ring bridge! And if you spot four Glowing Firefly Jars along the roots and hollow, bring them back to camp!",
+          ],
+        };
+      }
+
+      if (jars > 0) {
+        const remaining = 4 - jars;
+        return {
+          speaker: "Keeper Soren",
+          role: "Fernhollow Camp Keeper",
+          portraitId: "keeper_soren",
+          lines: [
+            `Good to see you back at Fernhollow Camp, ${player}! You already gathered ${jars} Glowing Firefly Jar${jars === 1 ? "" : "s"}!`,
+            `Track down ${remaining} more along Mossroot Floor, Lantern Boughs, and Firefly Hollow. And watch out up on the Lantern Pillars: Stray Crown raiders are draining their glow!`,
+          ],
+        };
+      }
+
+      return {
+        speaker: "Keeper Soren",
+        role: "Fernhollow Camp Keeper",
+        portraitId: "keeper_soren",
+        lines: [
+          `Welcome beneath the giant redwoods, ${player}! I am Keeper Soren, warden of Fernhollow Camp.`,
+          "Bad news in the boughs above us. Stray Crown raiders in purple scarves climbed onto the Lantern Pillars and began draining the forest lights!",
+          "If you also spot four Glowing Firefly Jars scattered along Mossroot Floor, Lantern Boughs, and Firefly Hollow, bring them back here so we can keep camp lit!",
+        ],
+      };
+    }
+
+    case "npc_sketcher_pip": {
+      const bookFound = countCollectedByItemId(state, "hollow_sketchbook") >= 1;
+      const bookClaimed = state.claimedQuests.includes("q_r3_hollow_sketchbook");
+      const hasLantern = hasBadge(state, "badge_lantern");
+
+      if (bookClaimed) {
+        return {
+          speaker: "Sketcher Pip",
+          role: "Canopy Field Artist",
+          lines: [
+            hasLantern
+              ? `My Hollow Sketchbook is safe in my satchel, and I just finished drawing your epic battle atop the Treetop Ring, ${player}!`
+              : `Every single charcoal page of my Hollow Sketchbook survived without a smudge thanks to you, ${player}!`,
+            "Wait until Beacon Town sees my sketches of Barklynx, Hollowoot, and the glowing Fernwhisk of Firefly Hollow!",
+          ],
+        };
+      }
+
+      if (bookFound) {
+        return {
+          speaker: "Sketcher Pip",
+          role: "Canopy Field Artist",
+          lines: [
+            `Wait, is that my leather bound Hollow Sketchbook?! You actually braved the western fern thickets to rescue it, ${player}!`,
+            "Not a single drawing ruined! Claim these trail berries and tonics right away, you just saved a whole season of canopy field sketches!",
+          ],
+        };
+      }
+
+      return {
+        speaker: "Sketcher Pip",
+        role: "Canopy Field Artist",
+        lines: [
+          `Hey there, explorer! I am Pip, sketching every rare Wildling that prowls Whispering Canopy!`,
+          "Only one tiny problem: a cheeky wild Snapbud spooked me near the western fern grove past Botanist Mae, and I dropped my Hollow Sketchbook in the brush!",
+          `If you track down my sketchbook out on the western side of Mossroot Floor, ${player}, I will reward you with my best field supplies!`,
         ],
       };
     }
@@ -1105,6 +1249,272 @@ export function getTrainerStoryScript(
         ],
       };
 
+    // ============ REGION 3: WHISPERING CANOPY ============
+    case "tr_r3_ivy":
+      return {
+        introLines: [
+          "Hold your ropes, climber! The moss trails above Fernhollow climb straight into wild redwood country.",
+          "Beat my canopy squad right here to prove your team can handle the heights!",
+        ],
+        victoryLines: [
+          `Clean footing and fearless calls, ${player}!`,
+          "You earned clear passage up the roots toward Lantern Boughs!",
+        ],
+        defeatLines: [
+          "The redwoods claimed this round! Even veteran climbers slip on wet moss.",
+          "Heal up at Fernhollow Camp behind you and climb right back for a rematch!",
+        ],
+        postDefeatLines: [
+          "Mushroom Scout Bramble watches the upper rope bridges ahead. Watch out for his Poison and Bug combos!",
+          "Keep your eyes peeled around the mossy roots too. Glowing Firefly Jars hide right beside the ferns.",
+        ],
+      };
+
+    case "tr_r3_mae":
+      return {
+        introLines: [
+          "Shhh, step lightly through these western ferns! Rare glowcaps and amber beetles thrive right under these roots.",
+          "Nobody explores my botanical grove without testing their team against my forest specimens first!",
+        ],
+        victoryLines: [
+          "Fascinating synergy! Your Wildlings adapt faster than any grove creature I have studied.",
+          "Check deeper past these western ferns if you are hunting for Sketcher Pip's lost sketchbook!",
+        ],
+        defeatLines: [
+          "My canopy specimens held the undergrowth!",
+          "Rest up at Fernhollow Camp and bring fresh tactics next time!",
+        ],
+        postDefeatLines: [
+          "Field note for you: Poison strikes hit both Grass and Fairy Wildlings super hard!",
+          "Keep an eye on Saplet too. Its amber carapace shrugs off careless attacks.",
+        ],
+      };
+
+    case "tr_r3_bramble":
+      return {
+        introLines: [
+          "Whoa there, explorer! You are stepping onto the high Lantern Boughs now!",
+          "Prove those two Badges were no fluke by breaking through my spore and lantern squad!",
+        ],
+        victoryLines: [
+          `Straight through my defense! You really know how to command a squad, ${player}!`,
+          "The hanging bridges ahead are yours, though stay alert! Stray Crown scouts swarmed onto the Lantern Pillars!",
+        ],
+        defeatLines: [
+          "Tangled right up in canopy mist!",
+          "Patch up at Fernhollow Camp and come back ready to climb!",
+        ],
+        postDefeatLines: [
+          "Purple scarves everywhere across the Lantern Pillars east of here.",
+          "Those Stray Crown raiders are draining the bough lanterns. Somebody needs to knock them off the walkways!",
+        ],
+      };
+
+    case "tr_r3_orlo":
+      return {
+        introLines: [
+          "Haha, somebody finally found my secret eastern bough perch!",
+          "I travel the entire Wildreach collecting glowing Wildlings. Let us light up these branches with a real clash!",
+        ],
+        victoryLines: [
+          "Blinding brilliance! Your squad outshone my whole lantern collection!",
+          "Grab whatever treasure awaits out on this high perch. You earned it!",
+        ],
+        defeatLines: [
+          "Dazzled by the glow! My lantern squad never dims!",
+          "Rest up down in Fernhollow and climb back whenever you want another bright clash!",
+        ],
+        postDefeatLines: [
+          "Canopy secret: Dark moves tear straight through Ghost and Psychic Wildlings in Firefly Hollow!",
+          "Watch out for wild Wispoot floating around the twilight branches too.",
+        ],
+      };
+
+    case "tr_r3_grunt3a":
+      return {
+        introLines: [
+          "Halt right there, Institute snooper! The Lantern Pillars belong to the Stray Crown now!",
+          "Lieutenants Bram and Trix are siphoning the ancient lantern cores for Captain Rook, and you are not taking another step!",
+        ],
+        victoryLines: [
+          "Gah! How do you keep tearing straight through our barricades?!",
+          "Sound the whistle! That Institute troublemaker is storming the pillars!",
+        ],
+        defeatLines: [
+          "Heh! Stay down on the mossy floor where rookies belong!",
+          "Nobody messes with a Stray Crown sky operation!",
+        ],
+        postDefeatLines: [
+          "Go ahead then! Our second scout and both Lieutenants will wipe your squad out across the span!",
+          "Captain Rook's plan is already rolling toward Cindersteppe Basin anyway.",
+        ],
+      };
+
+    case "tr_r3_grunt3b":
+      return {
+        introLines: [
+          "You got past the first bridge guard? Bad move, kid!",
+          "Bram and Trix evolved their entire crew for this mission, and I am softening your squad up right now!",
+        ],
+        victoryLines: [
+          "No way! My whole canopy patrol wiped out in minutes!",
+          "Lieutenants Bram and Trix, the Institute challenger broke through!",
+        ],
+        defeatLines: [
+          "Haha! Stopped cold on the high walkway!",
+          "Climb back down to camp and stay out of Stray Crown business!",
+        ],
+        postDefeatLines: [
+          "Bram and Trix are waiting right past me with Barklynx, Sapfang, Sporemaw, and Glaivewing.",
+          "Hope you brought your strongest team, because they are furious.",
+        ],
+      };
+
+    case "tr_r3_bram_trix3":
+      return {
+        introLines: [
+          `Trix: Look who crawled up the redwoods, Bram! Our favorite Institute nuisance, ${player}!`,
+          "Bram: Hahaha, perfect timing! We trained non stop after Driftglass Coast, and every Wildling on our belt evolved!",
+          "Trix: Captain Rook needs these Canopy Lantern cores to crack open Cindersteppe Basin. We are NOT losing to you a third time. Attack!",
+        ],
+        victoryLines: [
+          "Bram: What?! Even our evolved squad could not stop this kid?!",
+          "Trix: Enough! Drop the siphon gear and fall back to Cindersteppe Basin, Bram! Now!",
+          `Trix: Enjoy your glowing redwoods while you can, ${player}. Captain Rook himself is waiting in the mesas ahead, and he shows zero mercy!`,
+        ],
+        defeatLines: [
+          "Bram: Booooom! Payback tastes awesome, rookie!",
+          "Trix: That is what happens when you step to evolved Stray Crown power! Regroup and try again if you dare!",
+        ],
+        postDefeatLines: [
+          "Bram: Keep your shiny pillars! You only got lucky up here!",
+          "Trix: Quiet, Bram. Move on to the Treetop Ring, explorer. We will settle the final score in Cindersteppe Basin.",
+        ],
+      };
+
+    case "tr_r3_rival3":
+      return {
+        introLines: [
+          `Hold everything in Firefly Hollow, ${player}! Heard you sent Bram and Trix running again!`,
+          "Do not think that makes you the top explorer out of Beacon Town. I hunted the deepest hollows, evolved my strongest partners, and tuned every move!",
+          "Right here under the fireflies, let us see who really deserves to step into the Treetop Ring first!",
+        ],
+        victoryLines: [
+          "Argh! Again?! You read every switch and countered every surge!",
+          `Alright, ${player}, I will say it out loud. You are a monster of a trainer. Go take down Warden Kael, because I am training twice as hard for Cindersteppe Basin!`,
+        ],
+        defeatLines: [
+          "Hah! Yes! Took the lead right back under the fireflies!",
+          "Heal up your squad and come find me when you can keep pace with an evolved crew!",
+        ],
+        postDefeatLines: [
+          "Bridge Ranger Vance guards the final bridge up to the Treetop Ring just northeast of here.",
+          "Do not lose to Warden Kael after beating me, alright? Make Beacon Town proud!",
+        ],
+      };
+
+    case "tr_r3_vance":
+      return {
+        introLines: [
+          "Word already reached my bridge that you rescued the Lantern Pillars from the Stray Crown!",
+          "Still, only true high canopy tamers cross onto the Treetop Ring. Prove your nerve against my squad!",
+        ],
+        victoryLines: [
+          `Sharp, decisive, and totally unshaken, ${player}! The high bridge is open!`,
+          "Inside the Treetop Ring, defeat Acrobat Wren, Scout Alder, and Lantern Keeper Moss to earn Warden Kael's trial!",
+        ],
+        defeatLines: [
+          "The high wind knocked your squad off balance!",
+          "Train among the glowing hollows below and challenge my bridge again!",
+        ],
+        postDefeatLines: [
+          "All three Treetop Apprentices must fall before Warden Kael accepts your challenge.",
+          "Keep tonics handy. The air up on the Treetop Ring gets fierce!",
+        ],
+      };
+
+    case "tr_r3_wren":
+      return {
+        introLines: [
+          "Welcome to the highest boughs in Whispering Canopy! I am Acrobat Wren of the Treetop Ring!",
+          "Up here, lightning reflexes rule the sky. Try keeping up with my high wire squad!",
+        ],
+        victoryLines: [
+          "Incredible reflexes! You answered every swoop without missing a beat!",
+          "Two more Treetop Apprentices stand between you and Warden Kael. Keep soaring!",
+        ],
+        defeatLines: [
+          "Outpaced on the high wire! Speed wins battles up in the clouds.",
+          "Catch your breath and come back faster!",
+        ],
+        postDefeatLines: [
+          "Watch out for Scout Alder's rock hard defense and Lantern Keeper Moss's ghostly ambushes!",
+          "Warden Kael watches every match from the heart of the ring.",
+        ],
+      };
+
+    case "tr_r3_alder":
+      return {
+        introLines: [
+          "I am Scout Alder. These ancient redwood crowns have stood for a thousand storms.",
+          "Let us see whether your Wildlings can crack the full resilience of the canopy!",
+        ],
+        victoryLines: [
+          "Clean breakthrough! Your tactics tore right past my strongest defense!",
+          "Warden Kael will enjoy testing a challenger with that much poise.",
+        ],
+        defeatLines: [
+          "Deep roots never bend to a gust!",
+          "Patch up your squad and test my guard again whenever you are ready.",
+        ],
+        postDefeatLines: [
+          "Sanctum tip: Warden Kael's ace Fernwhisk blends Grass and Psychic power. Bug and Dark moves hit it hard!",
+          "Finish every apprentice duel inside the ring to unlock Kael's challenge.",
+        ],
+      };
+
+    case "tr_r3_moss":
+      return {
+        introLines: [
+          "Soft lantern light hides the sharpest shadows of Firefly Hollow. I am Lantern Keeper Moss.",
+          "Face my spirit and spore squad, and show me your resolve does not flicker!",
+        ],
+        victoryLines: [
+          "Steady as a lighthouse flame! You cut straight through every shadow I summoned!",
+          "The path to Warden Kael stands wide open. Step forward and shine!",
+        ],
+        defeatLines: [
+          "The twilight mist claimed that match!",
+          "Rest beneath the lanterns and step back into the ring with fresh fire.",
+        ],
+        postDefeatLines: [
+          "Warden Kael commands five fierce canopy partners with zero hesitation.",
+          "Bring answers for Flying, Electric, Ghost, Dark, and Psychic types!",
+        ],
+      };
+
+    case "tr_r3_kael":
+      return {
+        introLines: [
+          `Welcome to the Treetop Ring, ${player}. I am Warden Kael, guardian of Whispering Canopy.`,
+          "You drove the Stray Crown off our Lantern Pillars and bested all three of my Treetop Apprentices with true composure.",
+          "Now let the ancient redwoods witness a five strong canopy battle at full height. Show me your light!",
+        ],
+        victoryLines: [
+          `Magnificent, ${player}! Every lantern in the Treetop Ring blazes brighter for that clash!`,
+          "You have earned the Lantern Badge and the Cinder Way Key! Beyond our northern boughs lies the Cindersteppe Way Arch, leading toward the glowing mesas ahead.",
+          "Carry that Lantern Badge back to Beacon Town's Grand Compass ring too. My builders will raise a tall Lantern Watchtower in your honor!",
+        ],
+        defeatLines: [
+          "A bold climb, challenger! Few tamers push my canopy squad that close.",
+          "Rest at Fernhollow Camp, sharpen your counters in Firefly Hollow, and ascend my ring again!",
+        ],
+        postDefeatLines: [
+          "Three Frontier Badges shine on your coat now, and Whispering Canopy stands safe beneath the lanterns.",
+          "Carry your light back to Beacon Town's Grand Compass and prepare for Cindersteppe Basin!",
+        ],
+      };
+
     default:
       return null;
   }
@@ -1433,6 +1843,78 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
       ],
     }),
   },
+  {
+    id: "beat_r3_canopy_arrival",
+    flagId: "story_beat_canopy_arrival",
+    zoneId: "r3_canopy",
+    trigger: {
+      kind: "near",
+      x: -88,
+      z: 76,
+      radius: 24,
+      requiresStarter: true,
+    },
+    build: (state) => {
+      const player = getPlayerName(state);
+      return {
+        speaker: "Professor Ares",
+        role: "Canopy Expedition",
+        portraitId: "prof_ares",
+        lines: [
+          `Whoa, look up, ${player}! Those towering redwoods disappear straight into golden mist! Welcome to Whispering Canopy!`,
+          "Mossroot Floor and Fernhollow Camp sit right ahead. Talk to Keeper Soren and Sketcher Pip, chart the new Ghost, Poison, and Psychic Wildlings, and watch for Stray Crown tracks in the boughs!",
+        ],
+      };
+    },
+  },
+  {
+    id: "beat_r3_lantern_boughs",
+    flagId: "story_beat_lantern_boughs",
+    zoneId: "r3_canopy",
+    trigger: {
+      kind: "area",
+      areaLabel: "Lantern Boughs",
+      requiresStarter: true,
+    },
+    build: (state) => {
+      if (hasFlag(state, "r3_pillars_cleared")) {
+        return {
+          speaker: "Field Atlas Note",
+          role: "Lantern Boughs",
+          lines: [
+            "Warm golden lanterns sway peacefully along the towering redwood boughs once again!",
+            "With Bram and Trix driven off the Lantern Pillars, the high bridges toward Firefly Hollow stand open.",
+          ],
+        };
+      }
+      return {
+        speaker: "Field Atlas Note",
+        role: "Lantern Boughs",
+        lines: [
+          "Swaying rope bridges weave through gigantic redwood limbs hung with glowing amber lanterns!",
+          "Wait! Flickering sparks shoot off the central Lantern Pillars ahead. Stray Crown scouts in purple scarves are siphoning their power!",
+        ],
+      };
+    },
+  },
+  {
+    id: "beat_r3_firefly_hollow",
+    flagId: "story_beat_firefly_hollow",
+    zoneId: "r3_canopy",
+    trigger: {
+      kind: "area",
+      areaLabel: "Firefly Hollow",
+      requiresStarter: true,
+    },
+    build: () => ({
+      speaker: "Field Atlas Note",
+      role: "Firefly Hollow",
+      lines: [
+        "Thousands of golden fireflies swirl through the misty glade of Firefly Hollow, lighting up rare Barklynx, Hollowoot, and Fernwhisk!",
+        "Far above the hollow floor, the glowing rope span rises straight toward the Treetop Ring!",
+      ],
+    }),
+  },
 ];
 
 export function findNextStoryDiscoveryBeat(ctx: {
@@ -1558,11 +2040,23 @@ export function getMilestoneDialogue(
           "As soon as the tide crystal wakes in the plaza, my crew will bring fresh coastal timber through the Way Arch to raise Beacon Town's new Ferry Pier in your honor!",
         ],
       };
+
+    case "lantern_badge":
+      return {
+        speaker: "Warden Kael",
+        role: "Canopy Sanctum Warden",
+        portraitId: "warden_kael",
+        lines: [
+          `Well fought atop the redwoods, ${player}! The Lantern Badge and the Cinder Way Key belong to you!`,
+          "Carry that golden Lantern Badge back to Beacon Town and lock it into the Grand Compass ring! Three ancient crystals blazing together will echo across the entire frontier!",
+          "My canopy carpenters are already sending gilded redwood beams back to Beacon Town to raise a grand Lantern Watchtower in your name!",
+        ],
+      };
   }
 }
 
 export function getCompassActivationDialogue(
-  badgeId: "badge_sunleaf" | "badge_tidecrest",
+  badgeId: "badge_sunleaf" | "badge_tidecrest" | "badge_lantern",
   state: MonsterSaveState,
 ): StoryDialoguePayload {
   const player = getPlayerName(state);
@@ -1576,6 +2070,18 @@ export function getCompassActivationDialogue(
         `Whoa, ${player}! Look at the Grand Compass! The emerald Sunleaf crystal just shot a beam straight into the sky!`,
         "So THAT is what those ancient stone sockets were built for! The whole town felt that pulse, and Pippa already strung up garlands and rolled out a brand new Craft Bench in the plaza to celebrate!",
         `Even better, my Field Atlas is picking up a huge surge from the Coastline Way Arch out past the Moss Courtyard. Your Tideglass Way Key is awake now! Head through the Way Arch to explore Driftglass Coast before ${rival.name} gets too far ahead!`,
+      ],
+    };
+  }
+  if (badgeId === "badge_lantern") {
+    return {
+      speaker: "Professor Ares",
+      role: "Lead Field Researcher",
+      portraitId: "prof_ares",
+      lines: [
+        `Unbelievable, ${player}! Three Grand Compass crystals blazing in harmony! That golden Lantern beam lit up the whole valley sky!`,
+        "Warden Kael's canopy crew kept their promise too. Look at Beacon Town's brand new Lantern Watchtower gleaming beside Survey Hall!",
+        `Your Cinder Way Key is already resonating toward the Cindersteppe Way Arch beyond the Treetop Ring. With ${rival.name} and Captain Rook both racing for the mesas, the frontier has never seen an explorer like you!`,
       ],
     };
   }

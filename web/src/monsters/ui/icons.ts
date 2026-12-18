@@ -228,6 +228,51 @@ export const ELEMENT_THEMES: Record<MonsterElement, ElementTheme> = {
     portraitRing: "#748b9c",
     portraitTint: "#eef4f8",
   },
+  ghost: {
+    label: "GHOST",
+    pillBg: "#6a54a6",
+    pillBorder: "#412f75",
+    pillText: "#f7f3ff",
+    btnTop: "#8972c4",
+    btnBottom: "#5c4596",
+    btnShadow: "#372663",
+    btnRing: "#e4dbff",
+    powerTop: "#7c5ec2",
+    powerBottom: "#4c328c",
+    powerShadow: "#2b1957",
+    portraitRing: "#6a54a6",
+    portraitTint: "#f2eeff",
+  },
+  poison: {
+    label: "POISON",
+    pillBg: "#9b4db8",
+    pillBorder: "#682982",
+    pillText: "#fdf5ff",
+    btnTop: "#b86cd4",
+    btnBottom: "#8a3da6",
+    btnShadow: "#58216e",
+    btnRing: "#f4dbff",
+    powerTop: "#a84ec7",
+    powerBottom: "#772b94",
+    powerShadow: "#4a175e",
+    portraitRing: "#9b4db8",
+    portraitTint: "#f8edfc",
+  },
+  psychic: {
+    label: "PSYCHIC",
+    pillBg: "#d65a96",
+    pillBorder: "#9c3266",
+    pillText: "#fff5fa",
+    btnTop: "#ed7bb2",
+    btnBottom: "#c44985",
+    btnShadow: "#872957",
+    btnRing: "#ffdbed",
+    powerTop: "#de5d9e",
+    powerBottom: "#ad3672",
+    powerShadow: "#731e49",
+    portraitRing: "#d65a96",
+    portraitTint: "#fdf0f6",
+  },
 };
 
 export function elementIconSvg(element: MonsterElement, size = 16): string {
@@ -259,6 +304,12 @@ export function elementIconSvg(element: MonsterElement, size = 16): string {
       return `<svg ${s}><path d="M12 2.8 14.4 9.6 21.2 12l-6.8 2.4L12 21.2l-2.4-6.8L2.8 12l6.8-2.4L12 2.8Z" fill="currentColor"/><circle cx="12" cy="12" r="2.3" fill="#fff5f9"/></svg>`;
     case "steel":
       return `<svg ${s}><path d="M12 3 19.6 7.4v9.2L12 21 4.4 16.6V7.4L12 3Z" fill="currentColor"/><path d="M12 7.2 16 9.5v4.9L12 16.8 8 14.4V9.5L12 7.2Z" fill="#e8f3fa"/></svg>`;
+    case "ghost":
+      return `<svg ${s}><path d="M12 3.2c-4.2 0-7.2 3.2-7.2 7.6v8.6l2.6-2 2.3 2 2.3-2 2.3 2 2.3-2 2.6 2v-8.6c0-4.4-3-7.6-7.2-7.6Z" fill="currentColor"/><circle cx="9.6" cy="10.4" r="1.4" fill="#f5f0ff"/><circle cx="14.4" cy="10.4" r="1.4" fill="#f5f0ff"/></svg>`;
+    case "poison":
+      return `<svg ${s}><path d="M12 3.2c-3.4 4.2-6 7.4-6 11a6 6 0 1 0 12 0c0-3.6-2.6-6.8-6-11Z" fill="currentColor"/><circle cx="10" cy="14.4" r="1.5" fill="#f8e8ff"/><circle cx="14.2" cy="12.2" r="1.1" fill="#f8e8ff"/></svg>`;
+    case "psychic":
+      return `<svg ${s}><path d="M2.8 12c2.4-4 5.6-6 9.2-6s6.8 2 9.2 6c-2.4 4-5.6 6-9.2 6s-6.8-2-9.2-6Z" fill="currentColor"/><circle cx="12" cy="12" r="3.2" fill="#ffeaf4"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/></svg>`;
   }
 }
 

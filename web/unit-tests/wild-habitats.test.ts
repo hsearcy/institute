@@ -158,6 +158,98 @@ test("ridge Gritclaws are ultra-rare, vary in temperament, and never repeat at o
   }
 });
 
+test("Whispering Canopy has dense wilderness coverage, safe Fernhollow Outpost clearance, native species, and Firefly Hollow alphas", () => {
+  expect(SCRIPTED.r3_canopy).toEqual([]);
+  expect(isInSafeSettlement("r3_canopy", -86, 74)).toBe(true);
+  expect(isInSafeSettlement("r3_canopy", -88, 76)).toBe(true);
+  expect(isInSafeSettlement("r3_canopy", -82, 70)).toBe(true);
+  expect(isInSafeSettlement("r3_canopy", -78, 66)).toBe(true);
+  expect(isInSafeSettlement("r3_canopy", -46, 62)).toBe(false);
+  expect(isInSafeSettlement("r3_canopy", 18, 22)).toBe(false);
+
+  const canopySites = HABITATS.r3_canopy;
+  expect(canopySites.length).toBeGreaterThanOrEqual(40);
+  expect(canopySites.length).toBeLessThanOrEqual(52);
+
+  for (const site of canopySites) {
+    expect(isInSafeSettlement("r3_canopy", site.x, site.z)).toBe(false);
+    expect(terrainHeight(site.x, site.z, "r3_canopy")).toBeGreaterThanOrEqual(0.15);
+    expect(site.x).toBeGreaterThanOrEqual(-126);
+    expect(site.x).toBeLessThanOrEqual(126);
+    expect(site.z).toBeGreaterThanOrEqual(-116);
+    expect(site.z).toBeLessThanOrEqual(116);
+  }
+
+  const nearestDist = (x: number, z: number) =>
+    canopySites.reduce((best, s) => Math.min(best, Math.hypot(x - s.x, z - s.z)), Infinity);
+
+  let worstCanopyDist = 0;
+  for (let x = -126; x <= 126; x += 4) {
+    for (let z = -116; z <= 116; z += 4) {
+      if (isInSafeSettlement("r3_canopy", x, z)) continue;
+      const d = nearestDist(x, z);
+      if (d > worstCanopyDist) worstCanopyDist = d;
+    }
+  }
+  expect(worstCanopyDist).toBeLessThanOrEqual(32);
+
+  const canopySpecies = new Set(canopySites.flatMap(s => Object.keys(s.weights)));
+  for (const native of [
+    "barkit",
+    "wispoot",
+    "saplet",
+    "snapbud",
+    "loomcap",
+    "mothwick",
+    "gliderin",
+    "fernwhisk",
+  ]) {
+    expect(canopySpecies.has(native)).toBe(true);
+  }
+  for (const shifted of [
+    "galeblade",
+    "twigkin",
+    "nappaw",
+    "grumbear",
+    "brimhorn",
+    "gritclaw",
+    "prismite",
+    "brambloon",
+    "screechwing",
+  ]) {
+    expect(canopySpecies.has(shifted)).toBe(true);
+  }
+
+  const fireflySites = canopySites.filter(s => s.id.startsWith("firefly-"));
+  expect(fireflySites.length).toBeGreaterThan(0);
+  const fireflySpecies = new Set(fireflySites.flatMap(s => Object.keys(s.weights)));
+  for (const alpha of ["barklynx", "hollowoot", "sporemaw", "glaivewing"]) {
+    expect(fireflySpecies.has(alpha)).toBe(true);
+  }
+
+  const coastMax = Math.max(...HABITATS.r2_driftglass.map(s => s.max));
+  for (const site of canopySites) {
+    expect(site.min).toBeGreaterThan(coastMax);
+    if (site.id.startsWith("mossroot-")) {
+      expect([site.min, site.max]).toEqual([27, 30]);
+    } else if (site.id.startsWith("hollows-")) {
+      expect([site.min, site.max]).toEqual([29, 32]);
+    } else if (site.id.startsWith("boughs-")) {
+      expect([site.min, site.max]).toEqual([30, 34]);
+    } else if (site.id.startsWith("highcanopy-")) {
+      expect([site.min, site.max]).toEqual([32, 36]);
+    } else if (site.id.startsWith("firefly-")) {
+      expect([site.min, site.max]).toEqual([34, 38]);
+    }
+  }
+
+  // Fierce Canopy natives can roll territorial temperament
+  const mossroot = canopySites.find(s => s.id === "mossroot-0")!;
+  const fierce = rollWild(mossroot, undefined, () => 0.05);
+  expect(fierce.speciesId).toBe("barkit");
+  expect(fierce.temperament).toBe("territorial");
+});
+
 test("each Warden checks only their own apprentices and honors existing victories", () => {
   for (const [leader, a, b] of [["tr_r1_rowan", "tr_r1_fern", "tr_r1_jasper"], ["tr_r2_mara", "tr_r2_penn", "tr_r2_cora"]]) {
     expect(remainingApprentices(leader, []).map(t => t.id)).toEqual([a, b]);

@@ -1123,7 +1123,11 @@ export class MathGateClient {
 
     if (type === "set_zone") {
       const zoneId: PlayableZoneId =
-        action.zoneId === "r2_driftglass" ? "r2_driftglass" : "r1_sunmeadow";
+        action.zoneId === "r3_canopy"
+          ? "r3_canopy"
+          : action.zoneId === "r2_driftglass"
+            ? "r2_driftglass"
+            : "r1_sunmeadow";
       return {
         state: { ...state, currentZoneId: zoneId, updatedAt: Date.now() },
       };

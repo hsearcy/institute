@@ -35,12 +35,15 @@ export interface ZoneBounds {
 export const ZONE_BOUNDS: Record<PlayableZoneId, ZoneBounds> = {
   r1_sunmeadow: { minX: -190, maxX: 260, minZ: -105, maxZ: 315 },
   r2_driftglass: { minX: -68, maxX: 74, minZ: -64, maxZ: 62 },
+  r3_canopy: { minX: -130, maxX: 130, minZ: -120, maxZ: 120 },
 };
 
 export const DEFAULT_MINIMAP_WORLD_RADIUS = 115;
 
 export function getMinimapWorldRadius(zoneId: PlayableZoneId): number {
-  return zoneId === "r2_driftglass" ? 66 : DEFAULT_MINIMAP_WORLD_RADIUS;
+  if (zoneId === "r2_driftglass") return 66;
+  if (zoneId === "r3_canopy") return 95;
+  return DEFAULT_MINIMAP_WORLD_RADIUS;
 }
 
 /**
@@ -118,6 +121,23 @@ export function getZoneMapLabels(
       x: 0,
       z: -42,
     });
+  } else if (zoneId === "r3_canopy") {
+    if (labels.length === 0) {
+      labels.push(
+        { id: "r3_outpost", name: "Fernhollow Outpost", x: -86, z: 74 },
+        { id: "r3_mossroot", name: "Mossroot Floor", x: -42, z: 30 },
+        { id: "r3_boughs", name: "Lantern Boughs", x: 34, z: 16 },
+        { id: "r3_hollow", name: "Firefly Hollow", x: 52, z: -46 },
+        { id: "r3_sanctum", name: "The Treetop Ring", x: 82, z: -76 },
+      );
+    } else if (!labels.some((l) => l.name.toLowerCase().includes("fernhollow"))) {
+      labels.unshift({
+        id: "r3_outpost",
+        name: "Fernhollow Outpost",
+        x: -86,
+        z: 74,
+      });
+    }
   }
   return labels;
 }
@@ -216,6 +236,93 @@ const COAST_DECKS: readonly (readonly [number, number, number, number])[] = [
   [-36, -36, 5, 23],
 ];
 
+// Whispering Canopy (r3_canopy) root trails, rope bridges & ancient redwood trunk rings
+const CANOPY_TRAILS: readonly (readonly Point2[])[] = [
+  [
+    [-98, 82],
+    [-88, 76],
+    [-82, 70],
+    [-66, 66],
+    [-46, 62],
+    [-36, 48],
+    [-18, 44],
+    [-10, 32],
+    [-5, 30],
+    [11, 24],
+    [18, 22],
+    [20, 17],
+    [24.5, 8.5],
+    [26, 4],
+    [34, -8],
+    [40, -10],
+    [44, -12],
+    [46, -28],
+    [38, -32],
+    [52, -46],
+    [60, -54],
+    [70, -64],
+    [82, -76],
+    [98, -92],
+  ],
+  [
+    [-36, 48],
+    [-48, 30],
+    [-58, 6],
+    [-64, -2],
+    [-40, 6],
+    [-10, 32],
+  ],
+  [
+    [18, 22],
+    [28, 30],
+    [34, 31.5],
+    [58, 36.5],
+    [68, 38],
+    [80, 42],
+  ],
+  [
+    [-82, 70],
+    [-94, 58],
+    [-104, 52],
+  ],
+  [
+    [-46, 62],
+    [-30, 74],
+    [-18, 86],
+  ],
+];
+
+// Suspended Canopy Rope Bridges: [x0, z0, x1, z1, halfW]
+const CANOPY_BRIDGES: readonly (readonly [number, number, number, number, number])[] = [
+  [-5, 30, 11, 24, 2.85],
+  [20, 17, 24.5, 8.5, 2.75],
+  [34, 31.5, 58, 36.5, 2.85],
+];
+
+// Giant Ancient Redwood Trunk Rings: [x, z, radius]
+const CANOPY_REDWOOD_RINGS: readonly (readonly [number, number, number])[] = [
+  [-106, 94, 2.8],
+  [-72, 92, 2.5],
+  [-68, 46, 2.9],
+  [-26, 66, 2.6],
+  [-86, 22, 3.1],
+  [-82, -32, 2.9],
+  [-38, -24, 3.0],
+  [-16, -68, 2.8],
+  [2, 46, 2.7],
+  [4, 8, 2.9],
+  [19.5, 4, 2.2],
+  [33, 6, 2.2],
+  [46, 56, 2.9],
+  [68, 20, 2.6],
+  [92, 54, 3.0],
+  [102, 10, 3.1],
+  [18, -56, 2.8],
+  [30, -88, 3.0],
+  [74, -30, 2.8],
+  [108, -46, 2.9],
+];
+
 // ---------- Terrain Backing Canvas Cache ----------
 
 const TERRAIN_TEX_LONG_EDGE = 304;
@@ -304,7 +411,12 @@ function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
   const img = ctx.createImageData(texW, texH);
   const data = img.data;
   const isCoast = zoneId === "r2_driftglass";
-  const contourThresholds = isCoast ? [1.25, 1.85, 2.35] : [1.05, 1.8, 2.45, 3.05];
+  const isCanopy = zoneId === "r3_canopy";
+  const contourThresholds = isCoast
+    ? [1.25, 1.85, 2.35]
+    : isCanopy
+      ? [1.15, 1.85, 2.35, 2.95]
+      : [1.05, 1.8, 2.45, 3.05];
 
   for (let py = 0; py < texH; py++) {
     const rowOffset = py * texW;
@@ -324,9 +436,9 @@ function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
       let bl = 0;
 
       const nearWater =
-        hLeft < 0.02 || hRight < 0.02 || hUp < 0.02 || hDown < 0.02;
+        !isCanopy && (hLeft < 0.02 || hRight < 0.02 || hUp < 0.02 || hDown < 0.02);
 
-      if (h < 0.02) {
+      if (!isCanopy && h < 0.02) {
         // Painted coastal / pond turquoise-blue with gentle depth ramp.
         const depthT = Math.min(1, Math.max(0, (0.02 - h) / (isCoast ? 1.35 : 0.72)));
         [r, g, bl] = isCoast
@@ -339,12 +451,33 @@ function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
           g += 12;
           bl += 10;
         }
-      } else if (h < 0.22 && (isCoast || nearWater)) {
+      } else if (!isCanopy && h < 0.22 && (isCoast || nearWater)) {
         // Crisp bright shoreline foam & damp shore rim (only on actual water shores, not meadow dips).
         const shoreT = (h - 0.02) / 0.2;
         [r, g, bl] = isCoast
           ? mixRgb(236, 246, 240, 224, 208, 166, shoreT)
           : mixRgb(226, 244, 232, 166, 198, 134, shoreT);
+      } else if (isCanopy) {
+        // Whispering Canopy: deep emerald moss forest floor -> sunlit boughs -> twilight-gold Treetop Ring.
+        const wx = b.minX + ((px + 0.5) / texW) * worldW;
+        const wz = b.minZ + ((py + 0.5) / texH) * worldH;
+        const inHollow = Math.max(
+          0,
+          1 - Math.hypot((wx - 62) / 48, (wz + 62) / 46),
+        );
+        if (h < 1.35) {
+          const mossT = Math.max(0, Math.min(1, (h - 0.35) / 1.0));
+          [r, g, bl] = mixRgb(64, 124, 84, 88, 148, 96, mossT);
+        } else if (h <= 2.55) {
+          const boughT = (h - 1.35) / 1.2;
+          [r, g, bl] = mixRgb(88, 148, 96, 124, 168, 108, boughT);
+        } else {
+          const highT = Math.min(1, (h - 2.55) / 0.9);
+          [r, g, bl] = mixRgb(128, 168, 108, 174, 158, 112, highT);
+        }
+        if (inHollow > 0) {
+          [r, g, bl] = mixRgb(r, g, bl, 64, 152, 142, inHollow * 0.34);
+        }
       } else if (isCoast) {
         if (h < 1.15) {
           // Warm sunlit Driftglass beach sand.
@@ -370,10 +503,13 @@ function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
       }
 
       // Painterly northwest directional hillshade on dry land.
-      if (h >= 0.22) {
+      if (isCanopy || h >= 0.22) {
         const slopeX = hRight - hLeft;
         const slopeZ = hDown - hUp;
-        const shade = Math.max(-1, Math.min(1, (-slopeX - slopeZ) * (isCoast ? 0.95 : 1.15)));
+        const shade = Math.max(
+          -1,
+          Math.min(1, (-slopeX - slopeZ) * (isCoast ? 0.95 : isCanopy ? 1.05 : 1.15)),
+        );
         r += shade * 20;
         g += shade * 18;
         bl += shade * 12;
@@ -383,7 +519,7 @@ function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
         const bLeft = elevationBand(hLeft, contourThresholds);
         const bUp = elevationBand(hUp, contourThresholds);
         if (bHere !== bLeft || bHere !== bUp) {
-          [r, g, bl] = mixRgb(r, g, bl, 96, 78, 56, 0.28);
+          [r, g, bl] = mixRgb(r, g, bl, isCanopy ? 44 : 96, isCanopy ? 72 : 78, isCanopy ? 54 : 56, 0.28);
         }
       }
 
@@ -411,7 +547,7 @@ function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
   ctx.save();
   ctx.strokeStyle = "rgba(75, 59, 49, 0.075)";
   ctx.lineWidth = 1;
-  const gridStep = isCoast ? 20 : 50;
+  const gridStep = isCoast ? 20 : isCanopy ? 40 : 50;
   for (let gx = Math.ceil(b.minX / gridStep) * gridStep; gx <= b.maxX; gx += gridStep) {
     const [xPx] = toPx(gx, b.minZ);
     ctx.beginPath();
@@ -560,6 +696,212 @@ function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
       ctx.moveTo(px, brY - brThick * 0.42);
       ctx.lineTo(px, brY + brThick * 0.42);
       ctx.stroke();
+    }
+    ctx.restore();
+  } else if (zoneId === "r3_canopy") {
+    // 1. Winding mossy earth trails across Whispering Canopy.
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    for (const trail of CANOPY_TRAILS) {
+      ctx.beginPath();
+      for (let i = 0; i < trail.length; i++) {
+        const [px, py] = toPx(trail[i]![0], trail[i]![1]);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.strokeStyle = "rgba(62, 42, 26, 0.42)";
+      ctx.lineWidth = Math.max(2.6, 5.0 * scaleX);
+      ctx.stroke();
+
+      ctx.strokeStyle = "rgba(182, 138, 92, 0.82)";
+      ctx.lineWidth = Math.max(1.5, 3.0 * scaleX);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 2. Fernhollow Outpost timber clearing at (-86, 74).
+    ctx.save();
+    const [fhX, fhY] = toPx(-86, 74);
+    const fhR = Math.max(9, 14.5 * scaleX);
+    ctx.fillStyle = "rgba(216, 188, 138, 0.56)";
+    ctx.strokeStyle = "rgba(92, 58, 34, 0.62)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(fhX, fhY, fhR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // 3. Elevated Lantern Boughs timber treehouse platforms.
+    ctx.save();
+    for (const [dx, dz, dr] of [
+      [18, 22, 9.2],
+      [26, 4, 6.2],
+      [68, 38, 10.5],
+      [80, 42, 4.9],
+    ] as const) {
+      const [px, py] = toPx(dx, dz);
+      const pr = Math.max(3.6, dr * scaleX);
+      ctx.fillStyle = "#c28b52";
+      ctx.strokeStyle = "#59351c";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(px, py, pr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 4. Walkable Canopy Rope Bridges with dark rails, warm planks & plank ticks.
+    ctx.lineCap = "butt";
+    for (const [x0, z0, x1, z1, halfW] of CANOPY_BRIDGES) {
+      const [px0, py0] = toPx(x0, z0);
+      const [px1, py1] = toPx(x1, z1);
+      const thick = Math.max(3.8, halfW * 2 * scaleX);
+      ctx.strokeStyle = "#4d2c17";
+      ctx.lineWidth = thick + 1.8;
+      ctx.beginPath();
+      ctx.moveTo(px0, py0);
+      ctx.lineTo(px1, py1);
+      ctx.stroke();
+
+      ctx.strokeStyle = "#d0985c";
+      ctx.lineWidth = thick - 0.5;
+      ctx.beginPath();
+      ctx.moveTo(px0, py0);
+      ctx.lineTo(px1, py1);
+      ctx.stroke();
+
+      const bdx = px1 - px0;
+      const bdy = py1 - py0;
+      const bLen = Math.hypot(bdx, bdy);
+      if (bLen > 2) {
+        const nx = (-bdy / bLen) * (thick * 0.44);
+        const ny = (bdx / bLen) * (thick * 0.44);
+        const ticks = Math.max(4, Math.round(bLen / 4.2));
+        ctx.strokeStyle = "rgba(77, 44, 23, 0.55)";
+        ctx.lineWidth = 0.8;
+        for (let i = 1; i < ticks; i++) {
+          const t = i / ticks;
+          const mx = px0 + bdx * t;
+          const my = py0 + bdy * t;
+          ctx.beginPath();
+          ctx.moveTo(mx - nx, my - ny);
+          ctx.lineTo(mx + nx, my + ny);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // 5. Three glowing Lantern Pillars around (40, -10).
+    for (const [lx, lz] of [
+      [36, -16],
+      [48, -6],
+      [39, -2],
+    ] as const) {
+      const [px, py] = toPx(lx, lz);
+      ctx.fillStyle = "rgba(255, 208, 76, 0.45)";
+      ctx.beginPath();
+      ctx.arc(px, py, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#ffd65c";
+      ctx.strokeStyle = "#6e4616";
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.arc(px, py, 2.0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 6. Grand Treetop Ring ramp, glowing circular redwood arena at (82, -76) & Way Arch terrace (98, -92).
+    const [r0x, r0y] = toPx(59, -53);
+    const [r1x, r1y] = toPx(70, -64);
+    ctx.strokeStyle = "#59351c";
+    ctx.lineWidth = Math.max(5.2, 8.2 * scaleX);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(r0x, r0y);
+    ctx.lineTo(r1x, r1y);
+    ctx.stroke();
+    ctx.strokeStyle = "#c99257";
+    ctx.lineWidth = Math.max(3.6, 6.4 * scaleX);
+    ctx.beginPath();
+    ctx.moveTo(r0x, r0y);
+    ctx.lineTo(r1x, r1y);
+    ctx.stroke();
+
+    // NE skywalk to Cindersteppe Way Arch terrace
+    const [a0x, a0y] = toPx(88, -82);
+    const [a1x, a1y] = toPx(98, -92);
+    ctx.strokeStyle = "#59351c";
+    ctx.lineWidth = Math.max(4.4, 6.8 * scaleX);
+    ctx.beginPath();
+    ctx.moveTo(a0x, a0y);
+    ctx.lineTo(a1x, a1y);
+    ctx.stroke();
+    ctx.strokeStyle = "#c99257";
+    ctx.lineWidth = Math.max(3.0, 5.2 * scaleX);
+    ctx.beginPath();
+    ctx.moveTo(a0x, a0y);
+    ctx.lineTo(a1x, a1y);
+    ctx.stroke();
+
+    const [atX, atY] = toPx(98, -92);
+    const atR = Math.max(5.5, 8.2 * scaleX);
+    ctx.fillStyle = "#c99257";
+    ctx.strokeStyle = "#59351c";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(atX, atY, atR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // The Treetop Ring circular sanctum platform
+    const [trX, trY] = toPx(82, -76);
+    const trR = Math.max(12, 19 * scaleX);
+    ctx.fillStyle = "rgba(255, 214, 96, 0.24)";
+    ctx.beginPath();
+    ctx.arc(trX, trY, trR + 3.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#c48c4f";
+    ctx.strokeStyle = "#563218";
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.arc(trX, trY, trR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = "#f2c652";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(trX, trY, trR * 0.72, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = "rgba(84, 240, 208, 0.52)";
+    ctx.strokeStyle = "#f2c652";
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.arc(trX, trY, trR * 0.28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 7. Giant ancient redwood trunk rings across Whispering Canopy.
+    for (const [rx, rz, rad] of CANOPY_REDWOOD_RINGS) {
+      const [px, py] = toPx(rx, rz);
+      const pr = Math.max(2.2, rad * scaleX);
+      ctx.fillStyle = "#7a3f24";
+      ctx.strokeStyle = "#3f1e10";
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.arc(px, py, pr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "rgba(44, 108, 62, 0.45)";
+      ctx.beginPath();
+      ctx.arc(px, py, pr * 1.65, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
   } else {
@@ -1207,8 +1549,13 @@ export class ZoneMinimap {
     ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
     ctx.clip();
 
-    // Out-of-bounds parchment/ocean backdrop
-    ctx.fillStyle = frame.zoneId === "r2_driftglass" ? "#2e8898" : "#6c8f58";
+    // Out-of-bounds parchment/ocean/forest backdrop
+    ctx.fillStyle =
+      frame.zoneId === "r2_driftglass"
+        ? "#2e8898"
+        : frame.zoneId === "r3_canopy"
+          ? "#2b5740"
+          : "#6c8f58";
     ctx.fillRect(0, 0, size, size);
 
     // Draw cached painterly terrain backing aligned to player center
@@ -1409,7 +1756,12 @@ export function renderZoneMapToCanvas(
   ctx.shadowColor = "rgba(56, 43, 35, 0.22)";
   ctx.shadowBlur = 10;
   ctx.shadowOffsetY = 3;
-  ctx.fillStyle = frame.zoneId === "r2_driftglass" ? "#2e8898" : "#7ca864";
+  ctx.fillStyle =
+    frame.zoneId === "r2_driftglass"
+      ? "#2e8898"
+      : frame.zoneId === "r3_canopy"
+        ? "#2b5740"
+        : "#7ca864";
   roundRectPath(ctx, mapX, mapY, mapW, mapH, 8);
   ctx.fill();
   ctx.restore();

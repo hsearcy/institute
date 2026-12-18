@@ -113,9 +113,11 @@ const { smoothstep, clamp, lerp } = THREE.MathUtils;
 const TAU = 2 * PI;
 const VALLEY = "r1_sunmeadow";
 const COAST = "r2_driftglass";
-const bounds = {
+const CANOPY = "r3_canopy";
+const bounds: Record<PlayableZoneId, [number, number, number, number]> = {
   [VALLEY]: [-190, 260, -105, 315],
   [COAST]: [-68, 74, -64, 62],
+  [CANOPY]: [-130, 130, -120, 120],
 };
 let activeZone: PlayableZoneId = VALLEY;
 const stoneLift = [0, 0];
@@ -129,6 +131,11 @@ const camps: Record<PlayableZoneId, WorldCampfire[]> = {
     { id: "camp_saltpray", label: "Saltpray Post", x: -32, z: 8 },
     { id: "camp_lighthouse", label: "Lighthouse Point", x: 40, z: -28 },
   ],
+  [CANOPY]: [
+    { id: "camp_fernhollow", label: "Fernhollow Outpost", x: -82, z: 70 },
+    { id: "camp_lantern_boughs", label: "Lantern Boughs", x: 18, z: 22 },
+    { id: "camp_firefly_hollow", label: "Firefly Hollow", x: 52, z: -46 },
+  ],
 };
 
 function treasures(zone: PlayableZoneId): WorldChest[] {
@@ -141,13 +148,22 @@ function treasures(zone: PlayableZoneId): WorldChest[] {
           ["Windmill Lookout", 198, 86],
           ["Mossy Steps", 150, -76],
         ]
-      : [
-          ["Shellwind Bluffs", -54, -9],
-          ["Coral Strand", -42, 29],
-          ["Gull Roost", 25, -18],
-          ["Smuggler's Hoard", 57, 33],
-          ["Keeper's Cache", 64, -53],
-        ];
+      : zone === COAST
+        ? [
+            ["Shellwind Bluffs", -54, -9],
+            ["Coral Strand", -42, 29],
+            ["Gull Roost", 25, -18],
+            ["Smuggler's Hoard", 57, 33],
+            ["Keeper's Cache", 64, -53],
+          ]
+        : [
+            ["Fernhollow Root Cache", -104, 52],
+            ["Hollow Log Stash", -78, -14],
+            ["Mossroot Glade Cache", -18, 86],
+            ["Eastbough Canopy Chest", 80, 42],
+            ["Lantern Hollow Trunk", 56, -8],
+            ["Firefly Sanctum Hoard", 44, -84],
+          ];
   return places.map(([label, x, z], i) => ({
     id: zone + "_chest_" + (i + 1),
     label,
@@ -245,6 +261,95 @@ function bridgeY(x: number) {
   return 0.35 + 1.85 * sin((PI * (x - 48)) / 28) ** 2;
 }
 
+function segmentInfo(x: number, z: number, x0: number, z0: number, x1: number, z1: number) {
+  const dx = x1 - x0;
+  const dz = z1 - z0;
+  const lenSq = dx * dx + dz * dz;
+  const t = lenSq > 1e-6 ? clamp(((x - x0) * dx + (z - z0) * dz) / lenSq, 0, 1) : 0;
+  return { t, dist: hypot(x - x0 - dx * t, z - z0 - dz * t) };
+}
+
+function canopyFloor(x: number, z: number) {
+  const rise =
+    0.76 +
+    0.22 * sin(0.052 * x + 0.4) * cos(0.058 * z - 0.3) +
+    0.14 * sin(0.088 * z - 0.055 * x);
+  const outpost = 1 - smoothstep(hypot(x + 86, z - 74), 16, 30);
+  const boughs =
+    smoothstep(x, -4, 20) *
+    (1 - smoothstep(x, 82, 114)) *
+    smoothstep(z, -44, -22) *
+    (1 - smoothstep(z, 46, 74));
+  const hollow = 1 - smoothstep(hypot((x - 52) / 28, (z + 52) / 26), 0.72, 1.35);
+  const midPad = 1 - smoothstep(hypot(x - 26, z - 4), 6.5, 12.5);
+  const eastPad = max(
+    1 - smoothstep(hypot(x - 68, z - 38), 11, 19),
+    1 - smoothstep(hypot(x - 80, z - 42), 5.8, 11.5),
+  );
+  const ringPad = 1 - smoothstep(hypot(x - 82, z + 76), 19.5, 30);
+  const archPad = 1 - smoothstep(hypot(x - 98, z + 92), 8.5, 17);
+  const archBridge = 1 - smoothstep(segmentInfo(x, z, 88, -82, 98, -92).dist, 3.8, 6.8);
+
+  let y = lerp(rise, 0.64, outpost);
+  y = lerp(y, 2.12 + 0.14 * sin(0.06 * x) * cos(0.07 * z), boughs);
+  y = lerp(y, 1.66, hollow * 0.85);
+  y = lerp(y, 2.42, midPad);
+  y = lerp(y, 2.45, eastPad);
+
+  // Soft mossy fern gullies dipped below the three suspended rope bridges
+  const gully1 = 1 - smoothstep(hypot((x - 3) / 6.2, (z - 27) / 13), 0.4, 1.15);
+  const gully2 = 1 - smoothstep(hypot((x - 46) / 9.2, (z - 34) / 15), 0.4, 1.15);
+  const gully3 = 1 - smoothstep(hypot((x - 22.2) / 10, (z - 12.8) / 3.2), 0.4, 1.15);
+  y = lerp(y, 0.78, gully1 * 0.85);
+  y = lerp(y, 0.88, gully2 * 0.85);
+  y = lerp(y, 1.24, gully3 * 0.8);
+
+  // Grand root-and-timber ramp from Firefly Hollow up onto The Treetop Ring
+  const ramp = segmentInfo(x, z, 59, -53, 70, -64);
+  const rampMask = 1 - smoothstep(ramp.dist, 4.4, 7.8);
+  const rampY = lerp(1.66, 3.25, smoothstep(ramp.t, 0, 1));
+  y = lerp(y, rampY, rampMask);
+
+  y = lerp(y, 3.25, max(ringPad, archPad, archBridge));
+  return y;
+}
+
+const CANOPY_BRIDGE_SPECS = [
+  { x0: -5, z0: 30, x1: 11, z1: 24, halfW: 2.85, arch: 0.34 },
+  { x0: 20, z0: 17, x1: 24.5, z1: 8.5, halfW: 2.75, arch: 0.22 },
+  { x0: 34, z0: 31.5, x1: 58, z1: 36.5, halfW: 2.85, arch: 0.38 },
+] as const;
+
+const canopyBridges = CANOPY_BRIDGE_SPECS.map((b) => ({
+  ...b,
+  y0: canopyFloor(b.x0, b.z0),
+  y1: canopyFloor(b.x1, b.z1),
+  len: hypot(b.x1 - b.x0, b.z1 - b.z0),
+}));
+
+function canopyBridgeHeight(x: number, z: number): number | null {
+  for (const b of canopyBridges) {
+    const dx = b.x1 - b.x0;
+    const dz = b.z1 - b.z0;
+    const proj = ((x - b.x0) * dx + (z - b.z0) * dz) / (b.len * b.len);
+    if (proj < 0 || proj > 1) continue;
+    const px = b.x0 + dx * proj;
+    const pz = b.z0 + dz * proj;
+    if (hypot(x - px, z - pz) <= b.halfW) {
+      return lerp(b.y0, b.y1, proj) + b.arch * sin(PI * proj);
+    }
+  }
+  return null;
+}
+
+function onCanopyBridge(x: number, z: number, pad = 0): boolean {
+  for (const b of canopyBridges) {
+    const { dist } = segmentInfo(x, z, b.x0, b.z0, b.x1, b.z1);
+    if (dist <= b.halfW + pad) return true;
+  }
+  return false;
+}
+
 const plazaFloor = 0.35;
 const compassPlaza = { z: -52, radius: 5.55 };
 const atlasPlaza = { z: -40, radius: 5.4 };
@@ -254,6 +359,11 @@ export function terrainHeight(x: number, z: number, zoneId: PlayableZoneId = act
     if (onDeck(x, z)) return 1.12;
     if ((x - 54) ** 2 + (z + 47) ** 2 <= 16) return 2.67;
     return coastFloor(x, z);
+  }
+  if (zoneId === CANOPY) {
+    const bridge = canopyBridgeHeight(x, z);
+    if (bridge !== null) return bridge;
+    return canopyFloor(x, z);
   }
   if (abs(x) < compassPlaza.radius && z < -34 && z > -58) {
     const plaza = z < -46 ? compassPlaza : atlasPlaza;
@@ -362,9 +472,69 @@ const trails: Point[][] = [
     [-34, -54],
   ],
 ];
-function trailDistance(x: number, z: number) {
+const canopyTrails: Point[][] = [
+  // Main Whispering Canopy Trail: Way Arch -> Fernhollow -> Mossroot -> Bridges -> Lantern Boughs -> Firefly Hollow -> Treetop Ring -> Cindersteppe Way Arch
+  [
+    [-98, 82],
+    [-88, 76],
+    [-82, 70],
+    [-66, 66],
+    [-46, 62],
+    [-36, 48],
+    [-18, 44],
+    [-10, 32],
+    [-5, 30],
+    [11, 24],
+    [18, 22],
+    [20, 17],
+    [24.5, 8.5],
+    [26, 4],
+    [34, -8],
+    [40, -10],
+    [44, -12],
+    [46, -28],
+    [38, -32],
+    [52, -46],
+    [60, -54],
+    [70, -64],
+    [82, -76],
+    [98, -92],
+  ],
+  // Western Deep Hollows Loop
+  [
+    [-36, 48],
+    [-48, 30],
+    [-58, 6],
+    [-64, -2],
+    [-40, 6],
+    [-10, 32],
+  ],
+  // Eastbough Skybridge Spur
+  [
+    [18, 22],
+    [28, 30],
+    [34, 31.5],
+    [58, 36.5],
+    [68, 38],
+    [80, 42],
+  ],
+  // Fernhollow Root Cache Spur
+  [
+    [-82, 70],
+    [-94, 58],
+    [-104, 52],
+  ],
+  // South Mossroot Glade Spur
+  [
+    [-46, 62],
+    [-30, 74],
+    [-18, 86],
+  ],
+];
+
+function pathDistance(x: number, z: number, paths: Point[][]) {
   let best = 100;
-  for (const path of trails)
+  for (const path of paths)
     for (let i = 1; i < path.length; i++) {
       const [a, b] = path[i - 1],
         dx = path[i][0] - a,
@@ -373,6 +543,12 @@ function trailDistance(x: number, z: number) {
       best = min(best, (x - a - dx * t) ** 2 + (z - b - dz * t) ** 2);
     }
   return Math.sqrt(best);
+}
+function trailDistance(x: number, z: number) {
+  return pathDistance(x, z, trails);
+}
+function canopyTrailDistance(x: number, z: number) {
+  return pathDistance(x, z, canopyTrails);
 }
 
 function randomStream(seed: number) {
@@ -672,26 +848,33 @@ function createArt() {
 }
 type Art = ReturnType<typeof createArt>;
 
-function landscape(coast: boolean, art: Art, parent: THREE.Group) {
-  const floor = coast ? coastFloor : valleyFloor;
-  const cx = coast ? 0 : 35;
-  const cz = coast ? 0 : 105;
+function landscape(zoneId: PlayableZoneId, art: Art, parent: THREE.Group) {
+  const coast = zoneId === COAST;
+  const canopy = zoneId === CANOPY;
+  const floor = coast ? coastFloor : canopy ? canopyFloor : valleyFloor;
+  const cx = coast || canopy ? 0 : 35;
+  const cz = coast || canopy ? 0 : 105;
   const land = coast
     ? new THREE.PlaneGeometry(176, 160, 176, 160).rotateX(-PI / 2)
-    : new THREE.PlaneGeometry(480, 450, 240, 225).rotateX(-PI / 2).translate(cx, 0, cz);
+    : canopy
+      ? new THREE.PlaneGeometry(290, 270, 145, 135).rotateX(-PI / 2)
+      : new THREE.PlaneGeometry(480, 450, 240, 225).rotateX(-PI / 2).translate(cx, 0, cz);
   const pos = land.attributes.position;
   const colors = new Float32Array(pos.count * 3);
   const depths = new Float32Array(pos.count);
   const color = new THREE.Color(),
     sand = new THREE.Color(0xffd08a),
-    path = new THREE.Color(0xdfaa67);
-  const green = new THREE.Color(coast ? 0x90d98a : 0xa7d548),
-    bluegrass = new THREE.Color(coast ? 0x32847c : 0x288562),
+    path = new THREE.Color(canopy ? 0x916742 : 0xdfaa67);
+  const green = new THREE.Color(coast ? 0x90d98a : canopy ? 0x4f9749 : 0xa7d548),
+    bluegrass = new THREE.Color(coast ? 0x32847c : canopy ? 0x206141 : 0x288562),
     wheat = new THREE.Color(0xfac555), mossBed = new THREE.Color(0x3c9869);
   const chalk = new THREE.Color(0xcabfa8),
     cliff = new THREE.Color(0xcf7949);
+  const duff = new THREE.Color(0x6d472e),
+    twilightMoss = new THREE.Color(0x28786d),
+    boughGold = new THREE.Color(0x679e4a);
   const rng = randomStream(831);
-  const sea = land.clone();
+  const sea = canopy ? null : land.clone();
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i),
       z = pos.getZ(i),
@@ -705,7 +888,14 @@ function landscape(coast: boolean, art: Art, parent: THREE.Group) {
     if (coast) {
       if (x < -9) color.lerp(sand, 1 - smoothstep(y + 0.25 * mottling, 0.75, 1.34));
       else color.lerp(chalk, 1 - smoothstep(y, 0.25, 1.14));
-      if (abs(x) === 88 || abs(z) === 80) sea.attributes.position.setXYZ(i, x * 3, 0, z * 3);
+      if (sea && (abs(x) === 88 || abs(z) === 80)) sea.attributes.position.setXYZ(i, x * 3, 0, z * 3);
+    } else if (canopy) {
+      const hollowGlow = 1 - smoothstep(hypot((x - 62) / 48, (z + 62) / 46), 0.55, 1.3);
+      const boughLift = smoothstep(y, 1.6, 2.6);
+      color.lerp(duff, (1 - mottling) * 0.36);
+      color.lerp(boughGold, boughLift * 0.38);
+      color.lerp(twilightMoss, hollowGlow * (0.35 + 0.35 * mottling));
+      color.lerp(path, 1 - smoothstep(canopyTrailDistance(x, z) + 0.48 * mottling, 1.9, 3.6));
     } else {
       const ridge = smoothstep(x, 100, 134) * (1 - smoothstep(x, 194, 218)) * smoothstep(-z, -65, 18);
       const mill = 1 - smoothstep(hypot(x - 168, z - 96), 15, 54);
@@ -724,20 +914,28 @@ function landscape(coast: boolean, art: Art, parent: THREE.Group) {
   land.computeVertexNormals();
   const ground = new THREE.Mesh(land, art.ground);
   ground.receiveShadow = true;
-  // Remove dry triangles before drawing the transparent surface, especially inland.
-  const indices = sea.index!.array,
-    wet: number[] = [];
-  for (let i = 0; i < indices.length; i += 3) {
-    const a = indices[i],
-      b = indices[i + 1],
-      c = indices[i + 2];
-    if (max(depths[a], depths[b], depths[c]) >= 0) wet.push(a, b, c);
+  let water: THREE.Mesh;
+  if (sea) {
+    // Remove dry triangles before drawing the transparent surface, especially inland.
+    const indices = sea.index!.array,
+      wet: number[] = [];
+    for (let i = 0; i < indices.length; i += 3) {
+      const a = indices[i],
+        b = indices[i + 1],
+        c = indices[i + 2];
+      if (max(depths[a], depths[b], depths[c]) >= 0) wet.push(a, b, c);
+    }
+    sea.setIndex(wet);
+    sea.setAttribute("depth", new THREE.BufferAttribute(depths, 1));
+    water = new THREE.Mesh(sea, art.water);
+    parent.add(ground, water);
+  } else {
+    // Whispering Canopy has a soft twilight mist perimeter instead of an ocean border.
+    water = new THREE.Mesh(new THREE.BufferGeometry(), art.water);
+    water.visible = false;
+    parent.add(ground);
   }
-  sea.setIndex(wet);
-  sea.setAttribute("depth", new THREE.BufferAttribute(depths, 1));
-  const water = new THREE.Mesh(sea, art.water);
-  parent.add(ground, water);
-  if (!coast) {
+  if (zoneId === VALLEY) {
     addRidges(parent, art, cx, cz, 238, 223);
     const channel = new THREE.PlaneGeometry(32, 4, 32, 4).rotateX(-PI / 2);
     channel.setAttribute(
@@ -747,8 +945,74 @@ function landscape(coast: boolean, art: Art, parent: THREE.Group) {
     const moat = new THREE.Mesh(channel, art.water);
     moat.position.set(172, 3.02, -62);
     parent.add(moat);
+  } else if (canopy) {
+    addCanopyPerimeter(parent, art);
   }
   return { water, ground };
+}
+
+// Soft silhouetted redwood canopy ridges + translucent twilight mist Veil around Whispering Canopy (no ocean border).
+function addCanopyPerimeter(parent: THREE.Group, art: Art) {
+  const n = 160,
+    rng = randomStream(519);
+  const ridge = new THREE.PlaneGeometry(1, 1, n, 8);
+  const pos = ridge.attributes.position,
+    colors = new Float32Array(pos.count * 3);
+  const base = [0x1c4536, 0x1b4244],
+    peak = [0x2f6a4b, 0x3b716b];
+  const halfW = 136,
+    halfD = 126;
+  for (let i = 0; i <= n; i++) {
+    const a = (i * TAU) / n,
+      dx = sin(a),
+      dz = cos(a);
+    const edge = 1 / max(abs(dx) / halfW, abs(dz) / halfD);
+    for (let j = 0; j <= 8; j++) {
+      const k = i + (n + 1) * j,
+        layer = min(1, Math.floor(j / 4));
+      const f = j % 4,
+        noise = i === 0 || i === n ? 0.5 : rng();
+      const wave = sin(a * 17 + layer) + 0.52 * cos(a * 31 + layer);
+      const r = edge + j * 10 + noise * 2.5;
+      const h = (14 + layer * 14) * (1 + 0.24 * wave + 0.22 * noise);
+      pos.setXYZ(k, dx * r, f === 0 ? -2 : h * [0, 0.52, 1, 0.58][f], dz * r);
+      new THREE.Color(base[layer])
+        .lerp(new THREE.Color(peak[layer]), f === 2 ? 0.45 + noise * 0.45 : noise * 0.28)
+        .toArray(colors, k * 3);
+      ridge.attributes.uv.setXY(k, i / 6, j / 2);
+    }
+  }
+  ridge.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  ridge.computeVertexNormals();
+  parent.add(new THREE.Mesh(ridge, art.ground));
+
+  // Soft twilight mist curtain hugging the outer redwood treeline (single draw call)
+  const veilGeo = new THREE.CylinderGeometry(168, 174, 24, 48, 1, true);
+  const veilPos = veilGeo.attributes.position;
+  const veilCol = new Float32Array(veilPos.count * 4);
+  for (let i = 0; i < veilPos.count; i++) {
+    const vx = veilPos.getX(i),
+      vy = veilPos.getY(i),
+      vz = veilPos.getZ(i);
+    const scale = 1 / max(abs(vx) / 138, abs(vz) / 128);
+    veilPos.setXYZ(i, vx * scale, vy + 9, vz * scale);
+    const topFade = vy > 0 ? 0.0 : 0.34;
+    veilCol[i * 4] = 0.24;
+    veilCol[i * 4 + 1] = 0.56;
+    veilCol[i * 4 + 2] = 0.52;
+    veilCol[i * 4 + 3] = topFade;
+  }
+  veilGeo.setAttribute("color", new THREE.BufferAttribute(veilCol, 4));
+  const veilMat = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.BackSide,
+  });
+  veilGeo.addEventListener("dispose", () => veilMat.dispose());
+  const veilMesh = new THREE.Mesh(veilGeo, veilMat);
+  veilMesh.name = "Canopy Twilight Mist Veil";
+  parent.add(veilMesh);
 }
 
 // The foot of every ridge follows the rectangular map edge, including the four corners.
@@ -1064,6 +1328,7 @@ function populateWilds(zone: Zone) {
   const { id, art, kit, rng, height, reserved, colliders, block } = zone;
   const { part, shadow } = kit;
   const coast = id === COAST;
+  const canopy = id === CANOPY;
   const near = (x: number, z: number, r: number, list: Circle[]) =>
     list.some((p) => (x - p.x) ** 2 + (z - p.z) ** 2 < (p.r + r) ** 2);
   const species = new Set<number>();
@@ -1076,7 +1341,7 @@ function populateWilds(zone: Zone) {
       : birch
         ? "/assets/world/birch-tree.glb"
         : "/assets/world/meadow-oak.glb";
-    const targetHeight = (pine ? 6.9 : birch ? 6.5 : 6.2) * s;
+    const targetHeight = (pine ? (canopy ? 9.4 : 6.9) : birch ? 6.5 : canopy ? 7.8 : 6.2) * s;
     const yaw = rng() * TAU;
     const windRoll = coast ? -0.14 : (rng() - 0.5) * 0.06;
     kit.glb(url, {
@@ -1088,7 +1353,7 @@ function populateWilds(zone: Zone) {
       targetHeight,
     });
     // Coppiced birches grow from a common base; no new collision or spawn sites.
-    if (!coast && x < 46 && z > -11 && z < 118 && sin(x + z) > -.24) {
+    if (id === VALLEY && x < 46 && z > -11 && z < 118 && sin(x + z) > -.24) {
       const side = cos(yaw), depth = sin(yaw);
       const h = targetHeight * .66;
       kit.line(0xe7dfc8, [x, y, z], [x + side, y + h, z + depth], .126 * s);
@@ -1113,7 +1378,7 @@ function populateWilds(zone: Zone) {
       part("taper", art.stone, 0xa3b6af, x, h * 0.5 - 2, z, w, h, w * 0.83, 0, a);
       part("rock", art.leaf, 0x6ca16c, x, h - 2, z, w * 0.83, h * 0.19, w * 0.7, 0, a);
     }
-  if (!coast) {
+  if (id === VALLEY) {
     for (const s of [-1, 1])
       for (let i = 0; i < 9; i++) {
         const x = s * (8 + i * 2.4),
@@ -1122,8 +1387,8 @@ function populateWilds(zone: Zone) {
       }
   }
   const [left, right, north, south] = bounds[id];
-  const totalSamples = coast ? 13000 : 54000;
-  const largeLimit = coast ? 1050 : 2500;
+  const totalSamples = coast ? 13000 : canopy ? 26000 : 54000;
+  const largeLimit = coast ? 1050 : canopy ? 1750 : 2500;
   for (let i = 0; i < totalSamples; i++) {
     const x = lerp(left, right, rng()),
       z = lerp(north, south, rng()),
@@ -1145,6 +1410,22 @@ function populateWilds(zone: Zone) {
         }
         continue;
       }
+    } else if (canopy) {
+      if (
+        onCanopyBridge(x, z, large ? 2.4 : 1.0) ||
+        hypot(x + 86, z - 74) < (large ? 20 : 14) ||
+        hypot(x - 18, z - 22) < 10.5 ||
+        hypot(x - 26, z - 4) < 7.5 ||
+        hypot(x - 68, z - 38) < 11.8 ||
+        hypot(x - 80, z - 42) < 6.2 ||
+        hypot(x - 40, z + 10) < (large ? 11 : 7) ||
+        hypot(x - 82, z + 76) < 22.5 ||
+        hypot(x - 98, z + 92) < 11.5 ||
+        segmentInfo(x, z, 59, -53, 70, -64).dist < 6.5 ||
+        segmentInfo(x, z, 88, -82, 98, -92).dist < 5.5 ||
+        canopyTrailDistance(x, z) < (large ? 4.4 : 2.3)
+      )
+        continue;
     } else {
       if (
         y < 0.14 ||
@@ -1161,8 +1442,11 @@ function populateWilds(zone: Zone) {
     const patch = sin(x * 0.19 + z * 0.14) + cos(z * 0.31 - x * 0.09);
     if (large) {
       if (near(x, z, 2.2, reserved) || near(x, z, 3.2, colliders) || terrainSlope(x, z, id) > 0.28) continue;
-      if (patch > 0.45 && (!coast || x < -14)) tree(x, y, z, 0.78 + rng() * 0.65, coast ? 2 : i % 3);
-      else if (patch < -0.78) {
+      if (patch > (canopy ? 0.12 : 0.45) && (!coast || x < -14)) {
+        const treeKind = coast ? 2 : canopy ? (i % 4 === 0 ? 0 : 2) : i % 3;
+        const treeScale = canopy ? 0.92 + rng() * 0.72 : 0.78 + rng() * 0.65;
+        tree(x, y, z, treeScale, treeKind);
+      } else if (patch < -0.78) {
         const r = 0.65 + rng() * 1.15;
         kit.glb("/assets/world/mossy-boulder.glb", {
           x,
@@ -1170,7 +1454,7 @@ function populateWilds(zone: Zone) {
           z,
           yaw: i * 1.67,
           targetHeight: r * 1.42,
-          color: coast ? 0xf6f0e4 : x > 110 ? 0xf4cfa8 : 0xffffff,
+          color: coast ? 0xf6f0e4 : canopy ? 0xa9cfa8 : x > 110 ? 0xf4cfa8 : 0xffffff,
         });
         shadow(x, y, z, r);
         block(x, z, r * 0.9);
@@ -1180,15 +1464,23 @@ function populateWilds(zone: Zone) {
           y: y - 0.04,
           z,
           yaw: i * 2.13,
-          targetHeight: 0.95 + rng() * 0.48,
+          targetHeight: (canopy ? 1.12 : 0.95) + rng() * 0.48,
         });
       }
     } else if (patch > -0.88) {
-      const s = 0.55 + rng() * 0.8;
+      const s = (canopy ? 0.68 : 0.55) + rng() * 0.8;
       part(
         "grass",
         art.grass,
-        coast ? 0xacbb71 : i % 3 ? 0x95ba47 : 0x5f9f47,
+        coast
+          ? 0xacbb71
+          : canopy
+            ? i % 3
+              ? 0x357d4b
+              : 0x529b4d
+            : i % 3
+              ? 0x95ba47
+              : 0x5f9f47,
         x,
         y - 0.035,
         z,
@@ -1198,7 +1490,12 @@ function populateWilds(zone: Zone) {
         0,
         i,
       );
-      if (patch > 0.84 && i % 4 === 0) {
+      if (canopy && patch > 0.96 && i % 9 === 0) {
+        // Subtle glowing forest mushrooms scattered in mossy clearings
+        const capCol = i % 18 === 0 ? 0xffcb57 : 0x44f5d2;
+        part("post", art.paint, ivory, x, y + 0.14, z, 0.06, 0.28, 0.06);
+        part("rock", art.jewel, capCol, x, y + 0.3, z, 0.2, 0.12, 0.2, 0, i);
+      } else if (!canopy && patch > 0.84 && i % 4 === 0) {
         const c = [0xfff6ce, 0xffb934, 0xff8175, 0xbda5ff][(i / 4) % 4];
         for (let j = 0; j < 3; j++) {
           const a = i + j * 2.1;
@@ -2328,6 +2625,612 @@ function courtyard(zone: Zone) {
     });
   });
 }
+
+// Giant ancient redwood landmarks shared conceptually with ZoneMinimap.ts
+const CANOPY_REDWOODS: readonly (readonly [number, number, number, number])[] = [
+  [-106, 94, 2.8, 26],
+  [-72, 92, 2.5, 24],
+  [-68, 46, 2.9, 28],
+  [-26, 66, 2.6, 25],
+  [-86, 22, 3.1, 30],
+  [-82, -32, 2.9, 27],
+  [-38, -24, 3.0, 29],
+  [-16, -68, 2.8, 27],
+  [2, 46, 2.7, 26],
+  [4, 8, 2.9, 28],
+  [19.5, 4, 2.2, 28],
+  [33, 6, 2.2, 28],
+  [46, 56, 2.9, 29],
+  [68, 20, 2.6, 27],
+  [92, 54, 3.0, 29],
+  [102, 10, 3.1, 30],
+  [18, -56, 2.8, 28],
+  [30, -88, 3.0, 30],
+  [74, -30, 2.8, 27],
+  [108, -46, 2.9, 28],
+];
+
+const TREETOP_SUPPORT_ANGLES = [0.15, 0.95, 1.68, 3.1, 3.92, 4.72] as const;
+
+function canopyZone(zone: Zone, root: THREE.Group) {
+  const {
+    art,
+    kit: { at, box, round, ring, line, part, halo, moving, shadow, glb },
+    height,
+    block,
+    story,
+    ticks,
+    rng,
+  } = zone;
+
+  const barkRed = 0x7b3b23;
+  const barkDeep = 0x5c2b19;
+  const plankWarm = 0xb87a46;
+  const plankDark = 0x7c4a28;
+  const emeraldDark = 0x1d583a;
+  const emeraldMid = 0x2d7b47;
+  const emeraldBright = 0x4fa34d;
+
+  function giantRedwood(x: number, z: number, r: number, h: number) {
+    const y = canopyFloor(x, z);
+    shadow(x, y, z, r * 3.1);
+    // Towering cinnamon-redwood trunk
+    round(barkRed, x, y + h * 0.5 - 0.5, z, r, h + 1, art.wood, "taper");
+    // Flared mossy root buttresses hugging the forest floor
+    for (let i = 0; i < 5; i++) {
+      const a = (i * TAU) / 5 + (x + z) * 0.13;
+      const rx = cos(a),
+        rz = sin(a);
+      line(
+        i % 2 ? barkRed : barkDeep,
+        [x + rx * r * 0.45, y + 3.2, z + rz * r * 0.45],
+        [x + rx * r * 1.95, y - 0.4, z + rz * r * 1.95],
+        r * 0.34,
+        art.wood,
+        "taper",
+      );
+    }
+    // High multi-tiered emerald needle crowns (kept well overhead for clear camera sightlines)
+    for (let tier = 0; tier < 3; tier++) {
+      const ty = y + h * (0.64 + tier * 0.15);
+      const spread = r * (2.6 - tier * 0.45);
+      const c = [emeraldDark, emeraldMid, emeraldBright][tier]!;
+      for (let j = 0; j < 4; j++) {
+        const a = (j * TAU) / 4 + tier * 0.8 + x;
+        part(
+          "rock",
+          art.leaf,
+          c,
+          x + cos(a) * spread * 0.58,
+          ty,
+          z + sin(a) * spread * 0.58,
+          spread * 0.92,
+          2.6 + tier * 0.4,
+          spread * 0.88,
+          0,
+          a,
+        );
+      }
+      part("rock", art.leaf, c, x, ty + 1.4, z, spread * 0.95, 2.5, spread * 0.95, 0, tier);
+    }
+    block(x, z, r * 0.86);
+  }
+
+  function glowMushrooms(cx: number, cz: number, count: number, palette: readonly number[], withHalo = false) {
+    for (let i = 0; i < count; i++) {
+      const a = (i * TAU) / count + cx * 0.27;
+      const dist = 0.45 + ((i * 0.618) % 1) * 1.75;
+      const x = cx + cos(a) * dist;
+      const z = cz + sin(a) * dist;
+      const y = canopyFloor(x, z);
+      const h = 0.36 + (i % 3) * 0.18;
+      const capR = 0.24 + (i % 3) * 0.12;
+      const col = palette[i % palette.length]!;
+      round(ivory, x, y + h * 0.5, z, capR * 0.28, h, art.paint);
+      part("rock", art.jewel, col, x, y + h + capR * 0.22, z, capR, capR * 0.52, capR, 0, a);
+    }
+    if (withHalo) {
+      halo(palette[0]!, cx, canopyFloor(cx, cz) + 0.65, cz, 2.3);
+    }
+  }
+
+  function rangerTent(x: number, z: number, yaw: number, canvasCol: number) {
+    const y = height(x, z);
+    at(x, y, z, yaw, () => {
+      shadow(0, 0, 0, 2.6, 2.2);
+      // Timber A-frame poles
+      for (const s of [-1, 1]) {
+        line(timber, [-1.55, 0, s * 1.35], [0, 2.55, s * 1.35], 0.1);
+        line(timber, [1.55, 0, s * 1.35], [0, 2.55, s * 1.35], 0.1);
+      }
+      line(timber, [0, 2.55, -1.5], [0, 2.55, 1.5], 0.11);
+      // Sloped woven canvas walls
+      box(canvasCol, -0.82, 1.28, 0, 0.14, 2.75, 2.85, art.paint, -0.56);
+      box(canvasCol, 0.82, 1.28, 0, 0.14, 2.75, 2.85, art.paint, 0.56);
+      box(0x283a2d, 0, 1.05, -1.34, 2.35, 2.0, 0.14, art.paint);
+      box(ivory, 0, 0.08, 0.2, 2.2, 0.12, 2.4, art.wood);
+      lantern(zone, 0, 2.08, 1.48);
+    });
+    block(x, z, 1.8);
+  }
+
+  function hollowRedwoodLog(x: number, z: number, yaw: number, length: number, radius: number, walkableTunnel: boolean) {
+    const y = height(x, z);
+    at(x, y, z, yaw, () => {
+      // Curved bark staves arching overhead so the trunk interior is genuinely hollow
+      const staves = 9;
+      for (let i = 0; i < staves; i++) {
+        const a = -0.18 * PI + (i / (staves - 1)) * 1.36 * PI;
+        const sx = cos(a) * radius;
+        const sy = sin(a) * radius + radius * 0.36;
+        box(
+          i % 2 ? barkRed : barkDeep,
+          sx,
+          sy,
+          0,
+          radius * 0.56,
+          radius * 0.34,
+          length,
+          art.wood,
+          a - PI / 2,
+        );
+        if (i >= 2 && i <= 6) {
+          part("rock", art.leaf, emeraldMid, sx * 1.05, sy + radius * 0.28, (i - 4) * (length * 0.16), 0.9, 0.42, 1.1, 0, i);
+        }
+      }
+      if (walkableTunnel) {
+        // Warm glowing lanterns hanging inside the hollow log archway
+        lantern(zone, 0, radius * 1.18, -length * 0.36);
+        lantern(zone, 0, radius * 1.18, length * 0.36);
+      }
+    });
+    const fwdX = sin(yaw),
+      fwdZ = cos(yaw);
+    const rightX = cos(yaw),
+      rightZ = -sin(yaw);
+    if (walkableTunnel) {
+      // Place colliders only along the two outer bark walls, leaving the tunnel center wide open
+      for (const side of [-1, 1]) {
+        for (let s = -2; s <= 2; s++) {
+          const along = s * (length * 0.2);
+          block(x + fwdX * along + rightX * side * (radius + 0.15), z + fwdZ * along + rightZ * side * (radius + 0.15), 0.62);
+        }
+      }
+    } else {
+      for (let s = -2; s <= 2; s++) {
+        const along = s * (length * 0.2);
+        block(x + fwdX * along, z + fwdZ * along, radius * 0.85);
+      }
+    }
+  }
+
+  function canopyDeck(cx: number, cz: number, r: number, openAngles: number[]) {
+    const y = height(cx, cz);
+    round(plankDark, cx, y - 0.22, cz, r + 0.35, 0.38, art.wood, "disc");
+    round(plankWarm, cx, y - 0.06, cz, r, 0.14, art.wood, "disc");
+    // Supporting redwood stilts under the deck perimeter
+    const posts = Math.max(8, Math.round(r * 1.4));
+    for (let i = 0; i < posts; i++) {
+      const a = (i * TAU) / posts;
+      const px = cx + cos(a) * (r - 0.25);
+      const pz = cz + sin(a) * (r - 0.25);
+      const groundY = canopyFloor(px, pz);
+      const stiltH = max(1.2, y - groundY + 0.8);
+      round(barkDeep, px, y - stiltH * 0.5, pz, 0.26, stiltH, art.wood);
+      const isGap = openAngles.some((ga) => {
+        let d = (a - ga) % TAU;
+        if (d > PI) d -= TAU;
+        if (d < -PI) d += TAU;
+        return abs(d) < 0.52;
+      });
+      if (!isGap) {
+        round(timber, px, y + 0.65, pz, 0.14, 1.35, art.wood);
+        if (i % 3 === 0) lantern(zone, px, y + 1.32, pz);
+      }
+    }
+  }
+
+  function ropeBridge(b: (typeof canopyBridges)[number]) {
+    const dx = b.x1 - b.x0;
+    const dz = b.z1 - b.z0;
+    const ux = dx / b.len;
+    const uz = dz / b.len;
+    const rx = -uz;
+    const rz = ux;
+    const bridgeYaw = Math.atan2(dx, dz);
+    const steps = Math.max(12, Math.round(b.len * 1.45));
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const px = b.x0 + dx * t;
+      const pz = b.z0 + dz * t;
+      const py = lerp(b.y0, b.y1, t) + b.arch * sin(PI * t);
+      box(
+        i % 3 === 0 ? plankDark : plankWarm,
+        px,
+        py - 0.11,
+        pz,
+        b.halfW * 2.04,
+        0.2,
+        b.len / steps + 0.08,
+        art.wood,
+        0,
+        bridgeYaw,
+      );
+      if (i % 4 === 0 || i === steps) {
+        for (const side of [-1, 1]) {
+          const sx = px + rx * side * (b.halfW + 0.14);
+          const sz = pz + rz * side * (b.halfW + 0.14);
+          round(timber, sx, py + 0.62, sz, 0.14, 1.55, art.wood);
+          if (i === 0 || i === steps || i === Math.floor(steps / 2)) {
+            lantern(zone, sx, py + 1.42, sz);
+          }
+        }
+      }
+      if (i < steps) {
+        const nt = (i + 1) / steps;
+        const nx = b.x0 + dx * nt;
+        const nz = b.z0 + dz * nt;
+        const ny = lerp(b.y0, b.y1, nt) + b.arch * sin(PI * nt);
+        for (const side of [-1, 1]) {
+          const off = side * (b.halfW + 0.14);
+          line(
+            ivory,
+            [px + rx * off, py + 1.18, pz + rz * off],
+            [nx + rx * off, ny + 1.18, nz + rz * off],
+            0.055,
+            art.wood,
+          );
+          line(
+            plankDark,
+            [px + rx * off, py + 0.56, pz + rz * off],
+            [nx + rx * off, ny + 0.56, nz + rz * off],
+            0.04,
+            art.wood,
+          );
+        }
+      }
+      // Side rail colliders strictly outside the walkable plank deck (leaving both ends open)
+      if (i >= 2 && i <= steps - 2 && i % 2 === 0) {
+        for (const side of [-1, 1]) {
+          block(px + rx * side * (b.halfW + 0.42), pz + rz * side * (b.halfW + 0.42), 0.34);
+        }
+      }
+    }
+  }
+
+  // 1. Place all 20 colossal ancient redwoods across the forest
+  for (const [rx, rz, rad, h] of CANOPY_REDWOODS) {
+    giantRedwood(rx, rz, rad, h);
+  }
+
+  // 2. Sub-Area 1: Fernhollow Outpost & Mossroot Floor (SW)
+  lodge(zone, -92, 65, 0.65, 0x3b7d59, false);
+  rangerTent(-76, 80, -2.5, 0x3e7d5d);
+  rangerTent(-96, 72, 1.25, 0xb8763c);
+  cart(zone, -73, 73);
+  for (const [cx, cz] of [
+    [-89, 71],
+    [-87, 72],
+    [-77, 76],
+    [-95, 76],
+  ]) {
+    crate(zone, cx, height(cx, cz), cz);
+    block(cx, cz, 0.58);
+  }
+  // Timber trailhead archway exiting Fernhollow Outpost toward Mossroot Floor
+  const gateAngle = Math.atan2(16, -4);
+  const gx = -70,
+    gz = 67,
+    gy = height(gx, gz);
+  const gRx = cos(gateAngle),
+    gRz = -sin(gateAngle);
+  for (const s of [-1, 1]) {
+    const px = gx + gRx * s * 3.85;
+    const pz = gz + gRz * s * 3.85;
+    round(barkRed, px, gy + 2.4, pz, 0.38, 4.9, art.wood);
+    lantern(zone, px, gy + 3.65, pz);
+    block(px, pz, 0.55);
+  }
+  line(timber, [gx - gRx * 4.1, gy + 4.5, gz - gRz * 4.1], [gx + gRx * 4.1, gy + 4.5, gz + gRz * 4.1], 0.24);
+  lantern(zone, gx, gy + 3.9, gz);
+
+  // Giant walkable hollow redwood log tunnel & deep hollows fallen log
+  hollowRedwoodLog(-48, 30, -0.46, 8.2, 2.95, true);
+  hollowRedwoodLog(-76, -21, 0.55, 7.6, 2.2, false);
+  for (const [lx, lz, lyaw, lw] of [
+    [-58, 72, 0.34, 6.0],
+    [-26, 22, -0.78, 5.4],
+    [-92, 34, 0.18, 5.8],
+    [4, -36, 0.62, 6.2],
+  ]) {
+    glb("/assets/world/downed-log.glb", {
+      x: lx,
+      y: height(lx, lz) - 0.08,
+      z: lz,
+      yaw: lyaw,
+      targetWidth: lw,
+      targetHeight: lw * 0.35,
+    });
+  }
+
+  // Bioluminescent turquoise & amber mushroom clusters across Mossroot Floor & under bridges
+  const tealCaps = [0x46ffd4, 0x38d8f0, 0x76ffea] as const;
+  const twilightCaps = [0x46ffd4, 0x9e8bff, 0xffd15c] as const;
+  for (const [mx, mz, cnt, hFlag] of [
+    [-84, 84, 5, true],
+    [-60, 56, 6, true],
+    [-40, 66, 5, false],
+    [-54, 18, 6, true],
+    [-70, 4, 6, true],
+    [-28, 38, 5, false],
+    [3, 27, 7, true],
+    [46, 34, 7, true],
+    [22, 13, 5, false],
+    [44, -44, 7, true],
+    [60, -40, 6, true],
+    [42, -62, 7, true],
+    [54, -76, 8, true],
+    [68, -46, 6, true],
+    [48, -88, 7, true],
+  ] as const) {
+    glowMushrooms(mx, mz, cnt, mz < -30 ? twilightCaps : tealCaps, hFlag);
+  }
+
+  // 3. Sub-Area 2: Lantern Boughs Treehouse Platforms, Rope Bridges & 3 Lantern Pillars
+  canopyDeck(18, 22, 9.2, [2.75, 0.62, -1.18]);
+  canopyDeck(26, 4, 6.2, [2.05, -0.95]);
+  canopyDeck(68, 38, 10.5, [2.95, 0.32]);
+  canopyDeck(80, 42, 4.9, [3.45]);
+  for (const b of canopyBridges) ropeBridge(b);
+
+  // 3 Glowing Lantern Pillars framing (40, -10) for the Stray Crown incident
+  const pillarPositions: readonly [number, number][] = [
+    [36, -16],
+    [48, -6],
+    [39, -2],
+  ];
+  const pillarBanners = moving("Canopy Stray Crown Banners", 0, 0, 0, () => {
+    for (const [px, pz] of pillarPositions) {
+      const py = height(px, pz);
+      banner(zone, px + 1.15, py + 3.0, pz);
+    }
+  });
+  story.push((p) => {
+    pillarBanners.visible = !p.storyFlags.includes("r3_pillars_cleared");
+  });
+  for (let i = 0; i < pillarPositions.length; i++) {
+    const [px, pz] = pillarPositions[i]!;
+    const py = height(px, pz);
+    shadow(px, py, pz, 1.7);
+    round(stone, px, py + 0.55, pz, 1.15, 1.1, art.stone, "taper");
+    round(barkRed, px, py + 3.2, pz, 0.78, 4.4, art.wood, "taper");
+    ring(gold, px, py + 5.25, pz, 0.88, art.paint);
+    for (let j = 0; j < 4; j++) {
+      const a = (j * PI) / 2;
+      line(gold, [px + cos(a) * 0.72, py + 5.25, pz + sin(a) * 0.72], [px + cos(a) * 0.45, py + 6.6, pz + sin(a) * 0.45], 0.075, art.paint);
+    }
+    round(plankDark, px, py + 6.72, pz, 0.96, 0.56, art.wood, "cone");
+    const orb = moving(`lantern_pillar_orb_${i}`, px, py + 5.85, pz, () => {
+      part("gem", art.jewel, gold, 0, 0, 0, 0.48, 0.72, 0.48);
+      halo(gold, 0, 0, 0, 4.1);
+    });
+    ticks.push((_, t) => {
+      orb.position.y = py + 5.85 + 0.14 * sin(t * 2.1 + i * 2.1);
+      orb.rotation.y = t * 0.9 + i;
+    });
+    block(px, pz, 1.18);
+  }
+
+  // 4. Sub-Area 3: Grand Root-and-Timber Ramp, The Treetop Ring (82, -76) & Way Arch Terrace (98, -92)
+  const rampSteps = 18;
+  const rampYaw = Math.atan2(11, -11);
+  const rampRx = cos(rampYaw),
+    rampRz = -sin(rampYaw);
+  for (let i = 0; i <= rampSteps; i++) {
+    const t = i / rampSteps;
+    const px = lerp(59, 70, t);
+    const pz = lerp(-53, -64, t);
+    const py = height(px, pz);
+    box(i % 2 ? plankWarm : plankDark, px, py - 0.1, pz, 7.6, 0.22, 0.96, art.wood, 0, rampYaw);
+    if (i % 5 === 0) {
+      for (const s of [-1, 1]) {
+        const lx = px + rampRx * s * 4.1;
+        const lz = pz + rampRz * s * 4.1;
+        round(barkRed, lx, py + 0.85, lz, 0.22, 1.85, art.wood);
+        lantern(zone, lx, py + 1.85, lz);
+      }
+    }
+  }
+
+  // The Treetop Ring circular suspended redwood sanctum arena centered at (82, -76)
+  const ringCx = 82,
+    ringCz = -76,
+    ringY = height(ringCx, ringCz),
+    ringR = 19.0;
+  round(barkDeep, ringCx, ringY - 0.45, ringCz, ringR + 0.65, 0.82, art.wood, "disc");
+  round(plankWarm, ringCx, ringY - 0.08, ringCz, ringR, 0.16, art.wood, "disc");
+  ring(gold, ringCx, ringY + 0.03, ringCz, ringR - 0.85, art.paint);
+  ring(gold, ringCx, ringY + 0.04, ringCz, 7.2, art.paint);
+  ring(0x55ffd8, ringCx, ringY + 0.05, ringCz, 4.4, art.jewel);
+  for (let i = 0; i < 8; i++) {
+    const a = (i * PI) / 4;
+    box(plankDark, ringCx + cos(a) * 12.6, ringY + 0.01, ringCz + sin(a) * 12.6, 10.6, 0.05, 0.42, art.wood, 0, -a);
+  }
+
+  // 6 colossal support redwoods holding The Treetop Ring + festooned golden lanterns
+  const ringTrunks: XYZ[] = [];
+  for (const a of TREETOP_SUPPORT_ANGLES) {
+    const tx = ringCx + cos(a) * 20.6;
+    const tz = ringCz + sin(a) * 20.6;
+    giantRedwood(tx, tz, 2.45, 30);
+    ringTrunks.push([tx, ringY + 6.4, tz]);
+    lantern(zone, ringCx + cos(a) * 17.8, ringY + 3.6, ringCz + sin(a) * 17.8);
+  }
+  // Connect adjacent support trunks with golden lantern festoons (skipping SW ramp & NE arch openings)
+  for (let i = 0; i < ringTrunks.length; i++) {
+    const next = (i + 1) % ringTrunks.length;
+    if (i === 2 || i === 5) continue;
+    const a = ringTrunks[i]!;
+    const b = ringTrunks[next]!;
+    for (let s = 0; s < 6; s++) {
+      const t0 = s / 6,
+        t1 = (s + 1) / 6;
+      const p0: XYZ = [lerp(a[0], b[0], t0), lerp(a[1], b[1], t0) - 1.35 * sin(PI * t0), lerp(a[2], b[2], t0)];
+      const p1: XYZ = [lerp(a[0], b[0], t1), lerp(a[1], b[1], t1) - 1.35 * sin(PI * t1), lerp(a[2], b[2], t1)];
+      line(ivory, p0, p1, 0.045, art.wood);
+      if (s === 2 || s === 4) lantern(zone, p0[0], p0[1] - 0.55, p0[2]);
+    }
+  }
+
+  // Suspended Grand Lantern Crown high above The Treetop Ring
+  const crownPos: XYZ = [ringCx, ringY + 8.8, ringCz];
+  const crown = moving("Treetop Lantern Crown", ...crownPos, () => {
+    ring(gold, 0, 0, 0, 2.6, art.paint);
+    ring(gold, 0, 0.9, 0, 1.55, art.paint);
+    part("gem", art.jewel, gold, 0, 0.35, 0, 0.95, 1.45, 0.95);
+    halo(gold, 0, 0.35, 0, 6.2);
+  });
+  const crownFlare = moving("Treetop Lantern Flare", ...crownPos, () => {
+    halo(0xffea8a, 0, 0.35, 0, 12.5);
+  });
+  ticks.push((_, t) => {
+    crown.rotation.y = art.reduced.matches ? 0 : t * 0.42;
+    crown.position.y = crownPos[1] + 0.25 * sin(t * 1.4);
+  });
+
+  // 3 Glowing Color-Coded Lantern Switch Pedestals on The Treetop Ring
+  // Uses SANCTUM_SWITCHES for r3_canopy if defined; otherwise pairs the 3 ring pedestals with Warden Kael's 3 Sanctum Apprentices.
+  const canopySwitches = SANCTUM_SWITCHES.filter((s) => s.zoneId === CANOPY);
+  const ringApprentices = TRAINERS.filter(
+    (t) => t.zoneId === CANOPY && t.role === "sanctum_apprentice",
+  );
+  const switchColors = [0x4dff9e, 0xffcc44, 0x56e4ff] as const;
+  const fallbackPedestals: readonly [number, number][] = [
+    [68.5, -77],
+    [81, -61.5],
+    [94.5, -75],
+  ];
+  const pedestalSpecs =
+    canopySwitches.length > 0
+      ? canopySwitches.map((s) => ({
+          id: s.id,
+          x: s.x,
+          z: s.z,
+          isLit: (p: WildreachStoryVisualState) => p.storyFlags.includes(s.flagId),
+        }))
+      : fallbackPedestals.map(([x, z], i) => {
+          const apprenticeId = ringApprentices[i]?.id;
+          return {
+            id: `treetop_lantern_pedestal_${i + 1}`,
+            x,
+            z,
+            isLit: (p: WildreachStoryVisualState) =>
+              apprenticeId ? p.defeatedTrainers.includes(apprenticeId) : false,
+          };
+        });
+  story.push((p) => {
+    crownFlare.visible =
+      pedestalSpecs.length > 0 && pedestalSpecs.every((spec) => spec.isLit(p));
+  });
+  pedestalSpecs.forEach(({ x, z, id, isLit }, idx) => {
+    const y = height(x, z);
+    const col = switchColors[idx % switchColors.length]!;
+    round(barkRed, x, y + 0.68, z, 0.72, 1.36, art.wood, "taper");
+    ring(gold, x, y + 1.35, z, 0.64, art.paint);
+    block(x, z, 0.85);
+    const lanternGem = moving(id, x, y + 2.1, z, () => {
+      ring(gold, 0, 0, 0, 0.75, art.paint, true);
+      part("gem", art.jewel, col, 0, 0, 0, 0.44, 0.66, 0.44);
+      halo(col, 0, 0, 0, 2.8);
+    });
+    const beam = moving(`${id}_beam`, x, y + 2.1, z, () => {
+      const target: XYZ = [crownPos[0] - x, crownPos[1] - y - 2.1, crownPos[2] - z];
+      line(col, [0, 0, 0], target, 0.22, art.beam);
+      line(0xfff0aa, [0, 0, 0], target, 0.055, art.jewel);
+      halo(col, 0, 0, 0, 4.2);
+    });
+    story.push((p) => (beam.visible = isLit(p)));
+    ticks.push((_, t) => {
+      lanternGem.rotation.y = t * (beam.visible ? 1.8 : 0.6) + idx;
+      lanternGem.position.y = y + 2.1 + 0.1 * sin(t * 2.4 + idx);
+    });
+  });
+
+  // Timber skywalk & circular terrace for the Cindersteppe Way Arch at (98, -92)
+  const archTerraceY = height(98, -92);
+  round(plankDark, 98, archTerraceY - 0.24, -92, 8.6, 0.44, art.wood, "disc");
+  round(plankWarm, 98, archTerraceY - 0.06, -92, 8.2, 0.14, art.wood, "disc");
+  ring(gold, 98, archTerraceY + 0.03, -92, 7.6, art.paint);
+  for (let i = 0; i <= 12; i++) {
+    const t = i / 12;
+    const px = lerp(89, 97, t);
+    const pz = lerp(-83, -91, t);
+    box(i % 2 ? plankWarm : plankDark, px, archTerraceY - 0.08, pz, 6.2, 0.2, 0.96, art.wood, 0, rampYaw);
+  }
+
+  // 5. Drifting golden-emerald fireflies across Firefly Hollow, Treetop Ring & Lantern Boughs (1 GPU draw call!)
+  const fireflyCount = 150;
+  const fSeeds = new Float32Array(fireflyCount * 3);
+  const fPos = new Float32Array(fireflyCount * 3);
+  for (let i = 0; i < fireflyCount; i++) {
+    // 65% concentrated in Firefly Hollow & The Treetop Ring; 35% scattered through Lantern Boughs & Mossroot
+    const inHollow = i < 98;
+    const fx = inHollow ? 28 + rng() * 82 : -95 + rng() * 175;
+    const fz = inHollow ? -102 + rng() * 76 : -30 + rng() * 125;
+    const fy = height(fx, fz) + 0.7 + rng() * 4.8;
+    fPos[i * 3] = fx;
+    fPos[i * 3 + 1] = fy;
+    fPos[i * 3 + 2] = fz;
+    fSeeds[i * 3] = rng() * TAU;
+    fSeeds[i * 3 + 1] = 0.6 + rng() * 1.4;
+    fSeeds[i * 3 + 2] = i % 5 === 0 ? 1.0 : 0.0; // 20% bioluminescent teal, 80% warm golden fireflies
+  }
+  const fireflyGeo = new THREE.BufferGeometry();
+  fireflyGeo.setAttribute("position", new THREE.BufferAttribute(fPos, 3));
+  fireflyGeo.setAttribute("aSeed", new THREE.BufferAttribute(fSeeds, 3));
+  const fireflyMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: { time: art.wind, dusk: art.dusk },
+    vertexShader: `
+      attribute vec3 aSeed;
+      uniform float time, dusk;
+      varying float vBlink;
+      varying float vKind;
+      void main() {
+        vec3 p = position;
+        float ph = aSeed.x + time * aSeed.y;
+        p.x += sin(ph * 0.7) * 1.2;
+        p.y += sin(ph * 1.1) * 0.65;
+        p.z += cos(ph * 0.6) * 1.2;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp((78.0 + 36.0 * dusk) / max(1.5, -mv.z), 2.5, 16.0);
+        vBlink = (0.45 + 0.55 * sin(ph * 2.1)) * (0.62 + 0.38 * dusk);
+        vKind = aSeed.z;
+      }`,
+    fragmentShader: `
+      varying float vBlink;
+      varying float vKind;
+      void main() {
+        vec2 d = gl_PointCoord - 0.5;
+        float r2 = dot(d, d);
+        if (r2 > 0.25) discard;
+        float core = exp(-r2 * 22.0);
+        vec3 col = mix(vec3(1.0, 0.86, 0.36), vec3(0.32, 1.0, 0.84), vKind);
+        gl_FragColor = vec4(col * (1.2 + core * 0.9), core * vBlink);
+      }`,
+  });
+  const fireflies = new THREE.Points(fireflyGeo, fireflyMat);
+  fireflies.name = "Canopy Fireflies";
+  fireflies.frustumCulled = false;
+  root.add(fireflies);
+  zone.cleanup.push(() => {
+    fireflyGeo.dispose();
+    fireflyMat.dispose();
+  });
+}
 function ways(zone: Zone) {
   const {
     id,
@@ -2554,7 +3457,7 @@ function buildZone(
   campfires: WorldCampfire[],
 ) {
   const kit = createKit(root, art);
-  const { ground, water } = landscape(id === COAST, art, root);
+  const { ground, water } = landscape(id, art, root);
   const colliders: Circle[] = [];
   const reserved = [
     ...TRAINERS,
@@ -2566,7 +3469,9 @@ function buildZone(
   ]
     .filter((p) => p.zoneId === id)
     .map((p) => ({ x: p.x, z: p.z, r: "width" in p ? p.width / 2 : 1.55 }));
-  const { spawnX, spawnZ } = REGION_PODS[id];
+  const pod = REGION_PODS[id];
+  const spawnX = id === CANOPY && pod.spawnX === 0 && pod.spawnZ === 0 ? -88 : pod.spawnX;
+  const spawnZ = id === CANOPY && pod.spawnX === 0 && pod.spawnZ === 0 ? 76 : pod.spawnZ;
   reserved.push({ x: spawnX, z: spawnZ, r: 3 });
   for (const { x, z } of [...chests, ...campfires]) reserved.push({ x, z, r: 2.8 });
   const zone: Zone = {
@@ -2575,7 +3480,7 @@ function buildZone(
     art,
     colliders,
     reserved,
-    rng: randomStream(id === VALLEY ? 129 : 768),
+    rng: randomStream(id === VALLEY ? 129 : id === COAST ? 768 : 943),
     height: (x, z) => terrainHeight(x, z, id),
     block: (x, z, r) => colliders.push({ x, z, r }),
     story: [],
@@ -2594,9 +3499,11 @@ function buildZone(
     zone.cleanup.push(compass.dispose);
     meadow(zone);
     courtyard(zone);
-  } else {
+  } else if (id === COAST) {
     saltpray(zone);
     lighthouse(zone);
+  } else {
+    canopyZone(zone, root);
   }
   for (const camp of campfires) fire(zone, camp);
   ways(zone);
@@ -2604,19 +3511,25 @@ function buildZone(
   const treeSpecies = populateWilds(zone);
   const groveTriangles = kit.finish();
   // Separate seed: visual density must never advance the world-generation RNG.
-  const flowers = wayside(root, art.grass, id === COAST, randomStream(412), (x, z) => {
-    if (id === COAST) {
-      if (onDeck(x, z) || (x > 38 && z > 17) || hypot(x + 36, z - 4) < 7) return null;
-    } else {
-      if (trailDistance(x, z) < 2.54 || (x >= 156 && x <= 188 && abs(z + 62) < 3)) return null;
-      if (abs(x) < 12 && abs(z + 44) < 19) return null;
-      if (abs(x - 62) < 16 && abs(z - 142) < 4) return null;
-    }
-    const y = zone.height(x, z);
-    if (y < .08 || reserved.some(p => (x-p.x)**2 + (z-p.z)**2 < p.r**2)) return null;
-    return y;
-  });
-  const details = fieldDetails(root, id === COAST, zone.height, creek, art.ripples);
+  const flowers =
+    id === CANOPY
+      ? () => {}
+      : wayside(root, art.grass, id === COAST, randomStream(412), (x, z) => {
+          if (id === COAST) {
+            if (onDeck(x, z) || (x > 38 && z > 17) || hypot(x + 36, z - 4) < 7) return null;
+          } else {
+            if (trailDistance(x, z) < 2.54 || (x >= 156 && x <= 188 && abs(z + 62) < 3)) return null;
+            if (abs(x) < 12 && abs(z + 44) < 19) return null;
+            if (abs(x - 62) < 16 && abs(z - 142) < 4) return null;
+          }
+          const y = zone.height(x, z);
+          if (y < .08 || reserved.some(p => (x-p.x)**2 + (z-p.z)**2 < p.r**2)) return null;
+          return y;
+        });
+  const details =
+    id === CANOPY
+      ? () => {}
+      : fieldDetails(root, id === COAST, zone.height, creek, art.ripples);
   // Add solid banks after tree generation so scenery elsewhere doesn't move.
   if (id === VALLEY) for (const z of springs) {
     for (const j of [-2, 0, 2]) zone.block(creek(z) - 5.87 - .16 * sin(j), z + j * .91, 1.12);
@@ -2663,6 +3576,13 @@ function areaName(x: number, z: number, id: PlayableZoneId) {
     if (x >= 106 && z < 60) return "Sunstone Ridge";
     if (hypot(x - 168, z - 96) < 42) return "Old Windmill Hill";
     return z >= 96 ? "Pebblebrook Crossing" : "Birchlight Meadow";
+  }
+  if (id === CANOPY) {
+    if (hypot(x + 86, z - 74) <= 22) return "Fernhollow Outpost";
+    if (hypot(x - 82, z + 76) <= 24 || hypot(x - 98, z + 92) <= 13) return "The Treetop Ring";
+    if (x >= 26 && z <= -34) return "Firefly Hollow";
+    if (x >= 4 && z > -34 && z <= 56) return "Lantern Boughs";
+    return "Mossroot Floor";
   }
   if (x < -10) return hypot(x + 36, z - 4) < 14 ? "Saltpray Post" : "Shellwind Cove";
   if (x > 32 && z < -13) return "The Leaning Lighthouse";
@@ -2752,7 +3672,11 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
   stamps.count = 0;
   stamps.frustumCulled = false;
   scene.add(stamps);
-  const treasure = { [VALLEY]: treasures(VALLEY), [COAST]: treasures(COAST) };
+  const treasure: Record<PlayableZoneId, WorldChest[]> = {
+    [VALLEY]: treasures(VALLEY),
+    [COAST]: treasures(COAST),
+    [CANOPY]: treasures(CANOPY),
+  };
   let zone: ReturnType<typeof buildZone>;
   let current: PlayableZoneId = VALLEY;
   let mood: WorldMood = "sunlitMeadow";
@@ -2917,7 +3841,9 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
     },
   ];
 
-  const morningMist = new THREE.Color(0x689ca4), seaMist = new THREE.Color(0x70c1cc);
+  const morningMist = new THREE.Color(0x689ca4),
+    seaMist = new THREE.Color(0x70c1cc),
+    canopyMist = new THREE.Color(0x3a6f5e);
   const sunlight = new THREE.Color(0xffc775), skyBounce = new THREE.Color(0x7ecaff);
   function applyDayNight() {
     if (mood === "slateStudio") return;
@@ -2974,11 +3900,13 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
     // Keep the clock, silhouette contrast and a cool ambient floor after dusk.
     const day = 1 - curNightFactor;
     const coast = current === COAST;
-    fog.color.lerp(coast ? seaMist : morningMist, day * (.58 + .26 * curSunsetFactor));
-    fog.density += (coast ? .0048 : .0068) + .0025 * curSunsetFactor;
-    sun.color.lerp(sunlight, day * (coast ? .24 : .46));
+    const canopy = current === CANOPY;
+    const mistColor = coast ? seaMist : canopy ? canopyMist : morningMist;
+    fog.color.lerp(mistColor, day * (canopy ? 0.64 + 0.2 * curSunsetFactor : 0.58 + 0.26 * curSunsetFactor));
+    fog.density += (coast ? .0048 : canopy ? .0062 : .0068) + .0025 * curSunsetFactor;
+    sun.color.lerp(sunlight, day * (coast ? .24 : canopy ? .52 : .46));
     sun.intensity *= 1 + day * (.12 + .37 * curSunsetFactor);
-    hemi.color.lerp(skyBounce, day * .56);
+    hemi.color.lerp(skyBounce, day * (canopy ? .34 : .56));
     hemi.intensity *= 1 - .16 * day;
     ambient.intensity *= 1 - .48 * day;
     fill.intensity *= 1 - .29 * day;
@@ -3027,6 +3955,10 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
   }
   function getZoneSpawn(id: PlayableZoneId) {
     const pod = REGION_PODS[id === VALLEY ? "beacon_town" : id];
+    if (id === CANOPY) {
+      const hasSpawn = pod.spawnX !== 0 || pod.spawnZ !== 0;
+      return { x: hasSpawn ? pod.spawnX : -88, z: hasSpawn ? pod.spawnZ : 76, yaw: 0.7 };
+    }
     return { x: pod.spawnX, z: pod.spawnZ, yaw: id === VALLEY ? 0 : PI / 2 };
   }
   function setZone(id: PlayableZoneId) {
@@ -3046,6 +3978,7 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
     for (const tick of zone.ticks) tick(0, art.time.value);
     const spawn = getZoneSpawn(id);
     updateShadowFocus(spawn.x, spawn.z);
+    if (mood !== "slateStudio") applyDayNight();
   }
   function resolveWorldPosition(pos: THREE.Vector3, radius = 0.55) {
     const [left, right, north, south] = bounds[current];
@@ -3054,6 +3987,7 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
       pos.z = clamp(pos.z, north, south);
       if (current === COAST) keepOnCoast(pos);
       else if (
+        current === VALLEY &&
         pos.x >= 156 &&
         pos.x <= 188 &&
         pos.z >= -64 &&

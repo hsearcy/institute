@@ -952,13 +952,13 @@ export const MONSTER_SPECIES: Record<MonsterSpeciesId, MonsterSpecies> = {
     modelPath: "/assets/monsters/briarstag.glb",
     scale: 1.15,
     accentHex: "#5ce0c4",
-    habitat: "Ruined Stone Arch",
-    lore: "The twilight guardian of Inkwell Valley. It appears beneath the Stone Arch only for tamers who have befriended three companions.",
+    habitat: "Sunmeadow Valley Ruined Arch",
+    lore: "The twilight guardian of Sunmeadow Valley. It appears near the ancient stone arch only for explorers who have earned the Sunleaf Badge and charted eight unique Wildlings.",
     baseHp: 72,
     baseAtk: 18,
     baseDef: 15,
     baseSpd: 15,
-    catchEase: 0.48,
+    catchEase: 0.38,
     moves: [
       {
         id: "tackle",
@@ -6083,5 +6083,10 @@ export function getPartyMonsters(state: MonsterSaveState): OwnedMonster[] {
 }
 
 export function guardianUnlocked(state: MonsterSaveState): boolean {
-  return state.monsters.length >= 3;
+  const alreadyCaught = state.monsters.some((m) => m.speciesId === "briarstag");
+  if (alreadyCaught) return false;
+  return (
+    state.badges.includes("badge_sunleaf") &&
+    state.discoveredSpecies.length >= 8
+  );
 }

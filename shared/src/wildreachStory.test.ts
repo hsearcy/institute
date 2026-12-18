@@ -246,11 +246,33 @@ describe("wildreachStory", () => {
     });
     expect(pond?.beat.id).toBe("beat_r1_pebble_pond");
 
-    // Milestone trigger (Briarstag awakens at 3+ discovered Wildlings)
-    const briarstag = findNextStoryDiscoveryBeat({
+    // Milestone trigger (Briarstag awakens only with Sunleaf Badge + 8+ discovered Wildlings)
+    const tooEarlyBriarstag = findNextStoryDiscoveryBeat({
       state: makeState({
         starterChosen: true,
         discoveredSpecies: ["emberfox", "twigkin", "dewshell"],
+      }),
+      zoneId: "r1_sunmeadow",
+      x: 0,
+      z: -40,
+      areaLabel: "Beacon Town",
+    });
+    expect(tooEarlyBriarstag).toBeNull();
+
+    const briarstag = findNextStoryDiscoveryBeat({
+      state: makeState({
+        starterChosen: true,
+        badges: ["badge_sunleaf"],
+        discoveredSpecies: [
+          "emberfox",
+          "cheeknut",
+          "pipwool",
+          "puffowl",
+          "burrpup",
+          "nappaw",
+          "mallowbun",
+          "pebblit",
+        ],
       }),
       zoneId: "r1_sunmeadow",
       x: 0,

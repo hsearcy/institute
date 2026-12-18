@@ -1325,7 +1325,8 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
     zoneId: "r1_sunmeadow",
     trigger: {
       kind: "milestone",
-      minDiscovered: 3,
+      requiresBadge: "badge_sunleaf",
+      minDiscovered: 8,
     },
     build: (state) => {
       const player = getPlayerName(state);
@@ -1334,9 +1335,9 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
         role: "Frontier Signal",
         portraitId: "prof_ares",
         lines: [
-          `Big signal, ${player}! Your Field Atlas just crossed three unique Wildlings, and the meadow ruins began to pulse with starlight!`,
-          "Old frontier legends say the rare woodland guardian Briarstag only reveals itself to explorers who prove themselves across the wilds.",
-          "Keep your eyes sharp near the sunlit glade shrine in Sunmeadow Valley. You might spot glowing starlight antlers!",
+          `Big signal, ${player}! With your Sunleaf Badge gleaming and eight unique Wildlings in your Field Atlas, the ancient ridge ruins just lit up with starlight!`,
+          "Old frontier legends say the rare woodland guardian Briarstag only reveals itself once to explorers who truly master Sunmeadow Valley.",
+          "Keep your eyes sharp near the sunlit glade shrine on the northern ridge. You might spot glowing starlight antlers!",
         ],
       };
     },

@@ -1434,148 +1434,27 @@ export function createElementalVfx(
       return;
     }
 
-    // ---- 2. BITE: Sharp Pointed 3D Predator Fangs Clamping Shut! ----
     if (kind === "bite") {
-      const dur = 0.34;
-      const fx = timeline(dur, "wind");
-      worldHooks.onShake?.(0.17);
-
-      // Curved predator jaw arch: prominent long razor canines flanking shorter sharp incisors!
-      const fangSpec: Array<{ x: number; archY: number; len: number; w: number }> = [
-        { x: -0.46, archY: -0.15, len: 0.34, w: 0.056 },
-        { x: -0.25, archY: -0.05, len: 0.56, w: 0.072 },
-        { x: -0.08, archY: 0.01, len: 0.27, w: 0.048 },
-        { x: 0.08, archY: 0.01, len: 0.27, w: 0.048 },
-        { x: 0.25, archY: -0.05, len: 0.56, w: 0.072 },
-        { x: 0.46, archY: -0.15, len: 0.34, w: 0.056 },
-      ];
-      // Concave razor-pointed fang silhouette (needle tip, zero boxiness!)
-      const fangConeGeo = surface(4, 8, (u, v) => {
-        const a = u * tau + PI * 0.25;
-        const r = Math.pow(1 - v, 1.32);
-        return new V(cos(a) * r, -v, sin(a) * r * 0.55);
-      });
-      // Darker normal-blended curved jaw gum silhouette tying the fangs cleanly together
-      const jawArchGeo = surface(1, 24, (v, u) => {
-        const t = u * 2 - 1;
-        const x = t * 0.62;
-        const y = -0.2 * t * t + (v - 0.5) * 0.13 * (1 - 0.45 * t * t);
-        return new V(x, y, -0.04);
-      });
-
-      const camRight = new V(1, 0, 0);
-      const camUp = new V(0, 1, 0);
-      for (const jawSign of [1, -1] as const) {
-        const arch = fx.solid(jawArchGeo, secondary);
-        arch.material.depthTest = false;
-        arch.renderOrder = 4;
-
-        const fangMeshes = fangSpec.map((spec) => {
-          const outline = fx.solid(fangConeGeo, secondary);
-          outline.material.depthTest = false;
-          outline.renderOrder = 4;
-          const body = fx.solid(fangConeGeo, primary);
-          body.material.depthTest = false;
-          body.renderOrder = 5;
-          const tip = fx.solid(fangConeGeo, core);
-          tip.material.depthTest = false;
-          tip.renderOrder = 6;
-          return { spec, outline, body, tip };
-        });
-
-        fx.track((t) => {
-          const vis = t < 0.32;
-          arch.visible = vis;
-          for (const fm of fangMeshes) {
-            fm.outline.visible = vis;
-            fm.body.visible = vis;
-            fm.tip.visible = vis;
+      // Four short glints pinch inward. Leave the actual tug unobscured.
+      const fx = timeline(0.107, "wind");
+      for (const x of [-1, 1]) {
+        for (const y of [-1, 1]) {
+          const glint = fx.solid(pebble, y > 0 ? core : primary);
+          const offset = new V(x * 0.38, y, 0);
+          if (view) {
+            offset.applyQuaternion(view.quaternion);
+            glint.quaternion.copy(view.quaternion);
           }
-          if (!vis) return;
-          // Accelerating violent clamp shut: 0.54m -> 0.07m over 0.00 -> 0.09s, then clench & fade!
-          const clampU = sat(t / 0.09);
-          const gap = THREE.MathUtils.lerp(0.54, 0.07, clampU * clampU);
-          const clenchShake = t > 0.07 ? sin((t - 0.07) * 58) * 0.018 * sat((0.28 - t) / 0.21) : 0;
-          const fade = sat((0.32 - t) / 0.13);
-
-          const q = view ? view.quaternion : new THREE.Quaternion();
-          camRight.set(1, 0, 0).applyQuaternion(q);
-          camUp.set(0, 1, 0).applyQuaternion(q);
-
-          arch.quaternion.copy(q);
-          if (jawSign < 0) arch.rotateZ(PI);
-          arch.position
-            .copy(center)
-            .addScaledVector(camUp, jawSign * (gap + 0.04 + clenchShake));
-          arch.material.opacity = 0.92 * fade;
-
-          for (const { spec, outline, body, tip } of fangMeshes) {
-            const localY = jawSign * (gap + spec.archY + clenchShake);
-            const lenScale = spec.len * (0.94 + 0.14 * clampU);
-            outline.position
-              .copy(center)
-              .addScaledVector(camRight, spec.x)
-              .addScaledVector(camUp, localY + jawSign * 0.015);
-            outline.quaternion.copy(q);
-            if (jawSign < 0) outline.rotateZ(PI);
-            outline.scale.set(spec.w * 1.32, lenScale * 1.06, spec.w * 1.2);
-            outline.material.opacity = 0.92 * fade;
-
-            body.position
-              .copy(center)
-              .addScaledVector(camRight, spec.x)
-              .addScaledVector(camUp, localY);
-            body.quaternion.copy(outline.quaternion);
-            body.scale.set(spec.w * 0.94, lenScale, spec.w * 0.94);
-            body.material.opacity = 0.96 * fade;
-
-            tip.position.copy(body.position).addScaledVector(camUp, -jawSign * lenScale * 0.46);
-            tip.quaternion.copy(outline.quaternion);
-            tip.scale.set(spec.w * 0.46, lenScale * 0.54, spec.w * 0.46);
-            tip.material.opacity = 1.0 * fade;
-          }
-        });
+          glint.rotateZ(-x * y * 0.36);
+          glint.material.depthTest = false;
+          glint.renderOrder = 5;
+          fx.track((t) => {
+            const u = sat(t / 0.107);
+            glint.position.copy(center).addScaledVector(offset, 0.064 + 0.22 * (1 - u) ** 3);
+            glint.scale.set(0.032, 0.118, 0.019).multiplyScalar(1 - u * u);
+          });
+        }
       }
-
-      // Crisp tight crunch star flash right at the bite seam (does not wash out the pointed fangs!)
-      const crunchFlash = fx.mote(starTex, core, true);
-      crunchFlash.material.depthTest = false;
-      crunchFlash.renderOrder = 7;
-      crunchFlash.position.copy(center);
-      fx.track((t) => {
-        const u = sat(t / 0.17);
-        crunchFlash.visible = u < 1;
-        const peak = 0.55 + 0.65 * sin(sat(t / 0.09) * PI * 0.5) * (1 - u * 0.65);
-        crunchFlash.scale.setScalar(0.92 * peak * (1 - u * u));
-        crunchFlash.material.rotation = 0.25 + u * 0.9;
-        crunchFlash.material.opacity = (1 - u * u) * 0.92;
-      });
-
-      // 10 outward tooth-crunch sparks
-      for (let i = 0; i < 10; i++) {
-        const ang = ((i + rand(i + 5) * 0.4) * tau) / 10;
-        const dir = new V(cos(ang), sin(ang), 0);
-        if (view) dir.applyQuaternion(view.quaternion);
-        const sp = fx.mote(sparkTex, i % 2 === 0 ? core : primary, true);
-        sp.material.depthTest = false;
-        sp.renderOrder = 6;
-        const rad = 0.72 + rand(i + 9) * 0.55;
-        fx.track((t) => {
-          const u = sat((t + 0.015) / 0.26);
-          sp.visible = u < 1;
-          if (!sp.visible) return;
-          sp.position.copy(center).addScaledVector(dir, rad * (1 - (1 - u) ** 3));
-          sp.scale.setScalar((0.26 + rand(i) * 0.22) * (1 - u * u));
-          sp.material.rotation = ang;
-          sp.material.opacity = (1 - u * u) * 0.95;
-        });
-      }
-
-      worldHooks.triggerGrassBlast(base, 0.82, {
-        radial: false,
-        dirX: normal.x,
-        dirZ: normal.z,
-      });
       fx.sample(0);
       return;
     }

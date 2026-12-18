@@ -6,7 +6,9 @@ import { terrainHeight } from "./WildreachWorld";
 import { computeFastBindBox, enqueueGlbDecode } from "./WorldGlbLoader";
 import type { MeleeKind } from "./MoveChoreography";
 import { TACKLE_END, TACKLE_HIT, stepBack, tackleAdvance, type TackleRecovery } from "./Tackle";
-import { SCRATCH_END, SCRATCH_HIT, SCRATCH_LEAD, scratchAdvance, scratchExit, scratchTurn, type ScratchRecovery } from "./Scratch";
+import { SCRATCH_END, SCRATCH_HIT, SCRATCH_LEAD, scratchAdvance, scratchExit, scratchTurn } from "./Scratch";
+import { BITE_END, BITE_HIT, biteAdvance, biteExit, biteFollow, bitePull } from "./Bite";
+import type { CloseStrike } from "./CloseStrike";
 
 export type { MeleeKind };
 
@@ -183,7 +185,7 @@ export function massForSpecies(speciesId: string): number {
 
 export interface ActorActionOptions {
   tackle?: TackleRecovery;
-  scratch?: ScratchRecovery;
+  closeStrike?: CloseStrike;
   dur?: number;
   triggerAt?: number;
   castStyle?: CastStyle;
@@ -525,7 +527,7 @@ export type MeleeStepKind = "launch" | "stride" | "skid";
 
 export interface MeleeStrikeOptions {
   tackle?: TackleRecovery;
-  scratch?: ScratchRecovery;
+  closeStrike?: CloseStrike;
   homePos: THREE.Vector3;
   targetPos: THREE.Vector3;
   kind: MeleeKind;
@@ -1182,7 +1184,7 @@ export async function createCreatureActor(
     castStyle: CastStyle;
     hitStyle: HitStyle;
     tackle?: TackleRecovery;
-    scratch?: ScratchRecovery;
+    closeStrike?: CloseStrike;
     heavy: boolean;
     onTrigger?: () => void;
   } | null = null;
@@ -1272,7 +1274,7 @@ export async function createCreatureActor(
       case "peck":
         return [1.12, 0.64, 0.38, 0.5];
       case "bite":
-        return [1.1, 0.48, -1, -1];
+        return [BITE_END, BITE_HIT, -1, -1];
       case "tail_whip":
         return [1.12, 0.5, -1, -1];
       case "body_slam":
@@ -1288,7 +1290,7 @@ export async function createCreatureActor(
 
   function playMeleeStrike(options: MeleeStrikeOptions) {
     chargedStrikes.delete(anchor.position);
-    if (melee?.tackle || melee?.scratch || action?.tackle || action?.scratch) cancelMelee();
+    if (melee?.tackle || melee?.closeStrike || action?.tackle || action?.closeStrike) cancelMelee();
     const homePos = options.homePos.clone();
     const forward = options.targetPos.clone().sub(homePos).setY(0);
     const distance = forward.length();
@@ -1337,15 +1339,15 @@ export async function createCreatureActor(
 
   function cancelMelee() {
     chargedStrikes.delete(anchor.position);
-    if (action?.tackle || action?.scratch) {
+    if (action?.tackle || action?.closeStrike) {
       action.tackle?.cancel();
-      action.scratch?.cancel();
+      action.closeStrike?.cancel();
       action = null;
     }
     if (melee) {
-      if (melee.tackle || melee.scratch) {
+      if (melee.tackle || melee.closeStrike) {
         melee.tackle?.cancel();
-        melee.scratch?.cancel();
+        melee.closeStrike?.cancel();
         anchor.position.copy(melee.homePos);
       }
       melee = null;
@@ -1808,100 +1810,42 @@ export async function createCreatureActor(
         bPitch = 0.06 * settle;
       }
     } else if (kind === "bite") {
-      // Low predatory stalk-sprint -> high jaw wind-up -> violent clamping chomp + head-shake tear!
-      const biteDist = clamp(sumR + 0.04, 0.56, Math.max(0.56, distance - 0.2));
-      const biteAdvance = Math.max(0, distance - biteDist);
-      const recoilPos = Math.max(0, biteAdvance - 0.3);
-      facingYaw = strike.startYaw + strike.turnBy * smoothstep(age, 0, 0.12);
-
-      if (age <= 0.13) {
-        const u = clamp(age / 0.13, 0, 1);
-        const s = smoothstep(u, 0, 1);
-        fwd = -0.12 * s;
-        coil = s;
-        bPitch = 0.18 * s;
-        hPitch = -0.22 * s;
-        sy = lerp(1, 0.82, s);
-        sx = lerp(1, 1.09, s);
-        sz = lerp(1, 1.09, s);
-        owlWingLift = 0.38 * s;
-      } else if (age <= 0.37) {
-        const u = clamp((age - 0.13) / 0.24, 0, 1);
-        fwd = lerp(-0.12, biteAdvance, u ** 1.2);
-        sprint = smoothstep(u, 0, 0.2);
-        coil = 1 - smoothstep(u, 0, 0.18);
-        isGallop = true;
-        legCycle = smoothstep(u, 0, 0.14);
-        allowStrideStep = true;
-        strideIntensity = 0.6 + 0.28 * u;
-        bPitch = lerp(0.18, 0.26, sprint);
-        hPitch = -0.18 * sprint;
-        sy = lerp(0.82, 0.94, smoothstep(u, 0, 0.25));
-        sx = lerp(1.09, 0.96, smoothstep(u, 0, 0.25));
-        sz = lerp(1.09, 1.06, smoothstep(u, 0, 0.25));
-        owlFlapAmp = 0.82;
-      } else if (age <= 0.44) {
-        // Jaw wind-up: brake plant, head rears high & wide-open
-        const u = clamp((age - 0.37) / 0.07, 0, 1);
-        const s = smoothstep(u, 0, 1);
-        fwd = biteAdvance + 0.02 * s;
-        brakePose = s;
-        bPitch = lerp(0.26, -0.24, s);
-        hPitch = lerp(-0.18, -0.56, s);
-        sy = lerp(0.94, 1.12, s);
-        sz = lerp(1.06, 0.9, s);
-        sx = lerp(0.96, 1.02, s);
-        pz = -0.08 * s;
-        owlWingLift = 0.5 * s;
-      } else if (age <= 0.56) {
-        // Clamping lunge-chomp (onImpact at 0.48s) + tearing head-shake hold
-        const snap = smoothstep(age, 0.44, 0.48);
-        const clampCrunch = pulse(age, 0.465, 0.485, 0.545);
-        const tear = smoothstep(age, 0.48, 0.495) * (1 - smoothstep(age, 0.535, 0.56));
-        const shake = sin((age - 0.48) * 65) * tear;
-        fwd = biteAdvance + lerp(0.02, 0.2, snap);
-        bPitch = lerp(-0.24, 0.3, snap);
-        hPitch = lerp(-0.56, 0.42, snap);
-        hYaw = 0.22 * shake;
-        bRoll = 0.12 * shake;
-        bYaw = 0.1 * shake;
-        sz = lerp(0.9, 1.24, smoothstep(age, 0.44, 0.472)) - 0.42 * clampCrunch;
-        sx = 1 + 0.18 * clampCrunch;
-        sy = lerp(1.12, 0.88, snap) + 0.08 * clampCrunch;
-        pz = lerp(-0.08, 0.16, snap) - 0.06 * clampCrunch;
-        ramCrunch = clampCrunch;
-      } else if (age <= 0.68) {
-        const u = clamp((age - 0.56) / 0.12, 0, 1);
-        const s = smoothstep(u, 0, 1);
-        fwd = lerp(biteAdvance + 0.2, recoilPos, s);
-        recoilPose = sin(u * PI);
-        brakePose = smoothstep(u, 0.3, 0.85);
+      // A low check step, a short snap and one pull. Keep the muzzle on the
+      // opponent until the forefeet are braced to push back out of range.
+      const reach = Math.max(0, distance - clamp(sumR * 0.93 + (isQuad ? 0.119 * targetHeight : 0), 0.53, 1.31));
+      const pull = bitePull(reach);
+      if (strike.closeStrike) strike.closeStrike.pull = pull;
+      const check = pulse(age, 0.28, 0.397, 0.48);
+      const grip = smoothstep(age, 0.409, BITE_HIT) * (1 - smoothstep(age, 0.696, 0.785));
+      const wrench = pulse(age, 0.522, 0.673, 0.811);
+      const brace = pulse(age, 0.595, 0.72, 0.814);
+      const exit = biteExit(age);
+      const stride = smoothstep(age, 0.735, 0.81) * (1 - smoothstep(age, 0.96, 1.046));
+      const settle = pulse(age, 0.985, 1.041, BITE_END);
+      facingYaw = strike.startYaw + strike.turnBy * smoothstep(age, 0, 0.13);
+      fwd = biteAdvance(age, reach, pull);
+      lat = -0.108 * check + 0.13 * stride * sin(PI * exit);
+      coil = pulse(age, 0, 0.134, 0.242);
+      sprint = pulse(age, 0.132, 0.277, 0.405);
+      brakePose = 0.46 * check + 0.56 * brace + 0.38 * settle;
+      isGallop = age < 0.39;
+      allowStrideStep = age > 0.14 && age < 0.35;
+      strideIntensity = 0.42;
+      legCycle = sprint + stride;
+      if (age >= 0.729) {
         isBackpedal = true;
-        legCycle = 0.45 * s;
-        bPitch = lerp(0.3, -0.14, s);
-        hPitch = lerp(0.42, -0.15, s);
-        sy = lerp(0.92, 0.98, s);
-        owlFlapAmp = 0.62;
-      } else if (age <= 1.02) {
-        const u = clamp((age - 0.68) / 0.34, 0, 1);
-        fwd = lerp(recoilPos, 0, smoothstep(u, 0, 1));
-        isBackpedal = true;
-        legCycle = 0.88 * (1 - smoothstep(u, 0.82, 1));
-        allowStrideStep = true;
-        strideIntensity = 0.55 * (1 - 0.3 * u);
-        const fade = 1 - smoothstep(u, 0.72, 1);
-        bPitch = -0.12 * fade;
-        hPitch = 0.06 * fade;
-        owlFlapAmp = 0.68 * fade;
-      } else {
-        const u = clamp((age - 1.02) / 0.08, 0, 1);
-        const settle = sin(u * PI);
-        fwd = 0;
-        landBounce = settle * 0.5;
-        sy = 1 - 0.08 * settle;
-        sx = 1 + 0.045 * settle;
-        sz = 1 + 0.045 * settle;
+        strike.gaitPhase = -2 * PI * exit;
+        gaitMul = 0;
       }
+      bPitch = 0.22 * coil + 0.25 * sprint + 0.245 * grip - 0.135 * wrench - 0.18 * stride + 0.09 * settle;
+      bYaw = -0.26 * check + 0.26 * wrench + 0.11 * stride * sin(2 * PI * exit);
+      bRoll = -0.12 * check + 0.17 * wrench;
+      hPitch = -0.38 * check - 0.12 * sprint + 0.29 * grip + 0.05 * wrench + 0.09 * stride;
+      hYaw = -0.82 * bYaw + 0.075 * wrench;
+      hRoll = -0.2 * check + 0.24 * wrench;
+      sy = 1 - 0.17 * coil - 0.08 * sprint - 0.13 * check - 0.114 * grip - 0.048 * brace - 0.06 * settle;
+      sx = 1 + 0.055 * (coil + check + brace);
+      sz = 1 + 0.07 * sprint + 0.08 * grip - 0.07 * brace;
     } else if (kind === "tail_whip") {
       // Agile sprint close -> explosive 360-degree spinning pivot whip!
       const whipDist = clamp(sumR + 0.16, 0.68, Math.max(0.68, distance - 0.2));
@@ -2397,27 +2341,7 @@ export async function createCreatureActor(
             : gaitAbs * 0.055 * sin(u * PI);
         }
       } else if (kind === "bite") {
-        if (age <= 0.13 || age >= 1.02) {
-          lift = 0;
-        } else if (age <= 0.37) {
-          const u = clamp((age - 0.13) / 0.24, 0, 1);
-          lift = isOwl
-            ? lerp(0.08, 0.18, smoothstep(u, 0, 0.25)) + 0.02 * sin(u * PI)
-            : gaitAbs * 0.04 * smoothstep(u, 0, 0.2) * (1 - smoothstep(u, 0.85, 1));
-        } else if (age <= 0.44) {
-          const u = clamp((age - 0.37) / 0.07, 0, 1);
-          lift = isOwl ? lerp(0.18, 0.12, u) : 0;
-        } else if (age <= 0.56) {
-          lift = isOwl ? 0.1 : 0;
-        } else if (age <= 0.68) {
-          const u = clamp((age - 0.56) / 0.12, 0, 1);
-          lift = isOwl ? lerp(0.1, 0.18, u) : sin(u * PI) * 0.045;
-        } else {
-          const u = clamp((age - 0.68) / 0.34, 0, 1);
-          lift = isOwl
-            ? 0.18 * (1 - smoothstep(u, 0.76, 1))
-            : gaitAbs * 0.058 * sin(u * PI);
-        }
+        lift = isOwl ? 0.13 * pulse(age, 0.14, 0.48, 1.045) : 0.046 * gaitAbs * legCycle;
       } else if (kind === "tail_whip") {
         if (age <= 0.12 || age >= 1.04) {
           lift = 0;
@@ -2562,9 +2486,9 @@ export async function createCreatureActor(
       fireCue(1, 0.09, 0.8, "launch");
       fireCue(2, 0.32, 0.84, "skid");
     } else if (kind === "bite") {
-      fireCue(1, 0.12, 0.84, "launch");
-      fireCue(2, 0.38, 0.86, "skid");
-      fireCue(4, 0.62, 0.76, "skid");
+      fireCue(1, 0.145, 0.46, "launch");
+      fireCue(2, 0.381, 0.35, "skid");
+      fireCue(4, 0.695, 0.44, "skid");
     } else if (kind === "tail_whip") {
       fireCue(1, 0.11, 0.84, "launch");
       fireCue(2, 0.37, 0.86, "skid");
@@ -2957,7 +2881,7 @@ export async function createCreatureActor(
       castStyle: actionOpts.castStyle ?? "lob",
       hitStyle: actionOpts.hitStyle ?? "push",
       tackle: actionOpts.tackle,
-      scratch: actionOpts.scratch,
+      closeStrike: actionOpts.closeStrike,
       heavy: Boolean(actionOpts.heavy),
       onTrigger: actionOpts.onTrigger,
     };
@@ -2969,9 +2893,9 @@ export async function createCreatureActor(
 
       // Instant frame-0 impact crunch pose (zero lag; ready immediately for hitstop freeze-frame!)
       hitstopTremorAge = 0;
-      if (action.scratch) {
-        // The reverse cut must continue the existing pose, not snap back to neutral.
-        action.dur = SCRATCH_END - SCRATCH_LEAD;
+      if (action.closeStrike) {
+        // Both actors sample one clock, including through hitstop and the reverse cut.
+        action.dur = action.closeStrike.end - action.closeStrike.start;
         flashStrength.value = 0.36;
         return;
       }
@@ -3123,7 +3047,7 @@ export async function createCreatureActor(
       }
 
       strike.tackle?.sample(next);
-      if (strike.scratch) strike.scratch.age = next;
+      if (strike.closeStrike) strike.closeStrike.age = next;
       lastBlinkClosed = qaBlinkOverride ?? 0;
       gaitPhase = strike.gaitPhase;
       updateAppearance(
@@ -3146,12 +3070,12 @@ export async function createCreatureActor(
         resetMeleePoseState();
         strike.onComplete?.();
         strike.tackle?.finish();
-        strike.scratch?.finish();
+        strike.closeStrike?.finish();
       }
       return;
     }
     const cur = action;
-    if (cur) cur.age = cur.scratch ? cur.scratch.age - SCRATCH_LEAD : cur.age + dt;
+    if (cur) cur.age = cur.closeStrike ? cur.closeStrike.age - cur.closeStrike.start : cur.age + dt;
     const t = cur ? Math.min(1, cur.age / cur.dur) : 0;
     const type = cur?.type;
 
@@ -3490,10 +3414,28 @@ export async function createCreatureActor(
       const headDelay = pulse(t, 0.04, 0.22, 0.62); // Crisp head whiplash lag behind torso!
       const wob = spring(t, 0.44, 26, 6.2);
 
-      if (cur!.scratch) {
+      if (cur!.closeStrike?.kind === "bite") {
+        const q = cur!.closeStrike.age;
+        const pull = pulse(q, 0.522, 0.675, 0.847);
+        const catchStep = pulse(q, 0.656, 0.783, 0.99);
+        const square = pulse(q, 0.832, 0.956, BITE_END);
+        z = biteFollow(q, cur!.closeStrike.pull);
+        x = -0.085 * pull + 0.044 * square;
+        pitch += 0.19 * pull + 0.24 * catchStep - 0.14 * square;
+        yaw += 0.26 * pull - 0.1 * square;
+        roll -= 0.2 * pull + 0.1 * catchStep;
+        headPitch -= 0.28 * pull + 0.13 * catchStep;
+        headYaw -= 0.32 * pull;
+        sy = 1 - 0.13 * catchStep;
+        actionArmL = -0.6 * catchStep;
+        actionArmR = 0.41 * pull;
+        actionFrontLeg = -0.48 * catchStep;
+        actionBackLeg = 0.21 * pull;
+        actionWing = 0.5 * catchStep;
+      } else if (cur!.closeStrike) {
         // Use the attacker's clock across both callbacks. Keep the feet underneath
         // the shoulders instead of applying two independent launch impulses.
-        const q = cur!.scratch.age;
+        const q = cur!.closeStrike.age;
         const twist = scratchTurn(q);
         const catchStep = pulse(q, 0.68, 0.82, 1.055);
         const press = pulse(q, 0.608, 0.738, 1.055);
@@ -3591,12 +3533,12 @@ export async function createCreatureActor(
       }
       // Enforce crisp frame-0..35ms compressed impact crunch with volume preservation
       const compression = heavyBody ? 0.26 : 0.2;
-      const targetSy = cur!.scratch ? 0.955 : cur!.tackle ? 0.89 : clamp(1 - compression * (cur!.heavy ? 1.15 : 1.0), 0.68, 0.82);
+      const targetSy = cur!.closeStrike ? 0.955 : cur!.tackle ? 0.89 : clamp(1 - compression * (cur!.heavy ? 1.15 : 1.0), 0.68, 0.82);
       sy = Math.min(sy, lerp(1, targetSy, crunch));
       const targetSpread = 1 / Math.sqrt(Math.max(0.65, sy));
       sx = Math.max(sx, lerp(1, targetSpread, crunch));
       sz = Math.max(sz, lerp(1, targetSpread, crunch));
-      if (heavyBody && !cur!.scratch) {
+      if (heavyBody && !cur!.closeStrike) {
         yaw += 0.2 * crunch - 0.1 * pulse(age, 0.08, 0.18, 0.36);
         headYaw -= 0.12 * crunch;
       }
@@ -3677,7 +3619,7 @@ export async function createCreatureActor(
     const poseLambda = type === "hit" && cur!.age < 0.14 ? 65 : cur ? 28 : 14;
     poseX = damp(poseX, x, poseLambda, dt);
     poseY = damp(poseY, y, poseLambda, dt);
-    poseZ = damp(poseZ, z, poseLambda, dt);
+    poseZ = cur?.closeStrike?.kind === "bite" ? z : damp(poseZ, z, poseLambda, dt);
     posePitch = damp(posePitch, pitch, poseLambda, dt);
     poseYaw = damp(poseYaw, yaw, poseLambda, dt);
     poseRoll = damp(poseRoll, roll, poseLambda, dt);
@@ -3688,9 +3630,9 @@ export async function createCreatureActor(
     poseHeadYaw = damp(poseHeadYaw, headYaw, poseLambda, dt);
     poseHeadRoll = damp(poseHeadRoll, headRoll, poseLambda, dt);
 
-    if (cur?.scratch && t >= 1) poseX = poseZ = 0;
+    if (cur?.closeStrike && t >= 1) poseX = poseZ = 0;
     motionRoot.position.set(poseX, poseY, poseZ);
-    if (type === "hit" && !cur!.scratch && rawDt > dt * 2) {
+    if (type === "hit" && !cur!.closeStrike && rawDt > dt * 2) {
       hitstopTremorAge += rawDt;
       motionRoot.position.x =
         poseX + sin(hitstopTremorAge * 170) * 0.038 * (cur!.heavy ? 1.3 : 0.9);
@@ -3969,7 +3911,9 @@ export async function createCreatureActor(
       const idleStaggerR = idleRest * (-0.08 * Math.max(0, -stanceShift) + 0.03);
       const battleStaggerL = battleStance * (1 - legCycle) * -0.1;
       const battleStaggerR = battleStance * (1 - legCycle) * 0.1;
-      const stagger = cur?.scratch ? 0.54 * pulse(cur.scratch.age, 0.69, 0.81, 1.03) : cur?.tackle
+      const stagger = cur?.closeStrike?.kind === "bite"
+        ? -0.72 * pulse(cur.closeStrike.age, 0.62, 0.757, 0.912) + 0.43 * pulse(cur.closeStrike.age, 0.857, 0.958, 1.076)
+        : cur?.closeStrike ? 0.54 * pulse(cur.closeStrike.age, 0.69, 0.81, 1.03) : cur?.tackle
         ? 0.84 * pulse(cur.age, 0.005, 0.091, 0.21) - 0.66 * pulse(cur.age, 0.13, 0.237, 0.37)
           + 0.27 * pulse(cur.age, 0.3, 0.4, 0.59)
         : 0;
@@ -3999,7 +3943,7 @@ export async function createCreatureActor(
     const blinkClosed = lastBlinkClosed;
     flashTimer = Math.max(0, flashTimer - dt);
     const flash = smoothstep(flashTimer, 0, flashRecovery) ** 2;
-    flashStrength.value = (action?.scratch ? 0.36 : action?.tackle ? 0.48 : 1) * flash;
+    flashStrength.value = (action?.closeStrike ? 0.36 : action?.tackle ? 0.48 : 1) * flash;
     // Lively emissive pulse & brief natural blink dip (zero dynamic scene PointLights!)
     for (const em of emissiveMaterials) {
       em.mat.emissiveIntensity =

@@ -29,3 +29,11 @@ Scratch borrows Tackle’s commitment to contact, not its shove. Close on an ang
 - One move, two visual beats. The lead at 0.48 s is a reaction only. The cross at 0.62 s is the **only** damage event. The attacker plants by 1.09 s; the defender settles just after it. Both are home by 1.16 s.
 - `Scratch.ts` uses the attacker's clock through hitstop. Only the defender’s local pose moves. `StrikeRecovery.ts` gates UI and ambush handoffs for both Scratch and Tackle; cancellation must not run a pending handoff.
 - Run `bun --no-env-file test web/unit-tests/scratch.test.ts web/unit-tests/tackle.test.ts`. Check both directions on a disposable profile: no HP change on the lead, one on the cross, no drift at the next turn. Check the tutorial, a knockout and an ambush too.
+
+## Bite: clamp, tug, release
+
+Trailbound biting Twigkin is the reference. The attacker checks its stride, snaps forward and holds for a beat. As it shifts its weight back, the defender gets pulled **toward** it. The defender takes a short extra step after release and braces while the attacker backs out in two steps. Four small glints leave the contact visible. There’s no second hit or Tackle-style shove.
+
+- Keep the single impact at 0.48 s. The pull runs from 0.522 to 0.673 s, with release at 0.70 s. The attacker plants first. Both are back on their marks by 1.10 s.
+- `CloseStrike.ts` shares the attacker clock with the defender for Bite and Scratch, including through hitstop. `Bite.ts` limits the pull to the available reach. Apply it to the defender’s local pose, never its saved position. Use the resolved move kind: Trailbound’s Bite uses the `scratch` effect tag.
+- Run `bun --no-env-file test web/unit-tests/bite.test.ts web/unit-tests/scratch.test.ts web/unit-tests/tackle.test.ts`. Inspect contact and release from both sides and check the ambush handoff on a disposable profile. In the battle QA helper, Trailbound’s Bite is species move index 1, not the first equipped slot.

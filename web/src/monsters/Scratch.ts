@@ -1,5 +1,4 @@
 import { MathUtils } from "three";
-import { StrikeRecovery } from "./StrikeRecovery";
 
 const { smoothstep, clamp } = MathUtils;
 export const SCRATCH_LEAD = 0.48;
@@ -24,12 +23,4 @@ export function scratchAdvance(age: number, distance: number, sumR: number) {
 export function scratchTurn(age: number) {
   return 0.62 * smoothstep(age, SCRATCH_LEAD, 0.55) * (1 - smoothstep(age, 0.565, 0.66))
     - smoothstep(age, SCRATCH_HIT, 0.7) * (1 - smoothstep(age, 0.78, 1.14));
-}
-
-export class ScratchRecovery extends StrikeRecovery {
-  age = 0;
-  override cancel() {
-    this.age = SCRATCH_END;
-    super.cancel();
-  }
 }

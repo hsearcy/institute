@@ -21,8 +21,8 @@ function connectedSurface({points,faces}) {
 }
 
 module.exports=({makeBuilder,makeSculpt,KIT:K})=>{
-  const {V}=K, resolution=.0155
-  const bounds={min:[-.62,-.05,-.48],max:[.62,1.38,.46]}
+  const {V}=K, resolution=.0105
+  const bounds={min:[-.445,-.04,-.46],max:[.445,1.26,.412]}
   function build(seed,options) {
     const B=makeBuilder(seed), S=K.sculpt(makeSculpt(B)), tags=K.deform.tags(S)
     const parts={}, weightZones=[]
@@ -32,12 +32,12 @@ module.exports=({makeBuilder,makeSculpt,KIT:K})=>{
       if(parent) weightZones.push({a:parent,b:name,center:pivot,radius})
     }
     joint('body',[0,.47,0])
-    joint('head',[0,.73,.03],.16)
-    joint('wingL',[.245,.555,-.01],.11)
-    joint('wingR',[-.245,.555,-.01],.11)
+    joint('head',[0,.592,.03],.24)
+    joint('wingL',[.247,.508,-.01],.16)
+    joint('wingR',[-.247,.508,-.01],.16)
     joint('tail',[0,.28,-.20],.10)
-    joint('legL',[.125,.205,.02],.085)
-    joint('legR',[-.125,.205,.02],.085)
+    joint('legL',[.115,.205,.02],.085)
+    joint('legR',[-.115,.205,.02],.085)
 
     const coat={r:[1,2,3,4]}
     const ball=(tag,tone,p,r,grp)=>Object.assign(S.ball(p,r,coat,{tag,res:.02,...grp}),{tone})
@@ -52,7 +52,6 @@ module.exports=({makeBuilder,makeSculpt,KIT:K})=>{
       const stations=rows.map(r=>V.dot(V.sub(r,start),axis)), length=stations.at(-1)
       if(stations.some((v,i)=>i && v<=stations[i-1])) throw new Error('Reversed '+kind+' station')
       solid.kind=kind
-      solid.axis=axis
       solid.tip=tip
       solid.sd=(x,y,z,paint=false)=>{
         const d=(x-start[0])*axis[0]+(y-start[1])*axis[1]+(z-start[2])*axis[2]
@@ -64,346 +63,274 @@ module.exports=({makeBuilder,makeSculpt,KIT:K})=>{
         const dx=x-a[0]-f*(b[0]-a[0]), dy=y-a[1]-f*(b[1]-a[1]), dz=z-a[2]-f*(b[2]-a[2])
         const w=a[3]+f*(b[3]-a[3]), h=a[4]+f*(b[4]-a[4])
         const u=dx*side[0]+dy*side[1]+dz*side[2], v=dx*normal[0]+dy*normal[1]+dz*normal[2]
-        if(paint) return {u,v,w,h,t:d/length,remaining:length-d}
+        if(paint) return {u,w,t:d/length}
         const fold=kind==='leaf'?.48:.55
         return max(cap,abs(u)+.35*w/h*abs(v)-w,abs(v)+fold*h/w*abs(u)-h)
       }
       return solid
     }
 
-    const bodyGrp=S.grp(.032), headGrp=S.grp(.03), scarfGrp=S.grp(.022)
-
-    // Plump hollow-wood owlet torso & rounded redwood head
-    ball('body','bark',[0,.465,-.012],[.272,.268,.245],bodyGrp)
-    ball('body','bark',[0,.345,-.015],[.228,.165,.208],bodyGrp)
-    ball('body','bark',[0,.625,.008],[.235,.135,.215],bodyGrp)
-    ball('head','bark',[0,.868,.018],[.315,.268,.275],headGrp)
-    // Subtle carved brow crest / crown dome
-    ball('head','bark',[0,1.01,.005],[.245,.11,.225],headGrp)
-
-    // Back-of-head & back torso carved wood chevron plates
-    for(let i=0;i<3;i++) {
-      const y=.79+.095*i, z=-.235+.012*i
-      vane('head','bark',[[0,y+.12,z+.05,.12,.035],[0,y+.05,z-.01,.115,.038],[0,y-.03,z-.022,.015,.014]],[1,0,0],'scale')
+    const body=ball('body','bark',[0,.438,-.012],[.244,.246,.222]), oval=body.sd
+    body.br+=.03
+    body.sd=(x,y,z)=>{
+      const d=oval(x,y,z)
+      if(z<=0 || abs(d)>.05) return d
+      const r=hypot(x,y-.403)
+      return d+.029*fade(.068,.042,r)-.022*fade(.044,0,r)-.017*fade(.022,0,abs(r-.073))
     }
-    for(let i=0;i<2;i++) {
-      const y=.28+.09*i, z=-.225+.01*i
-      vane('body','bark',[[0,y+.12,z+.05,.105,.034],[0,y+.05,z-.01,.095,.034],[0,y-.02,z-.018,.014,.012]],[1,0,0],'scale')
+    // The curl starts inside the knot and tapers over the collar.
+    sweep('body','wisp',[[.003,.413,.196],[.025,.431,.227],[.068,.447,.266],
+      [.087,.471,.306],[.08,.497,.311],[.098,.527,.302]],.016,.004)
+    ball('head','bark',[0,.796,.012],[.271,.26,.243])
+
+    // Sweep the crown back and the breast inward, with staggered tips.
+    function bark(tag,a,rows) {
+      const center=tag==='head'?.012:-.012
+      vane(tag,'bark',rows.map(([r,y,w,h,turn=0])=>
+        [r*sin(a+turn),y,center+.91*r*cos(a+turn),w,h]),[cos(a),0,-sin(a)],'scale')
     }
+    for(let i=-5;i<=6;i++){
+      const a=i*PI/6, bend=.12*sin(a), dip=.017*cos(3*a)+.009*cos(5*a)
+      bark('head',a,[
+        [.046,1.016,.028,.018],[.138,.992,.053,.033],[.202,.946,.067,.031,bend*.5],
+        [.246+.5*dip,.918-dip,.004,.005,bend]
+      ])
+      if(abs(i)>=2) bark('head',a,[
+        [.159,.955,.047,.022],[.228,.914,.082,.033,bend*.5],
+        [.264,.859,.072,.035,bend],[.292,.796+dip+.03*sin(a)**2,.004,.005,2*bend]
+      ])
+      const b=a-PI/12
+      if(abs(b)>.85) bark('head',b,[
+        [.217,.893,.056,.023],[.264,.802,.085,.028],[.252,.734,.068,.028,bend*.5],
+        [.238,.663+.025*cos(5*b),.004,.005,bend]
+      ])
+      if(i!==0) bark('body',a+.092*sin(2*a),[
+        [.191,.544,.05,.023],[.237,.46,.075,.029],[.232,.39,.06,.028,-bend*.5],
+        [.226,.328+dip,.005,.006,-bend]
+      ])
+      if(abs(b)>.3) bark('body',b,[
+        [.194,.396,.049,.018],[.218,.339,.069,.026],[.19,.287,.051,.024],
+        [.137,.221+.016*cos(4*b),.004,.005,-.13*sin(2*b)]
+      ])
+    }
+    bark('body',0,[[.19,.352,.04,.014],[.211,.309,.082,.021],
+      [.181,.266,.052,.019],[.128,.215,.006,.005]])
 
-    // Center carved heart-shaped wooden facial disc + glowing cyan chest knot
-    ball('head','disc',[0,.838,.212],[.15,.142,.075],headGrp)
-    // Lower heart-tip of facial disc below beak
-    vane('head','disc',[[0,.84,.245,.085,.038],[0,.76,.268,.065,.034],[0,.705,.252,.015,.014]],[1,0,0],'crest')
-    // Carved dark wooden owl beak
-    vane('head','beak',[[0,.852,.286,.030,.024],[0,.802,.332,.034,.032],[0,.745,.324,.011,.011]],[1,0,0],'beak')
-    // Forehead center V-dip over the facial disc
-    vane('head','bark',[[0,1.03,.185,.09,.042],[0,.955,.252,.064,.040],[0,.882,.286,.014,.014]],[1,0,0],'crest')
+    // The two lobes share a pointed chin and a single convex birch rim.
+    const orbit=(x,y)=>hypot(x-.109,(y-.786)*.96)
+    const front=(x,y)=>.313-1.47*x*x-1.51*(y-.785)**2
+    const heart=(x,y)=>min(hypot(x-.111,(y-.792)*.913)-.133,
+      max(.588+.68*x-y,y-.849-.77*x,x-.157))
+    const mask=ball('head','disc',[0,.78,.192],.32)
+    mask.sd=(X,y,z)=>{
+      const x=abs(X), d=heart(x,y), r=orbit(x,y)
+      const socket=.052*fade(.092,.055,r)
+      const rim=.011*fade(.035,0,abs(d+.024))
+      return max(d+.32*max(0,front(x,y)-z-.026),.111-z,z-front(x,y)+socket-rim+.58*max(0,d+.014))
+    }
+    vane('head','beak',[[0,.748,.294,.026,.024],[0,.705,.331,.039,.036],
+      [0,.66,.35,.019,.019],[0,.637,.339,.006,.007]],[1,0,0],'beak')
 
-    // Glowing cyan-teal belly knot: carved dark bark rim recessed cleanly into chest + luminous swirl core
-    ball('body','knotRim',[0,.472,.218],[.082,.092,.042])
-    ball('body','core',[0,.472,.236],[.054,.062,.028])
-
-    // Sleek snug dark indigo cloth collar/scarf around neck (dips into V in front, drapes cleanly in back)
-    const scarf=ball('body','scarf',[0,.638,0],.32,scarfGrp)
+    // Two soft folds meet at the front point of the indigo scarf.
+    const hem=(x,z)=>.552+.066*abs(x)/.27+.004*sin(9*z)
+    const fold=(x,v)=>cos(124*v+1.4*sin(9*x))
+    const scarf=ball('body','scarf',[0,.581,0],.341)
     scarf.sd=(x,y,z)=>{
-      const dip=-.052*fade(.06,.24,z)+.018*fade(-.06,-.24,z)
-      const v=y-(.652+dip)
-      const rx=.248+.022*fade(-.05,-.24,z), rz=.226+.018*fade(-.05,-.24,z)
-      const r=hypot(x/rx,z/rz)-1
-      return hypot(r*.24,v*1.28)-.036-.005*cos(68*v+1.2)
+      const v=y-hem(x,z)
+      return hypot(hypot(x,z*1.019)-.236+.12*v,.84*v)-.044+.008*fold(x,v)
     }
-
-    // Broad layered emerald & indigo capelet leaves down the back
-    vane('body','leafGreen',[[0,.615,-.215,.088,.032],[0,.465,-.275,.102,.032],[0,.315,-.262,.016,.012]],[1,0,0],'leaf')
-    vane('body','bark',[[0,.355,.208,.078,.035],[0,.265,.205,.072,.032],[0,.19,.165,.014,.012]],[1,0,0],'scale')
-
-    // Tail feathers (pointed carved wood tail projecting back-down)
-    vane('tail','bark',[[0,.29,-.175,.078,.036],[0,.22,-.315,.072,.034],[0,.145,-.405,.012,.012]],[1,0,0],'feather')
-
-    // Symmetric features (left & right)
-    for(const s of [1,-1]) {
+    // Long central leaves drape down the back. The side leaves flare over the wings.
+    for(let i=-10;i<=10;i++){
+      const a=PI+i*.287, x=sin(a), z=cos(a), side=abs(x)
+      const back=max(0,-z), green=i%2===0
+      const y=hem(.27*x,.27*z)
+      const low=y-.131-.138*back**4+.027*(green?0:1)
+      const reach=.292+.102*side**4-.014*back
+      const row=(r,h,w,d)=>[r*x,h,r*z,w,d]
+      vane('body',green?'moss':'slate',[
+        row(.202,y+.024,.04,.021),row(.244,y-.037,.054,.021),
+        row(.272+.044*side**4,y-.069-.052*back**4,.055,.022),
+        row(reach,low,.003,.004)
+      ],[z,0,-x])
+      if(!green && abs(i)<9){
+        vane('body','emerald',[
+          row(.211,y+.022,.04,.021),row(.269,y-.036,.054,.022),
+          row(.314+.024*side**4,y-.061-.023*back,.046,.021),
+          row(.337+.066*side**4,y-.082-.085*back,.003,.004)
+        ],[z,0,-x])
+      }
+    }
+    for(let i=-2;i<=2;i++){
+      const x=i*.05
+      vane('tail',i%2?'slate':'bark',[
+        [x*.6,.325,-.128,.055,.039],[x,.225,-.278,.056,.033],
+        [1.36*x,.14+.022*abs(i),-.419+.031*abs(i),.007,.008]
+      ],[1,0,.19*i],'feather')
+    }
+    for(const s of [1,-1]){
       const p=(x,y,z)=>[s*x,y,z]
       const wing=s>0?'wingL':'wingR', leg=s>0?'legL':'legR'
-      const plume=(tag,tone,rows,across=[1,0,0],kind='leaf')=>vane(tag,tone,
+      const plume=(tag,tone,rows,across,kind)=>vane(tag,tone,
         rows.map(([x,...rest])=>[s*x,...rest]),p(...across),kind)
 
-      // Heart-shaped facial disc lobes + sleek carved wooden rim + deep dark eye socket + luminous amber eye
-      ball('head','disc',p(.116,.858,.195),[.142,.146,.072],headGrp)
-      const rimPts=Array.from({length:17},(_,i)=>{
-        const a=-2.35+i*4.7/16
-        return p(.116+.118*cos(a),.86+.126*sin(a),.242-.022*cos(a))
-      })
-      sweep('head','discRim',rimPts,.020,.020,headGrp)
-      // Deep dark wooden orbital cutout framing each glowing amber eye
-      ball('head','socket',p(.114,.855,.248),[.088,.094,.036])
-      ball('head','eye',p(.114,.855,.262),[.054,.064,.028])
+      ball('head','eye',p(.108,.785,.267),[.046,.049,.045])
+      const twig=S.grp(.01)
+      sweep('head','twig',[p(.137,.944,.137),p(.19,1.053,.065),
+        p(.254,1.115,-.034),p(.268,1.185+.021*s,-.071)],.036,.014,twig)
+      sweep('head','twig',[p(.192,1.054,.064),p(.188,1.114,.059),p(.179,1.146,.046)],.023,.01,twig)
+      sweep('head','twig',[p(.215,1.08,.024),p(.272,1.074,.01)],.015,.009,twig)
+      plume('head','moss',[
+        [.251,1.075,.015,.01,.01],[.291,1.076+.015*s,.005,.024,.014],
+        [.331,1.092+.021*s,-.023,.004,.004]
+      ],[0,1,0])
+      if(s<0) plume('head','emerald',[
+        [.185,1.135,.05,.009,.011],[.167,1.167,.041,.021,.013],
+        [.148,1.205,.026,.004,.005]
+      ],[1,0,0])
 
-      // Side-of-head carved redwood cheek tufts (giving fluffy carved wood owl silhouette)
-      plume('head','bark',[[.24,.95,.07,.045,.042],[.31,.88,.02,.058,.044],[.34,.79,-.04,.016,.014]],[0,0,1],'scale')
-      plume('head','bark',[[.23,.86,.09,.044,.04],[.30,.79,.04,.054,.04],[.315,.71,-.02,.016,.014]],[0,0,1],'scale')
-      plume('head','bark',[[.20,.98,-.08,.05,.04],[.28,.90,-.14,.058,.042],[.295,.80,-.17,.016,.014]],[.4,0,1],'scale')
-
-      // Tiny forked twig ear-sprouts / antlers with moss base & tiny emerald leaves
-      ball('head','moss',p(.155,1.035,.045),[.045,.036,.042])
-      // Main antler stem
-      sweep('head','twig',[p(.155,1.03,.042),p(.215,1.145,.018),p(.268,1.265,-.018)],.032,.015)
-      // Inner short fork
-      sweep('head','twig',[p(.205,1.12,.024),p(.172,1.205,.028),p(.155,1.265,.02)],.021,.011)
-      // Outer tiny side twig
-      sweep('head','twig',[p(.238,1.195,.002),p(.305,1.215,-.018),p(.342,1.23,-.028)],.017,.010)
-      // Small emerald leaves sprouting off the twig forks
-      plume('head','leafGreen',[[.248,1.215,-.006,.016,.012],[.315,1.258,-.018,.038,.014],[.368,1.288,-.025,.009,.008]],[0,0,1],'leaf')
-      plume('head','leafGreen',[[.168,1.165,.032,.014,.011],[.118,1.215,.048,.032,.013],[.088,1.245,.058,.009,.008]],[0,0,1],'leaf')
-      plume('head','leafGreen',[[.20,1.09,.036,.014,.011],[.272,1.105,.052,.034,.013],[.32,1.115,.06,.009,.008]],[0,0,1],'leaf')
-
-      // Layered Indigo + Emerald Leaf Capelet ringing the shoulders & back (broad overlapping leaves)
-      const indigoAngles=[.36,.74,1.14,1.56,2.04,2.54]
-      for(let i=0;i<indigoAngles.length;i++) {
-        const a=indigoAngles[i]
-        const sx=sin(a), cz=cos(a)
-        const r0=.215, r1=.345+(i>=2?.035:.01)
-        const y0=.625-.02*cz, y1=.515-.035*(1-abs(cz))
-        plume('body','leafIndigo',[
-          [sx*r0,y0,cz*r0,.048,.022],
-          [sx*(r0+r1)*.52,(y0+y1)*.52,cz*(r0+r1)*.52,.068,.022],
-          [sx*r1,y1,cz*r1,.011,.010]
-        ],[-cz,0,sx],'leaf')
-      }
-      const greenAngles=[.52,.94,1.38,1.82,2.28,2.74]
-      for(let i=0;i<greenAngles.length;i++) {
-        const a=greenAngles[i]
-        const sx=sin(a), cz=cos(a)
-        const r0=.205, r1=.335+(i>=3?.025:.015)
-        const y0=.585-.018*cz, y1=.435-(i>=4?.065:.015)
-        plume('body','leafGreen',[
-          [sx*r0,y0,cz*r0,.052,.022],
-          [sx*(r0+r1)*.52,(y0+y1)*.52,cz*(r0+r1)*.52,.074,.022],
-          [sx*r1,y1,cz*r1,.011,.010]
-        ],[-cz,0,sx],'leaf')
-      }
-
-      // Plump curved stubby wooden wings with glowing cyan-teal feather tips
-      ball(wing,'bark',p(.268,.505,-.012),[.088,.102,.115])
-      for(let i=0;i<4;i++) {
-        const z=.075-i*.058
-        const out=.325+i*.028
-        const drop=.275+i*.016
+      ball(wing,'bark',p(.263,.444,-.016),[.071,.096,.116])
+      for(let i=0;i<4;i++){
+        const z=.117-.07*i, x=.298+.033*sin(i*.95)
+        const tip=.204+.037*abs(i-1)
+        plume(wing,'flight',[
+          [.26,.491,z,.042,.035],[x,.405,z-.023,.058,.042],
+          [x+.032,.313+.014*i,z-.069,.044,.032],[x+.006+.025*i,tip,z-.116-.025*i,.005,.006]
+        ],[.43-.29*i,0,-1],'feather')
         plume(wing,'bark',[
-          [.26,.54,z,.046,.034],
-          [.318+i*.018,.435,z-.018,.056,.036],
-          [out,.345+i*.012,z-.045,.046,.028],
-          [out+.025,drop,z-.068,.015,.012]
-        ],[.35,0,-1],'feather')
-        plume(wing,'wingTip',[
-          [out-.01,.345+i*.012,z-.044,.036,.022],
-          [out+.032,drop+.008,z-.065,.042,.022],
-          [out+.065,drop-.078,z-.088,.010,.010]
-        ],[.35,0,-1],'feather')
+          [.262,.513,z,.04,.028],[x+.019,.449,z+.019,.05,.04],
+          [x+.038,.391+.012*i,z,.043,.031],
+          [x+.044,.337+.021*i,z-.042,.004,.005]
+        ],[.74-.4*i,0,-1],'scale')
       }
 
-      // Side tail feathers
-      plume('tail','bark',[
-        [.05,.295,-.17,.052,.032],
-        [.105,.23,-.29,.055,.030],
-        [.15,.165,-.365,.011,.011]
-      ],[1,0,.4],'feather')
-
-      // Small carved bark legs + 3 splayed front talons + 1 rear talon
-      ball(leg,'bark',p(.125,.205,.012),[.068,.078,.072])
-      sweep(leg,'talon',[p(.125,.18,.012),p(.125,.085,.022),p(.128,.042,.055)],.036,.032)
-      ball(leg,'talon',p(.128,.038,.055),[.044,.032,.044])
-      for(const i of [-1,0,1]) {
-        const tx=.128+i*.056, tz=.138-.022*abs(i)
-        sweep(leg,'talon',[p(.128+i*.02,.038,.062),p(tx,.036,tz),p(tx+i*.018,.012,tz+.042)],.023,.011)
+      ball(leg,'bark',p(.115,.219,.006),[.079,.078,.084])
+      const foot=S.grp(.012)
+      sweep(leg,'foot',[p(.113,.192,.011),p(.109,.101,.017),p(.12,.061,.048)],.031,.033,foot)
+      for(let i=-1;i<=1;i++){
+        const x=.12+i*.056, z=.143-.029*abs(i)
+        sweep(leg,'foot',[p(.116+.017*i,.067,.034),p(x,.05,z-.044),p(x,.041,z)],.025,.021,foot)
+        sweep(leg,'claw',[p(x,.046,z-.007),p(x+.008*i,.033,z+.023),
+          p(x+.006*i,.008,z+.035)],.019,.009,foot)
       }
-      // Back hallux talon
-      sweep(leg,'talon',[p(.128,.038,.042),p(.128,.032,-.025),p(.128,.012,-.058)],.021,.011)
     }
-
     const field=S.modelSource().field
+    const teal=[59,245,232]
     function sampleSurface([X,y,z],n) {
-      const x=abs(X)
-      const solid=field.renderSurface(X,y,z).body
-      const {tone,kind}=solid
-      const warp=B.n3(X*7,y*7,z*7)-.5
-      const grain=B.n3(X*34,y*9,z*30)-.5
-      let brush=strokes(B,x+.12*z+.02*warp,y,z)*.62
-      let c=[122,60,36], roughness=.74, emission=[0,0,0]
-
-      if(tone==='eye') {
-        // Luminous glowing golden-amber owl eyes (bright pale-gold center -> rich amber rim)
-        const dx=(x-.114)/.056, dy=(y-.855)/.065
-        const r=hypot(dx,dy)
-        const core=fade(.90,.08,r)
-        const rim=fade(.64,1.02,r)
-        c=mix([215,108,18],[255,238,142],core)
-        c=mix(c,[84,34,14],rim*.78)
-        const glint=fade(.30,.12,hypot(dx+.25,dy-.28))
-        c=mix(c,[255,252,235],glint*.85)
-        const glow=.72*core+.18
-        return {
-          color:c.map(v=>min(1,max(0,v/255))**2.2),
-          normal:n,roughness:.18,metallic:0,
-          emission:[1.08*glow,.68*glow,.14*glow]
+      const x=abs(X), solid=field.renderSurface(X,y,z).body
+      const {tone,tag}=solid
+      const warp=B.n3(X*8,y*6,z*8)-.5
+      const grain=sin(152*x+61*z+7*warp)
+      const brush=strokes(B,x+.022*warp,y,z)*.63+.027*grain
+      let c, roughness=.76, emission=[0,0,0]
+      const finish=(value=1)=>({
+        color:c.map(v=>min(1,max(0,v*value/255))**2.2),
+        roughness,normal:n,metallic:0,emission
+      })
+      const glow=(color,power)=>color.map(v=>power*(v/255)**2.2)
+      switch(tone){
+        case 'disc': {
+          const r=orbit(x,y), edge=heart(x,y)
+          const a=atan2(y-.786,x-.109)
+          const cut=fade(.33,.01,abs(sin(7*a+.14*warp)))*fade(.052,.11,x)
+          c=mix([151,96,64],[248,211,157],fade(.065,.124,r))
+          c=mix(c,[119,74,50],.48*fade(.773,.87,y)*fade(-.009,-.025,edge))
+          c=mix(c,[99,51,33],cut*.51+.34*fade(-.024,0,edge))
+          c=mix(c,[45,21,17],fade(.091,.078,r))
+          c=mix(c,[83,34,13],fade(.082,.051,r))
+          break
         }
-      }
-
-      if(tone==='core') {
-        // Glowing cyan-teal swirling belly spirit knot
-        const dx=X/.054, dy=(y-.472)/.062
-        const r=hypot(dx,dy), ang=atan2(dy,dx)
-        const swirl=.5+.5*sin(ang*2+r*6.5)
-        const bright=fade(1.02,.10,r)
-        c=mix([16,128,124],[155,255,244],bright*.78+swirl*.22*bright)
-        const glow=.88*bright+.22
-        return {
-          color:c.map(v=>min(1,max(0,v/255))**2.2),
-          normal:n,roughness:.22,metallic:0,
-          emission:[.14*glow,.96*glow,.90*glow]
+        case 'wisp':
+          c=mix([107,255,234],[27,137,139],fade(.41,.534,y))
+          emission=glow(teal,.55*fade(.55,.422,y))
+          return finish()
+        case 'eye': {
+          const dx=(x-.108)/.046, dy=(y-.785)/.049
+          const r=hypot(dx,dy)
+          c=mix([255,226,102],[207,85,8],fade(.27,1,r))
+          c=mix(c,[255,254,216],fade(.27,.1,hypot(sign(X)*dx+.32,dy-.41)))
+          emission=glow(c,.55)
+          roughness=.26
+          return finish()
         }
-      }
-
-      switch(tone) {
+        case 'beak':
+          c=mix([47,26,24],[135,84,51],fade(.027,0,x)*fade(.641,.724,y))
+          roughness=.42
+          break
+        case 'scarf':
+          c=mix([22,23,51],[84,104,145],.5+.22*n[1]-.25*fold(X,y-hem(x,z)))
+          break
+        case 'moss':
+        case 'emerald':
+        case 'slate': {
+          const {u,w,t}=solid.sd(X,y,z,true)
+          const slate=tone==='slate'
+          const base=slate?[32,41,66]:tone==='moss'?[46,73,37]:[26,61,46]
+          c=mix(base,slate?[94,121,147]:tone==='moss'?[147,173,77]:[92,143,75],
+            fade(-.16,.94,t+.13*n[1]))
+          const veins=fade(.006,0,abs(u))+.25*fade(.43,0,abs(sin(t*15-58*abs(u))))
+          c=mix(c,slate?[153,178,190]:[213,220,142],.32*veins)
+          c=mix(c,base,.65*fade(.62,1,abs(u)/w))
+          break
+        }
+        case 'twig':
+        case 'foot':
+        case 'claw':
+          c=mix([64,31,24],[144,83,51],.52+.28*n[1]+.17*grain)
+          if(tone==='claw') c=mix(c,[37,21,23],.78)
+          if(tone==='twig') c=mix(c,[103,128,52],.74*fade(1.064,.981,y))
+          break
+        case 'flight': {
+          const {u,t,w}=solid.sd(X,y,z,true)
+          const a=fade(.43,.92,t-.08*abs(u)/w)
+          c=mix([124,61,39],[42,96,101],fade(.29,.72,t))
+          c=mix(c,[153,249,239],a)
+          emission=glow([134,248,238],.40*a)
+          break
+        }
         case 'bark': {
-          // Carved redwood bark feathers with vertical wood-grain streaks and staggered V-chevron feather arcs!
-          const woodGrain=.5+.5*sin(54*x+12*warp+18*z)
-          c=mix([82,38,24],[158,82,46],fade(-.5,.75,n[1]+.24*woodGrain+.22*grain))
-          // Vertical carved wood-feather seams & staggered arched feather tips (no horizontal rings!)
-          let arcMask=0
-          for(let i=0;i<5;i++) {
-            const pitch=.115
-            const dx=x-(i%2)*pitch*.5+.008*warp
-            const t=(dx/pitch-Math.round(dx/pitch))*2
-            const baseY=.22+i*.155+.055*abs(t)
-            const seam=fade(.016,.003,abs(y-baseY))*fade(1,.25,abs(t))
-            arcMask=max(arcMask,seam)
+          c=mix([88,40,33],[161,85,55],.46+.22*n[1]+.23*warp)
+          if(solid.kind==='scale'){
+            const {u,w,t}=solid.sd(X,y,z,true)
+            const edge=abs(u)/w, [tx,ty,tz]=solid.tip
+            const tint=sin(43*abs(tx)+57*ty+32*tz)
+            const fiber=sin(352*u+3.6*sin(5*t)+8*warp+4*u/w)
+            c=mix([87,36,29],[183,97,62],
+              .53+.13*tint+.14*n[1]+.09*cos(4*t-2)+.045*fiber+.12*warp)
+            c=mix(c,[226,145,86],.18*fade(.014,0,abs(u+.004)))
+            c=mix(c,[67,31,27],.54*fade(.64,1,edge)+.25*fade(.78,1,t))
           }
-          const vertGroove=fade(.16,.02,abs(sin(38*x+8*warp+24*z)))*.28
-          c=mix(c,[46,20,14],max(arcMask*.48,vertGroove))
-          // Subtle cyan bounce light around the belly knot
-          const glowD=hypot(X,y-.472,z-.236)
-          const bounce=fade(.16,.065,glowD)*fade(.1,.21,z)
-          c=mix(c,[52,212,198],bounce*.48)
-          emission=[.04*bounce,.24*bounce,.22*bounce]
-          roughness=.78
-          break
-        }
-        case 'knotRim': {
-          c=mix([42,20,14],[84,44,28],.45+.4*n[1]+.2*grain)
-          const glowD=hypot(X,y-.472,z-.236)
-          const inner=fade(.085,.052,glowD)
-          c=mix(c,[38,205,192],inner*.68)
-          emission=[.05*inner,.36*inner,.34*inner]
-          roughness=.68
-          break
-        }
-        case 'disc':
-        case 'discRim': {
-          // Pale carved tan/birch wooden facial disc with radial wood grain
-          const ang=atan2(y-.858,x-.116)
-          const radGrain=.5+.5*cos(ang*18+4*warp)
-          c=mix([166,128,88],[232,204,158],fade(-.45,.75,n[1]+.22*radGrain+.15*grain))
-          if(tone==='discRim') c=mix(c,[114,76,46],.42*fade(.25,-.45,n[2]))
-          // Dark recessed shadow border right around eye sockets
-          const eyeD=hypot((x-.114)/.095,(y-.855)/.102)
-          c=mix(c,[46,24,18],fade(1.18,.88,eyeD)*.65)
-          roughness=.66
-          break
-        }
-        case 'socket': {
-          c=[24,12,12]
-          roughness=.88
-          break
-        }
-        case 'beak': {
-          c=mix([58,34,26],[112,74,50],fade(-.5,.7,n[1]+.25*n[2]))
-          roughness=.42
-          break
-        }
-        case 'twig': {
-          c=mix([64,34,22],[124,72,44],fade(-.5,.75,n[1]+.25*grain))
-          roughness=.8
-          break
-        }
-        case 'moss': {
-          c=mix([52,92,42],[118,162,68],.5+.4*n[1]+.2*grain)
-          roughness=.85
-          break
-        }
-        case 'scarf': {
-          // Muted deep twilight-indigo woven cloth scarf
-          const fold=.5+.5*cos(55*y+8*warp)
-          c=mix([36,44,68],[74,88,124],.45+.35*n[1]+.2*fold)
-          roughness=.84
-          break
-        }
-        case 'leafIndigo': {
-          const info=solid.sd(X,y,z,true)
-          const midrib=fade(.01,.001,abs(info.u))
-          c=mix([34,52,74],[72,102,130],fade(-.2,1,info.t+.2*n[1]))
-          c=mix(c,[104,142,158],midrib*.45)
-          roughness=.62
-          break
-        }
-        case 'leafGreen': {
-          const info=solid.sd(X,y,z,true)
-          const midrib=fade(.01,.001,abs(info.u))
-          c=mix([52,96,46],[134,186,78],fade(-.15,1,info.t+.25*n[1]))
-          c=mix(c,[172,216,112],midrib*.55)
-          roughness=.58
-          break
-        }
-        case 'wingTip': {
-          // Spectral glowing cyan-teal wing feather tips
-          const info=solid.sd(X,y,z,true)
-          const t=fade(.05,.95,info.t)
-          c=mix([98,82,78],[72,238,224],t)
-          c=mix(c,[188,255,248],fade(.55,1,t)*.7)
-          const glow=.52*t+.08
-          emission=[.10*glow,.68*glow,.65*glow]
-          roughness=.42
-          break
-        }
-        case 'talon': {
-          c=mix([48,28,22],[98,62,42],fade(-.4,.75,n[1]+.2*grain))
-          // Dark claws toward the ground/tips
-          c=mix(c,[34,22,22],fade(.032,.01,y)*.65)
-          roughness=.55
+          if(tag==='body'&&z>.13){
+            const v=y-.403, r=hypot(X,v)
+            const line=cos(atan2(v,X)+r*124-1.7)
+            const spiral=max(fade(.021,.006,r),fade(.24,.91,line))*fade(.061,.045,r)
+            const light=fade(.069,.018,r)
+            c=mix(c,[46,24,20],fade(.078,.059,r))
+            c=mix(c,[18,144,139],light)
+            c=mix(c,teal,spiral)
+            emission=glow(teal,.55*max(spiral,.35*light))
+            if(r<.056) return finish()
+          }
           break
         }
       }
-
-      // Soft contact & crevice ambient occlusion
       const d=field.sdf(X,y,z)
       const occ=r=>fade(.92,.06,(field.sdf(X+r*n[0],y+r*n[1],z+r*n[2])-d)/r)
-      const ao=(1-.22*occ(.026)-.18*occ(.072))*(.82+.18*fade(0,.04,y))
-      const val=(.84+.1*n[1]+brush)*ao
-      return {
-        color:c.map(v=>min(1,max(0,v*val/255))**2.2),
-        normal:n,roughness,metallic:0,emission
-      }
+      const ao=(1-.26*occ(.026)-.19*occ(.072))*(.82+.18*fade(0,.04,y))
+      if(tone==='bark') return finish((.85+.69*brush)*(.18+.82*ao))
+      return finish((.84+brush)*ao)
     }
 
     let mesh
     if(options) {
       const raw=connectedSurface(K.model.fromSdf((x,y,z)=>{
-        // Subtle clean separation gap between wing underside and torso for flapping
-        const gap=.012-hypot(abs(x)-.245,max(0,y-.46,.22-y))
-        const d=max(field.sdf(x,y,z),gap)
+        const d=field.sdf(x,y,z)
         return d<0?min(d,-.0002):max(d,.0002)
-      },{bounds,resolution,method:'tetrahedra',maxCells:900000}))
+      },{bounds,resolution,method:'tetrahedra',maxCells:1300000}))
       const reduced=K.procedural.geometry.simplifyQEM({points:raw.points,triangles:raw.faces},
-        {target:options.targetTriangles??9000,minNormal:.18,maxPairs:6200000})
+        {target:options.targetTriangles??14000,minNormal:.18,maxPairs:8000000})
       if(reduced.status!=='ok') throw new Error('Wispoot simplification failed '+reduced.status)
       const topology={points:reduced.points,faces:reduced.triangles,closed:true}
       mesh=K.model.fromSculpt(S,{name:'Wispoot',bounds,resolution,topology,fur:false})
-      mesh.partTags=mesh.points.map(([x,y],i)=>{
-        const tag=mesh.partTags[i]
-        if(y>.52 || y<.18) return tag
-        if(abs(x)>.248) return x>0?'wingL':'wingR'
-        return tag.startsWith('wing')?'body':tag
-      })
       mesh.sampleSurface=sampleSurface
       const neighbors=mesh.points.map(()=>new Set())
       for(const f of mesh.faces) for(const i of f) for(const j of f) if(i!==j) neighbors[i].add(j)
@@ -412,30 +339,34 @@ module.exports=({makeBuilder,makeSculpt,KIT:K})=>{
         for(const j of neighbors[i]) for(let k=0;k<3;k++) avg[k]+=mesh.points[j][k]/neighbors[i].size
         return V.lerp(p,avg,.18)
       })
-      mesh.points=mesh.points.map(([x,y,z])=>[x,max(0,y-.006*fade(.03,.006,y)),z])
+      mesh.points=mesh.points.map(([x,y,z])=>[x,max(0,y-.012*fade(.04,.012,y)),z])
     }
     S.bake()
     const world=B.finish({cam:{target:[0,.62,0],dist:3.0,pitch:.12,yaw:.35}})
     for(const name in parts) parts[name].ids=tags[name]
     function pose(t,dt,pup) {
       const a=t*2*PI/3
-      pup.pose.head={rot:[2*sin(a),6*sin(a),4*cos(a)]}
-      pup.pose.wingL={rot:[0,0,5+7*sin(a*2)]}
-      pup.pose.wingR={rot:[0,0,-5-7*sin(a*2)]}
-      pup.pose.tail={rot:[5*cos(a),0,0]}
+      pup.pose.head={rot:[2*sin(a),6*sin(a),3*sin(2*a)]}
+      pup.pose.wingL={rot:[0,0,3*(1-cos(a*2))]}
+      pup.pose.wingR={rot:[0,0,-3*(1-cos(a*2))]}
+      pup.pose.tail={rot:[5*sin(a),0,0]}
     }
     const puppet=K.puppet(world,{parts,pose})
     if(!mesh) return world
     const model=K.model.fromPuppet(mesh,puppet,{clips:[{name:'Idle',duration:3,pose}]})
-    const anchors=puppet.order.map(name=>model.joints.findIndex(j=>j.name===name))
+    const names=['body','head','wingL','wingR','tail','legL','legR']
+    const anchors=names.map(name=>model.joints.findIndex(j=>j.name===name))
+    if(anchors.includes(-1)) throw new Error('Missing Wispoot joint')
     model.joints=anchors.map(i=>{
       const j=model.joints[i]
       return {...j,parent:j.parent===null?null:anchors.indexOf(j.parent)}
     })
     for(const frame of model.animations[0].frames) frame.matrices=anchors.map(i=>frame.matrices[i])
-    const weights=mesh.partTags.map(tag=>[[puppet.order.indexOf(tag),1]])
+    if(model.joints.length!==7 || model.joints.some((j,i)=>j.parent!==(i===0?null:0)))
+      throw new Error('Invalid Wispoot joint hierarchy')
+    const weights=mesh.partTags.map(tag=>[[names.indexOf(tag),1]])
     const skin=K.procedural.geometry.modelSkin.blend(mesh,weights,weightZones,8)
-    if(model.joints.length!==7 || skin.some(row=>!row.length ||
+    if(skin.length!==mesh.points.length || skin.some(row=>!row.length ||
       row.some(([i,w])=>i<0 || i>=7 || !Number.isFinite(w) || w<0) ||
       abs(row.reduce((sum,[,w])=>sum+w,0)-1)>1e-5)) throw new Error('Incomplete Wispoot skin')
     model.meshes[0].weights=skin

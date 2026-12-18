@@ -1,456 +1,356 @@
 const { fade, mix, strokes } = require('./starter-finish')
 const { abs, min, max, hypot, sin, cos, PI } = Math
 
-// Keep the main body AND intentional floating crescent rings (discard only tiny stray grid specks).
-function keepMainComponents({ points, faces }, minVerts = 35) {
-  const parent = points.map((_, i) => i)
+// Keep the continuous skin before spending the triangle budget on its folds.
+function connectedSurface({points,faces}) {
+  const parent=points.map((_,i)=>i)
   function root(i) {
-    while (i !== parent[i]) i = parent[i] = parent[parent[i]]
+    while(i!==parent[i]) i=parent[i]=parent[parent[i]]
     return i
   }
-  for (const [a, b, c] of faces) {
-    const r = root(a)
-    parent[root(b)] = parent[root(c)] = r
+  for(const [a,b,c] of faces) {
+    const r=root(a)
+    parent[root(b)]=parent[root(c)]=r
   }
-  const counts = new Map()
-  for (let i = 0; i < points.length; i++) counts.set(root(i), (counts.get(root(i)) || 0) + 1)
-  const valid = new Set([...counts].filter(([, sz]) => sz >= minVerts).map(([r]) => r))
-  if (!valid.size) throw new Error('Empty Fernwhisk surface')
-  const kept = [], ids = points.map((p, i) => (valid.has(root(i)) ? kept.push(p) - 1 : -1))
-  return { points: kept, faces: faces.filter(f => ids[f[0]] >= 0).map(f => f.map(i => ids[i])), closed: true }
+  const counts=new Map()
+  for(let i=0;i<points.length;i++) counts.set(root(i),(counts.get(root(i))||0)+1)
+  const [main,size]=[...counts].sort((a,b)=>b[1]-a[1])[0]
+  if(size<.99*points.length) throw new Error('Detached Fernwhisk detail')
+  const kept=[], ids=points.map((p,i)=>root(i)===main?kept.push(p)-1:-1)
+  return {points:kept,faces:faces.filter(f=>ids[f[0]]>=0).map(f=>f.map(i=>ids[i])),closed:true}
 }
 
 module.exports = ({ makeBuilder, makeSculpt, KIT: K }) => {
   function build(seed, options) {
-    const B = makeBuilder(seed), S = K.sculpt(makeSculpt(B)), tags = K.deform.tags(S)
-    const parts = {}, weightZones = [], tips = []
+    const B = makeBuilder(seed), S = K.sculpt(makeSculpt(B)), tags = K.deform.tags(S), V = K.V
+    const parts = {}, weightZones = []
     function joint(name, pivot, parent, radius) {
       parts[name] = { pivot, parent, slices: 1 }
       if (parent) weightZones.push({ a: parent, b: name, center: pivot, radius })
     }
-
-    joint('body', [0, 0.72, 0])
-    joint('head', [0, 1.10, 0.305], 'body', 0.165)
-    joint('tail', [0, 0.76, -0.335], 'body', 0.115)
-    for (const s of [1, -1]) {
-      const side = s > 0 ? 'L' : 'R'
-      joint('ear' + side, [s * 0.082, 1.245, 0.345], 'head', 0.085)
-      joint('legF' + side, [s * 0.125, 0.68, 0.210], 'body', 0.18)
-      joint('legB' + side, [s * 0.125, 0.71, -0.265], 'body', 0.18)
-    }
+    joint('body', [0,.76,0])
+    joint('head', [0,1.215,.366], 'body', .135)
+    joint('tail', [0,.826,-.365], 'body', .108)
+    for (const s of [1,-1]) joint(s>0?'earL':'earR', [s*.106,1.385,.375], 'head', .084)
+    for (const s of [1,-1]) joint(s>0?'legFL':'legFR', [s*.112,.689,.247], 'body', .18)
+    for (const s of [1,-1]) joint(s>0?'legBL':'legBR', [s*.118,.71,-.226], 'body', .192)
 
     let group = 0
-    const coat = (fur, extra) => ({ r: [1, 2, 3, 4], fur, ...extra })
-    function region(tag, s = 1, k = 0.022) {
-      const opts = { tag, k, g: ++group, res: 0.022 }
-      const mirror = ([x, y, z]) => [s * x, y, z]
-      const ball = (p, r, fur) => S.ball(mirror(p), r, coat(fur), opts)
-      const tube = (path, r, end, fur) => S.tube(path.map(mirror), r, end, coat(fur), opts)
-      function lock(fur, r, ...path) {
-        const pts = path.map(mirror), tip = pts.at(-1), base = pts.at(-2)
-        tips.push({ tip, base, fur })
-        const axis = K.V.norm(K.V.sub(tip, pts[0]))
-        const length = K.V.dist(pts[0], tip)
-        S.tube(pts, t => 0.007 + (r - 0.007) * (1 - t) * (1 + 0.45 * t), 0,
-          coat(fur, { axis, length, tip }), { ...opts, g: ++group, k: min(k, 0.011) })
-      }
-      return { ball, tube, lock, mirror, opts }
+    const coat = (kind, extra) => ({ r:[1,2,3,4], kind, ...extra })
+    function region(tag, s=1, k=.026) {
+      const opts = { tag, k, g:++group, res:.021 }
+      const mirror = ([x,y,z]) => [s*x,y,z]
+      const ball = (p,r,kind) => S.ball(mirror(p),r,coat(kind),opts)
+      const tube = (pts,r,end,kind) => S.tube(pts.map(mirror),r,end,coat(kind),opts)
+      return { ball, tube, mirror }
     }
 
-    // Graceful slender fawn torso and elegant S-curved neck
-    const trunk = region('body', 1, 0.048)
-    trunk.ball([0, 0.745, -0.045], [0.122, 0.125, 0.315], 'body')
-    trunk.ball([0, 0.725, 0.175], [0.135, 0.165, 0.160], 'body')
-    trunk.ball([0, 0.765, -0.245], [0.130, 0.140, 0.155], 'body')
-    // Slender graceful S-curved deer neck
-    trunk.tube([
-      [0, 0.775, 0.205],
-      [0, 0.915, 0.265],
-      [0, 1.055, 0.305],
-      [0, 1.155, 0.335]
-    ], t => 0.118 - 0.044 * t, 0, 'body')
-
-    // Layered emerald leaf-petal mantle around chest, neck, shoulders & back
-    const mantle = region('body', 1, 0.006)
-    // Central downward-pointing emerald leaf-bib on lower chest (leaves pale ivory throat visible above!)
-    mantle.lock('leaf', 0.056, [0, 0.815, 0.305], [0, 0.705, 0.345], [0, 0.585, 0.305])
-    mantle.lock('leaf', 0.046, [0, 0.845, 0.300], [0, 0.755, 0.342], [0, 0.665, 0.325])
-
-    // Overlapping dorsal leaf cascade descending the back of the neck and down the entire spine
-    const neckLeaves = [
-      { y: 1.145, z: 0.265, w: 0.056, len: 0.088, r: 0.022 },
-      { y: 1.060, z: 0.238, w: 0.068, len: 0.095, r: 0.024 },
-      { y: 0.975, z: 0.205, w: 0.082, len: 0.105, r: 0.026 },
-      { y: 0.895, z: 0.168, w: 0.105, len: 0.115, r: 0.028 }
-    ]
-    for (const { y, z, w, len, r } of neckLeaves) {
-      const nl = region('body', 1, 0.005)
-      nl.lock('leaf', r, [0, y + 0.012, z], [0, y - len * 0.45, z - 0.036], [0, y - len, z - 0.046])
-      for (const s of [-1, 1]) {
-        const ns = region('body', s, 0.005)
-        ns.lock('leaf', r * 0.88, [0.015, y + 0.006, z + 0.008], [w * 0.65, y - len * 0.42, z - 0.012], [w, y - len * 0.88, z - 0.024])
-      }
+    // A bowed blade with a keel. Paint the vein in the same frame as the fold.
+    function blade(a,b,width,depth,normal,bend=0,kind='leaf',tag='body') {
+      const center = mix(a,b,.5), len = V.dist(a,b)/2, axis = V.norm(V.sub(b,a))
+      const side = V.norm(V.cross(axis,normal)), out = V.cross(side,axis)
+      const profile = t => (1-t*t)*(1-.23*min(1,t))
+      const arch = t => bend*(1-t*t)
+      const fold = (x,t) => arch(t)-.36*depth*abs(x/width)
+      S.solid(center,len+width+abs(bend),(x,y,z)=>{
+        const t=y/len
+        return (hypot(x/width,(z-fold(x,t))/depth)-profile(t))*depth
+      },(res,visit)=>{
+        for(let t=-1;t<1;t+=res/len*.55) for(let u=0;u<2*PI;u+=res/width) {
+          const x=width*profile(t)*cos(u)
+          visit(x,t*len,fold(x,t)+depth*profile(t)*sin(u))
+        }
+      },coat(kind,{center,len,width,axis,side,out}),{tag,ax:[side,axis,out],g:++group,k:.006,res:.016})
+    }
+    function curve(path) {
+      const pts=[path[0]]
+      for(let i=1;i<path.length;i++) for(const t of [.23,.77]) pts.push(mix(path[i-1],path[i],t))
+      return [...pts,path.at(-1)]
     }
 
-    const backLeaves = [
-      { z: 0.145, y: 0.892, w: 0.145, len: 0.138, r: 0.034 },
-      { z: 0.048, y: 0.892, w: 0.158, len: 0.144, r: 0.036 },
-      { z: -0.052, y: 0.896, w: 0.160, len: 0.146, r: 0.036 },
-      { z: -0.152, y: 0.902, w: 0.148, len: 0.142, r: 0.034 },
-      { z: -0.248, y: 0.898, w: 0.116, len: 0.134, r: 0.030 }
-    ]
-    for (const { z, y, w, len, r } of backLeaves) {
-      const bl = region('body', 1, 0.006)
-      bl.lock('leaf', r * 1.08, [0, y + 0.018, z + 0.034], [0, y + 0.030, z - len * 0.46], [0, y + 0.012, z - len])
-      for (const s of [-1, 1]) {
-        const bs = region('body', s, 0.006)
-        bs.lock('leaf', r * 0.96,
-          [0.022, y + 0.010, z + 0.022],
-          [w * 0.66, y - 0.018, z - len * 0.36],
-          [w, y - 0.082, z - len * 0.84])
-        bs.lock('leaf', r * 0.80,
-          [0.016, y + 0.016, z - 0.005],
-          [w * 0.48, y + 0.004, z - len * 0.54],
-          [w * 0.68, y - 0.042, z - len * 0.98])
-      }
+    const body=region('body',1,.046)
+    body.ball([0,.746,.002],[.137,.134,.335])
+    body.ball([0,.754,.237],[.156,.181,.183])
+    body.ball([0,.777,-.221],[.144,.152,.181])
+    body.tube(curve([[0,.795,.262],[0,.95,.327],[0,1.112,.342],[0,1.286,.392]]),t=>.082+.065*(1-t)**2,0)
+    body.tube([[0,.982,.387],[0,.866,.41],[0,.742,.417]],.061,.023)
+    const skull=region('head',1,.029)
+    skull.ball([0,1.33,.421],[.129,.139,.142])
+    skull.ball([0,1.282,.448],[.119,.09,.129])
+    skull.tube([[0,1.312,.487],[0,1.26,.541],[0,1.215,.585]],.094,.044)
+    skull.ball([0,1.199,.56],[.05,.039,.063])
+    region('head',1,.005).ball([0,1.221,.619],[.024,.013,.016],'nose')
+
+    // The central pendants overlap two outward facing ranks on the nape and saddle.
+    for(let i=0;i<5;i++) {
+      const y=1.367-.084*i, z=.338-.022*i
+      blade([0,y,z],[0,y-.176,z-.144],.067,.038,[0,0,-1],.036)
     }
+    for(let i=0;i<5;i++) {
+      const z=.251-.121*i, y=.876+.023*cos(i*1.53)
+      blade([0,y-.026,z],[0,y+.039,z-.221],.085,.038,[0,1,0],.021)
+    }
+    blade([0,.882,.37],[0,.611,.393],.087,.048,[0,0,1],.046)
+    blade([0,.88,.407],[0,.711,.466],.078,.032,[0,0,1],.023,'lime')
 
-    // Refined delicate fawn head
-    const skull = region('head', 1, 0.020)
-    skull.ball([0, 1.185, 0.368], [0.106, 0.104, 0.124], 'face')
-    skull.tube([[0, 1.168, 0.425], [0, 1.132, 0.502], [0, 1.116, 0.548]], 0.068, 0.029, 'face')
-    skull.ball([0, 1.096, 0.500], [0.036, 0.024, 0.056], 'chin')
-    region('head', 1, 0.006).ball([0, 1.118, 0.568], [0.021, 0.015, 0.016], 'nose')
+    const ribbons={}, crescents={}
+    for(const s of [1,-1]) {
+      const side=s>0?'L':'R', head=region('head',s,.012), {mirror}=head
+      const leaf=(a,b,w,d,n,bend,kind,tag)=>blade(mirror(a),mirror(b),w,d,mirror(n),bend,kind,tag)
+      head.tube([[.074,1.289,.435],[.121,1.27,.409],[.154,1.296,.376]],.052,.006)
+      head.tube([[.081,1.26,.433],[.112,1.241,.4],[.143,1.251,.368]],.035,.006)
+      leaf([.061,1.343,.41],[.266,1.532,.268],.054,.035,[.42,0,1],.012,'ear','ear'+side)
 
-    // Track fern antler & crescent spline centers for clean material painting
-    const ribbonL = [], ribbonR = []
-
-    for (const s of [-1, 1]) {
-      const side = s > 0 ? 'L' : 'R'
-      const hd = region('head', s, 0.016)
-      hd.ball([0.054, 1.158, 0.415], [0.054, 0.052, 0.064], 'face')
-
-      // Slender graceful pointed deer ears
-      const ear = region('ear' + side, s, 0.011)
-      const shell = S.tube(
-        [[0.078, 1.242, 0.348], [0.158, 1.298, 0.326], [0.242, 1.368, 0.302]].map(ear.mirror),
-        0.054, 0.009, coat('ear'), { hold: true })
-      const inset = S.tube(
-        [[0.095, 1.248, 0.382], [0.172, 1.308, 0.346]].map(ear.mirror),
-        0.036, 0.015, coat('ear'), { hold: true })
-      S.join('cut', shell, [inset], { ...ear.opts, k: 0.009, r: 0.004 })
-      tips.push({ tip: ear.mirror([0.242, 1.368, 0.302]), base: ear.mirror([0.158, 1.298, 0.326]), fur: 'ear' })
-
-      // Tall curled fiddlehead-fern antlers!
-      const fern = region('head', s, 0.005)
-      const stemPts = []
-      // Rising sweeping fern rachis (0..1)
-      for (let i = 0; i <= 14; i++) {
-        const t = i / 14
-        const fx = 0.048 + 0.135 * sin(t * 1.35) + 0.015 * t
-        const fy = 1.258 + 0.305 * t
-        const fz = 0.368 - 0.068 * t + 0.025 * sin(t * PI)
-        stemPts.push([fx, fy, fz])
+      // The stems sweep back above the ears and turn in towards the brow.
+      const fern=region('head',s,.004)
+      const stem=curve([[.054,1.413,.455],[.078,1.516,.39],[.137,1.558,.31],[.202,1.593,.218],[.232,1.648,.183]])
+      for(let i=0;i<=24;i++) {
+        const t=i/24, angle=-.22+6.37*t, r=.075-.055*t
+        stem.push([.155+r*cos(angle),1.682+r*sin(angle),.187-.034*sin(angle)+.052*t])
       }
-      // Tight inward-curling fiddlehead spiral coil at the crown of each antler!
-      const cx = 0.148, cy = 1.615, cz = 0.300
-      for (let i = 1; i <= 18; i++) {
-        const t = i / 18
-        const ang = -0.35 + t * 1.92 * PI // curls up, over, inward, and tightly into the fiddlehead scroll!
-        const rad = 0.088 * (1 - 0.62 * t)
-        const sx = cx + rad * cos(ang)
-        const sy = cy + rad * sin(ang)
-        const sz = cz + 0.016 * sin(ang)
-        stemPts.push([sx, sy, sz])
-      }
-      fern.tube(stemPts, t => 0.024 - 0.011 * t, 0, 'fern')
-      // Paired serrated fern leaflets/pinnae along the rising antler stem
-      for (let i = 2; i <= 12; i += 2) {
-        const [px, py, pz] = stemPts[i]
-        const sc = 0.9 + 0.25 * sin((i / 12) * PI)
-        fern.lock('fern', 0.016 * sc, [px, py, pz], [px + 0.036 * sc, py + 0.026 * sc, pz + 0.014], [px + 0.064 * sc, py + 0.048 * sc, pz + 0.018])
-        fern.lock('fern', 0.015 * sc, [px, py, pz], [px - 0.028 * sc, py + 0.028 * sc, pz + 0.012], [px - 0.050 * sc, py + 0.052 * sc, pz + 0.016])
-      }
-      // Tiny outer scroll leaflets along the fiddlehead curl
-      for (const idx of [16, 19, 22]) {
-        const [px, py, pz] = stemPts[idx]
-        fern.lock('fern', 0.013, [px, py, pz], [px + 0.022, py + 0.024, pz], [px + 0.036, py + 0.038, pz])
-      }
-
-      // Lush shoulder-collar emerald leaf-petals (framing neck & flaring gracefully upward!)
-      const collar = region('body', s, 0.005)
-      // Dramatic upright flaring shoulder leaf blades (signature silhouette in Front, Side, and Back views!)
-      collar.lock('leaf', 0.044, [0.115, 0.855, 0.240], [0.185, 0.965, 0.205], [0.215, 1.078, 0.165])
-      collar.lock('leaf', 0.038, [0.102, 0.890, 0.268], [0.158, 0.985, 0.245], [0.175, 1.068, 0.220])
-      collar.lock('leaf', 0.042, [0.122, 0.825, 0.185], [0.195, 0.910, 0.135], [0.225, 0.998, 0.088])
-      // Sweeping overlapping front chest-collar leaves curving down into the sternum V
-      collar.lock('leaf', 0.046, [0.118, 0.875, 0.275], [0.098, 0.775, 0.325], [0.048, 0.675, 0.335])
-      collar.lock('leaf', 0.042, [0.138, 0.835, 0.242], [0.155, 0.735, 0.285], [0.120, 0.635, 0.292])
-      collar.lock('leaf', 0.038, [0.135, 0.790, 0.192], [0.175, 0.700, 0.205], [0.168, 0.618, 0.185])
-      // Flank mantle leaves draping gracefully over the hips/sides
-      collar.lock('leaf', 0.042, [0.112, 0.835, -0.025], [0.168, 0.768, -0.105], [0.188, 0.685, -0.178])
-      collar.lock('leaf', 0.040, [0.110, 0.825, -0.145], [0.165, 0.752, -0.225], [0.182, 0.665, -0.295])
-
-      // FLOATING GLOWING AMETHYST-GOLD CRESCENT RINGS orbiting behind/outside shoulders!
-      // Front view: brackets bowing outward; Side view: sweeping back & upward behind the shoulder.
-      const ring = region('body', s, 0.004)
-      const arcPts = []
-      for (let i = 0; i <= 24; i++) {
-        const t = i / 24
-        const a = -0.95 + t * 2.95 // graceful crescent sweep
-        const rx = 0.225 + 0.138 * sin(t * PI)
-        const ry = 0.965 + 0.185 * sin(a)
-        const rz = 0.045 - 0.145 * cos(a) + 0.08 * (1 - t)
-        arcPts.push([rx, ry, rz])
-      }
-      // Thick luminous mid-arc tapering to sharp crescent horns at both ends!
-      ring.tube(arcPts, t => 0.010 + 0.017 * sin(t * PI) ** 0.78, 0, 'crescent')
-
-      // Slender graceful fawn legs with dark cloven hooves and delicate ankle tufts
-      const front = 'legF' + side, back = 'legB' + side
-      const arm = region(front, s, 0.024)
-      arm.ball([0.118, 0.695, 0.205], [0.072, 0.145, 0.098], 'body')
-      arm.tube([[0.122, 0.665, 0.208], [0.130, 0.375, 0.212], [0.134, 0.105, 0.232]], 0.062, 0.032, 'body')
-      arm.ball([0.130, 0.375, 0.218], [0.044, 0.052, 0.046], 'body')
-      // Delicate pointed fetlock tuft behind front ankle
-      arm.lock('body', 0.022, [0.134, 0.175, 0.215], [0.136, 0.155, 0.188], [0.138, 0.132, 0.168])
-
-      const thigh = region(back, s, 0.024)
-      thigh.ball([0.115, 0.725, -0.258], [0.088, 0.165, 0.122], 'body')
-      thigh.tube([[0.122, 0.700, -0.260], [0.132, 0.515, -0.192], [0.140, 0.315, -0.358]], 0.086, 0.044, 'body')
-      thigh.ball([0.140, 0.315, -0.358], [0.046, 0.054, 0.048], 'body')
-      thigh.tube([[0.140, 0.315, -0.358], [0.140, 0.105, -0.322]], 0.042, 0.032, 'body')
-      thigh.lock('body', 0.022, [0.140, 0.175, -0.342], [0.142, 0.155, -0.368], [0.142, 0.132, -0.388])
-
-      // Neat dark cloven hooves
-      for (const [tag, hx, hz] of [[front, 0.134, 0.232], [back, 0.140, -0.322]]) {
-        const hoof = region(tag, s, 0.010)
-        hoof.ball([hx, 0.108, hz], [0.038, 0.040, 0.042], 'body')
-        hoof.tube([[hx, 0.095, hz], [hx, 0.048, hz + 0.024]], 0.034, 0.044, 'hoof')
-        for (const toe of [-1, 1]) {
-          hoof.ball([hx + 0.018 * toe, 0.032, hz + 0.040], [0.024, 0.038, 0.048], 'hoof')
+      fern.tube(stem,t=>.012+.017*(1-t)**3,0,'fern')
+      for(let i=1;i<=8;i++) {
+        const a=stem[i]
+        const l=1.16-.052*i
+        for(const dir of [-1,1]) {
+          const b=[a[0]+l*(.026+dir*.046),a[1]+l*(.049-dir*.031),a[2]-l*(.047+dir*.012)]
+          leaf(a,b,.019*l,.014*l,[.6,.12,1],.006,dir>0?'fern':'lime','head')
         }
       }
+      for(let i=10;i<=16;i+=3) {
+        const a=stem[i]
+        fern.tube([a,[a[0]+.027-.007*(i-10),a[1]+.042,a[2]-.012]],.012,.003,'fern')
+      }
 
-      // Bifurcated luminous teal-violet curled ribbon tails (one sweeping curled ribbon per side!)
-      const rib = region('tail', s, 0.008)
-      const rPts = []
-      // Sweeping gracefully down and outward from rump, then curling into a luminous spiral tip!
-      const rawR = [
-        [0.012, 0.775, -0.328],
-        [0.068, 0.705, -0.405],
-        [0.145, 0.585, -0.495],
-        [0.235, 0.470, -0.562],
-        [0.315, 0.442, -0.595],
-        [0.355, 0.495, -0.618],
-        [0.340, 0.578, -0.625],
-        [0.278, 0.608, -0.612],
-        [0.242, 0.558, -0.596],
-        [0.262, 0.515, -0.588]
-      ]
-      for (let i = 0; i < rawR.length - 1; i++) {
-        for (let j = 0; j < 3; j++) {
-          const t = j / 3
-          rPts.push(mix(rawR[i], rawR[i + 1], t))
+      for(let i=0;i<5;i++) {
+        const y=1.32-.085*i, z=.384-.019*i
+        leaf([.035,y,z],[.121+.009*i,y-.182,z-.132],.057,.03,[1,0,-.6],.033)
+        leaf([.058,y-.012,z+.017],[.112+.01*i,y-.163,z-.042],.041,.026,[1,0,0],.017)
+      }
+      for(let i=0;i<5;i++) {
+        const z=.234-.117*i, y=.889+.017*cos(i*1.54)
+        leaf([.014,y,z],[.171,y-.103,z-.182],.068,.035,[.65,1,0],.039)
+        leaf([.016,y,z+.026],[.131,y-.014,z-.161],.055,.026,[.5,1,0],.03,'lime')
+      }
+      leaf([.094,.89,-.167],[.208,.637,-.268],.063,.03,[1,0,0],.044)
+      leaf([.097,.902,-.183],[.167,.612,-.402],.069,.037,[1,0,0],.058)
+      leaf([.067,.895,-.25],[.134,.721,-.444],.053,.036,[1,0,-.6],.033)
+
+      // Each collar fans up from the point of the V and cups the shoulder.
+      leaf([.022,.675,.393],[.169,.964,.324],.064,.041,[.55,0,1],.041)
+      leaf([.078,.653,.343],[.19,.867,.255],.056,.034,[1,0,.65],.034)
+      leaf([.07,.767,.374],[.184,1.182,.091],.088,.041,[1,0,.6],.061)
+      for(let i=0;i<3;i++) {
+        const y=.776+.058*i
+        leaf([.057,y,.407-.04*i],[.24,y+.078+.045*i,.117],.058,.03,[1,.36,.63],.058)
+        leaf([.025,y-.066,.426-.021*i],[.169,y+.157+.047*i,.247-.018*i],.052,.028,[.68,0,1],.029,'lime')
+      }
+
+      const arc=[]
+      for(let i=0;i<=32;i++) {
+        const t=i/32
+        const u=1-t
+        arc.push([.17*u**3+1.24*u*u*t+1.21*u*t*t+.184*t**3,
+          .835*u**3+2.904*u*u*t+3.69*u*t*t+1.249*t**3,
+          .238*u**3-.23*u*u*t-.62*u*t*t+.054*t**3])
+      }
+      crescents[s]=region('body',s,.006).tube(arc,t=>.004+.025*sin(PI*t)**.85,0,'crescent')
+
+      const front='legF'+side, back='legB'+side
+      const arm=region(front,s,.028)
+      arm.ball([.112,.708,.247],[.079,.149,.103])
+      arm.tube([[.115,.674,.256],[.092,.491,.224],[.085,.378,.236]],.065,.037)
+      arm.ball([.085,.382,.239],[.042,.051,.045])
+      arm.tube([[.085,.369,.236],[.08,.223,.243],[.081,.116,.251]],.036,.029)
+      const leg=region(back,s,.03)
+      leg.ball([.111,.716,-.224],[.099,.173,.128])
+      leg.tube(curve([[.116,.713,-.222],[.12,.572,-.161],[.131,.49,-.235],[.139,.398,-.359]]),.095,.042)
+      leg.ball([.139,.39,-.353],[.044,.052,.049])
+      leg.tube([[.139,.39,-.353],[.136,.262,-.339],[.131,.117,-.304]],.037,.03)
+      for(const [tag,x,z] of [[front,.081,.251],[back,.131,-.304]]) {
+        const foot=region(tag,s,.012)
+        foot.ball([x,.111,z],[.04,.041,.041])
+        foot.tube([[x,.118,z],[x,.058,z+.028]],.032,.038)
+        foot.tube([[x,.103,z-.018],[x,.138,z-.053],[x,.172,z-.066]],.021,.005)
+        for(const toe of [-1,1]) foot.ball([x+toe*.021,.024,z+.049],[.027,.043,.052])
+      }
+
+      // Compress the spiral across its plane to give each streamer a broad face and a fine edge.
+      const path=curve([[.018,.861],[.083,.798],[.129,.663],[.201,.514],[.262,.466],[.309,.47]])
+      for(let i=0;i<=24;i++) {
+        const t=i/24, a=-1.21+t*5.55, r=.119-.085*t
+        path.push([.276+.64*r*cos(a),.579+r*sin(a)])
+      }
+      const ribbon=region('tail',s,.009).tube(path.map(([x,y])=>[x,y,-.342-1.39*x]),
+        t=>.012+.022*(1-t)+.017*sin(PI*t)**2,0,'ribbon')
+      const distance=ribbon.sd
+      ribbon.sd=(x,y,z)=>{
+        const h=(1.39*s*x+z+.342)*.278
+        return distance(x+s*1.39*h,y,z+h)
+      }
+      ribbons[s]=ribbon
+    }
+
+    function eye(x,y,z) {
+      const u=(.79*(x-.081)-.614*(z-.537))/.059
+      const v=(y-1.307-.03*u)/.029
+      return [u,v,abs(v)+u*u]
+    }
+
+    function sampleSurface(p,n) {
+      const [X,y,z]=p, x=abs(X), s=X<0?-1:1
+      const {material:m,tag,distance}=field.surfaceAt(...p)
+      const warp=B.n3(8*x,8*y,8*z)-.5
+      let u=x+.014*warp, v=y, w=z+.02*warp
+      let along, across
+      if(m.axis) {
+        const delta=V.sub(p,m.center)
+        along=V.dot(delta,m.axis)/m.len
+        across=V.dot(delta,m.side)/m.width
+        u=.092*across+.012*warp
+        v=.15*along
+        w=.02*warp
+      }
+      const brush=strokes(B,u*1.46,v,w*1.5)
+      const high=fade(-.8,.9,n[1]+.18*n[2]+brush)
+      const mint=mix([81,133,116],[162,193,145],high)
+      const cream=mix([138,162,135],[188,198,164],high)
+      let c=mint, roughness=.55, emission=[0,0,0]
+      if(m.kind==='crescent') {
+        const t=crescents[s].along(...p)
+        const edge=abs(n[0]*s*.74+n[2]*.67)
+        const spark=fade(.18,.01,abs(7*t-Math.round(7*t))+.42*(1-edge))
+        const gold=max(fade(.33,.04,edge),spark,fade(.394,.488,abs(t-.5)))
+        c=mix([120,75,182],[229,161,65],gold)
+        emission=mix([.21,.087,.48],[.54,.32,.062],gold)
+        roughness=.34
+      } else if(m.kind==='ribbon') {
+        const t=ribbons[s].along(...p)
+        const edge=abs(n[0]*s*.813+n[2]*.584)
+        const tip=fade(.34,.77,t+.047*brush+.057*edge)
+        c=mix(mix([27,93,87],[88,191,167],fade(.02,.48,t)),[140,82,191],tip)
+        const sheen=fade(.21,.03,abs(edge-.73+.11*sin(12*t)))
+        c=mix(c,[215,233,248],.31*fade(.77,1,t)+.24*fade(.5,.03,edge)+.24*sheen)
+        emission=mix([.008,.07,.058],[.064,.023,.12],tip)
+        roughness=.46
+      } else if(m.kind==='ear') {
+        const inside=fade(.04,.42,V.dot(n,m.out))*fade(.88,.45,abs(across)+along*along)
+        c=mix(mix(mint,cream,.38),[21,67,62],inside)
+      } else if(m.axis || m.kind==='fern') {
+        const light=m.kind==='lime'
+        const base=light?[31,77,44]:[13,47,41], tip=light?[117,161,67]:[61,127,74]
+        if(m.axis) {
+          const edge=abs(across)+along*along
+          const veins=fade(.12,.025,abs(across+.03*warp))
+          const fold=fade(.88,.13,edge+.2*brush)
+          c=mix(base,tip,.15+.3*high+.32*fold+.18*along)
+          c=mix(c,[165,202,87],.51*veins+.15*fade(-.07,.05,s*across)*fold)
+          c=mix(c,[10,41,37],.68*fade(.73,.99,edge))
+          if(tag==='body' && x<.087 && z>.396) {
+            const v=y-.94*x
+            c=mix(c,[19,58,44],.85*fade(.014,.002,abs(v-.733)))
+            c=mix(c,cream,fade(.806,.816,v))
+          }
+          if(tag==='body' && z<.29 && y>.941 && x<.073) {
+            const row=(y-.77*x-.995)/.084
+            const edge=abs(row-Math.round(row))
+            c=mix(c,[7,39,34],.8*fade(.17,.02,edge))
+            c=mix(c,[153,193,81],.25*fade(.22,.46,edge))
+          }
+        } else {
+          c=mix(base,[125,173,65],.12+.48*high+.25*fade(1.42,1.74,y))
+        }
+        roughness=.56
+      } else if(tag==='head') {
+        c=mix(mint,cream,.9*fade(.38,.534,z))
+        if(z>.46) {
+          const [a,b,d]=eye(x,y,z)
+          const wing=fade(.23,.04,abs(b+1.31-.78*a*a))*fade(1.41,.63,abs(a-.24))
+          c=mix(c,[111,61,139],max(.79*wing,.61*fade(1.99,.98,d)))
+          c=mix(c,[36,16,62],fade(1.35,1.04,d-.11*b))
+          if(d<.94) {
+            const core=fade(.67,.1,hypot(a*1.21,b*.84))
+            const glow=fade(.97,.48,d)
+            c=mix(c,mix([118,32,209],[254,211,255],core),glow)
+            emission=[.18*glow+.42*core,.024*glow+.23*core,.48*glow+.25*core]
+            roughness=.22
+          }
+          const moon=hypot(x,y-1.386)
+          const cut=hypot(x,y-1.397)
+          const rune=max(fade(.044,.036,moon)*fade(.028,.035,cut),
+            fade(.017,.006,x+.41*abs(y-1.345)))
+          c=mix(c,[138,54,178],rune)
+          emission=mix(emission,[.18,.032,.29],rune)
+          if(z>.563) {
+            const lip=fade(.005,.001,abs(y-1.192-9*(x-.016)**2))*fade(.046,.035,x)
+            const cleft=fade(.004,.001,x)*fade(1.187,1.196,y)*fade(1.221,1.211,y)
+            c=mix(c,[35,50,45],max(lip,cleft))
+          }
+        }
+        if(z>.602) {
+          const h=(y-1.22)/.014
+          const nose=fade(1.1,.84,hypot(x/(.023+.005*max(-1,h)),h))
+          c=mix(c,mix([13,32,33],[52,81,65],high),nose)
+          roughness-=.27*nose
+        }
+      } else {
+        const throat=fade(.21,.398,z)*fade(.128,.054,x)*fade(.66,.949,y)
+        const bib=y-1.07*x+.035*warp
+        c=mix(c,cream,max(throat,.38*fade(.704,.554,y)*fade(.115,.022,x)))
+        c=mix(c,[107,134,108],.42*throat*fade(.019,.002,abs(bib-.135*Math.round(bib/.135))))
+        if(x>.12 && y>.55) {
+          const u=z-(z>0?.244:-.179), v=y-(z>0?.716:.672)
+          const mark=fade(.041,.032,hypot(u,v))*fade(.024,.033,hypot(u+.011,v-.012))
+          c=mix(c,[166,136,212],mark)
+          emission=[.072*mark,.026*mark,.12*mark]
+        }
+        if(y<.57) {
+          const split=abs(x-(z>0?.081:.131))
+          c=mix(c,cream,.49*fade(.45,.12,y)*fade(-.3,.85,n[2]))
+          const tuft=fade(.016,.048,(z>0?.251:-.304)-z)*fade(.06,.112,y)*fade(.21,.16,y)
+          const joint=fade(.059,.012,min(abs(y-.386),abs(y-.116)))
+          c=mix(c,[53,111,82],.24*joint+.57*tuft)
+          const hoof=fade(.078,.064,y+.31*split)
+          c=mix(c,mix([11,26,28],[45,68,57],fade(.006,.033,split)),hoof)
+          roughness-=.31*hoof
         }
       }
-      rPts.push(rawR.at(-1))
-      rib.tube(rPts, t => 0.032 * (1 - 0.48 * t) + 0.008 * sin(t * PI), 0, 'ribbon')
-      if (s > 0) ribbonL.push(...rPts)
-      else ribbonR.push(...rPts)
+      const gap=field.sdf(X+.056*n[0],y+.056*n[1],z+.056*n[2])-distance
+      const shade=(.92+.58*brush+.059*warp)*(1-.34*fade(.055,.003,gap))
+      return { color:c.map(q=>min(1,q*shade/255)**2.2), normal:n, roughness, metallic:0, emission }
     }
 
     let field, mesh
-    if (options) {
-      field = S.modelSource().field
-      const bounds = { min: [-0.46, -0.05, -0.72], max: [0.46, 1.78, 0.64] }
-      const resolution = 0.0135
-      const raw = keepMainComponents(K.model.fromSdf((x, y, z) => {
-        let d = max(-y, field.sdf(x, y, z))
-        // Crisp cloven hoof notch at ground level
-        if (y < 0.065) {
-          const front = z > 0
-          const split = abs(abs(x) - (front ? 0.134 : 0.140))
-          d = max(d, min(0.008 - split, 0.055 - y, z - (front ? 0.258 : -0.296)))
+    if(options) {
+      field=S.modelSource().field
+      const bounds={min:[-.42,-.04,-.91],max:[.42,1.802,.671]}, resolution=.011
+      const raw=connectedSurface(K.model.fromSdf((x,y,z)=>{
+        let d=max(.005-y,field.sdf(x,y,z))
+        if(y<.061) {
+          const split=abs(abs(x)-(z>0?.081:.131))
+          d=max(d,min(.01-split,.055-y,z-(z>0?.28:-.275)))
         }
-        return d < 0 ? min(-0.0002, d) : max(0.0002, d)
-      }, { bounds, resolution, method: 'tetrahedra', maxCells: 1400000 }), 35)
-      const { points, triangles, status } = K.procedural.geometry.simplifyQEM(
-        { points: raw.points, triangles: raw.faces },
-        { target: options.targetTriangles ?? 9000, minNormal: 0.18, maxPairs: 6500000 })
-      if (status !== 'ok') throw new Error('Fernwhisk reduction failed: ' + status)
-      const topology = { points: points.map(p => p.slice()), faces: triangles, closed: true }
-      mesh = K.model.fromSculpt(S, { name: 'Fernwhisk', fur: false, bounds, resolution, topology })
-      for (const { tip, base, fur } of tips) {
-        const axis = K.V.norm(K.V.sub(tip, base))
-        const reach = fur === 'ear' ? 0.018 : fur === 'fern' ? 0.010 : 0.015
-        for (const p of mesh.points) {
-          const t = fade(reach * 1.8 + 0.007, 0.005, K.V.dist(p, tip))
-          if (!t) continue
-          const along = K.V.dot(K.V.sub(p, tip), axis)
-          for (let i = 0; i < 3; i++) p[i] += t * (axis[i] * reach + 0.65 * (tip[i] + axis[i] * along - p[i]))
+        if(y>1.24 && y<1.366 && z>.46) {
+          const r=eye(abs(x),y,z)[2]
+          d+=.003*fade(.4,0,abs(r-1))-.007*fade(.94,0,r)
         }
+        return d<0?min(-.0002,d):max(.0002,d)
+      },{bounds,resolution,method:'tetrahedra',maxCells:2000000}))
+      const {points,triangles,status}=K.procedural.geometry.simplifyQEM(
+        {points:raw.points,triangles:raw.faces},
+        {target:options.targetTriangles??15000,minNormal:.18,maxPairs:6500000})
+      if(status!=='ok') throw new Error('Fernwhisk reduction failed: '+status)
+      const topology={points,faces:triangles,closed:true}
+      mesh=K.model.fromSculpt(S,{name:'Fernwhisk',fur:false,bounds,resolution,topology})
+      // QEM returns immutable points. Fit the finished surface and sample paint in sculpt space.
+      const sy=1.76/max(...points.map(p=>p[1]))
+      const zs=points.map(p=>p[2]), sz=1.45/(max(...zs)-min(...zs))
+      for(const {pivot} of Object.values(parts)) {
+        pivot[1]*=sy
+        pivot[2]*=sz
       }
-      for (const p of mesh.points) p[1] = max(0, p[1] - 0.010 * fade(0.048, 0.010, p[1]))
-      mesh.sampleSurface = sampleSurface
-    }
-
-    function ribbonProgress(x, y, z) {
-      let bestD = Infinity, bestI = 0
-      for (let i = 0; i < ribbonL.length; i++) {
-        const [rx, ry, rz] = ribbonL[i]
-        const d = hypot(x - rx, y - ry, z - rz)
-        if (d < bestD) { bestD = d; bestI = i }
-      }
-      return bestI / max(1, ribbonL.length - 1)
-    }
-
-    function sampleSurface(p, n) {
-      const [X, y, z] = p, x = abs(X)
-      const { material, tag, distance } = field.surfaceAt(X, y, z)
-      const { fur, axis, tip, length } = material
-      const warp = B.n3(7 * X, 6 * y, 7 * z) - 0.5
-      const u = x + 0.016 * sin(7 * y + 5 * z) + warp * 0.014
-      const brush = strokes(B, u, y + 0.25 * z, z + 0.2 * y)
-      const grain = B.n3(56 * u, 24 * y, 44 * z) - 0.5
-      const high = fade(-0.7, 0.85, n[1] + 0.22 * n[2] + 0.4 * brush)
-
-      const mintJade = mix([124, 170, 144], [186, 218, 196], high)
-      const ivory = mix([202, 212, 192], [238, 242, 224], high)
-      let c = mintJade, roughness = 0.68, emission = [0, 0, 0], shade = 1
-
-      if (fur === 'crescent') {
-        // Luminous amethyst-violet & warm golden orbiting crescent rings (rich color without clipping to white!)
-        const swirl = 0.5 + 0.5 * sin(24 * y + 18 * z + 5 * warp)
-        const goldRim = max(fade(0.45, 0.90, abs(n[0])), fade(0.60, 0.90, swirl))
-        c = mix([142, 72, 228], [218, 162, 252], 0.35 + 0.35 * high)
-        c = mix(c, [248, 204, 86], 0.58 * goldRim)
-        const emR = 0.36 + 0.30 * goldRim
-        const emG = 0.16 + 0.30 * goldRim
-        const emB = 0.56 - 0.34 * goldRim
-        return {
-          color: c.map(v => min(1, v / 255) ** 2.2),
-          normal: n,
-          roughness: 0.18,
-          metallic: 0.1,
-          emission: [emR, emG, emB]
-        }
-      } else if (fur === 'ribbon') {
-        // Bifurcated luminous teal -> aqua -> amethyst-violet curled ribbon tails!
-        const t = ribbonProgress(x, y, z)
-        const teal = mix([38, 128, 122], [96, 206, 214], fade(0.0, 0.45, t))
-        const violet = mix([144, 92, 232], [202, 146, 250], fade(0.55, 1.0, t))
-        c = mix(teal, violet, fade(0.42, 0.85, t))
-        const edge = fade(0.2, 0.85, abs(n[1]) + 0.3 * abs(n[2]))
-        c = mix(c, [212, 242, 252], 0.22 * edge)
-        const glow = 0.18 + 0.26 * t
-        const vMix = fade(0.42, 0.85, t)
-        emission = [
-          glow * (0.12 + 0.58 * vMix),
-          glow * (0.62 - 0.28 * vMix),
-          glow * (0.66 + 0.20 * vMix)
-        ]
-        roughness = 0.28
-        shade = 1.0
-      } else if (fur === 'leaf') {
-        // Layered emerald leaf-petal mantle with crisp lighter midrib & tips!
-        const along = axis ? K.V.dot(axis, K.V.sub(p, tip)) : 0
-        const t = length ? fade(-1, 0, along / length) : fade(-0.5, 0.8, n[1])
-        c = mix([26, 72, 48], [108, 174, 96], 0.28 + 0.56 * t + 0.22 * high)
-        // Bright celadon leaf edge / vein highlights
-        const vein = fade(0.016, 0.002, abs(sin(22 * x + 14 * y)))
-        c = mix(c, [156, 208, 128], 0.28 * vein + 0.18 * fade(0.6, 1.0, t))
-        roughness = 0.58
-      } else if (fur === 'fern') {
-        // Tall curled fiddlehead-fern antlers in fresh forest-emerald
-        const tipGrad = fade(1.26, 1.66, y)
-        c = mix([32, 84, 52], [116, 182, 92], 0.32 + 0.52 * tipGrad + 0.22 * high)
-        roughness = 0.54
-      } else if (fur === 'hoof') {
-        const split = abs(x - (z > 0 ? 0.134 : 0.140))
-        c = mix([24, 34, 36], [56, 70, 68], fade(0.005, 0.036, split) * 0.7 + 0.3 * high)
-        roughness = 0.34
-      } else if (tag.startsWith('ear')) {
-        const inner = fade(0.32, 0.358, z) * fade(0.048, 0.006, abs(y - 1.248 - 0.65 * (x - 0.08)))
-        c = mix(mintJade, ivory, 0.85 * inner)
-        // Subtle sage tip shading
-        c = mix(c, [96, 148, 114], 0.38 * fade(0.18, 0.245, x))
-      } else if (tag === 'head') {
-        if (fur === 'nose') {
-          c = mix([30, 44, 42], [68, 92, 84], fade(1.105, 1.132, y))
-          roughness = 0.28
-        } else {
-          // Pale cream-jade fawn face
-          c = mix(mintJade, ivory, 0.62 * fade(0.38, 0.52, z))
-          // Subtle emerald crown fade behind ears
-          c = mix(c, [66, 126, 84], 0.68 * fade(0.37, 0.30, z) * fade(1.18, 1.26, y))
-          // Luminous amethyst-violet crescent forehead crest!
-          if (z > 0.42 && y > 1.18) {
-            const outerR = hypot(x / 0.028, (y - 1.218) / 0.030)
-            const innerR = hypot(x / 0.023, (y - 1.228) / 0.024)
-            const crescentMask = fade(1.12, 0.82, outerR) * fade(0.76, 1.05, innerR)
-            if (crescentMask > 0.01) {
-              c = mix(c, [192, 126, 252], crescentMask)
-              emission = [
-                emission[0] + 0.48 * crescentMask,
-                emission[1] + 0.22 * crescentMask,
-                emission[2] + 0.76 * crescentMask
-              ]
-            }
-          }
-          // Luminous amethyst-violet almond eyes!
-          if (z > 0.405) {
-            const q = x + 0.58 * (0.488 - z)
-            const ex = (q - 0.056) / 0.036
-            const ey = (y - 1.164 - 0.38 * (q - 0.056)) / 0.019
-            const r = hypot(ex, ey)
-            const lash = fade(1.32, 0.94, r)
-            c = mix(c, [72, 34, 108], 0.88 * lash)
-            if (r < 0.98) {
-              const rim = fade(0.72, 0.98, r)
-              const core = fade(0.68, 0.14, hypot(ex / 0.75, (ey + 0.05) / 0.78))
-              const dot = fade(0.24, 0.12, hypot(Math.sign(X) * ex + 0.26, ey - 0.28))
-              let ec = mix([144, 74, 224], [228, 182, 255], core)
-              ec = mix(ec, [68, 30, 102], rim)
-              ec = mix(ec, [255, 248, 255], max(dot, core * 0.55))
-              const glow = 0.55 * (1 - rim)
-              return {
-                color: ec.map(v => (v / 255) ** 2.2),
-                normal: n,
-                roughness: 0.16,
-                metallic: 0,
-                emission: [glow * 0.72 + dot * 0.3, glow * 0.36 + dot * 0.3, glow * 0.98 + dot * 0.3]
-              }
-            }
-          }
-        }
-      } else {
-        // Pale mint-jade body with cream-ivory throat/chest & subtle lilac shoulder crescent marks
-        const throat = fade(0.11, 0.03, x) * fade(0.24, 0.31, z) * fade(0.78, 0.96, y)
-        const belly = fade(0.68, 0.56, y) * fade(0.11, 0.03, x)
-        c = mix(mintJade, ivory, max(0.85 * throat, 0.45 * belly))
-        // Subtle darker celadon shading on lower legs toward hooves
-        c = mix(c, [118, 162, 138], 0.42 * fade(0.32, 0.09, y))
-        // Subtle amethyst-lavender crescent spirit marking on each pale-jade shoulder
-        if (z > 0.10 && z < 0.28 && y > 0.58 && y < 0.78 && x > 0.10) {
-          const sr1 = hypot((z - 0.195) / 0.032, (y - 0.685) / 0.032)
-          const sr2 = hypot((z - 0.186) / 0.026, (y - 0.692) / 0.026)
-          const mark = fade(1.1, 0.8, sr1) * fade(0.75, 1.05, sr2)
-          c = mix(c, [186, 148, 238], 0.72 * mark)
-          emission = [0.22 * mark, 0.10 * mark, 0.36 * mark]
-        }
-      }
-
-      const gap = field.sdf(X + 0.05 * n[0], y + 0.05 * n[1], z + 0.05 * n[2]) - distance
-      shade *= 1 - 0.30 * fade(0.055, 0.002, gap)
-      const light = 0.92 * shade * (1 + 0.65 * brush + 0.06 * grain + 0.05 * warp)
-      return {
-        color: c.map(v => min(1, max(0, v * light / 255)) ** 2.2),
-        normal: n,
-        roughness: min(1, max(0.15, roughness + 0.05 * grain)),
-        metallic: 0,
-        emission
-      }
+      mesh.points=points.map(([x,y,z])=>[x,sy*max(0,y-.006*fade(.047,.006,y)),sz*z])
+      mesh.sampleSurface=([x,y,z],n)=>sampleSurface([x,y/sy,z/sz],n)
     }
 
     S.bake()

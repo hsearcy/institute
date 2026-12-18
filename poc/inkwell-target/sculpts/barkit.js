@@ -14,7 +14,7 @@ function connectedSurface({ points, faces }) {
   const counts = new Map()
   for (let i = 0; i < points.length; i++) counts.set(root(i), (counts.get(root(i)) || 0) + 1)
   const [main, size] = [...counts].sort((a, b) => b[1] - a[1])[0]
-  if (size < 0.97 * points.length) throw new Error('Disconnected Barkit part')
+  if (size < 0.99 * points.length) throw new Error('Disconnected Barkit part')
   const kept = [], ids = points.map((p, i) => (root(i) === main ? kept.push(p) - 1 : -1))
   return { points: kept, faces: faces.filter(f => ids[f[0]] >= 0).map(f => f.map(i => ids[i])), closed: true }
 }
@@ -28,339 +28,293 @@ module.exports = ({ makeBuilder, makeSculpt, KIT: K }) => {
       if (parent) weightZones.push({ a: parent, b: name, center: pivot, radius })
     }
 
-    joint('body', [0, 0.42, 0])
-    joint('head', [0, 0.62, 0.215], 'body', 0.17)
-    joint('tail', [0, 0.435, -0.275], 'body', 0.115)
-    for (const s of [1, -1]) {
-      const side = s > 0 ? 'L' : 'R'
-      joint('ear' + side, [s * 0.095, 0.785, 0.245], 'head', 0.095)
-      joint('legF' + side, [s * 0.125, 0.41, 0.165], 'body', 0.175)
-      joint('legB' + side, [s * 0.125, 0.42, -0.19], 'body', 0.175)
-    }
+    joint('body', [0, .48, 0])
+    joint('head', [0, .677, .327], 'body', .165)
+    joint('tail', [0, .49, -.39], 'body', .102)
+    for (const s of [1, -1]) joint(s > 0 ? 'earL' : 'earR', [s*.109, .828, .364], 'head', .091)
+    for (const s of [1, -1]) joint(s > 0 ? 'legFL' : 'legFR', [s*.11, .464, .21], 'body', .17)
+    for (const s of [1, -1]) joint(s > 0 ? 'legBL' : 'legBR', [s*.105, .49, -.268], 'body', .17)
 
-    let group = 0
     const coat = (fur, extra) => ({ r: [1, 2, 3, 4], fur, ...extra })
-    function region(tag, s = 1, k = 0.022) {
-      const opts = { tag, k, g: ++group, res: 0.02 }
-      const mirror = ([x, y, z]) => [s * x, y, z]
+    function region(tag, s = 1, k = .021) {
+      const opts = { tag, ...S.grp(k), res: .019 }
+      const mirror = ([x, y, z]) => [s*x, y, z]
       const ball = (p, r, fur) => S.ball(mirror(p), r, coat(fur), opts)
       const tube = (path, r, end, fur) => S.tube(path.map(mirror), r, end, coat(fur), opts)
-      function lock(fur, r, ...path) {
-        const pts = path.map(mirror), tip = pts.at(-1), base = pts.at(-2)
-        tips.push({ tip, base, fur })
-        const axis = K.V.norm(K.V.sub(tip, pts[0]))
-        const length = K.V.dist(pts[0], tip)
-        S.tube(pts, t => 0.007 + (r - 0.007) * (1 - t) * (1 + 0.45 * t), 0,
-          coat(fur, { axis, length, tip }), { ...opts, g: ++group, k: min(k, 0.012) })
+      function lock(fur, r, a, b, c) {
+        const path = Array.from({ length: 6 }, (_, i) => {
+          const t = i/5
+          return mirror(a.map((v, j) => v*(1-t)**2 + 2*b[j]*t*(1-t) + c[j]*t*t))
+        })
+        tips.push({ tip: path[5], base: path[3], fur })
+        S.tube(path, t => .0065 + (r-.0065)*(1-t)*(1+.64*t), 0, coat(fur),
+          { tag, k: min(.009, k), res: .018 })
       }
       return { ball, tube, lock, mirror, opts }
     }
 
-    // Compact sturdy lynx cub torso
-    const trunk = region('body', 1, 0.048)
-    trunk.ball([0, 0.425, -0.02], [0.136, 0.130, 0.270], 'coat')
-    trunk.ball([0, 0.440, 0.132], [0.146, 0.158, 0.155], 'coat')
-    trunk.ball([0, 0.432, -0.182], [0.136, 0.138, 0.148], 'coat')
-    trunk.tube([[0, 0.470, 0.150], [0, 0.568, 0.205], [0, 0.648, 0.238]], 0.130, 0.104, 'coat')
-
-    // Fluffy layered chest ruff (warm taupe V-bib down the sternum)
-    const ruff = region('body', 1, 0.018)
-    ruff.ball([0, 0.445, 0.242], [0.112, 0.118, 0.072], 'chest')
-    ruff.lock('chest', 0.068, [0, 0.525, 0.268], [0, 0.425, 0.308], [0, 0.322, 0.285])
-    ruff.lock('chest', 0.056, [0, 0.455, 0.292], [0, 0.355, 0.312], [0, 0.262, 0.278])
-    for (const s of [-1, 1]) {
-      const cr = region('body', s, 0.015)
-      cr.lock('chest', 0.052, [0.052, 0.530, 0.265], [0.078, 0.445, 0.292], [0.062, 0.352, 0.284])
-      cr.lock('chest', 0.044, [0.088, 0.520, 0.248], [0.112, 0.448, 0.262], [0.095, 0.376, 0.258])
-      // Nape fur chevrons down back of neck
-      cr.lock('coat', 0.042, [0.032, 0.675, 0.155], [0.052, 0.605, 0.122], [0.042, 0.545, 0.115])
+    // Long loin, tucked belly, deep chest and a high nape.
+    const trunk = region('body', 1, .052)
+    trunk.ball([0,.489,-.028], [.125,.136,.365])
+    trunk.ball([0,.448,.094], [.15,.164,.223])
+    trunk.ball([0,.478,-.256], [.142,.147,.177])
+    trunk.ball([0,.46,.222], [.143,.18,.145])
+    trunk.tube([[0,.496,.205],[0,.626,.283],[0,.729,.357]], .155,.119)
+    const bib = region('body')
+    bib.lock('bib',.105, [0,.531,.292],[0,.379,.386],[0,.285,.311])
+    bib.lock('bib',.089, [0,.604,.35],[0,.488,.419],[0,.387,.391])
+    bib.lock('bib',.058, [0,.652,.386],[0,.581,.444],[0,.503,.436])
+    for (const s of [1,-1]) {
+      const mane = region('body', s)
+      mane.lock('bib',.056, [.058,.547,.325],[.122,.455,.391],[.082,.36,.382])
+      mane.lock('bib',.047, [.05,.588,.351],[.109,.513,.422],[.073,.451,.432])
+      mane.lock('mane',.056, [.075,.597,.293],[.143,.551,.345],[.136,.461,.373])
+      mane.lock('mane',.06, [.066,.726,.309],[.109,.672,.23],[.121,.651,.145])
+      mane.lock('mane',.047, [.068,.765,.312],[.115,.706,.244],[.113,.714,.185])
     }
 
-    // 3 overlapping emerald moss dorsal scales along upper back behind nape (proudly above spine!)
-    const mossSpecs = [
-      { z: 0.118, y: 0.585, w: 0.072, len: 0.095, r: 0.028 },
-      { z: 0.040, y: 0.578, w: 0.092, len: 0.105, r: 0.032 },
-      { z: -0.042, y: 0.562, w: 0.076, len: 0.098, r: 0.028 }
-    ]
-    for (const { z, y, w, len, r } of mossSpecs) {
-      const m = region('body', 1, 0.005)
-      // Central raised spine ridge of the moss scale
-      m.lock('moss', r, [0, y + 0.018, z + 0.032], [0, y + 0.036, z - len * 0.42], [0, y + 0.026, z - len])
-      for (const s of [-1, 1]) {
-        const ms = region('body', s, 0.005)
-        ms.lock('moss', r * 0.94,
-          [0.016, y + 0.010, z + 0.022],
-          [w * 0.62, y + 0.006, z - len * 0.34],
-          [w, y - 0.018, z - len * 0.80])
-        ms.lock('moss', r * 0.78,
-          [0.010, y + 0.016, z - 0.004],
-          [w * 0.48, y + 0.016, z - len * 0.55],
-          [w * 0.62, y + 0.002, z - len * 0.98])
+    // Each shingle folds over the spine and projects over the next one.
+    for (const [z0,y0,w] of [[.109,.683,.079],[.033,.649,.088],[-.043,.628,.074]]) {
+      const plate = S.box([0,y0,z0],[.1,.09,.1],coat('scale',{z0,w}),{tag:'body',k:.004,res:.016})
+      plate.sd = (X,y,z) => {
+        const x = abs(X), dz = z-z0, h = y-y0+.49*x-.23*dz
+        const edge = max(x-w+.33*abs(dz), .72*x-dz-.088, dz-.071)
+        return max(edge, abs(h)-.024+.08*x, .7*(edge+abs(h)-.013))
       }
     }
 
-    // Head — round cub-like feline skull with lynx cheeks and short snout
-    const skull = region('head', 1, 0.022)
-    skull.ball([0, 0.700, 0.258], [0.142, 0.132, 0.144], 'face')
-    skull.tube([[0, 0.688, 0.325], [0, 0.654, 0.392], [0, 0.642, 0.426]], 0.076, 0.042, 'face')
-    skull.ball([0, 0.592, 0.376], [0.048, 0.029, 0.066], 'chin')
-    region('head', 1, 0.008).ball([0, 0.640, 0.447], [0.032, 0.021, 0.022], 'nose')
-    // Subtle crown tuft ridge
-    skull.lock('crown', 0.034, [0, 0.805, 0.265], [0, 0.822, 0.215], [0, 0.798, 0.165])
-
-    for (const s of [-1, 1]) {
+    const head = region('head', 1, .023)
+    head.ball([0,.769,.404], [.146,.142,.159], 'face')
+    head.ball([0,.726,.446], [.128,.094,.115], 'face')
+    head.tube([[0,.771,.505],[0,.714,.563],[0,.693,.589]], .062,.034,'bridge')
+    head.ball([0,.641,.535],[.059,.038,.065],'chin')
+    head.ball([0,.653,.516],[.084,.045,.071],'chin')
+    head.lock('blaze',.034,[0,.865,.441],[0,.924,.391],[0,.908,.331])
+    const nose = S.box([0,.693,.612],[.036,.024,.026],coat('nose'),{tag:'head',k:.004,res:.012})
+    nose.sd = (x,y,z) => max(hypot(x*.51,z-.606)-.019, y-.702, .72*abs(x)+.674-y)-.003
+    for (const s of [1,-1]) {
       const side = s > 0 ? 'L' : 'R'
-      const hd = region('head', s, 0.016)
-      hd.ball([0.078, 0.674, 0.312], [0.070, 0.065, 0.075], 'face')
-      hd.ball([0.031, 0.620, 0.408], [0.041, 0.033, 0.046], 'muzzle')
-      // Brow ridge framing the intense lynx eyes
-      hd.tube([[0.024, 0.728, 0.396], [0.074, 0.748, 0.375], [0.114, 0.736, 0.334]], 0.015, 0.019, 'brow')
-      // Swept lynx cheek ruff tufts (3 layered points per side)
-      hd.lock('cheek', 0.040, [0.098, 0.688, 0.298], [0.158, 0.676, 0.262], [0.204, 0.648, 0.212])
-      hd.lock('cheek', 0.038, [0.092, 0.646, 0.312], [0.158, 0.622, 0.278], [0.198, 0.580, 0.232])
-      hd.lock('cheek', 0.032, [0.074, 0.608, 0.304], [0.126, 0.578, 0.274], [0.152, 0.540, 0.244])
-      hd.lock('coat', 0.034, [0.074, 0.735, 0.205], [0.118, 0.700, 0.168], [0.145, 0.642, 0.148])
+      const face = region('head',s,.014)
+      face.ball([.071,.754,.495],[.066,.061,.065],'face')
+      face.ball([.031,.673,.562],[.041,.039,.057],'muzzle')
+      face.tube([[.03,.775,.558],[.067,.799,.544],[.106,.802,.516],[.134,.783,.47]],.017,.012,'brow')
+      face.lock('ruff',.047,[.105,.786,.473],[.155,.787,.4],[.167,.757,.342])
+      face.lock('ruff',.053,[.102,.738,.477],[.167,.746,.418],[.181,.696,.356])
+      face.lock('ruff',.052,[.092,.705,.475],[.17,.703,.434],[.16,.644,.38])
+      face.lock('ruff',.045,[.075,.681,.482],[.143,.675,.451],[.13,.615,.43])
+      face.lock('mane',.061,[.096,.747,.366],[.143,.717,.324],[.154,.673,.295])
+      face.lock('mane',.038,[.085,.795,.356],[.139,.753,.309],[.145,.744,.261])
 
-      // Tall pointed tufted lynx ears (cub proportions)
-      const ear = region('ear' + side, s, 0.012)
-      const shell = S.tube(
-        [[0.088, 0.782, 0.246], [0.126, 0.875, 0.236], [0.160, 0.965, 0.228]].map(ear.mirror),
-        0.078, 0.012, coat('ear'), { hold: true })
-      const inset = S.tube(
-        [[0.102, 0.806, 0.298], [0.136, 0.902, 0.264]].map(ear.mirror),
-        0.054, 0.022, coat('ear'), { hold: true })
-      S.join('cut', shell, [inset], { ...ear.opts, k: 0.011, r: 0.004 })
-      tips.push({ tip: ear.mirror([0.160, 0.965, 0.228]), base: ear.mirror([0.126, 0.875, 0.236]), fur: 'eartip' })
-      // Iconic black lynx ear-tip tuft
-      ear.lock('eartip', 0.019, [0.146, 0.926, 0.232], [0.164, 0.978, 0.226], [0.178, 1.022, 0.218])
-      // Inner ear fluff tufts
-      ear.lock('tuft', 0.022, [0.095, 0.790, 0.285], [0.122, 0.818, 0.284], [0.144, 0.855, 0.266])
+      const ear = region('ear'+side,s,.009)
+      const shell = S.tube([[.101,.827,.364],[.135,.895,.353],[.168,.976,.321]].map(ear.mirror),
+        t => .012+.066*(1-t)*(1+.68*t),0,coat('ear'),{hold:true})
+      const hollow = S.tube([[.121,.84,.427],[.142,.901,.392],[.163,.959,.349]].map(ear.mirror),
+        .059,.016,coat('ear'),{hold:true})
+      S.join('cut',shell,hollow,{...ear.opts,r:.004})
+      ear.lock('eartip',.019,[.158,.942,.335],[.182,.987,.31],[.18,1.026,.302])
+      ear.lock('eartip',.013,[.165,.947,.332],[.185,.961,.323],[.191,.985,.313])
+      ear.lock('tuft',.021,[.096,.832,.413],[.128,.861,.403],[.148,.904,.375])
+      ear.lock('tuft',.017,[.11,.834,.415],[.121,.847,.418],[.14,.855,.414])
 
-      // Budding cedar-bark shoulder plates (solid faceted diamond-shield bark plate per shoulder)
-      const bark = region('body', s, 0.006)
-      bark.ball([0.166, 0.478, 0.164], [0.038, 0.056, 0.044], 'bark')
-      bark.lock('bark', 0.034, [0.155, 0.445, 0.168], [0.180, 0.505, 0.172], [0.188, 0.562, 0.170])
-      bark.lock('bark', 0.028, [0.155, 0.448, 0.142], [0.178, 0.496, 0.136], [0.184, 0.542, 0.132])
-      bark.lock('bark', 0.028, [0.162, 0.468, 0.164], [0.174, 0.422, 0.165], [0.168, 0.382, 0.164])
+      const front = 'legF'+side, back = 'legB'+side
+      const f = s > 0 ? .228 : .27, h = s > 0 ? -.384 : -.30
+      const arm = region(front,s,.033)
+      arm.ball([.104,.436,.212],[.081,.155,.105])
+      arm.tube([[.107,.457,.22],[.113,.303,.188],[.116,.158,f-.025],[.119,.072,f]],.079,.043)
+      arm.ball([.116,.247,.2],[.061,.087,.064])
+      arm.lock('coat',.036,[.15,.227,.182],[.179,.261,.157],[.181,.306,.141])
+      arm.lock('coat',.032,[.135,.227,.174],[.154,.254,.145],[.15,.28,.105])
+      const thigh = region(back,s,.035)
+      thigh.ball([.098,.455,-.27],[.098,.164,.136])
+      const knee = h+.148
+      thigh.tube([[.098,.49,-.285],[.11,.38,knee],[.111,.304,knee]],.106,.08)
+      thigh.tube([[.111,.304,knee],[.111,.218,h+.016],[.11,.189,h-.028]],.08,.046)
+      thigh.tube([[.11,.19,h-.028],[.11,.131,h-.022],[.11,.065,h]],.047,.043)
+      thigh.lock('coat',.048,[.112,.497,-.347],[.139,.437,-.392],[.132,.386,-.411])
 
-      // Sturdy front & hind legs
-      const front = 'legF' + side, back = 'legB' + side
-      const arm = region(front, s, 0.026)
-      arm.ball([0.122, 0.405, 0.160], [0.088, 0.132, 0.102], 'coat')
-      arm.tube([[0.126, 0.392, 0.162], [0.132, 0.258, 0.156], [0.132, 0.090, 0.176]], 0.072, 0.052, 'coat')
-      // Small elbow fur tuft at back of foreleg
-      arm.lock('coat', 0.028, [0.140, 0.255, 0.132], [0.158, 0.285, 0.105], [0.166, 0.322, 0.086])
-
-      // Thin bramble-vine front paw anklets hugging wrist snugly + tiny thorns
-      const vine = region(front, s, 0.004)
-      const coilPts = []
-      for (let i = 0; i <= 18; i++) {
-        const t = i / 18
-        const ang = -0.7 + t * 2.25 * PI
-        const vy = 0.130 + 0.092 * t
-        const vr = 0.055 + 0.005 * t
-        const cx = 0.132, cz = 0.169 - 0.008 * t
-        coilPts.push([cx + vr * cos(ang), vy, cz + vr * sin(ang)])
+      // A split chestnut chip with a high ridge and two short side facets.
+      const chip = S.box([s*.174,.541,.222],[.067,.1,.09],coat('chip'),{tag:front,k:.005,res:.016})
+      chip.sd = (X,y,z) => {
+        const v = y-.538, u = z-.22+.24*v, d = s*X-.18-.21*v
+        const crown = max(1.15*abs(u)+v-.084, abs(u)-.044)
+        const sides = max(abs(u)-.066, .61*abs(u)-.045+v)
+        return max(min(crown,sides),  .76*abs(u)-v-.071, abs(d)+.32*abs(u)+.19*abs(v)-.036)
       }
-      vine.tube(coilPts, 0.011, 0.010, 'vine')
-      // Small thorns & sprout leaflets on the bramble anklet
-      vine.lock('vine', 0.011, [0.184, 0.200, 0.172], [0.205, 0.222, 0.160], [0.218, 0.242, 0.148])
-      vine.lock('vine', 0.010, [0.174, 0.156, 0.208], [0.196, 0.166, 0.220], [0.208, 0.178, 0.228])
-      vine.lock('vine', 0.010, [0.172, 0.180, 0.126], [0.192, 0.196, 0.108], [0.204, 0.210, 0.094])
 
-      const thigh = region(back, s, 0.026)
-      thigh.ball([0.118, 0.415, -0.195], [0.096, 0.142, 0.124], 'coat')
-      thigh.tube([[0.124, 0.415, -0.205], [0.134, 0.302, -0.168], [0.138, 0.195, -0.252]], 0.094, 0.058, 'coat')
-      thigh.tube([[0.138, 0.195, -0.252], [0.138, 0.088, -0.232]], 0.056, 0.048, 'coat')
+      // A sloped vine around the carpus, with the thorns growing off the coil.
+      const cuff = region(front,s,.005)
+      const ring = Array.from({length:25}, (_,i) => {
+        const a = i*PI/12, dx = .058*cos(a), dz = .057*sin(a)
+        const y = .201+.65*dx-.37*dz
+        return [.116+dx,y,f-.025+max(0,y-.158)*(.213-f)/.145+dz]
+      })
+      cuff.tube(ring,.013,.013,'vine')
+      for (const [i,dx,dy,dz] of [[0,.016,.047,-.009],[4,.007,.027,.013],[7,.004,-.025,.013],[21,.012,.025,-.022]]) {
+        const [x,y,z] = ring[i]
+        cuff.lock('vine',.011,ring[i],[x+dx,y+dy*.4,z+dz],[x+dx,y+dy,z+dz])
+      }
 
-      // Chunky 4-toed lynx paws with small claws
-      for (const [tag, px, pz] of [[front, 0.132, 0.184], [back, 0.138, -0.224]]) {
-        const foot = region(tag, s, 0.016)
-        foot.ball([px, 0.048, pz], [0.078, 0.056, 0.078], 'paw')
-        foot.tube([[px, 0.098, pz - 0.016], [px, 0.052, pz + 0.032]], 0.050, 0.055, 'paw')
-        for (const i of [-1.5, -0.5, 0.5, 1.5]) {
-          const toe = region(tag, s, 0.005)
-          const tx = px + 0.036 * i, tz = pz + 0.078 - 0.018 * abs(i)
-          toe.ball([tx, 0.034, tz], [0.023, 0.036, 0.040], 'paw')
-          toe.lock('claw', 0.013, [tx, 0.035, tz + 0.024], [tx, 0.026, tz + 0.042], [tx, 0.009, tz + 0.056])
+      for (const [tag,px,pz] of [[front,.119,f],[back,.11,h]]) {
+        const foot = region(tag,s,.008)
+        foot.ball([px,.04,pz+.008],[.061,.057,.071],'paw')
+        for (const i of [-1.5,-.5,.5,1.5]) {
+          const tx = px+.034*i, tz = pz+.083-.015*abs(i)
+          foot.ball([tx,.026,tz],[.021,.045,.047],'toe')
+          foot.tube([[tx,.029,tz+.033],[tx,.021,tz+.047],[tx,.007,tz+.053]],.009,.004,'claw')
         }
       }
     }
 
-    // Stubby lynx tail with clustered emerald sprout-leaf tip
-    const tail = region('tail', 1, 0.018)
-    tail.tube([[0, 0.440, -0.265], [0, 0.418, -0.335], [0, 0.420, -0.388]], 0.048, 0.032, 'coat')
-    const sprout = region('tail', 1, 0.006)
-    sprout.lock('sprout', 0.032, [0, 0.418, -0.378], [0, 0.436, -0.438], [0, 0.466, -0.492])
-    for (const s of [-1, 1]) {
-      const sp = region('tail', s, 0.006)
-      sp.lock('sprout', 0.022, [0.010, 0.415, -0.382], [0.034, 0.422, -0.428], [0.046, 0.442, -0.466])
+    const tail = region('tail',1,.018)
+    tail.tube([[0,.497,-.363],[0,.464,-.436],[0,.43,-.495],[0,.433,-.535]],.05,.037)
+    tail.lock('leaf',.042,[0,.428,-.5],[0,.399,-.561],[0,.467,-.612])
+    for (const s of [1,-1]) {
+      const fan = region('tail',s)
+      fan.lock('leaf',.032,[.012,.433,-.505],[.04,.385,-.554],[.043,.391,-.584])
+      fan.lock('coat',.026,[.018,.458,-.456],[.049,.421,-.485],[.048,.389,-.502])
     }
 
     let field, mesh
     if (options) {
       field = S.modelSource().field
-      const bounds = { min: [-0.30, -0.04, -0.55], max: [0.30, 1.12, 0.52] }
-      const resolution = 0.0112
+      const bounds = { min: [-.252, -.034, -.68], max: [.252, 1.1, .675] }
+      const resolution = .009
       const raw = connectedSurface(K.model.fromSdf((x, y, z) => {
         const d = max(-y, field.sdf(x, y, z))
         return d < 0 ? min(-0.0002, d) : max(0.0002, d)
-      }, { bounds, resolution, method: 'tetrahedra', maxCells: 1100000 }))
+      }, { bounds, resolution, method: 'tetrahedra', maxCells: 1400000 }))
       const { points, triangles, status } = K.procedural.geometry.simplifyQEM(
         { points: raw.points, triangles: raw.faces },
-        { target: options.targetTriangles ?? 9000, minNormal: 0.18, maxPairs: 5500000 })
+        { target: options.targetTriangles ?? 14000, minNormal: 0.18, maxPairs: 5500000 })
       if (status !== 'ok') throw new Error('Barkit reduction failed: ' + status)
       const topology = { points: points.map(p => p.slice()), faces: triangles, closed: true }
       mesh = K.model.fromSculpt(S, { name: 'Barkit', fur: false, bounds, resolution, topology })
       for (const { tip, base, fur } of tips) {
         const axis = K.V.norm(K.V.sub(tip, base))
-        const reach = fur === 'claw' ? 0.007 : fur === 'eartip' ? 0.020 : fur === 'vine' ? 0.010 : 0.014
+        const reach = fur === 'eartip' || fur === 'ruff' ? .021 : fur === 'vine' ? .01 : .014
         for (const p of mesh.points) {
           const t = fade(reach * 1.9 + 0.007, 0.005, K.V.dist(p, tip))
           if (!t) continue
           const along = K.V.dot(K.V.sub(p, tip), axis)
-          for (let i = 0; i < 3; i++) p[i] += t * (axis[i] * reach + 0.68 * (tip[i] + axis[i] * along - p[i]))
+          for (let i = 0; i < 3; i++) p[i] += t * (axis[i] * reach + 0.78 * (tip[i] + axis[i] * along - p[i]))
         }
       }
-      for (const p of mesh.points) p[1] = max(0, p[1] - 0.008 * fade(0.04, 0.008, p[1]))
+      const top = max(...mesh.points.map(p => p[1]))
+      const depth = mesh.points.map(p => p[2])
+      const length = max(...depth) - min(...depth)
+      for (const p of mesh.points) {
+        p[1] = p[1] < .003 ? 0 : p[1]*1.05/top
+        p[2] *= 1.25/length
+      }
       mesh.sampleSurface = sampleSurface
     }
 
-    function sampleSurface(p, n) {
-      const [X, y, z] = p, x = abs(X)
-      const { material, tag, distance } = field.surfaceAt(X, y, z)
-      const { fur, axis, tip, length } = material
-      const warp = B.n3(8 * X, 7 * y, 8 * z) - 0.5
-      const u = x + 0.018 * sin(8 * y + 5 * z) + warp * 0.015
-      const brush = strokes(B, u, y + 0.25 * z, z + 0.2 * y)
-      const grain = B.n3(62 * u, 28 * y, 48 * z) - 0.5
-      const high = fade(-0.7, 0.85, n[1] + 0.22 * n[2] + 0.5 * brush)
+    function sampleSurface([X,y,z], n) {
+      const x = abs(X)
+      const { material, tag, distance } = field.surfaceAt(X,y,z)
+      const { fur } = material
+      const warp = B.n3(8*X,7*y,8*z)-.5
+      const flow = x+.014*sin(13*y+7*z)+.018*warp
+      const brush = z < .15 && y > .33 ? strokes(B,y+.12*z,z,flow) : strokes(B,flow,y,z+.13*y)
+      const h = y+.021*brush
+      const ink = [31,21,24], coal = [46,39,40], espresso = [65,47,46], taupe = [133,110,102]
+      const high = fade(-.7,.86,n[1]+.17*n[2]+.3*brush)
+      let c = mix([44,32,35],[77,57,57],high), roughness = .81
 
-      const charcoal = mix([36, 29, 30], [74, 59, 54], high)
-      const darkSlate = mix([26, 22, 25], [52, 44, 46], high)
-      const warmTaupe = mix([72, 60, 56], [118, 102, 94], high)
-      const paleCream = mix([126, 110, 100], [168, 150, 136], high)
-
-      let c = charcoal, roughness = 0.78, emission = [0, 0, 0], shade = 1
-
-      if (fur === 'bark') {
-        const barkGrain = B.n3(42 * x, 14 * y, 42 * z) - 0.5
-        const facet = fade(-0.4, 0.8, n[1] * 0.65 + n[2] * 0.35 + abs(n[0]) * 0.25)
-        c = mix([64, 34, 26], [134, 78, 54], facet + 0.28 * barkGrain)
-        const ridge = fade(0.55, 0.92, abs(n[0] * 0.6 + n[1] * 0.8))
-        c = mix(c, [168, 106, 74], 0.34 * ridge)
-        roughness = 0.84
-      } else if (fur === 'moss' || fur === 'sprout') {
-        const along = axis ? K.V.dot(axis, K.V.sub(p, tip)) : 0
-        const t = length ? fade(-1, 0, along / length) : fade(-0.5, 0.8, n[1])
-        c = mix([32, 66, 40], [104, 154, 68], 0.32 + 0.54 * t + 0.2 * high)
-        if (fur === 'moss') {
-          const midrib = fade(0.018, 0.002, x)
-          c = mix(c, [142, 186, 92], 0.45 * midrib)
-        }
-        roughness = 0.66
-      } else if (fur === 'vine') {
-        c = mix([30, 62, 36], [92, 138, 62], fade(-0.5, 0.8, n[1] + 0.3 * n[2]))
-        roughness = 0.68
-      } else if (fur === 'chest') {
-        const vGrad = fade(0.28, 0.54, y + 0.04 * brush)
-        c = mix([68, 56, 52], [116, 100, 92], 0.30 + 0.50 * vGrad)
-        const chev = fade(0.022, 0.003, abs(y - 0.40 - 0.55 * x + 0.02 * brush))
-        c = mix(c, charcoal, 0.36 * chev)
-      } else if (fur === 'claw') {
-        c = mix([74, 58, 48], [142, 122, 100], fade(0.01, 0.036, y))
-        roughness = 0.42
+      if (fur === 'chip') {
+        const v = y-.538, u = z-.22+.24*v
+        const side = abs(u)
+        const ridge = fade(.01,.001,abs(u+.005))
+        c = mix([87,44,34],[166,91,63],fade(-.05,.061,v+.31*u))
+        c = mix(c,[229,158,106],.76*ridge+.23*fade(.004,.016,u))
+        c = mix(c,[66,35,29],.8*max(fade(.034,.04,side),fade(.172,.159,x)))
+        roughness = .59
+      } else if (fur === 'scale' || fur === 'leaf' || fur === 'vine') {
+        const leaf = fur === 'leaf'
+        c = mix([33,49,32],[105,133,63],.12+.79*high)
+        if (fur === 'scale') {
+          const dz = z-material.z0
+          const rim = min(.088+dz-.72*x,material.w-x-.33*abs(dz))
+          c = mix(c,[147,169,83],.58*fade(.007,.001,x)+.21*fade(.015,.005,rim))
+          c = mix(c,[34,46,29],max(fade(.008,.002,rim),.66*fade(-.028,.009,dz)))
+        } else if (leaf) {
+          c = mix(coal,c,fade(-.504,-.548,z+.2*x+.02*brush))
+          c = mix(c,[163,191,99],.64*fade(-.544,-.614,z))
+        } else c = mix(c,[39,62,30],.22)
+        roughness = .68
       } else if (tag.startsWith('ear')) {
-        if (fur === 'eartip') {
-          c = darkSlate
-        } else if (fur === 'tuft') {
-          c = warmTaupe
-        } else {
-          // Dark charcoal-black outer & upper tips, pale warm taupe inner ear
-          const tipDark = fade(0.87, 0.965, y + 0.02 * brush)
-          const inner = fade(0.24, 0.275, z) * fade(0.92, 0.80, y) * fade(0.055, 0.01, abs(x - 0.118 - 0.24 * (y - 0.81)))
-          c = mix(charcoal, warmTaupe, 0.82 * inner)
-          c = mix(c, darkSlate, tipDark)
-        }
+        const v = y-.831, u = x-.113-.41*v
+        const inner = fade(.004,.014,.057-.31*v-abs(u))*fade(.37,.398,z+.37*v)
+        c = mix(coal,[23,18,22],fade(.867,.976,h))
+        c = mix(c,mix([92,58,53],[138,95,82],high),inner)
+        if (fur === 'tuft') c = mix(espresso,taupe,fade(.827,.89,h))
       } else if (tag === 'head') {
-        if (fur === 'nose') {
-          c = mix([38, 28, 30], [92, 66, 62], fade(0.625, 0.654, y))
-          const nostril = fade(0.010, 0.004, hypot(x - 0.016, y - 0.637))
-          c = mix(c, [18, 12, 14], nostril)
-          roughness = 0.28
-        } else if (fur === 'muzzle' || fur === 'chin') {
-          c = mix(warmTaupe, paleCream, 0.45 * fade(0.60, 0.64, y))
-          // Dark feline mouth seam & philtrum
-          const seam = fade(0.004, 0.001, x) * fade(0.602, 0.628, y) * fade(0.425, 0.448, z)
-          const lip = fade(0.006, 0.002, abs(y - (0.600 + 0.35 * x * x))) * fade(0.39, 0.43, z) * fade(0.06, 0.03, x)
-          c = mix(c, [22, 16, 18], max(seam, lip))
-        } else if (fur === 'cheek') {
-          c = mix(charcoal, warmTaupe, fade(0.58, 0.68, y + 0.02 * brush) * fade(0.20, 0.28, z))
-        } else if (fur === 'crown') {
-          c = darkSlate
-        } else {
-          // Face shading: lighter warm taupe bridge & cheeks, dark forehead blaze, twin cheek stripes
-          const faceTone = fade(0.29, 0.38, z)
-          c = mix(charcoal, warmTaupe, 0.68 * faceTone * fade(0.76, 0.62, y))
-          // Dark charcoal forehead diamond/triangle blaze
-          const blazeW = 0.036 * fade(0.695, 0.79, y) + 0.008
-          const blaze = fade(blazeW + 0.008, blazeW - 0.004, x) * fade(0.70, 0.74, y) * fade(0.28, 0.34, z)
-          c = mix(c, darkSlate, 0.88 * blaze)
-          // Twin dark lynx cheek stripes sweeping back from outer eye & mouth
-          const s1 = fade(0.010, 0.003, abs(y - (0.678 - 0.18 * (0.37 - z)))) * fade(0.37, 0.31, z) * fade(0.08, 0.12, x)
-          const s2 = fade(0.009, 0.003, abs(y - (0.642 - 0.14 * (0.37 - z)))) * fade(0.38, 0.32, z) * fade(0.075, 0.115, x)
-          c = mix(c, darkSlate, 0.82 * max(s1, s2))
-
-          // Intense glowing chartreuse-gold lynx eyes
-          if (z > 0.345) {
-            const q = x + 0.46 * (0.392 - z)
-            const ex = (q - 0.064) / 0.038
-            const ey = (y - 0.692 - 0.28 * (q - 0.064)) / 0.022
-            const r = hypot(ex, ey)
-            // Dark eyeliner & upper lid shadow
-            const liner = fade(1.32, 0.96, r)
-            c = mix(c, [18, 14, 16], 0.92 * liner)
-            if (r < 0.98 && y < 0.708 + 0.38 * (q - 0.05)) {
-              const rim = fade(0.72, 0.98, r)
-              // Bold dark vertical cat slit pupil
-              const pupil = fade(0.56, 0.32, hypot(ex / 0.46, ey / 0.92))
-              const dot = fade(0.24, 0.14, hypot(Math.sign(X) * ex + 0.28, ey - 0.34))
-              const glint = fade(0.14, 0.06, hypot(Math.sign(X) * ex - 0.30, ey + 0.30))
-              let ec = mix([138, 166, 30], [218, 232, 74], fade(0.45, -0.65, ey))
-              ec = mix(ec, [14, 12, 12], max(rim, pupil))
-              ec = mix(ec, [255, 255, 240], max(dot, glint))
-              const glow = 0.22 * (1 - rim) * (1 - pupil)
-              return {
-                color: ec.map(v => (v / 255) ** 2.2),
-                normal: n,
-                roughness: 0.18,
-                metallic: 0,
-                emission: [glow * 0.78 + dot * 0.35, glow * 0.95 + dot * 0.35, glow * 0.16 + dot * 0.3]
-              }
-            }
+        const face = fade(.355,.492,z)
+        c = mix(c,[121,93,84],face*.54)
+        const crown = fade(.005,-.003,x-.006-.47*(h-.78)+.009*sin(88*h))*fade(.764,.8,y)
+        c = mix(c,coal,fur === 'blaze' ? 1 : crown)
+        const cheek = fade(.049,.079,x)*fade(.791,.732,h)
+        const sweep = h-.53*(x-.09)-.41*(z-.488)+.012*cos(41*x)
+        const stripe = max(fade(.02,.009,abs(sweep-.684)),fade(.015,.004,abs(sweep-.744)))
+          * fade(.38,.458,z)
+        c = mix(c,mix(taupe,ink,stripe),cheek*fade(.347,.486,z))
+        if (fur === 'ruff') c = mix(c,taupe,.55*high*(1-stripe))
+        const brow = hypot((x-.049)/.016,(y-.804-1.28*(x-.049))/.026)
+        c = mix(c,[164,130,111],face*fade(1.11,.65,brow))
+        if (z > .476 && y > .712) {
+          const u = (.85*(x-.069)-.526*(z-.56))/.043
+          const v = (y-.756)/.028
+          const lid = v-.415*u
+          const r = max(hypot(u,lid),lid+.41+.2*u*u)
+          c = mix(c,ink,.96*fade(1.4,1,r))
+          if (r < 1.04) {
+            const iris = hypot((u+.03)/.78,v/1.09)
+            const pupil = hypot((u+.036)/.205,(v-.05)/.825)
+            const dark = max(fade(.77,1,r),fade(.82,1,iris),fade(1.13,.81,pupil))
+            const dot = hypot((u+.036)*Math.sign(X)+.193,v-.205)
+            const spark = hypot((u+.036)*Math.sign(X)-.26,v+.427)
+            const shine = max(fade(.22,.116,dot),fade(.127,.053,spark))
+            let eye = mix([97,119,14],[203,225,47],fade(.52,-.61,v))
+            eye = mix(mix(eye,[17,12,14],dark),[255,255,249],shine)
+            const glow = .081*(1-dark)*fade(.64,-.24,v)
+            return { color: eye.map(a => (a/255)**2.2), normal:n, roughness:.24, metallic:0,
+              emission:[.84*glow+.42*shine,glow+.42*shine,.035*glow+.39*shine] }
           }
         }
-      } else {
-        // Body, legs, paws, tail stalk: deep charcoal-mahogany with subtle mottled warm brown flanks & dark paws
-        const mottle = B.n3(14 * x, 12 * y, 14 * z)
-        c = mix(charcoal, [92, 68, 58], 0.38 * fade(0.42, 0.72, mottle) * fade(0.22, 0.50, y))
-        // Darker dorsal spine shading
-        c = mix(c, darkSlate, 0.42 * fade(0.09, 0.02, x) * fade(0.46, 0.55, y))
-        if (fur === 'paw') {
-          c = mix(darkSlate, charcoal, 0.45 * fade(0.015, 0.075, y))
+        if (y < .72 && z > .496) {
+          const muzzle = max(fade(.076,.043,x)*fade(.721,.681,h),fade(.531,.591,z)*fade(.71,.692,y))
+          c = mix(c,taupe,fur === 'muzzle' || fur === 'chin' ? 1 : muzzle)
+          const line = .647-.006*fade(.001,.027,x)+.005*fade(.03,.071,x)
+          const lip = fade(.006,.001,abs(y-line))*fade(.509,.554,z)
+          const cleft = fade(.005,.001,x)*fade(.641,.651,y)*fade(.586,.601,z)
+          c = mix(c,ink,max(lip,cleft))
         }
+        if (fur === 'nose') {
+          c = mix(ink,[120,84,76],fade(.678,.705,y))
+          c = mix(c,[20,12,14],fade(1,.45,hypot((x-.021)/.01,(y-.69)/.005)))
+          roughness = .32
+        }
+      } else if (fur === 'bib') {
+        const v = h-.98*x+.007*sin(111*x+18*y)
+        const chevron = fade(.021,.004,min(abs(v-.418),abs(v-.49),abs(v-.35)))*fade(.101,.047,x)
+        c = mix(espresso,taupe,fade(.284,.431,v)*fade(.628,.524,y))
+        c = mix(c,[54,39,39],chevron*.6)
+      } else if (fur === 'claw') {
+        c = [175,147,116]
+        roughness = .46
+      } else if (y < .09) {
+        const px = z > 0 ? .119 : .11
+        const groove = fade(.54,.94,cos((x-px)*2*PI/.034))
+        c = mix(c,ink,.84*groove*fade(.079,.041,y))
+      } else {
+        const flank = fade(.29,.42,y)*fade(.253,.09,z)
+        const mantle = fade(.145,.018,x)*fade(.47,.6,h)
+        c = mix(c,[94,72,67],.39*flank*fade(.22,.73,B.n3(x*12,y*14,z*14)))
+        c = mix(c,coal,.58*mantle)
       }
-
-      const gap = field.sdf(X + 0.05 * n[0], y + 0.05 * n[1], z + 0.05 * n[2]) - distance
-      shade *= 1 - 0.34 * fade(0.052, 0.002, gap)
-      const light = 0.90 * shade * (1 + 0.85 * brush + 0.08 * grain + 0.06 * warp)
-      return {
-        color: c.map(v => min(1, max(0, v * light / 255)) ** 2.2),
-        normal: n,
-        roughness: min(1, max(0.15, roughness + 0.06 * grain)),
-        metallic: 0,
-        emission
-      }
+      const gap = field.sdf(X+.06*n[0],y+.06*n[1],z+.06*n[2])-distance
+      const light = (.52+.34*fade(.004,.06,gap))*(1+1.21*brush+.09*warp)
+      return { color:c.map(v => min(1,v*light/255)**2.2), normal:n, roughness, metallic:0, emission:[0,0,0] }
     }
 
     S.bake()
@@ -382,7 +336,9 @@ module.exports = ({ makeBuilder, makeSculpt, KIT: K }) => {
       const j = model.joints[i]
       return { ...j, parent: j.parent === null ? null : anchors.indexOf(j.parent) }
     })
-    for (const frame of model.animations[0].frames) frame.matrices = anchors.map(i => frame.matrices[i])
+    const idle = model.animations[0]
+    if (idle.name !== 'Idle' || !idle.frames.length) throw new Error('Missing Barkit Idle')
+    for (const frame of idle.frames) frame.matrices = anchors.map(i => frame.matrices[i])
     const weights = mesh.partTags.map(tag => [[puppet.order.indexOf(tag), 1]])
     const skin = K.procedural.geometry.modelSkin.blend(mesh, weights, weightZones, 8)
     if (model.joints.length !== 9 || skin.some(row => !row.length ||

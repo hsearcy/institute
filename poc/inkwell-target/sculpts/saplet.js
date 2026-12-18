@@ -1,5 +1,5 @@
 const { fade, mix, strokes } = require('./starter-finish')
-const { abs, atan2, cos, hypot, max, min, PI, sin, sign } = Math
+const { abs, cos, hypot, max, min, PI, sin, sign } = Math
 
 function connectedSurface({ points, faces }) {
   const parents = points.map((_, i) => i)
@@ -30,211 +30,139 @@ module.exports = ({ makeBuilder, makeSculpt, KIT: K }) => {
       parts[name] = { pivot, parent, slices: 1 }
       if (parent) weightZones.push({ a: parent, b: name, center: pivot, radius })
     }
-    joint('body', [0, 0.44, 0])
-    joint('head', [0, 0.72, 0.08], 0.13)
-    for (const s of [1, -1]) joint(s > 0 ? 'armL' : 'armR', [s * 0.255, 0.65, 0.01], 0.115)
-    for (const s of [1, -1]) joint(s > 0 ? 'legL' : 'legR', [s * 0.135, 0.34, 0.01], 0.115)
+    joint('body', [0,.45,0])
+    joint('head', [0,.727,.093], .108)
+    joint('tail', [0,.389,-.175], .15)
+    for (const s of [1,-1]) joint(s>0?'armL':'armR', [s*.222,.685,0], .109)
+    for (const s of [1,-1]) joint(s>0?'legL':'legR', [s*.121,.342,0], .104)
 
-    let group = 0
-    const coat = (kind, detail) => ({ r: [1, 2, 3, 4], kind, detail })
-    const ball = (tag, kind, p, r, opts = {}) =>
-      S.ball(p, r, coat(kind, opts.detail), { tag, k: opts.k ?? 0.014, g: opts.g ?? ++group, res: 0.018, ax: opts.ax })
-    const tube = (tag, kind, path, r, end, opts = {}) =>
-      S.tube(path, r, end, coat(kind, opts.detail), { tag, k: opts.k ?? 0.014, g: opts.g ?? ++group, res: 0.016 })
-
-    function frame(dir) {
-      const v = V.norm(dir)
-      const ref = abs(v[2]) > 0.9 ? [1, 0, 0] : [0, 0, 1]
-      const u = V.norm(V.cross(v, ref))
-      return [u, v, V.cross(u, v)]
+    const solids = []
+    const coat = kind => ({r:[1,2,3,4],kind})
+    const opts = tag => ({tag, k:.005, g:solids.length+1, res:.019})
+    function keep(solid) {
+      solids.push(solid)
+      return solid
     }
+    const ball = (tag,kind,p,r) => keep(S.ball(p,r,coat(kind),opts(tag)))
+    const tube = (tag,kind,path,r,end) => keep(S.tube(path,r,end,coat(kind),opts(tag)))
 
-    // --- UNDER-CHITIN TORSO CORE ---
-    const coreG = ++group
-    ball('body', 'chitin', [0, 0.56, 0.005], [0.205, 0.20, 0.155], { g: coreG, k: 0.03 })
-    ball('body', 'chitin', [0, 0.40, 0.005], [0.148, 0.145, 0.132], { g: coreG, k: 0.03 })
-    ball('body', 'chitin', [0, 0.70, 0.04], [0.172, 0.118, 0.145], { g: coreG, k: 0.025 })
-
-    // --- BACK STONE-CHITIN SHELL DOME (rounded beetle carapace) ---
-    const shell = ball('body', 'shell', [0, 0.545, -0.145], [0.295, 0.315, 0.215], { k: 0.018 })
-    shell.sd = (X, y, z) => {
-      const x = abs(X)
-      const dy = (y - 0.545) / 0.305
-      const dx = x / (0.292 - 0.065 * max(0, -dy) - 0.055 * max(0, dy))
-      const dz = (z + 0.115) / 0.245
-      // Convex dome facing -Z, tapered smoothly at bottom and top
-      const dome = hypot(dx, dy, dz) - 1
-      // Center vertical elytra suture groove + subtle scutellum V at top
-      const seamGroove = 0.0085 * fade(0.018, 0, x) * fade(-0.14, -0.24, z) * fade(0.75, 0.67, y)
-      const topV = 0.007 * fade(0.016, 0, abs(y - 0.71 + 0.65 * x)) * fade(-0.10, -0.20, z)
-      // Subtle faceted stone planar flattening
-      const facet = 0.005 * sin(x * 22 + y * 14) * cos(y * 19 - x * 11)
-      return max(dome * 0.23 + seamGroove + topV + facet, z - 0.01)
-    }
-
-    // Upper pronotum shoulder collar connecting shell to neck
-    const collar = ball('body', 'armor', [0, 0.77, -0.06], [0.245, 0.125, 0.175], { k: 0.016 })
-    collar.sd = (X, y, z) => {
-      const x = abs(X)
-      const d = hypot(x / 0.238, (y - 0.765) / 0.115, (z + 0.045) / 0.165) - 1
-      return max(d * 0.14, 0.675 - y - 0.18 * x)
-    }
-
-    // Glowing golden amber droplets nestled cleanly on the back shell dome surface!
-    const droplets = [
-      [-0.145, 0.625, -0.312, [0.038, 0.056, 0.034], [0.15, 1, -0.25]],
-      [0.148, 0.505, -0.326, [0.040, 0.060, 0.034], [-0.22, 1, -0.18]],
-      [-0.132, 0.395, -0.285, [0.028, 0.038, 0.028], [0.35, 0.9, -0.2]],
-      [0.092, 0.715, -0.278, [0.028, 0.036, 0.026], [-0.15, 0.95, 0.25]]
-    ]
-    for (const [dx, dy, dz, rad, dir] of droplets) {
-      ball('body', 'amber', [dx, dy, dz], rad, { k: 0.004, ax: frame(dir) })
-    }
-
-    // --- FRONT ARMOR PLATES (pectorals, chevron abs, pelvis) ---
-    for (const s of [-1, 1]) {
-      const pec = ball('body', 'armor', [s * 0.112, 0.605, 0.142], [0.132, 0.088, 0.078], { k: 0.01 })
-      pec.sd = (X, y, z) => {
-        const x = s * X - 0.110
-        const v = y - 0.608 - 0.24 * x
-        const side = abs(x) - 0.122 + 0.14 * max(0, -v)
-        const front = z - 0.214 + 0.22 * abs(x) + 0.12 * abs(v)
-        return max(side, abs(v) - 0.072, front, 0.07 - z,
-          (front + abs(v) - 0.038) * 0.707, (side + front + 0.025) * 0.707)
+    // Cut the corners and bevel the lip of each shield in its own sloping frame.
+    function plate(tag,kind,p,r,tilt=0,slope=0,taper=0,lean=0) {
+      const [w,h,d] = r, [x,y,z] = p
+      const block = keep(S.box(p,r,coat(kind),opts(tag)))
+      block.sd = (X,Y,Z) => {
+        const u = X-x, a = abs(u), v = Y-y-tilt*u-slope*(a-.45*w)
+        const b = abs(v), c = abs(Z-z+lean*v)+.18*a+.12*b
+        const side = a-w-taper*v, top = b-h, front = c-d
+        return max(side,top,front,.707*(side+top+.64*min(w,h)),
+          .707*(side+front+.44*min(w,d)),.707*(top+front+.45*min(h,d)),
+          .577*(side+top+front+1.04*min(w,h,d)))
       }
+      return block
     }
-    // 3 chevron abdominal armor plates + pelvis shield (broader wrap across front torso)
-    const absRows = [
-      [0.505, 0.155, 0.168, 0.056, 0.076],
-      [0.422, 0.140, 0.138, 0.054, 0.072],
-      [0.338, 0.118, 0.105, 0.060, 0.070]
-    ]
-    for (const [cy, cz, w, h, d] of absRows) {
-      const plate = ball('body', 'armor', [0, cy, cz], [w + 0.02, h + 0.02, d + 0.02], { k: 0.009 })
-      plate.sd = (X, y, z) => {
-        const x = abs(X)
-        const v = y - cy - 0.46 * x
-        const side = x - w + 0.35 * max(0, -v)
-        const front = z - cz - d + 0.38 * x + 0.2 * abs(v)
-        return max(side, abs(v) - h, front, cz - 0.07 - z,
-          (front + abs(v) - 0.025) * 0.707, (side + front + 0.018) * 0.707)
+
+    ball('body','chitin',[0,.736,.027],[.198,.102,.137])
+    ball('body','chitin',[0,.565,0],[.202,.213,.143])
+    ball('body','chitin',[0,.392,0],[.154,.122,.122])
+    for (const [y,w,h,z] of [[.339,.092,.052,.084],[.41,.113,.047,.104],
+      [.473,.134,.049,.116],[.532,.15,.048,.124]]) {
+      plate('body','breast',[0,y,z],[w,h,.063],0,.47,.21,-.1)
+    }
+
+    // The two wing covers share a convex dome and meet under the overhanging cap.
+    function dome(X,y,z) {
+      const a=abs(X)/.252, b=abs(y-.548)/.31, c=abs(z+.123)/.215
+      const planes=max(.56*a+.83*c,.82*a+.57*c,.53*b+.85*c,.86*b+.51*c,
+        .75*a+.66*b,.51*a+.52*b+.685*c,.37*a+.22*b+.903*c)
+      return .215*max(hypot(a,b,c)-1,planes-.957)
+    }
+    const rim = x => .678+.38*x-.82*max(0,x-.102)
+    function cracks(X,y) {
+      const x=abs(X), offset=sign(X)*.043, v=y-.535-offset
+      const fork=abs(x-.151+.48*max(v,0)-.63*min(v,0)-1.15*max(0,-v-.098))
+      const spur=max(abs(v-.42*(x-.151)),.151-x)
+      const root=max(abs(v-.58*(x-.151)),x-.151)
+      return min(fork,spur,root)
+    }
+    const shell = ball('body','shell',[0,.548,-.123],[.252,.31,.215])
+    shell.sd = (X,y,z) => {
+      const x=abs(X), d=dome(X,y,z), h=y-rim(x)
+      if (z>=-.123) return d
+      const cut=max(.023-1.1*x,.009-.68*cracks(X,y),.019-abs(h))
+      return d+max(0,cut)*fade(-.123,-.184,z)*fade(.018,0,h)
+    }
+    const cap=ball('body','cap',[0,.753,-.123],[.247,.128,.218])
+    cap.sd = (X,y,z) => {
+      const h=y-rim(abs(X)), d=dome(X,y,z)-.015
+      return max(d,-h,.71*(d-h+.014))
+    }
+    ball('tail','chitin',[0,.292,-.145],[.075,.048,.062])
+    for (const [x,y,r] of [[.151,.578,.029],[-.151,.492,.032],[.158,.39,.014]]) {
+      const drop=ball('body','amber',[x,y,-.287],[r*1.4,r*1.9,.069])
+      drop.sd = (X,Y,z) => {
+        const v=Y-y, u=abs(X-x-.18*v), d=dome(X,Y,z)
+        const edge=max(u+.59*v,u-.86*v,-v)-r
+        return max(z+.2,edge,-d-.038,d-.013+.39*edge+.22*r)
       }
     }
 
-    // --- HEAD (faceted rock-chitin helm, peaked crown, fierce angled brow, tapered jagged jaw) ---
-    const headG = ++group
-    ball('head', 'helm', [0, 0.815, 0.115], [0.188, 0.148, 0.175], { g: headG, k: 0.018 })
-    // Peaked central stone crown crest between horns
-    ball('head', 'helm', [0, 0.935, 0.145], [0.095, 0.078, 0.118], { g: headG, k: 0.015 })
-    // Forehead ridge / nasal V crest
-    const brow = ball('head', 'helm', [0, 0.858, 0.215], [0.185, 0.092, 0.128], { g: headG, k: 0.012 })
-    brow.sd = (X, y, z) => {
-      const x = abs(X)
-      const ridge = y - 0.842 - 0.36 * x
-      const top = y - 0.968 + 0.36 * x + 0.34 * max(0, z - 0.15)
-      const front = z - 0.315 + 0.44 * x - 0.22 * max(0, ridge)
-      return max(x - 0.185, top, -ridge - 0.052, front, 0.08 - z, (front + top + 0.015) * 0.707)
-    }
-    // Lower faceted jaw tapering cleanly into V chin
-    const jaw = ball('head', 'helm', [0, 0.715, 0.188], [0.152, 0.076, 0.125], { g: headG, k: 0.01 })
-    jaw.sd = (X, y, z) => {
-      const x = abs(X)
-      const side = x - 0.152 + 0.68 * max(0, 0.735 - y)
-      const front = z - 0.295 + 0.52 * x + 0.26 * max(0, 0.735 - y)
-      const bot = 0.654 + 0.34 * x - y
-      const top = y - 0.778
-      return max(side, front, bot, top, 0.08 - z, (side + front + 0.015) * 0.707)
-    }
-    // Cheek rock flares
-    for (const s of [-1, 1]) {
-      ball('head', 'helm', [s * 0.172, 0.785, 0.132], [0.068, 0.064, 0.092], { g: headG, k: 0.014 })
-      // Back-side neck armor crest
-      ball('head', 'helm', [s * 0.135, 0.855, 0.025], [0.085, 0.072, 0.085], { g: headG, k: 0.015 })
-    }
-    // Recessed dark eye sockets (subtle negative carve under brow!)
-    for (const s of [-1, 1]) {
-      S.ball([s * 0.082, 0.798, 0.285], [0.048, 0.026, 0.036], coat('eye'), {
-        neg: true, k: 0.006, res: 0.016, ax: frame([s * 0.32, 0.94, 0])
-      })
-      // Eye bulge nestled inside socket for crisp glowing amber eye
-      ball('head', 'eye', [s * 0.078, 0.795, 0.264], [0.044, 0.024, 0.028], { k: 0.005, ax: frame([s * 0.34, 0.94, 0]) })
+    const mouth = x => .738+.13*x+.024*abs((x/.035)%1-.5)*2
+    plate('head','stone',[0,.816,.109],[.154,.119,.152],0,-.19,.04)
+    plate('head','jaw',[0,.747,.175],[.138,.058,.115],0,.38,.12,-.28)
+    plate('head','mask',[0,.799,.204],[.138,.053,.092],0,.28,.15)
+    const helm = ball('head','stone',[0,.898,.134],[.165,.077,.21])
+    helm.sd = (X,y,z) => {
+      const x=abs(X), v=y-.902, a=abs(z-.125)
+      const peak=v-.078+.45*x+.27*a
+      const lip=.81-y+.61*min(x,.114)-.28*max(0,x-.114)-.36*max(0,.216-z)
+      const outer=x-.162+.18*v, front=a-.176+.50*x+.44*v
+      return max(peak,lip,outer,front,.7*(outer+front+.052),.7*(peak+front+.045),
+        .7*(lip+front+.017),.7*(peak+outer+.032))
     }
 
-    // Twin curved serrated golden amber brow horns!
-    for (const s of [-1, 1]) {
-      const hornG = ++group
-      // Main curved golden horn sweeping up and slightly inward
-      const hPath = [
-        [s * 0.115, 0.875, 0.185],
-        [s * 0.172, 0.955, 0.205],
-        [s * 0.186, 1.045, 0.202],
-        [s * 0.168, 1.125, 0.185]
-      ]
-      tube('head', 'amber', hPath, t => 0.044 * (1 - 0.76 * t) + 0.008 * sin(PI * t), 0.009, { g: hornG, k: 0.006 })
-      // Secondary short jagged inner tine/notch on each horn
-      tube('head', 'amber', [
-        [s * 0.158, 0.955, 0.198],
-        [s * 0.132, 1.028, 0.215]
-      ], 0.024, 0.008, { g: hornG, k: 0.005 })
-    }
-
-    // --- ARMS & LEGS (symmetrical) ---
-    for (const s of [-1, 1]) {
-      const side = s > 0 ? 'L' : 'R', arm = 'arm' + side, leg = 'leg' + side
-      const mir = ([x, y, z]) => [s * x, y, z]
-
-      // Large overlapping faceted stone shoulder pauldron
-      const pauldron = ball(arm, 'armor', mir([0.295, 0.675, 0.008]), [0.128, 0.105, 0.132], { k: 0.012 })
-      pauldron.sd = (X, y, z) => {
-        const x = s * X - 0.295, dy = y - 0.675, dz = z - 0.008
-        const r = hypot(x / 0.125, dy / 0.102, dz / 0.126) - 1
-        const cap = -dy - 0.072 - 0.22 * x
-        const ridge = dy - 0.095 + 0.28 * abs(dz) + 0.15 * max(0, x)
-        return max(r * 0.11, cap, ridge)
+    for (const s of [1,-1]) {
+      const arm=s>0?'armL':'armR', leg=s>0?'legL':'legR'
+      const p=(x,y,z)=>[s*x,y,z]
+      plate('head','stone',p(.132,.806,.136),[.04,.04,.096],s*.34,0,-.25)
+      plate('head','socket',p(.089,.899,.228),[.048,.044,.048],s*.53)
+      // A curved hexagonal tine with a short, inward facing spur.
+      const horn = ball('head','horn',p(.132,1.005,.262),[.066,.128,.07])
+      horn.sd = (X,y,z) => {
+        const t=y-.899
+        const u=abs(s*X-.083-.82*t+.45*max(0,t-.058)+.52*max(0,t-.098)+.28*max(0,t-.155))
+        const v=abs(z-.231-.39*t+.74*max(0,t-.113))
+        const r=.034+.063*t-.275*max(0,t-.087)-.1*max(0,t-.168)
+        return max(.89-y,y-1.12,u-r,.51*u+.87*v-r)
       }
-      // Secondary lower pauldron skirt lip
-      ball(arm, 'armor', mir([0.332, 0.605, 0.008]), [0.092, 0.048, 0.098], { k: 0.008 })
+      tube('head','horn',[p(.14,.993,.266),p(.081,1.052,.281)],.025,.006)
 
-      // Reddish-brown leathery bicep peeking between pauldron and forearm bracer
-      tube(arm, 'chitin', [mir([0.275, 0.64, 0.01]), mir([0.365, 0.51, 0.02])], 0.076, 0.068, { k: 0.018 })
-
-      // Heavy angular stone forearm bracer
-      const bracerG = ++group
-      tube(arm, 'armor', [mir([0.365, 0.525, 0.015]), mir([0.405, 0.375, 0.078])], 0.088, 0.096, { g: bracerG, k: 0.014 })
-      // Elbow guard flare on outer forearm
-      ball(arm, 'armor', mir([0.415, 0.505, -0.015]), [0.056, 0.082, 0.068], { g: bracerG, k: 0.01 })
-
-      // Chunky armored brawler fist
-      const fistG = ++group
-      ball(arm, 'armor', mir([0.408, 0.305, 0.095]), [0.095, 0.088, 0.092], { g: fistG, k: 0.012 })
-      // Curled fingers / thumb forming solid fist silhouette
-      ball(arm, 'chitin', mir([0.375, 0.258, 0.115]), [0.068, 0.052, 0.062], { g: fistG, k: 0.01 })
-      tube(arm, 'armor', [mir([0.342, 0.315, 0.145]), mir([0.325, 0.265, 0.155])], 0.036, 0.028, { g: fistG, k: 0.008 })
-
-      // 3 glowing golden amber knuckle studs along outer fist!
-      for (const [ky, kz] of [[0.332, 0.135], [0.296, 0.148], [0.268, 0.125]]) {
-        ball(arm, 'amber', mir([0.478, ky, kz]), [0.028, 0.025, 0.025], { k: 0.004 })
+      plate('body','breast',p(.093,.619,.109),[.092,.076,.104],s*.36,0,-.05,-.16)
+      plate('body','stone',p(.146,.556,.041),[.064,.059,.09],s*.62)
+      tube(arm,'chitin',[p(.201,.686,0),p(.33,.529,.001)],.081,.058)
+      ball(arm,'chitin',p(.271,.604,.026),[.071,.078,.068])
+      plate(arm,'rim',p(.258,.679,0),[.107,.028,.121],-s*.23,0,-.26)
+      plate(arm,'stone',p(.253,.718,0),[.094,.078,.116],-s*.43,0,-.27)
+      // Allow for CreatureActor turning both arms inward at rest.
+      tube(arm,'chitin',[p(.33,.54,.001),p(.398,.355,.158)],.059,.056)
+      plate(arm,'stone',p(.388,.49,.074),[.078,.101,.097],s*.48,0,-.1,.68)
+      plate(arm,'rim',p(.408,.412,.137),[.088,.027,.102],-s*.22,0,-.23,.48)
+      plate(arm,'fist',p(.404,.339,.171),[.084,.079,.084],-s*.18)
+      plate(arm,'fist',p(.349,.335,.228),[.033,.05,.045],s*.54)
+      for (const i of [-1,0,1]) {
+        const x=.414+i*.046, y=.31-.013*i, z=.247-.014*i-.009*abs(i)
+        plate(arm,'fist',p(x,y,z),[.027,.053,.041],-s*.28)
+        plate(arm,'amber',p(x+.004,y+.011,z+.036),[.016,.021,.018],s*.55,0,.08)
       }
 
-      // --- LEGS ---
-      // Hip joint under-chitin
-      tube(leg, 'chitin', [mir([0.135, 0.35, 0.01]), mir([0.195, 0.22, 0.025])], 0.092, 0.078, { k: 0.02 })
-      // Faceted stone thigh armor plate
-      const thigh = ball(leg, 'armor', mir([0.195, 0.285, 0.035]), [0.098, 0.105, 0.095], { k: 0.012 })
-      thigh.sd = (X, y, z) => {
-        const x = s * X - 0.195, dy = y - 0.285, dz = z - 0.035
-        return max(hypot(x / 0.098, dy / 0.105, dz / 0.096) - 1, abs(x) - 0.088) * 0.095
-      }
-      // Angular knee guard
-      ball(leg, 'armor', mir([0.215, 0.195, 0.088]), [0.066, 0.056, 0.052], { k: 0.008 })
-      // Armored shin / greave
-      tube(leg, 'armor', [mir([0.215, 0.195, 0.02]), mir([0.232, 0.068, 0.028])], 0.082, 0.092, { k: 0.014 })
-      // Broad armored foot
-      ball(leg, 'armor', mir([0.238, 0.048, 0.058]), [0.102, 0.056, 0.118], { k: 0.012 })
-      // 3 stubby dark stone foot claws
-      for (const i of [-1, 0, 1]) {
-        const cx = 0.242 + i * 0.052, cz = 0.145 - 0.02 * abs(i)
-        tube(leg, 'claw', [mir([cx, 0.042, cz]), mir([cx + i * 0.022, 0.014, cz + 0.062])], 0.028, 0.009, { k: 0.005 })
+      tube(leg,'chitin',[p(.112,.362,0),p(.179,.207,.031)],.077,.067)
+      plate(leg,'stone',p(.144,.309,.022),[.075,.091,.094],s*.53,0,.04,-.26)
+      plate(leg,'stone',p(.183,.144,.004),[.08,.078,.086],-s*.13,0,.12,-.32)
+      plate(leg,'rim',p(.188,.088,-.001),[.069,.029,.079],-s*.19,0,-.23)
+      plate(leg,'stone',p(.184,.214,.09),[.056,.051,.053],-s*.28,-.28)
+      plate(leg,'fist',p(.194,.043,.034),[.084,.054,.108],0,0,-.1)
+      for (const i of [-1,0,1]) {
+        const x=.202+i*.055, z=.119-.018*abs(i)-.012*i
+        tube(leg,'claw',[p(x,.033,z),p(x+.014,.027,z+.038),p(x+.029+.011*i,.004,z+.081)],.032,.008)
       }
     }
 
@@ -242,145 +170,93 @@ module.exports = ({ makeBuilder, makeSculpt, KIT: K }) => {
     if (options) {
       field = S.modelSource().field
       const bounds = { min: [-0.58, -0.05, -0.44], max: [0.58, 1.20, 0.42] }
-      const resolution = 0.0145
+      const resolution = 0.0105
       const raw = connectedSurface(K.model.fromSdf((x, y, z) => {
-        const d = max(field.sdf(x, y + 0.012 * fade(0.06, 0, y), z), -y)
+        const d = max(field.sdf(x, y, z), -y)
         return d < 0 ? min(-0.0002, d) : max(0.0002, d)
-      }, { bounds, resolution, method: 'tetrahedra', maxCells: 950000 }))
+      }, { bounds, resolution, method: 'tetrahedra', maxCells: 1250000 }))
+      const target = options.targetTriangles ?? 14000
       const { points, triangles, status } = K.procedural.geometry.simplifyQEM(
         { points: raw.points, triangles: raw.faces },
-        { target: options.targetTriangles ?? 9000, minNormal: 0.18, maxPairs: 5400000 }
+        { target, minNormal: 0.18, maxPairs: 5400000 }
       )
-      if (status !== 'ok') throw new Error('Saplet reduction failed: ' + status)
+      if (status !== 'ok' || triangles.length !== target) throw new Error('Saplet reduction failed: ' + status)
       const topology = { points: points.map(p => p.slice()), faces: triangles, closed: true }
       mesh = K.model.fromSculpt(S, { name: 'Saplet', fur: false, bounds, resolution, topology })
-      for (const p of mesh.points) if (p[1] < 0.001) p[1] = 0
+      for (const [i,[,y,z]] of mesh.points.entries()) {
+        if (y<.001) mesh.points[i][1]=0
+        if (z<-.123 && y<.377 && mesh.partTags[i]==='body') mesh.partTags[i]='tail'
+      }
       mesh.sampleSurface = sampleSurface
     }
 
-    function sampleSurface(p, n) {
-      const [X, y, z] = p, x = abs(X)
-      const { material, tag, distance } = field.surfaceAt(X, y, z)
-      const kind = material.kind
-      const warp = B.n3(X * 8, y * 8, z * 8) - 0.5
-      const brush = strokes(B, x + 0.25 * z, y - 0.22 * x, z + 0.24 * y) + 0.06 * warp
-      const grain = B.n3(42 * X, 42 * y, 42 * z) - 0.5
-      const light = fade(-0.78, 0.85, n[1] + 0.24 * n[2] - 0.1 * n[0] + brush * 0.7)
-
-      // Exact Saplet character sheet palette (rich earthy slate-brown stone chitin)
-      const stoneDark = [56, 46, 41]
-      const stoneMid = [96, 81, 72]
-      const stoneLight = [138, 121, 107]
-      const ink = [30, 23, 21]
-      const chitinDark = [76, 41, 34]
-      const chitinLight = [122, 72, 57]
-      const amberDeep = [194, 98, 14]
-      const amberMid = [245, 170, 30]
-      const amberTip = [255, 230, 152]
-
-      let c = mix(stoneDark, stoneLight, light)
-      let roughness = 0.72, shade = 1, emission = [0, 0, 0]
-
-      if (kind === 'amber') {
-        // Faceted glowing golden amber (horns, shell droplets, knuckle studs)
-        const h = tag === 'head' ? fade(0.87, 1.11, y) : fade(-0.4, 0.7, n[1] + 0.35 * n[2])
-        const facet = fade(0.35, 0.65, B.n3(X * 24, y * 24, z * 24))
-        c = mix(amberDeep, amberMid, h * 0.75 + facet * 0.25)
-        c = mix(c, amberTip, fade(0.68, 0.98, h) * 0.75 + fade(0.55, 0.92, n[1] + 0.3 * n[2]) * 0.25)
-        roughness = 0.20
-        const glow = tag === 'head' ? 0.14 + 0.14 * h : 0.26 + 0.16 * facet
-        emission = [glow * 1.0, glow * 0.58, glow * 0.08]
-        return { color: c.map(a => min(1, a / 255) ** 2.2), normal: n, roughness, metallic: 0.06, emission }
-      }
-
-      if (kind === 'chitin') {
-        c = mix(chitinDark, chitinLight, light)
-        roughness = 0.62
-        // Subtle segmented muscle crease on under-chitin
-        const rib = fade(0.012, 0.002, abs(((y * 16 + warp * 0.3) % 1) - 0.5))
-        shade *= 1 - 0.18 * rib
-      } else if (kind === 'claw') {
-        c = mix([68, 57, 51], [156, 138, 118], fade(0.055, 0.012, y) * 0.5 + light * 0.5)
-        roughness = 0.44
-      } else if (kind === 'shell') {
-        // Polygonal rock-chitin fracture seams across back dome
-        const crack1 = abs(sin(X * 14 + y * 11 + warp * 1.8) + cos(y * 16 - X * 9))
-        const crack2 = abs(sin(X * 21 - y * 15 + 1.2) + sin(y * 12 + z * 14))
-        const seam = max(
-          fade(0.018, 0.003, x) * fade(0.74, 0.66, y),
-          fade(0.016, 0.003, abs(y - 0.71 + 0.65 * x)),
-          fade(0.11, 0.02, min(crack1, crack2)) * 0.68
-        )
-        const patch = fade(0.32, 0.68, B.n3(X * 11, y * 11, z * 11))
-        c = mix(stoneDark, stoneMid, light * 0.7 + patch * 0.3)
-        c = mix(c, stoneLight, fade(0.55, 0.92, light) * 0.55)
-        // Warm amber glow bleed around back shell droplets
-        let nearDrop = 1
-        for (const [dx, dy, dz] of droplets) nearDrop = min(nearDrop, hypot(X - dx, y - dy, z - dz))
-        const warmBleed = fade(0.088, 0.032, nearDrop)
-        c = mix(c, [215, 138, 36], warmBleed * 0.45)
-        emission = [warmBleed * 0.09, warmBleed * 0.045, warmBleed * 0.005]
-        c = mix(c, ink, seam * 0.82)
-        roughness = 0.76
-      } else if (kind === 'armor' || kind === 'helm') {
-        // Faceted rock armor with dark stone plate bevels and subtle cracks
-        const facetNoise = B.n3(X * 16, y * 16, z * 16)
-        c = mix(stoneDark, stoneMid, light * 0.65 + facetNoise * 0.35)
-        c = mix(c, stoneLight, fade(0.58, 0.94, light) * 0.7)
-        // Subtle bevel highlight on upward edges
-        const edgeHi = fade(0.45, 0.85, n[1]) * fade(0.42, 0.7, facetNoise)
-        c = mix(c, [186, 170, 152], edgeHi * 0.32)
-        // Dark cracks
-        const cr = abs(sin(X * 26 + y * 19 + warp * 1.5) + cos(y * 23 - z * 17))
-        c = mix(c, ink, fade(0.08, 0.015, cr) * 0.38)
-        roughness = 0.70
-
-        if (tag === 'head' && z > 0.16) {
-          // Dark jagged interlocking jaw/teeth line!
-          const toothWave = 0.017 * (1 - 2 * abs(((x * 26) % 1) - 0.5))
-          const mouthY = 0.735 + 0.16 * x + toothWave
-          const mouth = fade(0.011, 0.002, abs(y - mouthY)) * fade(0.145, 0.105, x) * fade(0.20, 0.255, z)
-          c = mix(c, [24, 18, 17], mouth * 0.95)
-          // Center nasal bridge highlight + dark brow crease
-          const browLine = abs(y - 0.818 - 0.35 * x)
-          c = mix(c, ink, fade(0.014, 0.003, browLine) * fade(0.15, 0.08, x) * fade(0.21, 0.27, z) * 0.75)
+    function sampleSurface([X,y,z], n) {
+      const x=abs(X), {owner}=field.renderSurface(X,y,z)
+      const {kind}=owner.mat, tag=owner.tag
+      const d=owner.sd(X,y,z), h=.0025
+      const plane=V.norm([owner.sd(X+h,y,z)-owner.sd(X-h,y,z),
+        owner.sd(X,y+h,z)-owner.sd(X,y-h,z),owner.sd(X,y,z+h)-owner.sd(X,y,z-h)])
+      n=V.norm(V.lerp(n,plane,.76))
+      const brush=strokes(B,X+.22*z,y-.34*x,z+.3*y)
+      const grain=B.n3(98*X,96*y,101*z)-.5
+      const light=fade(-.95,.9,n[1]+.22*n[2]-.18*n[0]+brush)
+      const ink=[34,21,22]
+      let c=mix([62,45,44],[156,136,120],light)
+      let roughness=.68, emission=[0,0,0]
+      if (kind==='amber' || kind==='horn') {
+        const horn=kind==='horn'
+        const hot=horn ? fade(.956,1.11,y) : 1
+        const t=.54*light+.46*hot
+        c=mix([112,51,19],[255,177,34],t)
+        c=mix(c,[255,238,158],fade(.88,1,t))
+        const glow=(horn ? .42 : .45)*hot*(.17+.83*light**1.6)
+        emission=[glow,glow*(.21+.32*t),glow*.026]
+        roughness=.22
+      } else {
+        if (kind==='chitin') c=mix([41,23,23],[111,59,51],light)
+        if (kind==='fist'||kind==='socket') c=mix([48,30,30],[112,79,65],light)
+        if (kind==='jaw'||kind==='breast'||kind==='claw') c=mix(c,[211,188,153],kind==='claw' ? .42 : .14)
+        if (kind==='cap' && z<-.137) {
+          const bevel=abs(x-.101+.38*(y-.72))
+          c=mix(c,ink,.72*fade(.008,.001,bevel))
         }
-      }
-
-      // Fierce glowing golden-orange almond eyes!
-      if (tag === 'head' && z > 0.20 && y > 0.755 && y < 0.845 && kind !== 'amber') {
-        const ex = (x - 0.082) / 0.044
-        const ey = (y - 0.795 - 0.34 * (x - 0.082)) / 0.019
-        const ed = hypot(ex, ey)
-        if (ed < 1.32) {
-          c = mix(c, [24, 16, 16], fade(1.32, 0.96, ed))
-          if (ed < 0.98) {
-            const core = fade(0.95, 0.22, ed)
-            const eyeC = mix([228, 92, 12], [255, 224, 92], core)
-            const glow = 0.55 * core + 0.18
-            return {
-              color: eyeC.map(a => min(1, a / 255) ** 2.2),
-              normal: n,
-              roughness: 0.18,
-              metallic: 0,
-              emission: [glow, glow * 0.56, glow * 0.06]
-            }
+        if (kind==='shell' && z<-.123) {
+          const groove=min(x,cracks(X,y),abs(y-rim(x)))
+          c=mix(c,ink,fade(.012,.002,groove)*fade(-.123,-.17,z))
+        }
+        let gap=.05
+        for (const other of solids) {
+          if (other===owner || abs(other.bc[1]-y)>other.br+.05 || abs(other.bc[0]-X)>other.br+.05) continue
+          gap=min(gap,other.sd(X,y,z)-d)
+        }
+        if (kind==='rim') c=mix(c,[58,39,32],.23)
+        if (kind==='breast' && y<.55) c=mix(c,[76,56,44],.48*fade(.006,0,x))
+        if (tag==='head' && kind!=='socket' && y<.804 && z>.216) gap=.05
+        const edge=fade(.024,.011,gap)
+        c=mix(c,[211,180,145],.12*edge)
+        c=mix(c,ink,.92*fade(.011,.001,gap))
+        if (tag==='head' && z>.205 && x<.146) {
+          if (y>.827+.49*x && kind==='stone') {
+            c=mix(c,ink,.65*fade(.006,.001,x))
+            c=mix(c,[197,172,139],.35*fade(.018,.005,abs(y-.833-.55*x)))
+          }
+          const lip=abs(y-mouth(x))
+          c=mix(c,ink,fade(.009,.003,lip)*fade(.138,.104,x))
+          const u=(x-.077)/.041, v=(y-.819-.45*(x-.077))/.018
+          const eye=max(hypot(u,v),v+.25)
+          c=mix(c,[24,11,12],fade(1.76,1.18,eye))
+          if (eye<1) {
+            const core=fade(1,.23,eye)
+            c=mix([221,73,5],[255,224,95],core)
+            const glow=.16+.39*core
+            emission=[glow,glow*(.23+.35*core),glow*.04]
+            roughness=.17
           }
         }
       }
-
-      // Crevice ambient occlusion from SDF clearance
-      const clearance = field.sdf(X + 0.048 * n[0], y + 0.048 * n[1], z + 0.048 * n[2]) - distance
-      shade *= 0.86 * (1 + 0.45 * brush + 0.06 * grain) * (1 - 0.38 * fade(0.046, 0.003, clearance))
-      if (y < 0.06) shade *= 1 - 0.28 * fade(0.055, 0.002, y)
-
-      return {
-        color: c.map(a => min(1, max(0, a * shade / 255)) ** 2.2),
-        normal: n,
-        roughness: max(0.15, min(0.95, roughness + 0.06 * grain)),
-        metallic: 0,
-        emission
-      }
+      const clear=field.sdf(X+.052*n[0],y+.052*n[1],z+.052*n[2])-d
+      const shade=emission[0] ? 1 : (.858+.89*brush+.064*grain)*(1-.33*fade(.048,.003,clear))
+      return {color:c.map(a=>min(1,a*shade/255)**2.2),normal:n,roughness,metallic:0,emission}
     }
 
     S.bake()
@@ -389,6 +265,7 @@ module.exports = ({ makeBuilder, makeSculpt, KIT: K }) => {
     function pose(t, dt, pup) {
       const a = t * 2 * PI / 2.8
       pup.pose.head = { rot: [2.5 * sin(a), 4 * cos(a), 1.5 * sin(a)] }
+      pup.pose.tail = { rot: [1.6*sin(a), 2*cos(a), 0] }
       pup.pose.armL = { rot: [4 * sin(a), 0, 2.5 * cos(a)] }
       pup.pose.armR = { rot: [-4 * sin(a), 0, -2.5 * cos(a)] }
     }
@@ -405,7 +282,7 @@ module.exports = ({ makeBuilder, makeSculpt, KIT: K }) => {
     const weights = mesh.partTags.map(tag => [[puppet.order.indexOf(tag), 1]])
     const skin = K.procedural.geometry.modelSkin.blend(mesh, weights, weightZones, 8)
     for (const [i, p] of mesh.points.entries()) if (p[1] === 0) skin[i] = weights[i]
-    if (model.joints.length !== 6 || skin.some(row => row.some(([i, w]) => i < 0 || i >= 6 || w < 0 || !Number.isFinite(w)))) {
+    if (model.joints.length !== 7 || skin.some(row => row.some(([i, w]) => i < 0 || i >= 7 || w < 0 || !Number.isFinite(w)))) {
       throw new Error('Incomplete Saplet skin')
     }
     model.meshes[0].weights = skin

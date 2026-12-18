@@ -1,28 +1,83 @@
 const {fade,mix,strokes}=require('./starter-finish')
 const {abs,min,max,sign,sin,cos,hypot,atan2,PI}=Math
 
-function connectedSurface({points,faces}) {
-  const parent=points.map((_,i)=>i)
+// In the tetrahedral grid a thin gap between two leaves can turn into a
+// one-cell tunnel. Grow the wood from the inside out. Accept a sample if
+// it joins separate solids or extends a single patch of each neighbor.
+// Revisit deferred samples as the patches grow together.
+function solidField(sdf,bounds,resolution) {
+  const span=bounds.max.map((v,i)=>v-bounds.min[i])
+  const count=span.map(v=>Math.ceil(v/resolution))
+  const [width,height,depth]=count.map(n=>n+1), plane=width*height
+  const step=span.map((v,i)=>v/count[i])
+  const offsets=[1,width,plane,width+1,plane+1,plane+width,plane+width+1]
+  const edges=offsets.concat(offsets.map(i=>-i))
+  const links=new Map(edges.map(a=>[a,edges.filter(b=>edges.includes(a-b))]))
+  const parent=new Int32Array(plane*depth).fill(-1)
   function root(i) {
     while(parent[i]!==i) i=parent[i]=parent[parent[i]]
     return i
   }
+  const [x0,y0,z0]=bounds.min
+  const values=Float64Array.from(parent,(_,i)=>sdf(x0+i%width*step[0],
+    y0+Math.floor(i/width)%height*step[1],z0+Math.floor(i/plane)*step[2]))
+  let pending=Array.from(values.keys()).filter(i=>values[i]<0).sort((a,b)=>values[a]-values[b])
+  function extend(i) {
+    const patch=new Set(edges.filter(a=>parent[i+a]>=0)), owners=new Set()
+    while(patch.size) {
+      const first=patch.values().next().value, owner=root(i+first)
+      if(owners.has(owner)) return false
+      owners.add(owner)
+      const stack=[first]
+      while(stack.length) {
+        const a=stack.pop()
+        if(patch.delete(a)) stack.push(...links.get(a))
+      }
+    }
+    parent[i]=i
+    for(const owner of owners) parent[owner]=i
+    return true
+  }
+  while(pending.length) {
+    const next=pending.filter(i=>!extend(i))
+    if(next.length===pending.length) break
+    pending=next
+  }
+  for(const i of pending) values[i]=.005
+  return (x,y,z)=>{
+    const i=Math.round((x-x0)/step[0])+width*Math.round((y-y0)/step[1])+plane*Math.round((z-z0)/step[2])
+    const d=values[i]
+    return d<0?min(-.0002,d):max(.0002,d)
+  }
+}
+
+// Reject a missing part, but remove stray grid samples beyond a sharp tip.
+function connectedSurface({points,faces}) {
+  const parent=points.map((_,i)=>i)
+  function root(i) {
+    while(parent[i]!==i) {
+      parent[i]=parent[parent[i]]
+      i=parent[i]
+    }
+    return i
+  }
   for(const [a,b,c] of faces) {
-    const r=root(a)
-    parent[root(b)]=r
-    parent[root(c)]=r
+    parent[root(b)]=root(a)
+    parent[root(c)]=root(a)
   }
   const counts=new Map()
   for(let i=0;i<points.length;i++) counts.set(root(i),(counts.get(root(i))||0)+1)
   const [main,size]=[...counts].sort((a,b)=>b[1]-a[1])[0]
-  if(size<.98*points.length) throw new Error('Disconnected Hollowoot part ('+(size/points.length).toFixed(3)+')')
-  const kept=[], ids=points.map((p,i)=>root(i)===main?kept.push(p)-1:-1)
-  return {points:kept,faces:faces.filter(f=>ids[f[0]]>=0).map(f=>f.map(i=>ids[i])),closed:true}
+  if(size<.99*points.length) throw new Error('Disconnected Hollowoot part')
+  const hull=[],ids=points.map((p,i)=>root(i)===main?hull.push(p)-1:-1)
+  const triangles=faces.filter(f=>ids[f[0]]>=0).map(f=>f.map(i=>ids[i]))
+  if(hull.length-triangles.length/2!==2) throw new Error('Hole in Hollowoot surface')
+  return {points:hull,faces:triangles,closed:true}
 }
 
 module.exports=({makeBuilder,makeSculpt,KIT:K})=>{
-  const {V}=K, resolution=.0185
-  const bounds={min:[-.58,-.05,-.46],max:[.58,1.82,.38]}
+  const {V}=K, resolution=.015
+  const bounds={min:[-.66,-.06,-.525],max:[.66,1.95,.39]}
   function build(seed,options) {
     const B=makeBuilder(seed), S=K.sculpt(makeSculpt(B)), tags=K.deform.tags(S)
     const parts={}, weightZones=[]
@@ -32,16 +87,17 @@ module.exports=({makeBuilder,makeSculpt,KIT:K})=>{
       if(parent) weightZones.push({a:parent,b:name,center:pivot,radius})
     }
     joint('body',[0,.88,0])
-    joint('head',[0,1.22,.035],.11)
-    joint('armL',[.21,1.11,-.01],.10)
-    joint('armR',[-.21,1.11,-.01],.10)
-    joint('tail',[0,.84,-.12],.14)
-    joint('legL',[.115,.64,0],.095)
-    joint('legR',[-.115,.64,0],.095)
+    joint('head',[0,1.305,.035],.237)
+    joint('tail',[0,.934,-.16],.39)
+    for(const s of [1,-1]) joint(s>0?'armL':'armR',[s*.21,1.16,0],.2)
+    for(const s of [1,-1]){
+      const leg=s>0?'legL':'legR', hip=[s*.105,.691,0]
+      joint(leg,hip,.21)
+      weightZones.push({a:'tail',b:leg,center:hip,radius:.25})
+    }
 
     const coat={r:[1,2,3,4]}
-    const ball=(tag,tone,p,r,grp)=>Object.assign(S.ball(p,r,coat,{tag,res:.022,...grp}),{tone})
-    const sweep=(tag,tone,path,r,end,grp)=>Object.assign(S.tube(path,r,end,coat,{tag,res:.02,...grp}),{tone})
+    const ball=(tag,tone,p,r)=>Object.assign(S.ball(p,r,coat,{tag,res:.022}),{tone})
 
     function vane(tag,tone,rows,across=[1,0,0],kind='leaf') {
       const start=rows[0].slice(0,3), tip=rows.at(-1).slice(0,3)
@@ -52,7 +108,6 @@ module.exports=({makeBuilder,makeSculpt,KIT:K})=>{
       const stations=rows.map(r=>V.dot(V.sub(r,start),axis)), length=stations.at(-1)
       if(stations.some((v,i)=>i && v<=stations[i-1])) throw new Error('Reversed '+kind+' station')
       solid.kind=kind
-      solid.axis=axis
       solid.tip=tip
       solid.sd=(x,y,z,paint=false)=>{
         const d=(x-start[0])*axis[0]+(y-start[1])*axis[1]+(z-start[2])*axis[2]
@@ -68,304 +123,230 @@ module.exports=({makeBuilder,makeSculpt,KIT:K})=>{
         const fold=kind==='leaf'?.45:.52
         return max(cap,abs(u)+.36*w/h*abs(v)-w,abs(v)+fold*h/w*abs(u)-h)
       }
-      return solid
     }
 
-    const bodyGrp=S.grp(.03), headGrp=S.grp(.025), scarfGrp=S.grp(.02)
+    // Redwood trunk, breastplate and the pointed belt over the hip leaves.
+    vane('body','root',[[0,.66,0,.12,.1],[0,.76,0,.17,.13],[0,.9,0,.14,.115],
+      [0,1.15,0,.244,.157],[0,1.34,.018,.11,.115]],[1,0,0],'wood')
+    vane('body','cedar',[[0,1.21,.07,.2,.104],[0,1.11,.086,.218,.127],
+      [0,1,.082,.163,.109],[0,.892,.124,.018,.03]],[1,0,0],'plate')
+    vane('body','cedar',[[0,.814,.015,.132,.073],[0,.757,.064,.147,.093],
+      [0,.682,.108,.018,.037]],[1,0,0],'belt')
+    ball('body','rim',[0,1.084,.197],[.069,.083,.038])
+    ball('body','gem',[0,1.084,.222],[.042,.05,.032])
+    vane('body','sage',[[0,.734,.1,.073,.036],[0,.573,.149,.098,.032],[0,.367,.16,.016,.016]])
 
-    // Tall tapered carved cedar torso: heroic chest, narrow waist, armored pelvis
-    ball('body','bark',[0,1.02,0],[.185,.175,.142],bodyGrp)
-    ball('body','bark',[0,.84,-.01],[.135,.165,.122],bodyGrp)
-    ball('body','bark',[0,.69,-.012],[.148,.115,.128],bodyGrp)
-    // Carved bark V-breastplate & belt ridge
-    vane('body','bark',[[0,1.12,.11,.135,.042],[0,.95,.14,.145,.048],[0,.74,.11,.085,.038],[0,.64,.10,.02,.02]],[1,0,0],'plate')
+    // Indigo hood with a low front clasp and a high rolled edge at the nape.
+    vane('body','cowl',[[0,1.375,-.067,.183,.123],[0,1.314,-.069,.244,.163],
+      [0,1.236,-.093,.216,.153],[0,1.174,-.216,.016,.025]],[1,0,0],'hood')
 
-    // Glowing cyan-teal chest spirit core recessed cleanly in dark carved wood hollow
-    ball('body','knotRim',[0,.99,.128],[.064,.082,.038])
-    ball('body','core',[0,.99,.144],[.038,.052,.024])
+    ball('head','cedar',[0,1.448,.025],[.196,.205,.188])
+    vane('head','cedar',[[0,1.604,.116,.1,.053],[0,1.508,.176,.084,.063],
+      [0,1.392,.214,.018,.019]],[1,0,0],'plate')
+    vane('head','disc',[[0,1.48,.171,.103,.052],[0,1.384,.187,.119,.069],
+      [0,1.3,.227,.018,.018]],[1,0,0],'plate')
+    vane('head','beak',[[0,1.45,.218,.026,.03],[0,1.391,.288,.034,.048],
+      [0,1.35,.309,.023,.033],[0,1.305,.278,.012,.014]],[1,0,0],'hook')
 
-    // Sleek sculpted dark indigo scarf/cowl hugging the neck & upper shoulders
-    const cowl=ball('body','scarf',[0,1.185,0],.24,scarfGrp)
-    cowl.sd=(x,y,z)=>{
-      const dip=-.042*fade(.04,.16,z)+.028*fade(-.04,-.18,z)
-      const v=y-(1.188+dip)
-      const rx=.178+.024*fade(-.03,-.16,z), rz=.162+.026*fade(-.03,-.16,z)
-      const r=hypot(x/rx,z/rz)-1
-      return hypot(r*.18,v*1.25)-.032-.005*cos(60*v+1.0)
-    }
-
-    // Center front emerald loin leaf & lush wide ragged back leaf cloak
-    vane('body','leafGreen',[[0,.69,.105,.068,.026],[0,.53,.132,.076,.028],[0,.36,.115,.014,.012]],[1,0,0],'leaf')
-
-    // Lush wide multi-tier leaf cloak cascading down the entire back
-    vane('body','leafGreen',[[0,1.16,-.13,.105,.032],[0,.95,-.205,.122,.034],[0,.74,-.215,.016,.014]],[1,0,0],'leaf')
-    vane('tail','leafGreen',[[0,.92,-.15,.115,.032],[0,.64,-.235,.135,.034],[0,.38,-.25,.016,.014]],[1,0,0],'leaf')
-    vane('tail','leafIndigo',[[0,.72,-.145,.125,.032],[0,.45,-.25,.145,.034],[0,.19,-.285,.018,.014]],[1,0,0],'leaf')
-
-    // Tall owl-spirit head with fierce carved cedar brow & pale tan angular facial disc
-    ball('head','bark',[0,1.345,.022],[.172,.162,.17],headGrp)
-    ball('head','bark',[0,1.435,.01],[.135,.09,.145],headGrp)
-    // Back of head carved wood chevron plates
-    for(let i=0;i<2;i++) {
-      const y=1.28+.085*i
-      vane('head','bark',[[0,y+.10,-.11,.095,.032],[0,y+.03,-.165,.092,.032],[0,y-.04,-.17,.014,.012]],[1,0,0],'scale')
-    }
-    // Angular carved pale tan facial disc + sharp dark carved beak
-    ball('head','disc',[0,1.325,.142],[.118,.11,.065],headGrp)
-    vane('head','beak',[[0,1.335,.202,.024,.022],[0,1.285,.242,.028,.028],[0,1.225,.228,.01,.01]],[1,0,0],'beak')
-    // Fierce V-shaped brow bridge overhanging the eyes
-    vane('head','bark',[[0,1.475,.115,.068,.036],[0,1.395,.185,.052,.034],[0,1.335,.21,.014,.014]],[1,0,0],'crest')
-
+    // The long flight feathers hang free below the shorter green coverts.
+    vane('tail','ink',[[0,.91,-.132,.126,.065],[0,.52,-.302,.144,.056],[0,.168,-.416,.016,.019]])
+    vane('tail','pine',[[0,1.16,-.148,.125,.059],[0,.884,-.334,.123,.053],[0,.658,-.417,.016,.018]])
+    vane('body','sage',[[0,1.256,-.175,.081,.053],[0,1.105,-.272,.092,.046],[0,.996,-.39,.016,.019]])
     for(const s of [1,-1]) {
       const p=(x,y,z)=>[s*x,y,z]
       const arm=s>0?'armL':'armR', leg=s>0?'legL':'legR'
       const plume=(tag,tone,rows,across=[1,0,0],kind='leaf')=>vane(tag,tone,
         rows.map(([x,...rest])=>[s*x,...rest]),p(...across),kind)
+      const wood=(tag,tone,rows,across)=>plume(tag,tone,rows,across,'wood')
+      wood('body','bark',[[.012,.711,.132,.028,.037],[.103,.772,.117,.041,.059],
+        [.188,.855,.02,.018,.021]],[.6,-1,0])
+      wood('body','bark',[[.024,.939,.14,.026,.029],[.133,1.062,.116,.074,.079],
+        [.204,1.158,.031,.053,.06]],[.73,-1,0])
 
-      // Fierce angular facial disc cheeks + angled carved brow ridge + glowing amber eyes
-      ball('head','disc',p(.072,1.33,.132),[.092,.095,.062],headGrp)
-      sweep('head','discRim',[p(.018,1.35,.198),p(.082,1.392,.182),p(.148,1.43,.115)],.022,.018,headGrp)
-      sweep('head','discRim',[p(.022,1.255,.195),p(.095,1.268,.172),p(.145,1.335,.128)],.021,.018,headGrp)
-      ball('head','socket',p(.072,1.326,.176),[.052,.054,.032])
-      ball('head','eye',p(.072,1.326,.192),[.039,.042,.025])
-
-      // Swept-back cedar head feathers along cheeks
-      plume('head','bark',[[.13,1.39,.05,.038,.034],[.185,1.33,.00,.048,.034],[.205,1.25,-.05,.014,.012]],[0,0,1],'scale')
-      plume('head','bark',[[.12,1.43,-.05,.042,.034],[.175,1.35,-.11,.048,.034],[.185,1.26,-.14,.014,.012]],[.4,0,1],'scale')
-
-      // Tall branching wooden twig antlers with emerald leaves
-      ball('head','moss',p(.105,1.445,.05),[.034,.028,.032])
-      // Main tall curving antler beam
-      sweep('head','twig',[
-        p(.10,1.435,.048),p(.165,1.535,.028),p(.215,1.655,.005),p(.205,1.765,-.018)
-      ],.028,.013)
-      // Inner brow tine
-      sweep('head','twig',[p(.145,1.51,.034),p(.112,1.595,.038),p(.092,1.655,.028)],.018,.010)
-      // Outer upper fork
-      sweep('head','twig',[p(.205,1.62,.012),p(.278,1.665,-.008),p(.325,1.715,-.02)],.018,.010)
-      // Lower outward side twig
-      sweep('head','twig',[p(.165,1.535,.028),p(.248,1.545,.005),p(.295,1.555,-.012)],.015,.009)
-      // Small emerald leaves sprouting from antlers
-      plume('head','leafGreen',[[.275,1.66,-.008,.015,.011],[.335,1.695,-.018,.034,.013],[.382,1.72,-.025,.009,.008]],[0,0,1],'leaf')
-      plume('head','leafGreen',[[.245,1.545,.005,.014,.011],[.305,1.585,.018,.032,.013],[.348,1.61,.025,.009,.008]],[0,0,1],'leaf')
-      plume('head','leafGreen',[[.122,1.57,.036,.013,.010],[.078,1.615,.052,.028,.012],[.052,1.645,.06,.008,.008]],[0,0,1],'leaf')
-
-      // Dramatic wide layered emerald + indigo leaf shoulder pauldrons & full back mantle
-      for(let i=0;i<4;i++) {
-        const a=.55+i*.56
-        const sx=sin(a), cz=cos(a)
-        plume('body','leafGreen',[
-          [sx*.15,1.168-.008*i,cz*.14,.052,.022],
-          [sx*.29,1.11-.018*i,cz*.21,.074,.023],
-          [sx*.415,1.02-.03*i,cz*.24,.013,.011]
-        ],[-cz,0,sx],'leaf')
-        plume('body','leafIndigo',[
-          [sx*.15,1.135-.008*i,cz*.14,.052,.022],
-          [sx*.305,1.055-.018*i,cz*.22,.076,.023],
-          [sx*.44,.955-.028*i,cz*.26,.013,.011]
-        ],[-cz,0,sx],'leaf')
+      // The paired facial discs meet beneath the brows. The beak hooks back under them.
+      ball('head','disc',p(.079,1.442,.153),[.107,.118,.096])
+      ball('head','socket',p(.079,1.454,.213),[.069,.058,.043])
+      ball('head','eye',p(.079,1.454,.236),[.039,.036,.03])
+      wood('head','disc',[[.004,1.434,.243,.029,.032],[.073,1.517,.203,.036,.054],
+        [.154,1.564,.119,.032,.056],[.183,1.603,.053,.015,.018]],[.85,-1,0])
+      for(let i=0;i<3;i++){
+        const x=.073*i
+        wood('head','bark',[[x*.7,1.57,-.07,.052,.055],[x,1.473,-.143+.037*i,.08,.046],
+          [x*1.32,1.306+.037*i,-.158+.042*i,.016,.02]],[1,0,i*.55])
+        wood('head','cedar',[[.05*i,1.418,.089,.055,.068],[.068*i,1.34,.135-i*.036,.056,.069],
+          [.08*i,1.205+.043*i,.172-.064*i,.016,.017]],[1,0,-.5*i])
+      }
+      // Forked antlers continue the carved line of the brow.
+      const twig=rows=>wood('head','twig',rows.map(([x,y,z,r])=>[x,y,z,r,r]))
+      twig([[.112,1.536,.113,.045],[.167,1.61,.044,.037],[.23,1.671,-.009,.033],
+        [.233,1.735,-.05,.026],[.19,1.802,-.087,.021],[.215,1.88,-.119,.012]])
+      twig([[.228,1.697,-.031,.023],[.269,1.758,-.056,.019],[.273,1.823,-.056,.013]])
+      twig([[.147,1.584,.067,.025],[.113,1.671,.099,.021],[.141,1.753,.123,.012]])
+      twig([[.136,1.579,.074,.024],[.214,1.595,.079,.018],[.269,1.618,.056,.013]])
+      for(const [x,y,z] of [[.247,1.608,.068],[.267,1.754,-.052]]){
+        plume('head','sage',[[x,y,z,.014,.013],[x+.033,y+.018,z,.023,.017],
+          [x+.079,y+.047,z-.014,.011,.012]],[0,1,0])
       }
 
-      // Full wide back cloak leaf cascades covering flanks & flaring out toward hems
-      plume('body','leafGreen',[[.095,1.12,-.125,.072,.026],[.185,.93,-.19,.088,.028],[.235,.72,-.205,.014,.012]],[1,0,.45],'leaf')
-      plume('body','leafIndigo',[[.14,1.06,-.115,.068,.026],[.235,.86,-.175,.084,.026],[.29,.65,-.19,.014,.012]],[1,0,.55],'leaf')
-      plume('tail','leafGreen',[[.095,.88,-.14,.082,.028],[.205,.62,-.22,.098,.030],[.27,.36,-.245,.015,.013]],[1,0,.45],'leaf')
-      plume('tail','leafIndigo',[[.12,.74,-.12,.085,.028],[.265,.47,-.195,.106,.030],[.375,.21,-.235,.016,.014]],[1,0,.55],'leaf')
-
-      // Hip / thigh front-side leaf tassets (emerald over flaring dark indigo tails)
-      plume('body','leafGreen',[[.11,.71,.065,.056,.024],[.185,.56,.075,.068,.026],[.235,.41,.045,.014,.012]],[.7,0,-.7],'leaf')
-      plume('tail','leafIndigo',[[.13,.66,.01,.064,.026],[.235,.45,-.015,.082,.028],[.325,.23,-.065,.015,.013]],[.55,0,-.85],'leaf')
-
-      // Gnarled wooden arms, spiked bark bracers, glowing teal forearm runes, forearm feather-fringe & spectral teal claws!
-      sweep(arm,'bark',[p(.195,1.10,-.01),p(.285,.92,-.02),p(.335,.79,.005)],.068,.058)
-      // Angular carved bark elbow & bracer spikes
-      plume(arm,'bark',[[.295,.84,.01,.045,.038],[.36,.92,-.01,.052,.038],[.395,1.02,-.03,.014,.012]],[0,0,1],'plate')
-      sweep(arm,'bark',[p(.335,.79,.005),p(.385,.62,.035),p(.40,.52,.045)],.066,.056)
-      // Glowing cyan-teal diamond rune embedded on outer forearm bracer
-      ball(arm,'core',p(.388,.765,.018),[.028,.052,.028])
-      // Forearm feathered leaf-fringe trailing off the back of the gauntlet
-      for(let i=0;i<3;i++) {
-        const y=.74-i*.075
-        plume(arm,'leafIndigo',[
-          [.355+i*.012,y,-.015,.032,.022],
-          [.405+i*.016,y-.055,-.085,.046,.022],
-          [.435+i*.018,y-.135,-.155,.011,.010]
-        ],[.35,0,-1],'leaf')
+      // A fan wraps over each shoulder, from the clasp to the back of the hood.
+      for(let i=0;i<5;i++){
+        const a=.5+i*.556, u=sin(a),v=cos(a)
+        const at=(r,y,d,w,h)=>[u*r,y,v*d,w,h]
+        plume('body','ink',[at(.145,1.234,.135,.049,.048),at(.305,1.16,.199,.089,.04),
+          at(.429,1.04+.094*u,.243,.017,.016)],[-v,0,u])
+        plume('body',i%2?'pine':'sage',[at(.135,1.287,.127,.048,.039),at(.276,1.234,.22,.082,.044),
+          at(.389,1.032+.193*u,.285,.016,.016)],[-v,0,u])
       }
-      // Gnarled wooden hand + 4 long curved glowing spectral cyan-teal claws!
-      ball(arm,'bark',p(.405,.52,.048),[.062,.064,.058])
-      // 3 outer fingers curving down & slightly inward with spectral teal claw blades
-      for(let i=0;i<3;i++) {
-        const fz=.085-i*.048, fx=.428+.012*(1-abs(i-1))
-        sweep(arm,'bark',[p(.41,.505,fz*.7),p(fx,.45,fz)],.024,.020)
-        sweep(arm,'claw',[
-          p(fx,.45,fz),
-          p(fx+.015,.375,fz+.008),
-          p(fx-.022,.285,fz+.012)
-        ],.022,.010)
+      plume('body','pine',[[.126,1.269,.077,.042,.043],[.228,1.219,.15,.057,.042],
+        [.321,1.147,.18,.016,.015]],[-.63,0,.78])
+      wood('body','cowl',[[.194,1.351,-.101,.047,.056],[.204,1.293,.069,.06,.066],
+        [.121,1.254,.2,.048,.057],[.004,1.167,.236,.028,.029]],[.47,-1,0])
+      for(let i=0;i<3;i++){
+        const x=.118+.117*i
+        plume('tail',i===0?'pine':'ink',[[.063+.029*i,.946,-.121,.065,.062],
+          [x*.765,.581,-.283+.052*i,.104,.063],[x,.364,-.37+.073*i,.074,.052],
+          [x+.023,.29-.065*i,-.443+.087*i,.015,.018]],[1,0,.35*i])
+        plume('tail',i===1?'sage':'pine',[[.047+.036*i,1.15,-.158,.069,.052],
+          [.086+.074*i,.884,-.293+.042*i,.088,.053],
+          [.105+.087*i,.56+.093*i,-.38+.056*i,.017,.016]],[1,0,.36*i])
+        plume('body',i===1?'pine':'sage',[[.036+.047*i,1.245,-.163,.05,.043],
+          [.074+.073*i,1.105,-.292+.035*i,.068,.051],
+          [.093+.093*i,.892+.045*i,-.369+.045*i,.017,.018]],[1,0,.39*i])
       }
-      // Opposable inner thumb + glowing spectral claw
-      sweep(arm,'bark',[p(.37,.515,.075),p(.335,.465,.095)],.024,.020)
-      sweep(arm,'claw',[p(.335,.465,.095),p(.318,.405,.095),p(.332,.345,.082)],.020,.010)
+      plume('tail','ink',[[.132,.752,.026,.043,.054],[.245,.516,-.011,.097,.041],
+        [.39,.227,-.119,.017,.016]],[.51,0,-1])
+      plume('body','pine',[[.102,.795,.089,.049,.032],[.181,.688,.096,.067,.039],
+        [.27,.551,.052,.017,.015]],[.87,0,-.56])
 
-      // Carved cedar legs + gnarled shin + 3 splayed front bark talons + 1 rear hallux talon
-      sweep(leg,'bark',[p(.118,.63,.01),p(.142,.44,.045)],.072,.058)
-      ball(leg,'bark',p(.142,.435,.045),[.064,.068,.062])
-      sweep(leg,'talon',[p(.142,.43,.042),p(.132,.25,-.01),p(.13,.075,.042)],.048,.034)
-      ball(leg,'talon',p(.13,.045,.048),[.052,.038,.052])
-      for(const i of [-1,0,1]) {
-        const tx=.13+i*.068, tz=.158-.026*abs(i)
-        sweep(leg,'talon',[p(.13+i*.022,.044,.055),p(tx,.042,tz),p(tx+i*.022,.012,tz+.055)],.026,.011)
+      // Bent elbow and split bark vambrace, with a jewel on the front ridge.
+      wood(arm,'bark',[[.19,1.2,.003,.078,.086],[.267,1.069,.018,.086,.087],
+        [.346,.936,-.012,.05,.065]])
+      wood(arm,'bark',[[.326,.968,-.017,.052,.065],[.398,.842,.028,.093,.105],
+        [.43,.723,.103,.064,.071],[.469,.688,.132,.089,.094]])
+      wood(arm,'cedar',[[.487,.692,.183,.035,.039],[.427,.823,.131,.065,.055],
+        [.406,.938,.073,.062,.069],[.397,1.075,.003,.016,.016]])
+      wood(arm,'bark',[[.409,.766,.06,.058,.056],[.457,.892,.026,.045,.057],
+        [.457,1.027,-.007,.014,.016]])
+      wood(arm,'bark',[[.398,.789,.052,.051,.052],[.325,.889,.074,.038,.041],
+        [.28,.962,.092,.015,.014]])
+      plume(arm,'gem',[[.427,.96,.125,.013,.017],[.425,.89,.163,.029,.032],
+        [.42,.829,.184,.013,.014]],[1,0,0],'gem')
+      for(let i=0;i<3;i++){
+        const y=.927-.07*i
+        plume(arm,'teal',[[.401+.022*i,y,.013+.038*i,.036,.027],
+          [.451+.025*i,y-.071,-.071+.031*i,.051,.033],
+          [.49+.03*i,y-.164,-.17+.018*i,.015,.015]],[.86,-.32,.4])
       }
-      // Rear hallux talon
-      sweep(leg,'talon',[p(.13,.044,.032),p(.13,.036,-.038),p(.13,.012,-.078)],.024,.011)
+      ball(arm,'bark',p(.463,.641,.149),[.084,.092,.09])
+      for(let i=-1;i<=1;i++){
+        const x=.493+.044*i,z=.151-.081*i,y=.489-.034*i
+        wood(arm,'cedar',[[x-.031,.656,z,.035,.041],[x+.009,.555,z,.036,.033],
+          [x,y,z,.028,.029]])
+        plume(arm,'claw',[[x,y+.024,z,.029,.027],[x-.005,y-.047,z+.012,.027,.026],
+          [x-.075,y-.133,z+.051,.013,.012]],[1,0,0],'hook')
+      }
+      wood(arm,'bark',[[.431,.68,.171,.045,.044],[.364,.616,.218,.037,.041],
+        [.342,.563,.237,.027,.029]])
+      wood(arm,'talon',[[.351,.588,.234,.026,.028],[.334,.552,.252,.022,.025],
+        [.365,.5,.27,.011,.014]])
+
+      // Digitigrade legs and three widely splayed dark talons per foot.
+      wood(leg,'bark',[[.099,.724,0,.079,.09],[.137,.534,.053,.092,.109],
+        [.146,.401,.094,.063,.069]])
+      wood(leg,'cedar',[[.13,.539,.117,.044,.043],[.148,.466,.15,.062,.054],
+        [.148,.387,.144,.016,.019]])
+      wood(leg,'root',[[.142,.449,.088,.059,.069],[.132,.318,-.003,.047,.05],
+        [.146,.16,.008,.037,.038],[.152,.09,.036,.056,.061]])
+      ball(leg,'bark',p(.152,.068,.046),[.068,.073,.086])
+      for(const i of [-1,0,1]){
+        const x=.158+i*.074,z=.173-.038*abs(i)
+        wood(leg,'root',[[.153+i*.028,.085,.044,.034,.044],[x,.063,z,.034,.046],
+          [x+.009*i,.032,z+.03,.024,.03]],[1,0,0])
+        plume(leg,'talon',[[x,.068,z,.03,.035],[x+.011*i,.052,z+.044,.025,.033],
+          [x+.021*i,.002,z+.087,.014,.015]],[1,0,0],'hook')
+      }
     }
 
     const field=S.modelSource().field
+    const foliage={sage:[[37,68,43],[130,158,82]],pine:[[17,53,47],[82,131,78]],
+      ink:[[20,22,46],[65,75,111]],teal:[[16,48,60],[61,216,184]]}
+    const timber={cedar:[[81,34,28],[181,101,68]],bark:[[53,25,22],[148,78,54]],
+      twig:[[54,30,24],[143,83,49]],root:[[41,22,23],[120,64,43]],
+      beak:[[27,17,20],[103,64,44]],talon:[[30,18,21],[83,48,34]]}
     function sampleSurface([X,y,z],n) {
-      const x=abs(X)
-      const solid=field.renderSurface(X,y,z).body
-      const {tone}=solid
-      const warp=B.n3(X*6.5,y*6.5,z*6.5)-.5
-      const grain=B.n3(X*32,y*8,z*28)-.5
-      let brush=strokes(B,x+.12*z+.02*warp,y,z)*.62
-      let c=[116,58,36], roughness=.75, emission=[0,0,0]
-
-      if(tone==='eye') {
-        const dx=(x-.072)/.042, dy=(y-1.326)/.044
-        const r=hypot(dx,dy)
-        const core=fade(.9,.08,r)
-        const rim=fade(.65,1.02,r)
-        c=mix([215,105,18],[255,242,148],core)
-        c=mix(c,[88,36,16],rim*.75)
-        const glint=fade(.34,.14,hypot(dx+.22,dy-.26))
-        c=mix(c,[255,252,235],glint*.85)
-        const glow=.72*core+.2
-        return {
-          color:c.map(v=>min(1,max(0,v/255))**2.2),
-          normal:n,roughness:.18,metallic:0,
-          emission:[1.1*glow,.68*glow,.14*glow]
+      const x=abs(X), solid=field.renderSurface(X,y,z).body
+      const {tone,kind}=solid, up=n[1]
+      const {u=x,v=z,w=.18,t=.5}=kind?solid.sd(X,y,z,true):{}
+      const wash=B.n3(x*11,y*7,z*10)-.5
+      const flow=u+.34*v+.009*sin(26*y+9*z)+.014*wash
+      const brush=strokes(B,flow*1.5,y,z)
+      const plane=.48+.18*sign(u)+.22*up+.19*wash
+      const ridge=fade(.009,.001,abs(u)), edge=fade(.71,.99,abs(u/w))
+      let c, light=.84+.052*up+.69*brush, roughness=.63, emission=[0,0,0]
+      if(tone==='eye'||tone==='socket'||tone==='disc'){
+        const a=x-.079-.29*(z-.244),b=y-1.454-.32*a
+        const r=hypot(a/.041,b/.033),lid=b-.021-.24*a
+        const ray=cos(15*atan2(b,a)+1.7*wash)
+        c=mix([150,97,59],[238,203,149],.6+.17*up+.16*ray)
+        light*=1-.17*fade(.81,1,ray)*fade(1.36,2,r)
+        c=mix(c,[255,237,181],.28*ridge)
+        if(z>.164){
+          const socket=fade(1.88,1.46,r)*fade(.024,.009,lid)
+          const iris=fade(1.04,.87,r)*fade(.004,-.004,lid), glow=fade(1,.17,r)
+          c=mix(c,[38,16,12],socket)
+          c=mix(c,mix([244,119,8],[255,246,126],glow),iris)
+          roughness-=.34*iris
+          emission=[.55*iris,(.19+.25*glow)*iris,.045*iris*glow]
         }
+      } else if(tone==='gem'||tone==='claw'){
+        const claw=tone==='claw'
+        const f=claw?fade(0,.91,t):kind?fade(1,0,hypot(u/w,2*t-1)):fade(1,0,hypot(x/.042,(y-1.084)/.05))
+        c=mix([14,105,104],[129,255,224],f)
+        const glow=(claw?.4:.55)*(.21+.79*f)
+        emission=[.074*glow,glow,.86*glow]
+        roughness=.25
+      } else if(tone==='rim'){
+        const halo=fade(.077,.035,hypot(x,y-1.084,z-.22))
+        c=mix([41,23,21],[19,113,91],halo)
+        emission=[0,.12*halo,.09*halo]
+      } else if(tone==='cowl'){
+        const fold=cos(106*(y-.48*x+.026*wash))
+        c=mix([17,22,43],[66,79,113],.52+.26*up+.21*fold)
+      } else if(kind==='leaf'){
+        const [base,tip]=foliage[tone]
+        const vane=abs(u/w)
+        c=mix(base,tip,fade(.05,.98,t+.32*plane-.16*vane))
+        const vein=fade(.94,1,cos(36*t-68*abs(u)))*fade(.008,.023,abs(u))
+        c=mix(c,tone==='ink'?[135,155,196]:[197,223,132],.33*ridge+.14*vein)
+        light*=.75+.115*sign(u)+.14*t-.39*edge
+        roughness=.51
+      } else {
+        const [dark,sun]=timber[tone]
+        const grain=cos(155*flow+1.8*sin(92*flow)+wash)
+        c=mix(dark,sun,fade(-.16,1.1,plane+.115*grain))
+        c=mix(c,[251,185,116],.26*ridge)
+        light*=1-.3*fade(.78,1,grain)-.18*edge
+        if(kind==='plate'||kind==='belt'){
+          const d=y-(kind==='belt'?.694:y>1.4?1.506:.902)-.92*x
+          light*=.59+.41*fade(.006,.043,d)+.22*fade(.013,0,abs(d-.045))
+        }
+        if(solid.tag.startsWith('leg')) light*=.6+.4*fade(.015,.193,y)
+        if(kind==='belt') light*=.68+.32*fade(.812,.724,y)
+        if(tone==='talon'||tone==='beak') roughness=.39
       }
-
-      if(tone==='core') {
-        const isChest=x<.14
-        const cx=isChest?0:sign(X)*.388, cy=isChest?.99:.765
-        const r=hypot((X-cx)/.040,(y-cy)/.052)
-        const bright=fade(1.02,.08,r)
-        c=mix([16,138,134],[168,255,246],bright)
-        const glow=.86*bright+.22
-        return {
-          color:c.map(v=>min(1,max(0,v/255))**2.2),
-          normal:n,roughness:.2,metallic:0,
-          emission:[.14*glow,.96*glow,.90*glow]
-        }
-      }
-
-      switch(tone) {
-        case 'bark': {
-          const woodGrain=.5+.5*sin(46*x+10*warp+14*z)
-          c=mix([78,38,24],[158,84,48],fade(-.5,.75,n[1]+.26*woodGrain+.22*grain))
-          // Deep carved cedar bark crevices along torso & limbs
-          const barkGroove=abs(sin(28*x+6*warp+18*z))
-          c=mix(c,[42,20,15],fade(.18,.02,barkGroove)*.42)
-          // Tight crisp cyan bounce light right next to chest core & forearm runes
-          const chestD=hypot(X,y-.99,z-.144)
-          const armD=hypot(x-.388,y-.765,z-.018)
-          const bounce=max(fade(.105,.048,chestD)*fade(.06,.15,z),fade(.068,.026,armD))
-          c=mix(c,[46,205,194],bounce*.42)
-          emission=[.03*bounce,.22*bounce,.20*bounce]
-          roughness=.78
-          break
-        }
-        case 'knotRim': {
-          c=mix([36,18,14],[74,40,26],.45+.4*n[1]+.2*grain)
-          const inner=fade(.062,.038,hypot(X,y-.99,z-.144))
-          c=mix(c,[38,198,188],inner*.55)
-          emission=[.04*inner,.28*inner,.26*inner]
-          roughness=.68
-          break
-        }
-        case 'disc':
-        case 'discRim': {
-          const ang=atan2(y-1.326,x-.072)
-          const radGrain=.5+.5*cos(ang*16+4*warp)
-          c=mix([162,124,84],[232,204,158],fade(-.45,.75,n[1]+.22*radGrain+.15*grain))
-          if(tone==='discRim') c=mix(c,[110,72,44],.42*fade(.2,-.5,n[2]))
-          // Deep dark wood eye socket rim framing the fierce amber owl eyes
-          const eyeD=hypot((x-.072)/.058,(y-1.326)/.060)
-          c=mix(c,[34,16,14],fade(1.22,.88,eyeD)*.72)
-          roughness=.66
-          break
-        }
-        case 'socket': c=[22,10,10]; roughness=.88; break
-        case 'beak': c=mix([52,30,24],[106,70,48],fade(-.5,.7,n[1]+.25*n[2])); roughness=.42; break
-        case 'twig': c=mix([60,32,20],[122,70,42],fade(-.5,.75,n[1]+.25*grain)); roughness=.8; break
-        case 'moss': c=mix([52,92,42],[118,164,68],.5+.4*n[1]+.2*grain); roughness=.85; break
-        case 'scarf': {
-          const fold=.5+.5*cos(52*y+8*warp)
-          c=mix([34,42,66],[72,86,122],.45+.35*n[1]+.2*fold)
-          roughness=.84
-          break
-        }
-        case 'leafIndigo': {
-          const info=solid.sd(X,y,z,true)
-          const midrib=fade(.01,.001,abs(info.u))
-          c=mix([32,48,70],[68,96,126],fade(-.2,1,info.t+.2*n[1]))
-          c=mix(c,[98,136,154],midrib*.45)
-          // Faint spectral teal shimmer at lower cloak/forearm tips
-          const tipGlow=fade(.72,1,info.t)*(y<.85?.35:0)
-          c=mix(c,[66,216,204],tipGlow)
-          emission=[.04*tipGlow,.24*tipGlow,.22*tipGlow]
-          roughness=.64
-          break
-        }
-        case 'leafGreen': {
-          const info=solid.sd(X,y,z,true)
-          const midrib=fade(.01,.001,abs(info.u))
-          c=mix([48,92,44],[130,182,76],fade(-.15,1,info.t+.25*n[1]))
-          c=mix(c,[168,214,108],midrib*.55)
-          roughness=.58
-          break
-        }
-        case 'claw': {
-          // Glowing spectral cyan-teal spirit claws!
-          const t=fade(.46,.30,y)
-          c=mix([46,158,154],[145,255,244],t)
-          const glow=.58*t+.18
-          emission=[.12*glow,.82*glow,.78*glow]
-          roughness=.32
-          break
-        }
-        case 'talon': {
-          c=mix([48,28,22],[96,60,40],fade(-.4,.75,n[1]+.2*grain))
-          c=mix(c,[32,20,20],fade(.035,.01,y)*.65)
-          roughness=.55
-          break
-        }
-      }
-
-      const d=field.sdf(X,y,z)
-      const occ=r=>fade(.92,.06,(field.sdf(X+r*n[0],y+r*n[1],z+r*n[2])-d)/r)
-      const ao=(1-.22*occ(.028)-.18*occ(.082))*(.82+.18*fade(0,.045,y))
-      const val=(.84+.1*n[1]+brush)*ao
-      return {
-        color:c.map(v=>min(1,max(0,v*val/255))**2.2),
-        normal:n,roughness,metallic:0,emission
-      }
+      const open=field.sdf(X+.054*n[0],y+.054*up,z+.054*n[2])
+      light*=.65+.35*fade(.001,.05,open)
+      return {color:c.map(v=>min(1,max(0,v*light/255))**2.2),normal:n,roughness,metallic:0,emission}
     }
 
     let mesh
     if(options) {
-      const raw=connectedSurface(K.model.fromSdf((x,y,z)=>{
-        // Keep clean separation between arms and cloak/torso for rigging
-        const d=field.sdf(x,y,z)
-        return d<0?min(d,-.0002):max(d,.0002)
-      },{bounds,resolution,method:'tetrahedra',maxCells:900000}))
+      const raw=connectedSurface(K.model.fromSdf(solidField(field.sdf,bounds,resolution),
+        {bounds,resolution,method:'tetrahedra',maxCells:1200000}))
       const reduced=K.procedural.geometry.simplifyQEM({points:raw.points,triangles:raw.faces},
-        {target:options.targetTriangles??9000,minNormal:.18,maxPairs:6200000})
+        {target:options.targetTriangles??14500,minNormal:.18,maxPairs:8000000})
       if(reduced.status!=='ok') throw new Error('Hollowoot simplification failed '+reduced.status)
-      const topology={points:reduced.points,faces:reduced.triangles,closed:true}
+      const topology=connectedSurface({points:reduced.points,faces:reduced.triangles})
       mesh=K.model.fromSculpt(S,{name:'Hollowoot',bounds,resolution,topology,fur:false})
       mesh.sampleSurface=sampleSurface
       const neighbors=mesh.points.map(()=>new Set())
@@ -373,19 +354,24 @@ module.exports=({makeBuilder,makeSculpt,KIT:K})=>{
       mesh.points=mesh.points.map((p,i)=>{
         const avg=[0,0,0]
         for(const j of neighbors[i]) for(let k=0;k<3;k++) avg[k]+=mesh.points[j][k]/neighbors[i].size
-        return V.lerp(p,avg,.18)
+        const q=V.lerp(p,avg,.34),solid=field.renderSurface(...q).body
+        if(solid.tip){
+          const {remaining,w}=solid.sd(...q,true)
+          if(w<.04) return V.lerp(q,solid.tip,.91*fade(.042,0,remaining))
+        }
+        return q
       })
-      mesh.points=mesh.points.map(([x,y,z])=>[x,max(0,y-.006*fade(.03,.006,y)),z])
+      for(const p of mesh.points) p[1]=max(0,p[1]-.018*fade(.061,.012,p[1]))
     }
     S.bake()
     const world=B.finish({cam:{target:[0,.88,0],dist:3.8,pitch:.11,yaw:.35}})
     for(const name in parts) parts[name].ids=tags[name]
     function pose(t,dt,pup) {
       const a=t*2*PI/3
-      pup.pose.head={rot:[1.8*sin(a),5*sin(a),2*cos(a)]}
-      pup.pose.armL={rot:[3*sin(a),0,4+4*cos(a)]}
-      pup.pose.armR={rot:[-3*sin(a),0,-4-4*cos(a)]}
-      pup.pose.tail={rot:[4*sin(a),0,0]}
+      pup.pose.head={rot:[1.5*sin(a),4*sin(a),1.3*sin(2*a)]}
+      pup.pose.armL={rot:[3*sin(a),0,1.8*(1-cos(a))]}
+      pup.pose.armR={rot:[-3*sin(a),0,-1.8*(1-cos(a))]}
+      pup.pose.tail={rot:[1.6*sin(a),1.2*sin(2*a),0]}
     }
     const puppet=K.puppet(world,{parts,pose})
     if(!mesh) return world
@@ -397,7 +383,7 @@ module.exports=({makeBuilder,makeSculpt,KIT:K})=>{
     })
     for(const frame of model.animations[0].frames) frame.matrices=anchors.map(i=>frame.matrices[i])
     const weights=mesh.partTags.map(tag=>[[puppet.order.indexOf(tag),1]])
-    const skin=K.procedural.geometry.modelSkin.blend(mesh,weights,weightZones,8)
+    const skin=K.procedural.geometry.modelSkin.blend(mesh,weights,weightZones,14)
     if(model.joints.length!==7 || skin.some(row=>!row.length ||
       row.some(([i,w])=>i<0 || i>=7 || !Number.isFinite(w) || w<0) ||
       abs(row.reduce((sum,[,w])=>sum+w,0)-1)>1e-5)) throw new Error('Incomplete Hollowoot skin')

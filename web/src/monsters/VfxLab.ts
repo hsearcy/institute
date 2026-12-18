@@ -124,9 +124,12 @@ export async function startVfxLab(canvas: HTMLCanvasElement): Promise<VfxLabHand
       elapsed += d;
       world.update(d, elapsed);
       vfx.update(d);
-      activeCaster?.update(d, elapsed);
-      activeTarget?.update(d, elapsed);
-      tamerActor?.update(d, elapsed);
+      activeCaster?.update(d, elapsed, d);
+      activeTarget?.update(d, elapsed, d);
+      tamerActor?.update(d, elapsed, d);
+      if (activeCaster && activeTarget) {
+        world.setActorPositions(activeCaster.anchor.position, activeTarget.anchor.position);
+      }
       shakeAmt = Math.max(0, shakeAmt - d * 1.4);
       impactPulse = Math.max(0, impactPulse - d * 2.8);
     }
@@ -179,6 +182,63 @@ export async function startVfxLab(canvas: HTMLCanvasElement): Promise<VfxLabHand
     const target = activeTarget!;
     const from = caster.getCastOrigin();
     const to = target.getWorldCenter();
+    if (vfxName === "tackle" || vfxName === "scratch" || vfxName === "quick_dash") {
+      // Matches CreatureActor right = (fwdZ, 0, -fwdX); for left->right with camera at +Z, -1 sweeps camera-near.
+      const flankSign: 1 | -1 | undefined = vfxName === "quick_dash" ? -1 : undefined;
+      const lastStepPos = leftPos.clone();
+      caster.playMeleeStrike({
+        homePos: leftPos,
+        targetPos: rightPos,
+        kind: vfxName,
+        targetRadius: target.contactRadius,
+        flankSign,
+        onStep: (pos, intensity, stepKind) => {
+          const moveDir = pos.clone().sub(lastStepPos);
+          const moved = moveDir.lengthSq() > 0.0004;
+          vfx.spawnStepDust(pos, moved ? moveDir : undefined, intensity, stepKind);
+          if (vfxName === "quick_dash" && moveDir.lengthSq() > 0.09) {
+            vfx.spawnDashTrail(lastStepPos, pos);
+          }
+          lastStepPos.copy(pos);
+        },
+        onSubHit: (beat) => {
+          vfx.spawnMeleeImpact("scratch", target.getWorldCenter(), caster.anchor.position, { beat });
+          target.playAction("hit", {
+            heavy: false,
+            dur: 0.34,
+            hitStyle: "snap",
+            flashHex: 0xffe4a0,
+          });
+        },
+        onImpact: () => {
+          const defCenter = target.getWorldCenter();
+          const atkCenter = caster.getWorldCenter();
+          const contactPoint =
+            vfxName === "tackle" ? defCenter.clone().lerp(atkCenter, 0.3) : defCenter;
+          vfx.spawnMeleeImpact(vfxName, contactPoint, caster.anchor.position, {
+            beat: vfxName === "scratch" ? 2 : undefined,
+            flankSign,
+          });
+          impactPulse = 0.72;
+          target.playAction("hit", {
+            heavy: true,
+            hitStyle: hitStyleForVfx(vfxName),
+          });
+          vfx.spawnDustPuff(target.anchor.position);
+          const dir = rightPos.clone().sub(leftPos);
+          world.triggerGrassBlast(target.anchor.position, 1.75, {
+            dirX: dir.x,
+            dirZ: dir.z,
+            radial: vfxName === "tackle",
+          });
+        },
+        onComplete: () => {
+          vfx.spawnStepDust(leftPos, undefined, 0.65, "skid");
+        },
+      });
+      stepFixed(targetSec);
+      return;
+    }
     vfx.spawnChargeAura(vfxName, caster.anchor.position, to);
     caster.playAction("cast", {
       dur: 1.05,

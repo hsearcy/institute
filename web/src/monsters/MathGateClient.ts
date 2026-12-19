@@ -30,6 +30,7 @@ import {
   type PlayerGender,
   type PlayableZoneId,
   type Problem,
+  type ProblemVisual,
   type State,
   type TopicTimeline,
 } from "@institute/shared";
@@ -85,6 +86,35 @@ async function fetchJson<T>(
 // Local offline math problem fallback if the Institute server isn't running
 function makeOfflineProblem(gradeBand: GradeBand): Problem {
   const id = `local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  if (gradeBand === "prek") {
+    const count = 1 + Math.floor(Math.random() * 5);
+    const icons = ["berry", "star", "gem", "acorn", "dot"] as const;
+    const icon = icons[Math.floor(Math.random() * icons.length)];
+    const pluralMap: Record<(typeof icons)[number], string> = {
+      berry: "berries",
+      star: "stars",
+      gem: "gems",
+      acorn: "acorns",
+      dot: "dots",
+    };
+    const plural = pluralMap[icon];
+    return {
+      id,
+      skill: "add_within_20",
+      topicLabel: "Count to 5",
+      prompt: `How many ${plural} do you see?`,
+      spoken: `How many ${plural} do you see?`,
+      answer: count,
+      difficulty: 0.1,
+      hint: "Point to each one and count slowly from 1.",
+      visual: {
+        kind: "dot_count",
+        count,
+        layout: Math.random() > 0.4 ? "dice" : "line",
+        icon,
+      },
+    };
+  }
   if (gradeBand === "k1") {
     const isAdd = Math.random() > 0.35;
     if (isAdd) {
@@ -266,7 +296,14 @@ export interface ParentJournalData {
 export interface TutorDemo {
   kidLabel: string;
   name: string;
-  example: { prompt: string; spoken: string; answer: number; hint?: string };
+  example: {
+    prompt: string;
+    spoken: string;
+    answer: number;
+    answerText?: string;
+    hint?: string;
+    visual?: ProblemVisual;
+  };
   script: string;
 }
 

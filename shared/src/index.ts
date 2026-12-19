@@ -23,8 +23,10 @@ export const SKILL_LABELS: Record<Skill, string> = {
   division: "Division",
 };
 
-/** Extra on-screen context shown with a problem. A union so later kinds (shapes
- *  for geometry, clock faces) slot in beside the first one. */
+/** Extra on-screen context shown with a problem. Pure serializable specs rendered
+ *  as crisp storybook SVGs/HTML in Wildreach so young and older learners alike get
+ *  real manipulatives (dot patterns, ten frames, base ten blocks, coins, clocks,
+ *  fraction models, number lines, charts, and geometry figures). */
 export const ProblemVisualSchema = z.discriminatedUnion("kind", [
   /** Nearby facts from the same times table, e.g. 8 × 6 = 48 above 8 × 7 = ?.
    *  `rows` never contains the target factor; the client inserts the "?" row. */
@@ -34,8 +36,149 @@ export const ProblemVisualSchema = z.discriminatedUnion("kind", [
     target: z.number().int(),
     rows: z.array(z.object({ factor: z.number().int(), product: z.number().int() })),
   }),
+  /** Countable collection of storybook tokens for subitising (1..5) and counting (1..20). */
+  z.object({
+    kind: z.literal("dot_count"),
+    count: z.number().int().min(1).max(30),
+    layout: z.enum(["dice", "line", "array", "scattered"]),
+    icon: z.enum(["dot", "berry", "star", "gem", "acorn"]),
+  }),
+  /** One or two 10-frames (2×5 grids) for parts of 10, number bonds, and teen numbers. */
+  z.object({
+    kind: z.literal("ten_frame"),
+    frames: z.union([z.literal(1), z.literal(2)]),
+    a: z.number().int().min(0).max(20),
+    b: z.number().int().min(0).max(20).optional(),
+    showEmptyAsQuestion: z.boolean().optional(),
+    crossOut: z.number().int().min(0).max(20).optional(),
+  }),
+  /** Two visual groups for comparing more/fewer, combining addition, take-away, or equal groups. */
+  z.object({
+    kind: z.literal("group_ops"),
+    mode: z.enum(["compare", "combine", "take_away", "equal_groups"]),
+    left: z.number().int().min(0).max(20),
+    right: z.number().int().min(0).max(20).optional(),
+    groups: z.number().int().min(1).max(12).optional(),
+    perGroup: z.number().int().min(1).max(12).optional(),
+    icon: z.enum(["berry", "star", "gem", "acorn"]),
+    labels: z.tuple([z.string(), z.string()]).optional(),
+  }),
+  /** Base-ten manipulative blocks: hundred flats, ten rods, and unit cubes. */
+  z.object({
+    kind: z.literal("base_ten"),
+    hundreds: z.number().int().min(0).max(9),
+    tens: z.number().int().min(0).max(19),
+    ones: z.number().int().min(0).max(19),
+    highlight: z.enum(["hundreds", "tens", "ones"]).optional(),
+  }),
+  /** Stylized US coins for coin recognition, summing, and making change. */
+  z.object({
+    kind: z.literal("coins"),
+    coins: z.array(z.enum(["penny", "nickel", "dime", "quarter"])).min(1).max(12),
+  }),
+  /** Array of dots, tiled area rectangle, perimeter sides, or L-shaped compound area. */
+  z.object({
+    kind: z.literal("array_grid"),
+    rows: z.number().int().min(1).max(15),
+    cols: z.number().int().min(1).max(15),
+    mode: z.enum(["dots", "tiles", "perimeter", "compound"]),
+    cutout: z.object({ rows: z.number().int().min(1), cols: z.number().int().min(1) }).optional(),
+    unitLabel: z.string().optional(),
+  }),
+  /** Marked number line with optional marker, hop arc, negative range, or fraction ticks. */
+  z.object({
+    kind: z.literal("number_line"),
+    min: z.number(),
+    max: z.number(),
+    step: z.number().positive(),
+    marker: z.number().optional(),
+    targetUnknown: z.boolean().optional(),
+    hopFrom: z.number().optional(),
+    hopBy: z.number().optional(),
+    fractionDenom: z.number().int().min(2).max(12).optional(),
+  }),
+  /** Shaded fraction strip or pie circle, with optional second model for comparison. */
+  z.object({
+    kind: z.literal("fraction_model"),
+    shape: z.enum(["bar", "circle"]),
+    parts: z.number().int().min(2).max(12),
+    shaded: z.number().int().min(0).max(12),
+    label: z.string().optional(),
+    compare: z.object({
+      parts: z.number().int().min(2).max(12),
+      shaded: z.number().int().min(0).max(12),
+      label: z.string().optional(),
+    }).optional(),
+  }),
+  /** Analog clock face with hour and minute hands, optional Roman numerals. */
+  z.object({
+    kind: z.literal("clock_face"),
+    hour: z.number().int().min(0).max(23),
+    minute: z.number().int().min(0).max(59),
+    roman: z.boolean().optional(),
+    showMinuteTicks: z.boolean().optional(),
+    secondClock: z.object({
+      hour: z.number().int().min(0).max(23),
+      minute: z.number().int().min(0).max(59),
+    }).optional(),
+  }),
+  /** Simple storybook bar chart, pictogram, or tally table. */
+  z.object({
+    kind: z.literal("data_chart"),
+    chartType: z.enum(["bar", "pictogram", "tally"]),
+    title: z.string(),
+    scale: z.number().int().positive().optional(),
+    items: z.array(z.object({ label: z.string(), value: z.number().int().min(0) })).min(2).max(6),
+  }),
+  /** Geometry figure: 2D polygon, 3D solid, angle, symmetry, coordinate grid, or visual pattern. */
+  z.object({
+    kind: z.literal("geometry_figure"),
+    figure: z.enum(["polygon", "solid", "angle", "symmetry", "grid_point", "pattern"]),
+    shapeName: z.string().optional(),
+    sides: z.number().int().min(3).max(12).optional(),
+    angleDeg: z.number().min(10).max(175).optional(),
+    point: z.tuple([z.number().int(), z.number().int()]).optional(),
+    gridMax: z.number().int().min(4).max(10).optional(),
+    patternItems: z.array(z.string()).optional(),
+    showQuestionSlot: z.boolean().optional(),
+  }),
 ]);
 export type ProblemVisual = z.infer<typeof ProblemVisualSchema>;
+
+export const ChoiceOptionSchema = z.object({
+  value: z.string(),
+  label: z.string(),
+  sublabel: z.string().optional(),
+});
+export type ChoiceOption = z.infer<typeof ChoiceOptionSchema>;
+
+/** How the learner answers this problem. Omitted defaults to unsigned integer numeric input. */
+export const ProblemInputSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("numeric"),
+    allowNegative: z.boolean().optional(),
+    allowDecimal: z.boolean().optional(),
+    maxLength: z.number().int().min(1).max(10).optional(),
+  }),
+  z.object({
+    kind: z.literal("choice"),
+    options: z.array(ChoiceOptionSchema).min(2).max(6),
+    correctValue: z.string(),
+  }),
+  z.object({
+    kind: z.literal("fraction"),
+    numerator: z.number().int(),
+    denominator: z.number().int().positive(),
+    acceptEquivalent: z.boolean().optional(),
+  }),
+  z.object({
+    kind: z.literal("time"),
+    hour: z.number().int().min(0).max(23),
+    minute: z.number().int().min(0).max(59),
+    is24Hour: z.boolean().optional(),
+  }),
+]);
+export type ProblemInput = z.infer<typeof ProblemInputSchema>;
 
 /** One math problem. */
 export const ProblemSchema = z.object({
@@ -48,16 +191,20 @@ export const ProblemSchema = z.object({
   topicLabel: z.string().optional(),
   /** He has never met this topic: show the worked demonstration first. */
   newTopic: z.boolean().optional(),
-  /** Written form shown on screen, e.g. "8 + 7" or "5, 10, 15, ?". */
-  prompt: z.string().min(1).max(40),
+  /** Written form shown on screen, e.g. "8 + 7" or a short word problem. */
+  prompt: z.string().min(1).max(220),
   /** Kid-friendly spoken form the tutor reads, e.g. "What is eight plus seven?". */
-  spoken: z.string().min(1).max(160),
-  /** The correct numeric answer (what the kid keys in). */
-  answer: z.number().int().min(0).max(999),
+  spoken: z.string().min(1).max(320),
+  /** The correct numeric answer (integers, signed integers, decimals, or canonical numeric code for non-numeric choices). */
+  answer: z.number().min(-1_000_000).max(1_000_000),
+  /** Optional display/canonical answer text for fractions ("3/4"), times ("2:45"), or named choices ("Triangle"). */
+  answerText: z.string().max(60).optional(),
+  /** Optional input mode (defaults to plain numeric input when absent). */
+  input: ProblemInputSchema.optional(),
   /** 0..1 difficulty, for telemetry and adaptivity. */
   difficulty: z.number().min(0).max(1),
   /** A warm, kid-friendly strategy hint (e.g. make-a-ten), shown if he gets stuck. */
-  hint: z.string().max(200).optional(),
+  hint: z.string().max(260).optional(),
   /** Optional on-screen context (see ProblemVisualSchema). */
   visual: ProblemVisualSchema.optional(),
   /** Fuller context shown only when he asks for help (or after a second miss),
@@ -65,6 +212,67 @@ export const ProblemSchema = z.object({
   helpVisual: ProblemVisualSchema.optional(),
 });
 export type Problem = z.infer<typeof ProblemSchema>;
+
+/** Human-friendly display string for a problem's correct answer. */
+export function formatCorrectAnswer(p: Pick<Problem, "answer" | "answerText" | "input">): string {
+  if (p.answerText) return p.answerText;
+  if (p.input?.kind === "choice") {
+    const choice = p.input;
+    const opt = choice.options.find((o) => o.value === choice.correctValue);
+    return opt?.label ?? choice.correctValue;
+  }
+  if (p.input?.kind === "fraction") return `${p.input.numerator}/${p.input.denominator}`;
+  if (p.input?.kind === "time") {
+    return `${p.input.hour}:${String(p.input.minute).padStart(2, "0")}`;
+  }
+  return String(p.answer);
+}
+
+/** Deterministic answer checker shared across client and server for every input mode. */
+export function checkProblemAnswer(
+  p: Pick<Problem, "answer" | "answerText" | "input">,
+  rawInput: string,
+): boolean {
+  const cleaned = rawInput.trim().replace(/[−–—]/g, "-");
+  if (!cleaned) return false;
+  const mode = p.input;
+
+  if (mode?.kind === "choice") {
+    return cleaned.toLowerCase() === mode.correctValue.trim().toLowerCase();
+  }
+
+  if (mode?.kind === "fraction") {
+    const m = cleaned.match(/^(-?\d+)\s*\/\s*(\d+)$/);
+    if (!m) return false;
+    const num = Number(m[1]), den = Number(m[2]);
+    if (!Number.isInteger(num) || !Number.isInteger(den) || den <= 0) return false;
+    if (mode.acceptEquivalent !== false) {
+      return num * mode.denominator === mode.numerator * den;
+    }
+    return num === mode.numerator && den === mode.denominator;
+  }
+
+  if (mode?.kind === "time") {
+    const m = cleaned.match(/^(\d{1,2})\s*:\s*(\d{2})$/);
+    if (!m) return false;
+    const h = Number(m[1]), min = Number(m[2]);
+    if (min !== mode.minute) return false;
+    if (mode.is24Hour) return h === mode.hour;
+    const norm12 = (x: number) => (x % 12 === 0 ? 12 : x % 12);
+    return norm12(h) === norm12(mode.hour);
+  }
+
+  // Default: numeric (integer, signed integer, or decimal)
+  const allowNeg = mode?.kind === "numeric" ? !!mode.allowNegative || p.answer < 0 : p.answer < 0;
+  const allowDec = mode?.kind === "numeric" ? !!mode.allowDecimal || !Number.isInteger(p.answer) : !Number.isInteger(p.answer);
+  const pattern = allowDec
+    ? (allowNeg ? /^-?(?:\d+\.?\d*|\.\d+)$/ : /^(?:\d+\.?\d*|\.\d+)$/)
+    : (allowNeg ? /^-?\d+$/ : /^\d+$/);
+  if (!pattern.test(cleaned)) return false;
+  const val = Number(cleaned);
+  if (!Number.isFinite(val)) return false;
+  return allowDec ? Math.abs(val - p.answer) < 1e-6 : val === p.answer;
+}
 
 /** Speculative pre-generation: the next problem for BOTH outcomes of the current
  *  one, so whichever the kid does, the next problem is already loaded (zero wait). */
@@ -110,8 +318,10 @@ export const DemoResponseSchema = z.object({
   example: z.object({
     prompt: z.string(),
     spoken: z.string(),
-    answer: z.number().int(),
+    answer: z.number(),
+    answerText: z.string().optional(),
     hint: z.string().optional(),
+    visual: ProblemVisualSchema.optional(),
   }),
   script: z.string(),
 });

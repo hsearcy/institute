@@ -22,12 +22,33 @@ import {
   TOPICS, topicById, type Topic,
 } from "@institute/shared";
 import { localProblem, type ProblemDraft, type SkillStat } from "./generate.ts";
-import { unlockedTopics, frontierTopics } from "./graph.ts";
+import { effectiveMastered, unlockedTopics, frontierTopics } from "./graph.ts";
 import { problemForTopic, serveProblem, maybeCostume } from "./topicgen.ts";
 import { rememberServed } from "./servedProblems.ts";
 import { topicState } from "./mastery.ts";
 import { TABLE_STEP_UP, UNAIDED_FROM } from "./visuals.ts";
 import { SHOP_PRICES } from "./costume.ts";
+
+const DETERMINISTIC_LOCAL_KINDS = new Set<Topic["gen"]["kind"]>([
+  "table",
+  "compare_pick", "odd_pick", "compose_tens", "compose_hundreds", "coins", "perimeter_rect", "area_tiles",
+  // Wave 1: early-years visual foundations
+  "subitise", "count_objects", "compare_groups", "one_more", "parts_of_ten",
+  "visual_add_sub", "order_pick", "teen_compose", "make_ten_blocks", "half_visual",
+  // Wave 2: visual, choice, fraction, decimal, negative, and word-problem kinds
+  "group_count", "rename_tens", "negative_step", "array_mul", "factor_pair",
+  "halves_quarters_eighths", "compare_fractions", "frac_add_sub", "equiv_fraction",
+  "decimal_equiv", "div_by_10_100", "word_problem", "polygon_perimeter", "compound_area",
+  // Wave 3: clocks, geometry, data, probability
+  "clock_read", "elapsed_clock", "shape_pattern", "shape_name", "shape_sides",
+  "solid_props", "angle_type", "coord_read", "chart_read", "stat_measure", "chance_word",
+]);
+
+function isDeterministicLocalTopic(t: Topic | undefined): boolean {
+  if (!t) return false;
+  if (t.gen.kind === "missing_addend") return t.gen.totalMax <= 10;
+  return DETERMINISTIC_LOCAL_KINDS.has(t.gen.kind);
+}
 
 const isTableTopic = (id: string | null | undefined): boolean => !!id && topicById(id)?.gen.kind === "table";
 import { nextReview } from "./review.ts";
@@ -596,7 +617,7 @@ const PROBLEM_DRAFT_SCHEMA = {
     skill: { type: "string", enum: [...SKILLS] },
     prompt: { type: "string", description: "Written form shown on screen, e.g. \"8 + 7\" or \"5, 10, 15, ?\"" },
     spoken: { type: "string", description: "Kid-friendly spoken form, e.g. \"What is 8 plus 7?\"" },
-    answer: { type: "integer", description: "The correct numeric answer the kid keys in" },
+    answer: { type: "number", description: "The correct numeric answer the kid keys in" },
     difficulty: { type: "number", description: "0..1" },
     hint: { type: "string", description: "One warm, concrete strategy hint a 6-year-old can act on if stuck — e.g. make-a-ten: \"Make a ten! 8 plus 2 is 10, then 5 more makes 15.\" Not just the answer." },
   },
@@ -784,6 +805,19 @@ async function llmBranches(profileId: string, current: Problem): Promise<{ right
   const wrongTopic = wrongPlan.topic;
   const wrongTarget = wrongPlan.rescuing ? +wrongPlan.difficulty.toFixed(2) : plan.wrongTarget;
   const avoid = recentPrompts.get(profileId) ?? [];
+  const taken = new Set<string>([current.prompt, ...avoid]);
+  const rightLocal = isDeterministicLocalTopic(rightTopic);
+  const wrongLocal = isDeterministicLocalTopic(wrongTopic);
+  if (rightLocal && wrongLocal) {
+    const right = freshLocal(rightTopic, (rightTopic?.legacySkill ?? current.skill) as Problem["skill"], plan.rightTarget, taken);
+    const wrong = freshLocal(wrongTopic, (wrongTopic?.legacySkill ?? current.skill) as Problem["skill"], wrongTarget, taken);
+    notePrompt(profileId, right.prompt);
+    notePrompt(profileId, wrong.prompt);
+    return {
+      right: { ...right, newTopic: needsDemo(profileId, right.topicId) || undefined },
+      wrong: { ...wrong, newTopic: needsDemo(profileId, wrong.topicId) || undefined },
+    };
+  }
   const userContent = [
     describeLearner(sums),
     "",
@@ -821,16 +855,12 @@ async function llmBranches(profileId: string, current: Problem): Promise<{ right
   const dress = (p: Problem, t: Topic | undefined): Problem => (t ? maybeCostume(p, t) : p);
   let right = dress(stampTopic(ProblemSchema.parse(stampId(correctDraft(raw.right as ProblemDraft))), rightTopic), rightTopic);
   let wrong = dress(stampTopic(ProblemSchema.parse(stampId(correctDraft(raw.wrong as ProblemDraft))), wrongTopic), wrongTopic);
-  // Reject repeats (the just-solved problem or anything recently shown); regenerate locally.
-  const taken = new Set<string>([current.prompt, ...avoid]);
-  // Table topics are always generated locally: "8 × 7" gains nothing from the
-  // model, and the fact ladder must match the prompt exactly (no 7 × 8 swaps).
-  const local = (t: Topic | undefined) => t?.gen.kind === "table";
-  if (taken.has(right.prompt) || local(rightTopic))
-    right = freshLocal(rightTopic, right.skill, local(rightTopic) ? plan.rightTarget : right.difficulty, taken);
+  // Reject repeats or topics that require exact visuals / input modes; regenerate locally.
+  if (taken.has(right.prompt) || rightLocal)
+    right = freshLocal(rightTopic, right.skill, rightLocal ? plan.rightTarget : right.difficulty, taken);
   else taken.add(right.prompt);
-  if (taken.has(wrong.prompt) || local(wrongTopic))
-    wrong = freshLocal(wrongTopic, wrong.skill, local(wrongTopic) ? wrongTarget : wrong.difficulty, taken);
+  if (taken.has(wrong.prompt) || wrongLocal)
+    wrong = freshLocal(wrongTopic, wrong.skill, wrongLocal ? wrongTarget : wrong.difficulty, taken);
   notePrompt(profileId, right.prompt);
   notePrompt(profileId, wrong.prompt);
   // Stamp LAST, off each branch's FINAL topic — a regenerated or costumed branch
@@ -858,6 +888,7 @@ function arithmeticAnswer(prompt: string): number | null {
  *  true value differs from the model's answer, correct it. The kid is never shown a
  *  problem whose displayed answer is wrong. */
 function correctDraft(d: ProblemDraft): ProblemDraft {
+  if (d.input || d.answerText) return d;
   const truth = arithmeticAnswer(d.prompt);
   if (truth !== null && Number.isInteger(truth) && truth !== d.answer) {
     console.warn(`[tutor] corrected "${d.prompt}": answer ${d.answer} -> ${truth}`);
@@ -1123,15 +1154,17 @@ app.get("/mastery", (c) => {
     `SELECT topic_id, COUNT(*) AS n FROM attempts
      WHERE profile_id = ? AND skipped = 1 AND topic_id IS NOT NULL GROUP BY topic_id`,
   ).all(profileId) as { topic_id: string; n: number }[]).map((r) => [r.topic_id, r.n]));
-  const mastered = masteredTopicIds(profileId);
-  const unlocked = new Set(unlockedTopics(TOPICS, mastered).map((t) => t.id));
+  const rawMastered = masteredTopicIds(profileId);
+  const effMastered = effectiveMastered(TOPICS, rawMastered);
+  const unlocked = new Set(unlockedTopics(TOPICS, effMastered).map((t) => t.id));
   const topics = TOPICS.map((t) => {
     const r = rows.get(t.id);
+    const isEffMastered = effMastered.has(t.id);
     return {
       id: t.id, name: t.name, kidLabel: t.kidLabel, domain: t.domain,
-      prereqs: t.prereqs, unlocked: unlocked.has(t.id),
+      prereqs: t.prereqs, unlocked: unlocked.has(t.id) || isEffMastered,
       attempts: r?.attempts ?? 0, correct: r?.correct ?? 0,
-      state: r?.state ?? "unstarted",
+      state: isEffMastered ? "mastered" : (r?.state ?? "unstarted"),
       fluentMs: t.fluentMs,
       assessmentPrompt: t.assessmentPrompt.replaceAll("{{name}}", kidName),
       skips: skipCounts.get(t.id) ?? 0,
@@ -1281,7 +1314,8 @@ app.post("/tutor/demo", async (c) => {
   // Easiest end of the topic's range, and never costumed — a first look should
   // be as plain as possible.
   const example = problemForTopic(topic, 0.2);
-  const fallback = `You found a new kind of magic! Here's how it works.${example.hint ? " " + example.hint : ""} So ${example.prompt} is ${example.answer}. Now you try one!`;
+  const ansDisplay = example.answerText ?? String(example.answer);
+  const fallback = `You found a new kind of magic! Here's how it works.${example.hint ? " " + example.hint : ""} So ${example.prompt} is ${ansDisplay}. Now you try one!`;
   const key = `${topicId}::${example.prompt}`;
   const cached = demoCache.get(key);
   const reply = (script: string) => {
@@ -1289,7 +1323,14 @@ app.post("/tutor/demo", async (c) => {
       .run(profileId, topicId, Date.now());
     return c.json({
       kidLabel: topic.kidLabel, name: topic.name,
-      example: { prompt: example.prompt, spoken: example.spoken, answer: example.answer, hint: example.hint },
+      example: {
+        prompt: example.prompt,
+        spoken: example.spoken,
+        answer: example.answer,
+        answerText: example.answerText,
+        hint: example.hint,
+        visual: example.visual,
+      },
       script,
     });
   };
@@ -1302,7 +1343,7 @@ app.post("/tutor/demo", async (c) => {
       system: DEMO_SYSTEM,
       messages: [{ role: "user", content: [
         `New topic: "${topic.name}" (${topic.kidLabel}), ${topic.description}`,
-        `Worked example to demonstrate: "${example.prompt}" (read aloud: "${example.spoken}"). The answer is ${example.answer}.`,
+        `Worked example to demonstrate: "${example.prompt}" (read aloud: "${example.spoken}"). The answer is ${ansDisplay}.`,
         example.hint ? `A strategy that works: ${example.hint}` : "",
       ].filter(Boolean).join("\n") }],
     });
@@ -1366,12 +1407,13 @@ app.post("/tutor/walkthrough", async (c) => {
   const { problem } = ExplainRequestSchema.parse(await c.req.json());
   const cached = walkthroughCache.get(problem.id);
   if (cached) return c.json({ text: cached });
-  const fallback = `No worries, let's do it together. The answer is ${problem.answer}.${problem.hint ? " " + problem.hint : ""} Now let's do one like it together!`;
+  const ansDisplay = problem.answerText ?? String(problem.answer);
+  const fallback = `No worries, let's do it together. The answer is ${ansDisplay}.${problem.hint ? " " + problem.hint : ""} Now let's do one like it together!`;
   const topic = problem.topicId ? topicById(problem.topicId) : undefined;
   const userContent = [
     `The problem on screen: "${problem.prompt}" (read aloud as: "${problem.spoken}").`,
     topic ? `It practices the topic "${topic.name}": ${topic.description}` : "",
-    `The answer is ${problem.answer}. Show him how to get there, and say the answer.`,
+    `The answer is ${ansDisplay}. Show him how to get there, and say the answer.`,
   ].filter(Boolean).join("\n");
   try {
     const resp = await anthropic.messages.create({

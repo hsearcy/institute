@@ -45,7 +45,7 @@ export function factLadder(table: number, k: number, difficulty: number): Proble
 
 /** A strategy hint that points at a fact he can SEE (or knows), never the answer. */
 export function tableHint(table: number, k: number, visual: ProblemVisual | undefined): string {
-  const near = visual?.rows.find((r) => r.factor === k - 1);
+  const near = visual?.kind === "fact_ladder" ? visual.rows.find((r) => r.factor === k - 1) : undefined;
   if (near) return `Find ${table} × ${k - 1} = ${near.product}. Add one more ${table}.`;
   if (ANCHORS.includes(k)) return `Count by ${table}s, ${k} times.`;
   const a = anchorFor(k);

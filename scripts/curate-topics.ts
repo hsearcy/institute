@@ -18,11 +18,19 @@ for (const c of CURATION)
   for (const id of [...(c.extraHelpPrereqs ?? []), ...(c.extraPrereqs ?? [])])
     if (!curatedIds.has(id)) throw new Error(`${c.id} extra prereq ${id} not in curation`);
 const prereqs = contractEdges(deps, curatedIds);
-for (const c of CURATION)
-  if (c.extraPrereqs?.length) prereqs.set(c.id, [...new Set([...(prereqs.get(c.id) ?? []), ...c.extraPrereqs])]);
+for (const c of CURATION) {
+  if (c.skipTaxonomyPrereqs) {
+    prereqs.set(c.id, [...new Set(c.extraPrereqs ?? [])]);
+  } else if (c.extraPrereqs?.length) {
+    prereqs.set(c.id, [...new Set([...(prereqs.get(c.id) ?? []), ...c.extraPrereqs])]);
+  }
+}
 // Soft edges become the remediation safety net: contract over hard+soft, then
 // subtract the hard prereqs — advisory "step down to this if he struggles".
 const unionPrereqs = contractEdges(deps, curatedIds, new Set(["hard", "soft"]));
+for (const c of CURATION) {
+  if (c.skipTaxonomyPrereqs) unionPrereqs.set(c.id, []);
+}
 
 const out = CURATION.map((c) => {
   const raw = byId.get(c.id);

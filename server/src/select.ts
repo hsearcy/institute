@@ -5,7 +5,7 @@
 // interference). Wrong-branch easing never goes through here — struggling is
 // the wrong moment to switch subjects.
 import type { Topic } from "@institute/shared";
-import { frontierTopics } from "./graph.ts";
+import { effectiveMastered, frontierTopics } from "./graph.ts";
 
 export type MasteryLite = {
   topicId: string; state: string; lastDifficulty: number; attempts: number;
@@ -36,12 +36,13 @@ function reviewDifficulty(m: MasteryLite): number {
 
 export function selectNext(s: SelectInput): Selection {
   const byId = new Map(s.mastery.map((m) => [m.topicId, m]));
-  const mastered = new Set(s.mastery.filter((m) => m.state === "mastered").map((m) => m.topicId));
+  const rawMastered = new Set(s.mastery.filter((m) => m.state === "mastered").map((m) => m.topicId));
+  const mastered = effectiveMastered(s.topics, rawMastered);
 
-  // (1) due review
+  // (1) due review (only directly mastered topics carry review due dates)
   if (!s.lastWasReview) {
     const due = s.topics
-      .filter((t) => mastered.has(t.id))
+      .filter((t) => rawMastered.has(t.id))
       .map((t) => ({ t, m: byId.get(t.id)! }))
       .filter(({ m }) => m.reviewDueAt !== null && m.reviewDueAt <= s.now)
       .sort((x, y) => x.m.reviewDueAt! - y.m.reviewDueAt!);

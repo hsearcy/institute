@@ -22,6 +22,8 @@ import {
   TRAINERS,
   WILDREACH_QUESTS,
   WORLD_COLLECTIBLES,
+  checkProblemAnswer,
+  formatCorrectAnswer,
   getActiveMonsterMoves,
   getEvolutionChain,
   getNextLockedMove,
@@ -66,6 +68,7 @@ import {
   portraitUrl,
 } from "./icons";
 import { SuggestionPanel } from "../../rpg/SuggestionPanel";
+import { renderProblemVisual } from "./MathVisuals";
 import {
   ZoneMinimap,
   renderZoneMapToCanvas,
@@ -128,7 +131,14 @@ export type { MinimapMarker, ZoneMinimapFrame };
 export interface MathGateDemo {
   kidLabel: string;
   name: string;
-  example: { prompt: string; spoken: string; answer: number; hint?: string };
+  example: {
+    prompt: string;
+    spoken: string;
+    answer: number;
+    answerText?: string;
+    hint?: string;
+    visual?: ProblemVisual;
+  };
   script: string;
 }
 
@@ -351,21 +361,26 @@ function formatContextPromptHtml(prompt: string): string {
   );
 }
 
-function renderVisualLadder(v: ProblemVisual | undefined): HTMLDivElement | null {
-  if (!v || v.kind !== "fact_ladder") return null;
-  const ladder = el("div", "iw-fact-ladder");
-  const rows = [
-    ...v.rows.map((r) => ({
-      factor: r.factor,
-      text: `${v.table}×${r.factor}=${r.product}`,
-      target: false,
-    })),
-    { factor: v.target, text: `${v.table}×${v.target}=?`, target: true },
-  ].sort((a, b) => a.factor - b.factor);
-  for (const r of rows) {
-    ladder.appendChild(el("span", r.target ? "is-target" : "", r.text));
+function isRawArithmeticExpression(prompt: string, inputKind?: string): boolean {
+  const trimmed = prompt.trim();
+  if (!trimmed || trimmed.length > 24) return false;
+  if (
+    trimmed.includes("=") ||
+    trimmed.includes("?") ||
+    trimmed.endsWith(".") ||
+    trimmed.endsWith("!")
+  ) {
+    return false;
   }
-  return ladder;
+  if (inputKind === "choice" || inputKind === "time" || inputKind === "fraction") {
+    return false;
+  }
+  return true;
+}
+
+function formatPromptForDock(problem: Problem): string {
+  const raw = problem.prompt.trim();
+  return isRawArithmeticExpression(raw, problem.input?.kind) ? `${raw} = ?` : raw;
 }
 
 export class OverlayManager {
@@ -416,6 +431,7 @@ export class OverlayManager {
 
   private seenDemoTopics = new Set<string>();
   private mathGateSeq = 0;
+  private mathKeyCleanup: (() => void) | null = null;
 
   private selectedStarter: MonsterSpeciesId = "emberfox";
   private selectedBestiaryId: string | null = null;
@@ -2457,7 +2473,14 @@ export class OverlayManager {
 
     let settled = false;
 
+    const clearKeyListener = () => {
+      this.mathKeyCleanup?.();
+      this.mathKeyCleanup = null;
+    };
+    clearKeyListener();
+
     const closeDock = () => {
+      clearKeyListener();
       opts.onStopSpeech?.();
       this.mathLayer.classList.add("iw-hidden");
       const bar = this.battleLayer.querySelector(".iw-battle-actions");
@@ -2471,6 +2494,7 @@ export class OverlayManager {
 
     const renderProblemPhase = () => {
       if (isStale() || settled) return;
+      clearKeyListener();
       card.innerHTML = "";
 
       const startedAt = performance.now() - (opts.progress?.elapsedMs ?? 0);
@@ -2479,6 +2503,15 @@ export class OverlayManager {
       let lastWrongNum = opts.progress?.lastWrongNum ?? -1;
       let hintFetchedText: string | null = null;
       let hintLoading = false;
+
+      const correctDisplay = formatCorrectAnswer(opts.problem);
+      const isShortArith = isRawArithmeticExpression(
+        opts.problem.prompt,
+        opts.problem.input?.kind,
+      );
+
+      let focusPrimaryInput = () => {};
+      let disableControls = () => {};
 
       const topMeta = el("div", "iw-math-top-row");
 
@@ -2502,8 +2535,8 @@ export class OverlayManager {
       const visualSlot = el("div", "iw-math-visual-slot");
       const setVisual = (v: ProblemVisual | undefined) => {
         visualSlot.innerHTML = "";
-        const ladder = renderVisualLadder(v);
-        if (ladder) visualSlot.appendChild(ladder);
+        const vis = renderProblemVisual(v);
+        if (vis) visualSlot.appendChild(vis);
       };
       setVisual(opts.problem.visual);
 
@@ -2524,7 +2557,7 @@ export class OverlayManager {
         aided = true;
         const expanded = expandHelpVisual();
         // Keep typing during the request without stealing focus when it resolves.
-        input.focus({ preventScroll: true });
+        focusPrimaryInput();
 
         if (expanded && opts.problem.hint) {
           hintFetchedText = opts.problem.hint;
@@ -2575,6 +2608,7 @@ export class OverlayManager {
       const enterWalkthrough = (fromSkipButton: boolean) => {
         if (settled || isStale()) return;
         settled = true;
+        clearKeyListener();
         const solveMs = Math.round(performance.now() - startedAt);
         if (fromSkipButton && wrongCount === 0) {
           opts.onRecordSkip?.(opts.problem);
@@ -2590,17 +2624,26 @@ export class OverlayManager {
           "iw-math-teach-title",
           opts.problem.topicLabel ?? "Step by step",
         );
+        wrap.append(eyebrow, title);
+
+        if (!isShortArith) {
+          wrap.appendChild(
+            el("div", "iw-math-teach-question", opts.problem.prompt.trim()),
+          );
+        }
         const eq = el(
           "div",
           "iw-math-teach-equation",
-          `${opts.problem.prompt} = ${opts.problem.answer}`,
+          isShortArith
+            ? `${opts.problem.prompt.trim()} = ${correctDisplay}`
+            : `Answer: ${correctDisplay}`,
         );
-        wrap.append(eyebrow, title, eq);
+        wrap.appendChild(eq);
 
-        const walkLadder = renderVisualLadder(
+        const walkVisual = renderProblemVisual(
           opts.problem.helpVisual ?? opts.problem.visual,
         );
-        if (walkLadder) wrap.appendChild(walkLadder);
+        if (walkVisual) wrap.appendChild(walkVisual);
 
         const scriptEl = el(
           "p",
@@ -2637,7 +2680,7 @@ export class OverlayManager {
         wrap.appendChild(actRow);
         card.appendChild(wrap);
 
-        const fallback = `The answer is ${opts.problem.answer}. ${opts.problem.hint ?? "Let's try the next one!"}`;
+        const fallback = `The answer is ${correctDisplay}. ${opts.problem.hint ?? "Let's try the next one!"}`;
         const finishWalkthroughText = (text: string) => {
           if (isStale()) return;
           scriptEl.textContent = text;
@@ -2680,20 +2723,532 @@ export class OverlayManager {
       topMeta.append(actionPill, rightMeta);
       card.appendChild(topMeta);
 
-      const mainRow = el("div", "iw-math-main-row");
-      const rawPrompt = opts.problem.prompt.trim();
-      const formattedPrompt =
-        rawPrompt.includes("=") || rawPrompt.includes("?")
-          ? rawPrompt
-          : `${rawPrompt} = ?`;
-      const promptEl = el("div", "iw-math-prompt", formattedPrompt);
+      const formattedPrompt = formatPromptForDock(opts.problem);
+      const promptEl = el(
+        "div",
+        formattedPrompt.length > 26 ? "iw-math-prompt is-long" : "iw-math-prompt",
+        formattedPrompt,
+      );
 
+      const feedback = el("div", "iw-math-feedback iw-hidden");
+
+      const shakeEl = (target: HTMLElement) => {
+        target.classList.remove("iw-math-shake");
+        void target.offsetWidth;
+        target.classList.add("iw-math-shake");
+      };
+
+      const gradeSubmission = (
+        rawAnswer: string,
+        onWrongVisual: () => void,
+      ) => {
+        if (settled || isStale()) return;
+        const correct = checkProblemAnswer(opts.problem, rawAnswer);
+        const solveMs = Math.round(performance.now() - startedAt);
+        const cleanedNum = Number(rawAnswer.trim().replace(/[−]/g, "-"));
+        const hasFiniteNum =
+          rawAnswer.trim() !== "" && Number.isFinite(cleanedNum);
+
+        if (correct) {
+          settled = true;
+          clearKeyListener();
+          disableControls();
+          hintBtn.disabled = true;
+          skipBtn.disabled = true;
+
+          feedback.className = "iw-math-feedback is-right";
+          feedback.textContent = isShortArith
+            ? `Spot on! ${opts.problem.prompt.trim()} = ${correctDisplay}!`
+            : `Spot on! The answer is ${correctDisplay}!`;
+
+          const resolvedAnswer = hasFiniteNum
+            ? cleanedNum
+            : opts.problem.answer;
+
+          window.setTimeout(() => {
+            if (isStale()) return;
+            closeDock();
+            opts.onResolve({
+              correct: true,
+              firstTry: wrongCount === 0,
+              aided,
+              usedWalkthrough: false,
+              solveMs,
+              answer: resolvedAnswer,
+            });
+          }, 560);
+          return;
+        }
+
+        wrongCount += 1;
+        lastWrongNum = hasFiniteNum ? cleanedNum : 0;
+        onWrongVisual();
+
+        if (wrongCount === 1) {
+          feedback.className = "iw-math-feedback is-retry";
+          feedback.textContent = opts.problem.hint
+            ? "Not quite! Give it another try (2 tries left). Tap Hint if you want a clue."
+            : "Not quite! Give it another try (2 tries left).";
+          return;
+        }
+
+        if (wrongCount === 2) {
+          expandHelpVisual();
+          feedback.className = "iw-math-feedback is-retry";
+          feedback.textContent =
+            "One more try! Check the visual or tap Hint for a clue.";
+          return;
+        }
+
+        enterWalkthrough(false);
+      };
+
+      const mode = opts.problem.input;
+
+      // ---- Input Mode 1: Multiple Choice ----
+      if (mode?.kind === "choice") {
+        const mainRow = el("div", "iw-math-main-row is-choice");
+        mainRow.appendChild(promptEl);
+        card.appendChild(mainRow);
+        card.appendChild(visualSlot);
+        card.appendChild(hintBox);
+
+        const count = mode.options.length;
+        const gridClass =
+          count === 2
+            ? "iw-choice-grid is-cols-2"
+            : count === 3
+              ? "iw-choice-grid is-cols-3"
+              : "iw-choice-grid";
+        const grid = el("div", gridClass);
+        const choiceBtns: HTMLButtonElement[] = [];
+
+        mode.options.forEach((opt, idx) => {
+          const btn = el("button", "iw-choice-btn");
+          btn.type = "button";
+          btn.setAttribute("data-choice-value", opt.value);
+          btn.setAttribute("data-math-choice", String(idx + 1));
+
+          const idxBadge = el("span", "iw-choice-idx", String(idx + 1));
+          const textWrap = el("span", "iw-choice-text");
+          textWrap.appendChild(el("span", "iw-choice-label", opt.label));
+          if (opt.sublabel) {
+            textWrap.appendChild(el("span", "iw-choice-sub", opt.sublabel));
+          }
+          btn.append(idxBadge, textWrap);
+
+          btn.onclick = () => {
+            if (settled || isStale()) return;
+            const isCorrect = checkProblemAnswer(opts.problem, opt.value);
+            if (isCorrect) {
+              btn.classList.add("is-correct");
+            }
+            gradeSubmission(opt.value, () => {
+              btn.classList.add("is-wrong");
+              shakeEl(btn);
+            });
+          };
+
+          choiceBtns.push(btn);
+          grid.appendChild(btn);
+        });
+
+        disableControls = () => {
+          for (const b of choiceBtns) b.disabled = true;
+        };
+
+        const onChoiceKeyDown = (e: KeyboardEvent) => {
+          if (settled || isStale()) return;
+          if (e.metaKey || e.ctrlKey || e.altKey) return;
+          const active = document.activeElement;
+          if (
+            active &&
+            (active.tagName === "INPUT" || active.tagName === "TEXTAREA")
+          ) {
+            return;
+          }
+          const num = Number(e.key);
+          if (Number.isInteger(num) && num >= 1 && num <= choiceBtns.length) {
+            e.preventDefault();
+            e.stopPropagation();
+            choiceBtns[num - 1].click();
+          }
+        };
+        window.addEventListener("keydown", onChoiceKeyDown);
+        this.mathKeyCleanup = () =>
+          window.removeEventListener("keydown", onChoiceKeyDown);
+
+        card.appendChild(grid);
+        card.appendChild(feedback);
+        return;
+      }
+
+      // ---- Input Mode 2: Stacked Fraction ----
+      if (mode?.kind === "fraction") {
+        const mainRow = el("div", "iw-math-main-row");
+        const inputRow = el("div", "iw-math-input-row");
+
+        const fracBox = el("div", "iw-fraction-input");
+        const numInput = el("input", "iw-fraction-box") as HTMLInputElement;
+        numInput.type = "text";
+        numInput.inputMode = "numeric";
+        numInput.autocomplete = "off";
+        numInput.placeholder = "?";
+        numInput.maxLength = 3;
+        numInput.setAttribute("aria-label", "Numerator");
+        numInput.setAttribute("data-math-num", "true");
+
+        const bar = el("div", "iw-fraction-bar");
+
+        const denInput = el("input", "iw-fraction-box") as HTMLInputElement;
+        denInput.type = "text";
+        denInput.inputMode = "numeric";
+        denInput.autocomplete = "off";
+        denInput.placeholder = "?";
+        denInput.maxLength = 3;
+        denInput.setAttribute("aria-label", "Denominator");
+        denInput.setAttribute("data-math-den", "true");
+
+        fracBox.append(numInput, bar, denInput);
+
+        const goBtn = el("button", "iw-btn iw-btn-emerald", "Cast!");
+        goBtn.type = "button";
+        goBtn.style.height = "46px";
+        goBtn.style.padding = "0 20px";
+        goBtn.setAttribute("data-math-submit", "true");
+
+        inputRow.append(fracBox, goBtn);
+        mainRow.append(promptEl, inputRow);
+        card.appendChild(mainRow);
+        card.appendChild(visualSlot);
+        card.appendChild(hintBox);
+
+        let activeField: HTMLInputElement = numInput;
+        numInput.onfocus = () => {
+          activeField = numInput;
+        };
+        denInput.onfocus = () => {
+          activeField = denInput;
+        };
+        focusPrimaryInput = () => activeField.focus({ preventScroll: true });
+        disableControls = () => {
+          numInput.disabled = true;
+          denInput.disabled = true;
+          goBtn.disabled = true;
+        };
+
+        const submitFraction = () => {
+          if (settled) return;
+          const nRaw = numInput.value.trim();
+          const dRaw = denInput.value.trim();
+          if (!nRaw || !/^-?\d+$/.test(nRaw)) {
+            numInput.focus();
+            return;
+          }
+          if (!dRaw || !/^\d+$/.test(dRaw) || Number(dRaw) <= 0) {
+            denInput.focus();
+            return;
+          }
+          const assembled = `${nRaw}/${dRaw}`;
+          gradeSubmission(assembled, () => {
+            shakeEl(fracBox);
+            numInput.value = "";
+            denInput.value = "";
+            activeField = numInput;
+            numInput.focus();
+          });
+        };
+
+        goBtn.onclick = submitFraction;
+
+        const allowNegNum = mode.numerator < 0;
+        const handleFracKeyDown = (field: "num" | "den", e: KeyboardEvent) => {
+          e.stopPropagation();
+          if (e.key === "/" || (field === "num" && e.key === "ArrowDown")) {
+            e.preventDefault();
+            activeField = denInput;
+            denInput.focus();
+            return;
+          }
+          if (field === "den" && e.key === "ArrowUp") {
+            e.preventDefault();
+            activeField = numInput;
+            numInput.focus();
+            return;
+          }
+          if (field === "den" && e.key === "Backspace" && denInput.value === "") {
+            e.preventDefault();
+            activeField = numInput;
+            numInput.focus();
+            return;
+          }
+          if (e.key === "Enter") {
+            e.preventDefault();
+            if (field === "num" && !denInput.value.trim()) {
+              activeField = denInput;
+              denInput.focus();
+            } else {
+              submitFraction();
+            }
+            return;
+          }
+          if (
+            e.key.length === 1 &&
+            !/\d/.test(e.key) &&
+            !(field === "num" && allowNegNum && e.key === "-")
+          ) {
+            e.preventDefault();
+          }
+        };
+        numInput.onkeydown = (e) => handleFracKeyDown("num", e);
+        denInput.onkeydown = (e) => handleFracKeyDown("den", e);
+
+        const numpad = el("div", "iw-numpad");
+        const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
+        for (const k of keys) {
+          const kb = el("button", "iw-num-key", k);
+          kb.type = "button";
+          kb.onclick = () => {
+            if (settled) return;
+            if (activeField.value.length < 3) activeField.value += k;
+            activeField.focus();
+          };
+          numpad.appendChild(kb);
+        }
+        const slashKey = el("button", "iw-num-key is-op", "/");
+        slashKey.type = "button";
+        slashKey.title = "Switch numerator and denominator";
+        slashKey.onclick = () => {
+          if (settled) return;
+          activeField = activeField === numInput ? denInput : numInput;
+          activeField.focus();
+        };
+        numpad.appendChild(slashKey);
+
+        const backKey = el("button", "iw-num-key is-back", "⌫");
+        backKey.type = "button";
+        backKey.title = "Backspace";
+        backKey.onclick = () => {
+          if (settled) return;
+          if (activeField.value.length > 0) {
+            activeField.value = activeField.value.slice(0, -1);
+          } else if (activeField === denInput) {
+            activeField = numInput;
+          }
+          activeField.focus();
+        };
+        numpad.appendChild(backKey);
+        numpad.style.setProperty("--iw-num-cols", String(numpad.childElementCount));
+        card.appendChild(numpad);
+        card.appendChild(feedback);
+
+        window.setTimeout(() => {
+          if (!isStale() && !settled) numInput.focus();
+        }, 30);
+        return;
+      }
+
+      // ---- Input Mode 3: Digital Clock Time ----
+      if (mode?.kind === "time") {
+        const mainRow = el("div", "iw-math-main-row");
+        const inputRow = el("div", "iw-math-input-row");
+
+        const timeBox = el("div", "iw-time-input");
+        const hourInput = el("input", "iw-time-box") as HTMLInputElement;
+        hourInput.type = "text";
+        hourInput.inputMode = "numeric";
+        hourInput.autocomplete = "off";
+        hourInput.placeholder = "H";
+        hourInput.maxLength = 2;
+        hourInput.setAttribute("aria-label", "Hour");
+        hourInput.setAttribute("data-math-hour", "true");
+
+        const colon = el("span", "iw-time-colon", ":");
+
+        const minInput = el("input", "iw-time-box") as HTMLInputElement;
+        minInput.type = "text";
+        minInput.inputMode = "numeric";
+        minInput.autocomplete = "off";
+        minInput.placeholder = "MM";
+        minInput.maxLength = 2;
+        minInput.setAttribute("aria-label", "Minute");
+        minInput.setAttribute("data-math-min", "true");
+
+        timeBox.append(hourInput, colon, minInput);
+
+        const goBtn = el("button", "iw-btn iw-btn-emerald", "Cast!");
+        goBtn.type = "button";
+        goBtn.style.height = "46px";
+        goBtn.style.padding = "0 20px";
+        goBtn.setAttribute("data-math-submit", "true");
+
+        inputRow.append(timeBox, goBtn);
+        mainRow.append(promptEl, inputRow);
+        card.appendChild(mainRow);
+        card.appendChild(visualSlot);
+        card.appendChild(hintBox);
+
+        let activeField: HTMLInputElement = hourInput;
+        hourInput.onfocus = () => {
+          activeField = hourInput;
+        };
+        minInput.onfocus = () => {
+          activeField = minInput;
+        };
+        focusPrimaryInput = () => activeField.focus({ preventScroll: true });
+        disableControls = () => {
+          hourInput.disabled = true;
+          minInput.disabled = true;
+          goBtn.disabled = true;
+        };
+
+        const submitTime = () => {
+          if (settled) return;
+          const hRaw = hourInput.value.trim();
+          const mRaw = minInput.value.trim();
+          if (!hRaw || !/^\d{1,2}$/.test(hRaw)) {
+            hourInput.focus();
+            return;
+          }
+          if (!mRaw || !/^\d{1,2}$/.test(mRaw)) {
+            minInput.focus();
+            return;
+          }
+          if (mRaw.length < 2) {
+            feedback.className = "iw-math-feedback is-retry";
+            feedback.textContent =
+              "Enter 2 digits for minutes, like 05 or 30.";
+            minInput.focus();
+            return;
+          }
+          const assembled = `${hRaw}:${mRaw.padStart(2, "0")}`;
+          gradeSubmission(assembled, () => {
+            shakeEl(timeBox);
+            hourInput.value = "";
+            minInput.value = "";
+            activeField = hourInput;
+            hourInput.focus();
+          });
+        };
+
+        goBtn.onclick = submitTime;
+
+        hourInput.oninput = () => {
+          hourInput.value = hourInput.value.replace(/\D/g, "").slice(0, 2);
+          if (hourInput.value.length === 2) {
+            activeField = minInput;
+            minInput.focus();
+          }
+        };
+        minInput.oninput = () => {
+          minInput.value = minInput.value.replace(/\D/g, "").slice(0, 2);
+        };
+
+        hourInput.onkeydown = (e) => {
+          e.stopPropagation();
+          if (e.key === ":" || e.key === "ArrowRight") {
+            e.preventDefault();
+            activeField = minInput;
+            minInput.focus();
+            return;
+          }
+          if (e.key === "Enter") {
+            e.preventDefault();
+            if (!minInput.value.trim()) {
+              activeField = minInput;
+              minInput.focus();
+            } else {
+              submitTime();
+            }
+            return;
+          }
+          if (e.key.length === 1 && !/\d/.test(e.key)) e.preventDefault();
+        };
+        minInput.onkeydown = (e) => {
+          e.stopPropagation();
+          if (
+            (e.key === "Backspace" && minInput.value === "") ||
+            (e.key === "ArrowLeft" && minInput.selectionStart === 0)
+          ) {
+            e.preventDefault();
+            activeField = hourInput;
+            hourInput.focus();
+            return;
+          }
+          if (e.key === "Enter") {
+            e.preventDefault();
+            submitTime();
+            return;
+          }
+          if (e.key.length === 1 && !/\d/.test(e.key)) e.preventDefault();
+        };
+
+        const numpad = el("div", "iw-numpad");
+        const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
+        for (const k of keys) {
+          const kb = el("button", "iw-num-key", k);
+          kb.type = "button";
+          kb.onclick = () => {
+            if (settled) return;
+            if (activeField.value.length < 2) {
+              activeField.value += k;
+              if (activeField === hourInput && hourInput.value.length === 2) {
+                activeField = minInput;
+              }
+            }
+            activeField.focus();
+          };
+          numpad.appendChild(kb);
+        }
+        const colonKey = el("button", "iw-num-key is-op", ":");
+        colonKey.type = "button";
+        colonKey.title = "Switch hours and minutes";
+        colonKey.onclick = () => {
+          if (settled) return;
+          activeField = activeField === hourInput ? minInput : hourInput;
+          activeField.focus();
+        };
+        numpad.appendChild(colonKey);
+
+        const backKey = el("button", "iw-num-key is-back", "⌫");
+        backKey.type = "button";
+        backKey.title = "Backspace";
+        backKey.onclick = () => {
+          if (settled) return;
+          if (activeField.value.length > 0) {
+            activeField.value = activeField.value.slice(0, -1);
+          } else if (activeField === minInput) {
+            activeField = hourInput;
+          }
+          activeField.focus();
+        };
+        numpad.appendChild(backKey);
+        numpad.style.setProperty("--iw-num-cols", String(numpad.childElementCount));
+        card.appendChild(numpad);
+        card.appendChild(feedback);
+
+        window.setTimeout(() => {
+          if (!isStale() && !settled) hourInput.focus();
+        }, 30);
+        return;
+      }
+
+      // ---- Input Mode 4: Numeric (Default, supports negatives & decimals) ----
+      const numCfg = mode?.kind === "numeric" ? mode : undefined;
+      const maxLen = numCfg?.maxLength ?? 8;
+      const allowNegative =
+        Boolean(numCfg?.allowNegative) || opts.problem.answer < 0;
+      const allowDecimal =
+        Boolean(numCfg?.allowDecimal) || !Number.isInteger(opts.problem.answer);
+
+      const mainRow = el("div", "iw-math-main-row");
       const inputRow = el("div", "iw-math-input-row");
       const input = el("input", "iw-math-answer") as HTMLInputElement;
       input.type = "text";
-      input.inputMode = "numeric";
+      input.inputMode = allowDecimal ? "decimal" : "numeric";
       input.autocomplete = "off";
       input.placeholder = "?";
+      input.maxLength = maxLen;
       input.setAttribute("data-math-input", "true");
 
       const goBtn = el("button", "iw-btn iw-btn-emerald", "Cast!");
@@ -2708,7 +3263,12 @@ export class OverlayManager {
       card.appendChild(visualSlot);
       card.appendChild(hintBox);
 
-      // Compact single-row 1-9-0 + backspace tactile keycap numpad
+      focusPrimaryInput = () => input.focus({ preventScroll: true });
+      disableControls = () => {
+        input.disabled = true;
+        goBtn.disabled = true;
+      };
+
       const numpad = el("div", "iw-numpad");
       const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
       for (const k of keys) {
@@ -2716,11 +3276,42 @@ export class OverlayManager {
         kb.type = "button";
         kb.onclick = () => {
           if (settled) return;
-          if (input.value.length < 4) input.value += k;
+          if (input.value.length < maxLen) input.value += k;
           input.focus();
         };
         numpad.appendChild(kb);
       }
+
+      if (allowNegative) {
+        const negKey = el("button", "iw-num-key is-op", "−");
+        negKey.type = "button";
+        negKey.title = "Positive or negative";
+        negKey.onclick = () => {
+          if (settled) return;
+          if (input.value.startsWith("-") || input.value.startsWith("−")) {
+            input.value = input.value.slice(1);
+          } else if (input.value.length < maxLen) {
+            input.value = `-${input.value}`;
+          }
+          input.focus();
+        };
+        numpad.appendChild(negKey);
+      }
+
+      if (allowDecimal) {
+        const decKey = el("button", "iw-num-key is-op", ".");
+        decKey.type = "button";
+        decKey.title = "Decimal point";
+        decKey.onclick = () => {
+          if (settled) return;
+          if (!input.value.includes(".") && input.value.length < maxLen) {
+            input.value += ".";
+          }
+          input.focus();
+        };
+        numpad.appendChild(decKey);
+      }
+
       const backKey = el("button", "iw-num-key is-back", "⌫");
       backKey.type = "button";
       backKey.title = "Backspace";
@@ -2730,79 +3321,22 @@ export class OverlayManager {
         input.focus();
       };
       numpad.appendChild(backKey);
+      numpad.style.setProperty("--iw-num-cols", String(numpad.childElementCount));
       card.appendChild(numpad);
-
-      const feedback = el("div", "iw-math-feedback iw-hidden");
       card.appendChild(feedback);
 
-      const shakeInput = () => {
-        input.classList.remove("iw-math-shake");
-        void input.offsetWidth;
-        input.classList.add("iw-math-shake");
-      };
-
-      const submit = () => {
+      const submitNumeric = () => {
         if (settled) return;
-        const raw = input.value.trim();
-        if (!/^\d+$/.test(raw)) {
+        const raw = input.value.trim().replace(/[−]/g, "-");
+        if (!raw || raw === "-" || raw === "." || raw === "-.") {
           input.focus();
           return;
         }
-        const num = Number(raw);
-        const correct = num === opts.problem.answer;
-        const solveMs = Math.round(performance.now() - startedAt);
-
-        if (correct) {
-          settled = true;
-          input.disabled = true;
-          goBtn.disabled = true;
-          hintBtn.disabled = true;
-          skipBtn.disabled = true;
-
-          feedback.className = "iw-math-feedback is-right";
-          feedback.textContent = `Spot on! ${opts.problem.prompt} = ${opts.problem.answer}!`;
-
-          window.setTimeout(() => {
-            if (isStale()) return;
-            closeDock();
-            opts.onResolve({
-              correct: true,
-              firstTry: wrongCount === 0,
-              aided,
-              usedWalkthrough: false,
-              solveMs,
-              answer: num,
-            });
-          }, 560);
-          return;
-        }
-
-        wrongCount += 1;
-        lastWrongNum = num;
-
-        if (wrongCount === 1) {
-          shakeInput();
+        gradeSubmission(raw, () => {
+          shakeEl(input);
           input.value = "";
           input.focus();
-          feedback.className = "iw-math-feedback is-retry";
-          feedback.textContent = opts.problem.hint
-            ? "Not quite! Give it another try (2 tries left). Tap Hint if you want a clue."
-            : "Not quite! Give it another try (2 tries left).";
-          return;
-        }
-
-        if (wrongCount === 2) {
-          shakeInput();
-          input.value = "";
-          input.focus();
-          expandHelpVisual();
-          feedback.className = "iw-math-feedback is-retry";
-          feedback.textContent =
-            "One more try! Check the visual or tap Hint for a clue.";
-          return;
-        }
-
-        enterWalkthrough(false);
+        });
       };
 
       if (wrongCount > 0) {
@@ -2810,10 +3344,23 @@ export class OverlayManager {
         feedback.textContent = wrongCount === 1 ? "2 tries left." : "One more try!";
         if (wrongCount === 2) expandHelpVisual();
       }
-      goBtn.onclick = submit;
+      goBtn.onclick = submitNumeric;
       input.onkeydown = (e) => {
         e.stopPropagation();
-        if (e.key === "Enter") submit();
+        if (e.key === "Enter") {
+          e.preventDefault();
+          submitNumeric();
+          return;
+        }
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        if (e.key.length === 1) {
+          const isDigit = /\d/.test(e.key);
+          const isMinus = allowNegative && (e.key === "-" || e.key === "−");
+          const isDot = allowDecimal && e.key === "." && !input.value.includes(".");
+          if (!isDigit && !isMinus && !isDot) {
+            e.preventDefault();
+          }
+        }
       };
 
       window.setTimeout(() => {
@@ -2879,11 +3426,26 @@ export class OverlayManager {
           }
 
           const title = el("div", "iw-math-teach-title", demo.kidLabel);
+          const demoAns = demo.example.answerText ?? String(demo.example.answer);
+          const demoShortArith = isRawArithmeticExpression(demo.example.prompt);
+          wrap.append(top, title);
+          if (!demoShortArith) {
+            wrap.appendChild(
+              el("div", "iw-math-teach-question", demo.example.prompt.trim()),
+            );
+          }
           const eq = el(
             "div",
             "iw-math-teach-equation",
-            `${demo.example.prompt} = ${demo.example.answer}`,
+            demoShortArith
+              ? `${demo.example.prompt.trim()} = ${demoAns}`
+              : `Answer: ${demoAns}`,
           );
+          wrap.appendChild(eq);
+
+          const demoVisual = renderProblemVisual(demo.example.visual);
+          if (demoVisual) wrap.appendChild(demoVisual);
+
           const scriptEl = el("p", "iw-math-teach-script", demo.script);
 
           const actions = el("div", "iw-math-teach-actions");
@@ -2906,7 +3468,7 @@ export class OverlayManager {
           };
 
           actions.append(hearBtn, tryBtn);
-          wrap.append(top, title, eq, scriptEl, actions);
+          wrap.append(scriptEl, actions);
           card.appendChild(wrap);
           opts.onSpeak(demo.script);
         });

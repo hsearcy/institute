@@ -625,7 +625,7 @@ describe("new-topic demonstration", () => {
     const demo = await call("POST", "/tutor/demo", { profileId, topicId: first.topicId });
     expect(demo.kidLabel).toBeTruthy();
     expect(typeof demo.example.answer).toBe("number");
-    expect(demo.script).toContain(String(demo.example.answer)); // a demo SHOWS the answer
+    expect(demo.script).toContain(demo.example.answerText ?? String(demo.example.answer)); // a demo SHOWS the answer
     expect(demo.script.length).toBeGreaterThan(10);
 
     // Same topic again: already demonstrated, so no second demo.

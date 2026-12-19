@@ -117,15 +117,17 @@ function inferLegacyGradeBand(db: Database, profileId: string): GradeBand {
   const masteredRows = db
     .query(`SELECT topic_id FROM topic_mastery WHERE profile_id = ? AND state = 'mastered'`)
     .all(profileId) as { topic_id: string }[];
-  let maxAge = 0;
+  let maxStart = 0;
+  let maxEnd = 0;
   for (const row of masteredRows) {
     const topic = topicById(row.topic_id);
-    if (topic && topic.ageRange[1] > maxAge) {
-      maxAge = topic.ageRange[1];
+    if (topic) {
+      if (topic.ageRange[0] > maxStart) maxStart = topic.ageRange[0];
+      if (topic.ageRange[1] > maxEnd) maxEnd = topic.ageRange[1];
     }
   }
-  if (maxAge >= 10) return "g45";
-  if (maxAge >= 8) return "g23";
+  if (maxStart >= 9 || maxEnd >= 11) return "g45";
+  if (maxEnd >= 8) return "g23";
   return "k1";
 }
 

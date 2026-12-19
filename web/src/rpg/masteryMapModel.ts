@@ -14,10 +14,29 @@ export type VoyageLink = { from: VoyageTopic; to: VoyageTopic; kind: LinkKind; c
 export type Voyage = { islands: VoyageIsland[]; topics: VoyageTopic[]; links: VoyageLink[]; frontier: number };
 
 /** The order he sails the domains. Domains outside this list follow, shallowest first. */
-export const VOYAGE_ROUTE = ['Counting & Cardinality', 'Addition & Subtraction', 'Number Representation & Place Value', 'Measurement', 'Multiplication & Division', 'Fractions'];
+export const VOYAGE_ROUTE = [
+  'Counting & Cardinality',
+  'Addition & Subtraction',
+  'Number Representation & Place Value',
+  'Measurement',
+  'Geometry',
+  'Data & Statistics',
+  'Multiplication & Division',
+  'Fractions',
+  'Algebra',
+  'Probability',
+];
 const ISLAND_NAMES: Record<string, string> = {
-  'Counting & Cardinality': 'Counting Cove', 'Addition & Subtraction': 'Isle of Sums', 'Number Representation & Place Value': 'Place Value Key',
-  'Measurement': 'Measure Reef', 'Multiplication & Division': 'Times Atoll', 'Fractions': 'Fraction Rock',
+  'Counting & Cardinality': 'Counting Cove',
+  'Addition & Subtraction': 'Isle of Sums',
+  'Number Representation & Place Value': 'Place Value Key',
+  'Measurement': 'Measure Reef',
+  'Geometry': 'Shape Shoals',
+  'Data & Statistics': 'Chart Bay',
+  'Multiplication & Division': 'Times Atoll',
+  'Fractions': 'Fraction Rock',
+  'Algebra': 'Pattern Peak',
+  'Probability': 'Chance Cay',
 };
 export const islandName = (domain: string): string => ISLAND_NAMES[domain] ?? domain;
 

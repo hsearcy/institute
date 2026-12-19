@@ -1,13 +1,15 @@
 // Deterministic-enough local problem generator. Used to bootstrap the very first
 // problem instantly (no LLM wait at startup) and as the always-available fallback
 // if the LLM is slow or errors — so the game loop is never blocked.
-import type { ProblemVisual, Skill } from "@institute/shared";
+import type { ProblemInput, ProblemVisual, Skill } from "@institute/shared";
 
 export type ProblemDraft = {
   skill: Skill;
   prompt: string;
   spoken: string;
   answer: number;
+  answerText?: string;
+  input?: ProblemInput;
   difficulty: number;
   hint?: string;
   visual?: ProblemVisual;

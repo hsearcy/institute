@@ -1764,8 +1764,12 @@ body,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
   flex-wrap: wrap;
+}
+
+.iw-math-main-row.is-choice {
+  justify-content: flex-start;
 }
 
 .iw-math-prompt {
@@ -1776,6 +1780,12 @@ body,
   letter-spacing: 0.01em;
   font-variant-numeric: tabular-nums;
   line-height: 1.15;
+}
+
+.iw-math-prompt.is-long {
+  font-size: clamp(15.5px, 2.15vw, 19px);
+  line-height: 1.3;
+  flex: 1 1 250px;
 }
 
 .iw-math-input-row {
@@ -1845,7 +1855,7 @@ body,
 
 .iw-numpad {
   display: grid;
-  grid-template-columns: repeat(11, 1fr);
+  grid-template-columns: repeat(var(--iw-num-cols, 11), 1fr);
   gap: 5px;
   margin-top: 10px;
 }
@@ -1876,10 +1886,509 @@ body,
   box-shadow: 0 1px 0 rgba(75, 59, 49, 0.28);
 }
 
+.iw-num-key.is-op {
+  background: linear-gradient(180deg, #e7f9fb 0%, #c6edf2 100%);
+  color: #145b68;
+  font-size: 18px;
+}
+
 .iw-num-key.is-back {
   background: linear-gradient(180deg, #ffe8e3 0%, #f7cdc3 100%);
   color: #7c2419;
   font-size: 15px;
+}
+
+/* ---------- Interactive Choice, Fraction & Time Input Modes ---------- */
+
+.iw-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.iw-choice-grid.is-cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.iw-choice-grid.is-cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.iw-choice-btn {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 7px 12px;
+  border-radius: 14px;
+  border: 2.2px solid var(--iw-outline);
+  background: linear-gradient(180deg, #ffffff 0%, #f8eed9 100%);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.96),
+    0 3px 0 rgba(75, 59, 49, 0.24);
+  color: var(--iw-ink);
+  font-family: var(--iw-font-display);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.09s ease, background 0.12s ease, border-color 0.12s ease, box-shadow 0.09s ease;
+}
+
+.iw-choice-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, #fffdf8 0%, #ffefc7 100%);
+  transform: translateY(-1px);
+}
+
+.iw-choice-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 rgba(75, 59, 49, 0.24);
+}
+
+.iw-choice-btn:disabled {
+  cursor: default;
+}
+
+.iw-choice-btn.is-correct {
+  background: linear-gradient(180deg, #dcfce7 0%, #bbf7d0 100%);
+  border-color: #1f8f43;
+  color: #14532d;
+  box-shadow: 0 0 0 3px rgba(46, 184, 79, 0.28), 0 3px 0 rgba(20, 83, 45, 0.25);
+}
+
+.iw-choice-btn.is-wrong {
+  background: linear-gradient(180deg, #fff1f2 0%, #ffe4e6 100%);
+  border-color: #d94848;
+  color: #7f1d1d;
+}
+
+.iw-choice-idx {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  background: var(--iw-ivory-well);
+  border: 1.6px solid rgba(75, 59, 49, 0.28);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--iw-ink-soft);
+}
+
+.iw-choice-btn.is-correct .iw-choice-idx {
+  background: #2eb84f;
+  border-color: #1a7a34;
+  color: #ffffff;
+}
+
+.iw-choice-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.iw-choice-label {
+  font-size: 15.5px;
+  font-weight: 700;
+  line-height: 1.18;
+  font-variant-numeric: tabular-nums;
+}
+
+.iw-choice-sub {
+  font-family: var(--iw-font-body);
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--iw-ink-soft);
+  line-height: 1.2;
+  margin-top: 1px;
+}
+
+.iw-fraction-input {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 10px;
+  border-radius: 14px;
+  background: #fffdf8;
+  border: 2px solid rgba(75, 59, 49, 0.32);
+}
+
+.iw-fraction-box {
+  width: 58px;
+  height: 30px;
+  border-radius: 9px;
+  border: 2px solid var(--iw-outline);
+  background: #ffffff;
+  color: var(--iw-ink);
+  font-family: var(--iw-font-display);
+  font-size: 18px;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+.iw-fraction-box:focus {
+  border-color: #269fb4;
+  box-shadow: 0 0 0 2.5px rgba(72, 201, 214, 0.34);
+}
+
+.iw-fraction-bar {
+  width: 58px;
+  height: 3.2px;
+  border-radius: 99px;
+  background: var(--iw-outline);
+}
+
+.iw-time-input {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 14px;
+  background: #fffdf8;
+  border: 2.2px solid var(--iw-outline);
+  box-shadow: inset 0 2px 4px rgba(56, 43, 35, 0.1);
+}
+
+.iw-time-box {
+  width: 48px;
+  height: 36px;
+  border-radius: 9px;
+  border: 1.8px solid rgba(75, 59, 49, 0.28);
+  background: #ffffff;
+  color: var(--iw-ink);
+  font-family: var(--iw-font-display);
+  font-size: 21px;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+.iw-time-box:focus {
+  border-color: #269fb4;
+  box-shadow: 0 0 0 2.5px rgba(72, 201, 214, 0.34);
+}
+
+.iw-time-colon {
+  font-family: var(--iw-font-display);
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--iw-ink);
+  line-height: 1;
+}
+
+/* ---------- Storybook Math Visual Manipulatives ---------- */
+
+.iw-visual-card {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #fffdf8 0%, #f8efdc 100%);
+  border: 1.8px solid rgba(75, 59, 49, 0.24);
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.9);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  overflow: hidden;
+}
+
+.iw-visual-svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.iw-visual-dice-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.iw-visual-die {
+  width: 82px;
+  height: 82px;
+  display: block;
+  filter: drop-shadow(0 2px 3px rgba(56, 43, 35, 0.14));
+}
+
+.iw-visual-ten-frames {
+  gap: 12px;
+}
+
+.iw-visual-ten-frame-svg {
+  max-width: 176px;
+  height: auto;
+  display: block;
+}
+
+.iw-visual-group-ops {
+  gap: 10px;
+}
+
+.iw-visual-tray {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-radius: 13px;
+  background: #fffdf8;
+  border: 1.8px solid rgba(75, 59, 49, 0.22);
+}
+
+.iw-visual-tray-label {
+  font-family: var(--iw-font-display);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--iw-ink-soft);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.iw-visual-op-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-family: var(--iw-font-display);
+  font-weight: 700;
+}
+
+.iw-visual-op-badge.is-plus {
+  background: #dcfce7;
+  border: 1.8px solid #2aa451;
+  color: #165e2d;
+  font-size: 20px;
+}
+
+.iw-visual-op-badge.is-vs {
+  background: #ffe9be;
+  border: 1.8px solid #d48a1f;
+  color: #633905;
+  font-size: 12px;
+  text-transform: uppercase;
+}
+
+.iw-visual-pouches {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 7px;
+}
+
+.iw-visual-pouch {
+  padding: 5px 7px;
+  border-radius: 12px;
+  background: #fffdf8;
+  border: 1.8px dashed rgba(75, 59, 49, 0.34);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.iw-visual-base-ten {
+  gap: 14px;
+  align-items: flex-end;
+}
+
+.iw-b10-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 9px;
+  border-radius: 12px;
+  background: rgba(255, 253, 248, 0.72);
+  border: 1.6px solid rgba(75, 59, 49, 0.16);
+}
+
+.iw-b10-group.is-highlight {
+  background: #fff6d6;
+  border-color: #d98c1c;
+  box-shadow: 0 0 0 2.5px rgba(255, 208, 79, 0.45);
+}
+
+.iw-b10-items {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+}
+
+.iw-b10-items.is-hundreds {
+  max-width: 155px;
+  gap: 4px;
+}
+
+.iw-b10-items.is-tens {
+  max-width: 145px;
+  gap: 3px;
+}
+
+.iw-b10-items.is-ones {
+  max-width: 92px;
+  gap: 3px;
+}
+
+.iw-b10-label {
+  font-family: var(--iw-font-display);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--iw-ink-soft);
+}
+
+.iw-visual-coins {
+  gap: 8px;
+}
+
+.iw-visual-coin {
+  display: block;
+  filter: drop-shadow(0 2px 2px rgba(56, 43, 35, 0.18));
+}
+
+.iw-visual-fraction.is-bar.is-compare {
+  flex-direction: column;
+  gap: 7px;
+}
+
+.iw-frac-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.iw-visual-fraction.is-bar .iw-frac-item {
+  flex-direction: row;
+  gap: 10px;
+}
+
+.iw-frac-label {
+  font-family: var(--iw-font-display);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--iw-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.iw-visual-clocks {
+  gap: 12px;
+}
+
+.iw-visual-clock-svg {
+  display: block;
+  filter: drop-shadow(0 2px 3px rgba(56, 43, 35, 0.16));
+}
+
+.iw-visual-clock-arrow {
+  font-family: var(--iw-font-display);
+  font-size: 24px;
+  font-weight: 700;
+  color: #1c8699;
+}
+
+.iw-visual-chart {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.iw-chart-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px;
+}
+
+.iw-chart-title {
+  font-family: var(--iw-font-display);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--iw-ink);
+}
+
+.iw-chart-legend {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ffe9be;
+  border: 1.4px solid #d48a1f;
+  font-family: var(--iw-font-display);
+  font-size: 11px;
+  font-weight: 700;
+  color: #633905;
+}
+
+.iw-picto-rows,
+.iw-tally-table {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.iw-picto-row,
+.iw-tally-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 8px;
+  border-radius: 9px;
+  background: rgba(255, 253, 248, 0.84);
+  border: 1.2px solid rgba(75, 59, 49, 0.14);
+}
+
+.iw-picto-label,
+.iw-tally-label {
+  min-width: 72px;
+  font-family: var(--iw-font-display);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--iw-ink);
+}
+
+.iw-picto-svg,
+.iw-tally-svg {
+  display: block;
+  height: 22px;
+  width: auto;
+}
+
+.iw-pattern-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.iw-pattern-shape {
+  display: block;
+}
+
+.iw-pattern-slot {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #ffe9be;
+  border: 2.2px dashed #c78512;
+  color: #593503;
+  font-family: var(--iw-font-display);
+  font-size: 19px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .iw-math-feedback {
@@ -1969,6 +2478,14 @@ body,
   font-weight: 700;
   color: var(--iw-ink);
   line-height: 1.15;
+}
+
+.iw-math-teach-question {
+  font-family: var(--iw-font-display);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--iw-ink-soft);
+  line-height: 1.3;
 }
 
 .iw-math-teach-equation {
@@ -2788,7 +3305,7 @@ body,
 
 .iw-grade-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
 }
 
@@ -3410,6 +3927,24 @@ body,
 
   .iw-numpad {
     grid-template-columns: repeat(6, 1fr);
+  }
+
+  .iw-choice-grid.is-cols-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .iw-visual-card {
+    padding: 6px 8px;
+    gap: 7px;
+  }
+
+  .iw-visual-die {
+    width: 68px;
+    height: 68px;
+  }
+
+  .iw-visual-ten-frame-svg {
+    max-width: 146px;
   }
 }
 

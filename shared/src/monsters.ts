@@ -97,26 +97,31 @@ export const STARTER_SPECIES_IDS = [
   "dewshell",
 ] as const satisfies readonly MonsterSpeciesId[];
 
-export const GRADE_BANDS = ["k1", "g23", "g45"] as const;
+export const GRADE_BANDS = ["prek", "k1", "g23", "g45"] as const;
 export type GradeBand = (typeof GRADE_BANDS)[number];
 
 export const GRADE_BAND_META: Record<
   GradeBand,
   { label: string; subtitle: string; maxSeedAge: number }
 > = {
+  prek: {
+    label: "Seedling (Pre K)",
+    subtitle: "Counting dots, comparing groups, shapes & patterns",
+    maxSeedAge: 0,
+  },
   k1: {
-    label: "Sprout (K–1)",
-    subtitle: "Counting, addition & subtraction within 20",
+    label: "Sprout (K to 1)",
+    subtitle: "Counting, number bonds, addition & subtraction within 20",
     maxSeedAge: 0,
   },
   g23: {
-    label: "Ranger (Grades 2–3)",
-    subtitle: "Two-digit math, place value & times tables",
+    label: "Ranger (Grades 2 to 3)",
+    subtitle: "Two digit math, place value, clocks & times tables",
     maxSeedAge: 6,
   },
   g45: {
-    label: "Champion (Grades 4–5)",
-    subtitle: "Multiplication, division, fractions & more",
+    label: "Champion (Grades 4 to 5)",
+    subtitle: "Multiplication, division, fractions, decimals & geometry",
     maxSeedAge: 7,
   },
 };

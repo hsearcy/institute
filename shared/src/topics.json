@@ -2,13 +2,399 @@
  "_attribution": "Marble Skill Taxonomy v1 © Generative Spark, Inc. — ODbL 1.0 / CC BY-SA 4.0 — see data/taxonomy/NOTICE",
  "topics": [
   {
+   "id": "mt_t9BICauBSI",
+   "name": "Subitising to 5",
+   "kidLabel": "Quick Dots",
+   "domain": "Counting & Cardinality",
+   "ageRange": [
+    4,
+    6
+   ],
+   "description": "Recognise and name the number of objects in a collection of up to 5 instantly, without counting one by one (subitising), using dot patterns, dice faces, fingers and small groups of objects",
+   "evidence": [
+    "Say how many dots are on a dice face showing 4 after a one-second glimpse, without counting",
+    "Show 3 fingers quickly without counting them up one at a time",
+    "Name the number in a flashed group of 2 or 5 counters arranged in different layouts"
+   ],
+   "assessmentPrompt": "When {{name}} rolls a dice in a board game, can they say how many dots there are straight away — without counting each dot?",
+   "legacySkill": "skip_counting",
+   "gen": {
+    "kind": "subitise",
+    "max": 5
+   },
+   "fluentMs": null,
+   "prereqs": [],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_WcfaSfVT33",
+   "name": "One-to-one counting",
+   "kidLabel": "Count Them",
+   "domain": "Counting & Cardinality",
+   "ageRange": [
+    4,
+    6
+   ],
+   "description": "One-to-one correspondence when counting objects: each object is paired with exactly one number name",
+   "evidence": [
+    "Point to or touch each object exactly once while saying number names",
+    "Do not skip objects or double-count when counting a set",
+    "Recognise an error when someone counts an object twice"
+   ],
+   "assessmentPrompt": "If {{name}} is counting a pile of grapes, do they touch or point to each one exactly once as they say each number — without skipping any or counting the same one twice?",
+   "legacySkill": "skip_counting",
+   "gen": {
+    "kind": "count_objects",
+    "min": 1,
+    "max": 10
+   },
+   "fluentMs": null,
+   "prereqs": [],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt__h7hvT4tEb",
+   "name": "Comparing groups: more or fewer",
+   "kidLabel": "More or Fewer",
+   "domain": "Counting & Cardinality",
+   "ageRange": [
+    5,
+    7
+   ],
+   "description": "Compare two groups of objects to determine which has more, fewer, or whether they are equal, using matching and counting strategies",
+   "evidence": [
+    "Use one-to-one matching to compare two groups",
+    "State which group has more/fewer after counting both",
+    "Use the language 'equal to', 'more than', 'less than', 'fewer', 'most', 'least'"
+   ],
+   "assessmentPrompt": "If you put 6 raisins in one hand and 4 in the other and ask {{name}} which hand has more, can they work it out — either by counting or just by looking?",
+   "legacySkill": "skip_counting",
+   "gen": {
+    "kind": "compare_groups",
+    "max": 10
+   },
+   "fluentMs": null,
+   "prereqs": [],
+   "helpPrereqs": [
+    "mt_yqAL6O5i_v"
+   ]
+  },
+  {
+   "id": "mt_sYpKWbq5ra",
+   "name": "One More Each Time",
+   "kidLabel": "One More",
+   "domain": "Counting & Cardinality",
+   "ageRange": [
+    4,
+    6
+   ],
+   "description": "Each successive counting number represents a quantity that is one larger than the previous number",
+   "evidence": [
+    "Given a set of 5, know that adding one object makes 6",
+    "Explain that 8 is one more than 7",
+    "Given a number, identify one more and one less"
+   ],
+   "assessmentPrompt": "If {{name}} has 5 stickers and you give them one more, do they know immediately there are now 6 — without needing to count all of them again from one?",
+   "legacySkill": "skip_counting",
+   "gen": {
+    "kind": "one_more",
+    "max": 15
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_WcfaSfVT33"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_yqAL6O5i_v",
+   "name": "Counting objects to 20",
+   "kidLabel": "Count to 20",
+   "domain": "Counting & Cardinality",
+   "ageRange": [
+    5,
+    7
+   ],
+   "description": "Count a set of objects to answer 'how many?' for sets up to 20 (arranged in lines, arrays, circles, or scattered)",
+   "evidence": [
+    "Accurately count up to 20 objects in a line",
+    "Count up to 10 scattered objects without losing track",
+    "Given a number 1–20, count out that many objects from a larger set"
+   ],
+   "assessmentPrompt": "If you spread out 15 buttons on the table in a random arrangement and ask {{name}} how many there are, can they count them all carefully and give you the right answer?",
+   "legacySkill": "skip_counting",
+   "gen": {
+    "kind": "count_objects",
+    "min": 6,
+    "max": 20
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_WcfaSfVT33",
+    "mt_sYpKWbq5ra"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_BK5xwkrD5C",
+   "name": "Seeing parts within 10",
+   "kidLabel": "Parts of Ten",
+   "domain": "Counting & Cardinality",
+   "ageRange": [
+    5,
+    6
+   ],
+   "description": "Use subitising to recognise and name the parts of a collection up to 10 and combine them — e.g. seeing 7 on a ten frame as 5 and 2, or a domino as 3 and 3 — connecting part-part-whole thinking to quick recognition",
+   "evidence": [
+    "Look at a ten frame showing 7 and say 'five and two more makes seven' without counting every dot",
+    "Name the two parts on a domino showing 4 and 2 and say the total is 6",
+    "Show 8 as two groups (e.g. 4 and 4, or 5 and 3) and name the parts quickly"
+   ],
+   "assessmentPrompt": "If {{name}} looks at a domino with 4 dots on one side and 2 on the other, can they quickly say 'four and two make six' without counting every dot?",
+   "legacySkill": "add_within_20",
+   "gen": {
+    "kind": "parts_of_ten",
+    "max": 10
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_t9BICauBSI"
+   ],
+   "helpPrereqs": [
+    "mt_7XcCG43ZZW"
+   ]
+  },
+  {
+   "id": "mt_7XcCG43ZZW",
+   "name": "Numbers up to 10 into pairs",
+   "kidLabel": "Ten Pairs",
+   "domain": "Addition & Subtraction",
+   "ageRange": [
+    4,
+    7
+   ],
+   "description": "Decompose numbers up to 10 into pairs in more than one way (part-part-whole)",
+   "evidence": [
+    "Show that 5 = 1 + 4, 5 = 2 + 3, 5 = 0 + 5 etc.",
+    "Use objects or drawings to find all pairs that make a given number",
+    "Record decompositions as equations"
+   ],
+   "assessmentPrompt": "If {{name}} has 8 grapes, can they split them into two groups in different ways — like 3 and 5, or 4 and 4 — and explain that both groups together still make 8?",
+   "legacySkill": "add_within_20",
+   "gen": {
+    "kind": "parts_of_ten",
+    "max": 10
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_OvyoRo47K-",
+    "mt_BK5xwkrD5C"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_OvyoRo47K-",
+   "name": "Addition as combining or putting together two",
+   "kidLabel": "Put Together",
+   "domain": "Addition & Subtraction",
+   "ageRange": [
+    4,
+    6
+   ],
+   "description": "Understand addition as combining or putting together two groups to find the total",
+   "evidence": [
+    "Model 'putting together' with physical objects and say the total",
+    "Act out an 'add to' situation (e.g. 3 children arrive, then 2 more join)",
+    "Explain that addition means finding how many altogether"
+   ],
+   "assessmentPrompt": "If {{name}} has 4 toy cars and a friend brings 3 more, do they understand that adding means combining both groups — and can they tell you there are now 7 cars altogether?",
+   "legacySkill": "add_within_20",
+   "gen": {
+    "kind": "visual_add_sub",
+    "op": "add",
+    "max": 10
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_WcfaSfVT33"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_zuKAX6lcYR",
+   "name": "Subtraction as taking away or separating",
+   "kidLabel": "Take Away",
+   "domain": "Addition & Subtraction",
+   "ageRange": [
+    4,
+    6
+   ],
+   "description": "Understand subtraction as taking away or separating from a group to find how many remain",
+   "evidence": [
+    "Model 'taking away' with physical objects and say how many remain",
+    "Act out a 'take from' situation (e.g. 5 biscuits, eat 2, how many left?)",
+    "Explain that subtraction means finding how many are left"
+   ],
+   "assessmentPrompt": "If {{name}} has 9 biscuits and eats 3, do they understand that subtracting means taking some away — and can they tell you 6 biscuits are left?",
+   "legacySkill": "subtraction",
+   "gen": {
+    "kind": "visual_add_sub",
+    "op": "sub",
+    "max": 10
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_WcfaSfVT33"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_dJOKkYMsCv",
+   "name": "Ordering numbers to 20",
+   "kidLabel": "Order to 20",
+   "domain": "Number Representation & Place Value",
+   "ageRange": [
+    5,
+    7
+   ],
+   "description": "Name, represent and order numbers from 0 to at least 20 using physical and virtual materials (number cards, on-screen ten frames and number tracks) and numerals",
+   "evidence": [
+    "Put the cards 14, 3, 19, 0 and 8 in order from smallest to largest",
+    "Show 13 on an on-screen twenty frame by dragging counters, then drag the numeral 13 to its place on a virtual number track",
+    "Say the number that comes just before 13 and just after 13"
+   ],
+   "assessmentPrompt": "If {{name}} is given a handful of number cards between 0 and 20 — like 14, 3, 19 and 8 — can they lay them out in order from smallest to biggest?",
+   "legacySkill": "place_value",
+   "gen": {
+    "kind": "order_pick",
+    "max": 20
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_WcfaSfVT33",
+    "mt__YRJ23GuIK"
+   ],
+   "helpPrereqs": [
+    "mt_sYpKWbq5ra"
+   ]
+  },
+  {
+   "id": "mt_xmmgAzxe5j",
+   "name": "The teen numbers",
+   "kidLabel": "Teen Builders",
+   "domain": "Number Representation & Place Value",
+   "ageRange": [
+    5,
+    7
+   ],
+   "description": "Understand that the teen numbers (11–19) are composed of ten ones and some further ones (early place value)",
+   "evidence": [
+    "Compose 14 as a group of ten and four ones using objects",
+    "Decompose 17 into 10 + 7 and record as an equation",
+    "Explain that 13 is 'one ten and three ones'"
+   ],
+   "assessmentPrompt": "If {{name}} has 14 building blocks, can they see it as one full tower of 10 and 4 left over — understanding 'teen' numbers as ten-and-some-more?",
+   "legacySkill": "place_value",
+   "gen": {
+    "kind": "teen_compose"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_WcfaSfVT33",
+    "mt_yqAL6O5i_v"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_r0VXbfAmsH",
+   "name": "A Ten Is Ten Ones",
+   "kidLabel": "Make a Ten",
+   "domain": "Number Representation & Place Value",
+   "ageRange": [
+    6,
+    7
+   ],
+   "description": "Understand that 10 can be thought of as a bundle of ten ones — called a 'ten'",
+   "evidence": [
+    "Group 10 single cubes into one rod of 10 and explains why",
+    "Explain that 10 ones is the same as 1 ten",
+    "Exchange 10 ones for a single tens block"
+   ],
+   "assessmentPrompt": "Can {{name}} explain that ten single objects bundled together make 'one ten' — and that this is why we write 10 with a 1 in the tens place and a 0 in the ones place?",
+   "legacySkill": "place_value",
+   "gen": {
+    "kind": "make_ten_blocks",
+    "mode": "tens"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_xmmgAzxe5j"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_8gy7uxRlF6",
+   "name": "A Hundred Is Ten Tens",
+   "kidLabel": "Ten Tens",
+   "domain": "Number Representation & Place Value",
+   "ageRange": [
+    6,
+    9
+   ],
+   "description": "Understand that 100 can be thought of as a bundle of ten tens — called a 'hundred'",
+   "evidence": [
+    "Explain that 10 groups of 10 ones make 100",
+    "Bundle ten tens sticks into one hundred and describe what happened",
+    "Represent 100 using base-ten blocks showing 10 tens"
+   ],
+   "assessmentPrompt": "Can {{name}} explain that ten full tens stacked together make one hundred — and that this is why 100 has a 1 in the hundreds place and zeros in the rest?",
+   "legacySkill": "place_value",
+   "gen": {
+    "kind": "make_ten_blocks",
+    "mode": "hundreds"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_THl9GLxwoL",
+    "mt_r0VXbfAmsH"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_-hTTat0mBR",
+   "name": "What Is a Half?",
+   "kidLabel": "Fair Halves",
+   "domain": "Fractions",
+   "ageRange": [
+    5,
+    8
+   ],
+   "description": "Recognise, find, and name a half as one of two equal parts of an object, shape, or quantity",
+   "evidence": [
+    "Fold a shape into two equal parts and identify each as 'a half'",
+    "Find half of 8 objects by sharing into 2 equal groups",
+    "Identify whether a shape has been divided into halves or not (equal vs unequal parts)"
+   ],
+   "assessmentPrompt": "If {{name}} is helping share a sandwich equally between two people, can they cut it so both pieces are the same size — and tell you each piece is called a half?",
+   "legacySkill": "division",
+   "gen": {
+    "kind": "half_visual"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_LpSuPgL31x",
+    "mt_WcfaSfVT33"
+   ],
+   "helpPrereqs": []
+  },
+  {
    "id": "mt_M5PPDJStGm",
    "name": "Rote counting to 100",
    "kidLabel": "Counting",
    "domain": "Counting & Cardinality",
    "ageRange": [
     5,
-    6
+    7
    ],
    "description": "Rote count forwards and backwards from 0 to 100, beginning from 0, 1, or any given number, by ones",
    "evidence": [
@@ -23,8 +409,12 @@
     "max": 100
    },
    "fluentMs": null,
-   "prereqs": [],
-   "helpPrereqs": []
+   "prereqs": [
+    "mt_yqAL6O5i_v"
+   ],
+   "helpPrereqs": [
+    "mt_WcfaSfVT33"
+   ]
   },
   {
    "id": "mt_ghF3Vv6taM",
@@ -32,7 +422,7 @@
    "kidLabel": "Add & Take to 5",
    "domain": "Addition & Subtraction",
    "ageRange": [
-    5,
+    4,
     6
    ],
    "description": "Fluently add and subtract within 5",
@@ -48,7 +438,10 @@
     "max": 5
    },
    "fluentMs": 7000,
-   "prereqs": [],
+   "prereqs": [
+    "mt_OvyoRo47K-",
+    "mt_zuKAX6lcYR"
+   ],
    "helpPrereqs": []
   },
   {
@@ -58,7 +451,7 @@
    "domain": "Addition & Subtraction",
    "ageRange": [
     4,
-    6
+    7
    ],
    "description": "Find the number that makes 10 when added to a given number from 1 to 9 (number bonds to 10)",
    "evidence": [
@@ -73,7 +466,9 @@
     "totalMax": 10
    },
    "fluentMs": null,
-   "prereqs": [],
+   "prereqs": [
+    "mt_7XcCG43ZZW"
+   ],
    "helpPrereqs": []
   },
   {
@@ -85,13 +480,13 @@
     6,
     7
    ],
-   "description": "Fluently add and subtract within 10",
+   "description": "Fluently add and subtract within 10 using mental strategies and known number bonds",
    "evidence": [
-    "Answer any addition fact within 10 quickly from memory",
-    "Answer any subtraction fact within 10 quickly from memory",
-    "Complete a timed set of within-10 facts with high accuracy"
+    "Answer addition facts within 10 quickly",
+    "Answer subtraction facts within 10 quickly",
+    "Use number bonds to 10 without counting by ones"
    ],
-   "assessmentPrompt": "Can {{name}} answer sums like '7 + 3' or '9 − 4' almost instantly — without stopping to count on their fingers?",
+   "assessmentPrompt": "Can {{name}} answer addition and subtraction facts within 10 quickly without counting on fingers?",
    "legacySkill": "add_within_20",
    "gen": {
     "kind": "add_sub",
@@ -110,14 +505,15 @@
    "kidLabel": "Add & Take to 20",
    "domain": "Addition & Subtraction",
    "ageRange": [
-    6,
-    7
+    5,
+    8
    ],
-   "description": "Add and subtract within 20 using strategies such as making ten, decomposing a number leading to ten, and using known facts",
+   "description": "Add and subtract one-digit and two-digit numbers within 20, including zero, using strategies such as making ten, decomposing a number leading to ten, and using known facts",
    "evidence": [
-    "Solve 8 + 6 using making ten: 8 + 2 + 4 = 14",
+    "Solve 8 + 6 using making ten, e.g. on a real or on-screen double ten frame: 8 + 2 + 4 = 14",
     "Solve 13 − 4 by decomposing: 13 − 3 − 1 = 9",
-    "Use a known fact (8 + 4 = 12) to derive 12 − 8 = 4"
+    "Use a known fact (8 + 4 = 12) to derive 12 − 8 = 4",
+    "Calculate teen and ones sums and differences within 20 (e.g. 14 + 5 = 19, 17 − 3 = 14), and add or subtract 0 explaining that the result stays the same"
    ],
    "assessmentPrompt": "If {{name}} needs to work out '8 + 6', can they split the 6 into 2 + 4, use the 2 to fill up to 10, then add the remaining 4 to get 14?",
    "legacySkill": "add_within_20",
@@ -128,10 +524,13 @@
    },
    "fluentMs": null,
    "prereqs": [
-    "mt__we2TDqnJx",
-    "mt_e8CZ7E5qW7"
+    "mt_e8CZ7E5qW7",
+    "mt_s2mfRBoTal",
+    "mt__we2TDqnJx"
    ],
-   "helpPrereqs": []
+   "helpPrereqs": [
+    "mt_BK5xwkrD5C"
+   ]
   },
   {
    "id": "mt__t4afSyZRm",
@@ -139,14 +538,15 @@
    "kidLabel": "Lightning 20s",
    "domain": "Addition & Subtraction",
    "ageRange": [
-    7,
+    6,
     8
    ],
    "description": "Fluently add and subtract within 20 using mental strategies; know from memory all sums of two one-digit numbers",
    "evidence": [
     "Answer any single-digit addition fact within 3 seconds",
     "Recall subtraction facts within 20 from memory (e.g. 15 − 8 = 7)",
-    "Use known addition facts to derive related subtraction facts rapidly"
+    "Use known addition facts to derive related subtraction facts rapidly",
+    "Extension: use known facts within 10 to derive related facts up to 100 (e.g. 6 + 4 = 10 to derive 60 + 40 = 100)"
    ],
    "assessmentPrompt": "Can {{name}} instantly recall all the single-digit addition facts — like '7 + 8 = 15' — without needing to count or think for more than a second?",
    "legacySkill": "add_within_20",
@@ -157,10 +557,13 @@
    },
    "fluentMs": 8000,
    "prereqs": [
-    "mt__we2TDqnJx",
-    "mt_m1W6nTQJ2b"
+    "mt_m1W6nTQJ2b",
+    "mt_s2mfRBoTal",
+    "mt__we2TDqnJx"
    ],
-   "helpPrereqs": []
+   "helpPrereqs": [
+    "mt_THl9GLxwoL"
+   ]
   },
   {
    "id": "mt_Zx1xZM-RbX",
@@ -169,13 +572,13 @@
    "domain": "Addition & Subtraction",
    "ageRange": [
     6,
-    7
+    8
    ],
-   "description": "Add three one-digit numbers using strategies including looking for pairs that make 10",
+   "description": "Apply the associative property of addition to add three one-digit numbers, grouping any two addends first using strategies such as looking for pairs that make 10",
    "evidence": [
     "Calculate 5 + 7 + 3 by first adding 7 + 3 = 10, then 5 + 10 = 15",
-    "Add any three single-digit numbers correctly",
-    "Identify useful pairs within three addends to make the calculation easier"
+    "Explain that grouping three addends differently gives the same total (associative property of addition)",
+    "Choose which two of three single-digit addends to add first to make the calculation easier"
    ],
    "assessmentPrompt": "If {{name}} needs to add 4 + 6 + 8, can they spot that 4 and 6 make 10 first, then add 8 to get 18 — rather than just adding in order from left to right?",
    "legacySkill": "add_within_20",
@@ -184,7 +587,10 @@
     "sumMax": 20
    },
    "fluentMs": null,
-   "prereqs": [],
+   "prereqs": [
+    "mt_OvyoRo47K-",
+    "mt_ghF3Vv6taM"
+   ],
    "helpPrereqs": [
     "mt_e8CZ7E5qW7"
    ]
@@ -211,7 +617,11 @@
     "totalMax": 20
    },
    "fluentMs": null,
-   "prereqs": [],
+   "prereqs": [
+    "mt_OvyoRo47K-",
+    "mt_zuKAX6lcYR",
+    "mt_e8CZ7E5qW7"
+   ],
    "helpPrereqs": []
   },
   {
@@ -250,7 +660,7 @@
    "domain": "Number Representation & Place Value",
    "ageRange": [
     6,
-    7
+    8
    ],
    "description": "Mentally find 10 more or 10 less than a given two-digit number without counting",
    "evidence": [
@@ -268,7 +678,9 @@
    "prereqs": [
     "mt_THl9GLxwoL"
    ],
-   "helpPrereqs": []
+   "helpPrereqs": [
+    "mt_sYpKWbq5ra"
+   ]
   },
   {
    "id": "mt_THl9GLxwoL",
@@ -277,11 +689,12 @@
    "domain": "Number Representation & Place Value",
    "ageRange": [
     6,
-    7
+    8
    ],
    "description": "Understand that the two digits of a two-digit number represent amounts of tens and ones",
    "evidence": [
     "Explain that in 47, the 4 represents 4 tens (40) and the 7 represents 7 ones",
+    "Explain and represent decade numbers as multiples of 10 (e.g. 30 = 3 tens, 0 ones; 50 = 5 tens rods and no unit cubes)",
     "Use base-ten blocks to show a two-digit number as tens and ones",
     "Identify the tens digit and ones digit in any two-digit number"
    ],
@@ -292,8 +705,13 @@
     "tensMax": 9
    },
    "fluentMs": null,
-   "prereqs": [],
-   "helpPrereqs": []
+   "prereqs": [
+    "mt_r0VXbfAmsH",
+    "mt_xmmgAzxe5j"
+   ],
+   "helpPrereqs": [
+    "mt_nvdpxAJTBG"
+   ]
   },
   {
    "id": "mt_I5j1ZWo2cn",
@@ -304,13 +722,13 @@
     6,
     7
    ],
-   "description": "Add and subtract a two-digit number and tens mentally and using concrete/pictorial representations",
+   "description": "Mentally add and subtract multiples of 10 within 100 using place value",
    "evidence": [
-    "Calculate 45 + 30 = 75 mentally",
-    "Calculate 82 − 40 = 42 mentally",
-    "Explain that only the tens digit changes when adding/subtracting tens"
+    "Add multiples of ten like 30 + 40 = 70",
+    "Subtract multiples of ten like 80 − 30 = 50",
+    "Explain why only the tens digit changes"
    ],
-   "assessmentPrompt": "Can {{name}} quickly work out '54 + 30' or '78 − 20' in their head — knowing that only the tens digit changes?",
+   "assessmentPrompt": "Can {{name}} mentally add and subtract multiples of ten like 40 + 30 and 70 − 20?",
    "legacySkill": "place_value",
    "gen": {
     "kind": "add_sub_tens"
@@ -329,7 +747,7 @@
    "domain": "Multiplication & Division",
    "ageRange": [
     5,
-    6
+    7
    ],
    "description": "Understand multiplication as repeated addition and grouping equal sets",
    "evidence": [
@@ -348,10 +766,11 @@
     ]
    },
    "fluentMs": null,
-   "prereqs": [],
-   "helpPrereqs": [
+   "prereqs": [
+    "mt_OvyoRo47K-",
     "mt_nvdpxAJTBG"
-   ]
+   ],
+   "helpPrereqs": []
   },
   {
    "id": "mt_HhuSDxwDNM",
@@ -360,7 +779,7 @@
    "domain": "Multiplication & Division",
    "ageRange": [
     6,
-    7
+    8
    ],
    "description": "Recall and use multiplication and division facts for the 2, 5, and 10 multiplication tables",
    "evidence": [
@@ -391,14 +810,14 @@
    "kidLabel": "Fair Shares",
    "domain": "Multiplication & Division",
    "ageRange": [
-    4,
-    6
+    5,
+    7
    ],
    "description": "Understand division as sharing equally into groups or as grouping (how many groups of a given size can be made)",
    "evidence": [
-    "Share 10 counters equally between 2 plates",
-    "Group 12 objects into sets of 3 and count 4 groups",
-    "Use concrete objects to solve 'How many groups of 2 in 8?'"
+    "Share 10 counters (real or on-screen) equally between 2 plates",
+    "Group 20 objects into sets of 5 and find there are 4 groups, e.g. by skip counting 5, 10, 15, 20, or alternatively by subtracting 5 repeatedly (20, 15, 10, 5, 0)",
+    "Use concrete objects or a drawing to solve 'How many groups of 2 in 8?'"
    ],
    "assessmentPrompt": "If {{name}} has 12 grapes to share equally between 3 friends, can they work out that each friend gets 4 — and explain what they did?",
    "legacySkill": "division",
@@ -413,9 +832,11 @@
     "quotientMax": 5
    },
    "fluentMs": null,
-   "prereqs": [],
+   "prereqs": [
+    "mt_zuKAX6lcYR",
+    "mt_nvdpxAJTBG"
+   ],
    "helpPrereqs": [
-    "mt_nvdpxAJTBG",
     "mt_aHAM29nidj",
     "mt_OkSJfrmFb_",
     "tt_3",
@@ -429,15 +850,15 @@
    "domain": "Addition & Subtraction",
    "ageRange": [
     5,
-    6
+    8
    ],
-   "description": "Recall number bonds (addition and related subtraction facts) within 20",
+   "description": "Recall number bonds (addition facts and related subtraction facts): within 10 at the first stage (as in Ontario Grade 1), extending to within 20 (as in England Year 1 and Australian Year 2)",
    "evidence": [
-    "Quickly recall that 8 + 5 = 13",
-    "Given 13 – 5, respond 8 using knowledge of related addition fact",
+    "Recall addition facts within 10 and the related subtraction facts (e.g. 7 + 3 = 10, so 10 − 3 = 7)",
+    "Recall addition facts within 20 and use a related addition fact to subtract (e.g. 8 + 5 = 13, so 13 − 5 = 8)",
     "Know all pairs of single-digit numbers that sum to numbers up to 20"
    ],
-   "assessmentPrompt": "Can {{name}} quickly recall facts like '8 + 7 = 15' and immediately know that '15 − 7 = 8' — without having to work out the subtraction from scratch?",
+   "assessmentPrompt": "Can {{name}} quickly recall facts like '7 + 3 = 10' (and later ones like '8 + 7 = 15') and immediately know the matching subtraction, like '10 − 3 = 7', without working it out from scratch?",
    "legacySkill": "add_within_20",
    "gen": {
     "kind": "missing_addend",
@@ -461,13 +882,13 @@
     6,
     7
    ],
-   "description": "Add and subtract a two-digit number and ones mentally and using concrete/pictorial representations",
+   "description": "Mentally add and subtract a two-digit number and ones, including crossing a ten",
    "evidence": [
-    "Calculate 36 + 7 = 43 using objects or mentally",
-    "Calculate 52 − 4 = 48 using a number line or mentally",
-    "Explain bridging through 10 when adding ones to a two-digit number"
+    "Add 34 + 5 and 38 + 6 mentally",
+    "Subtract 47 − 4 and 52 − 6 mentally",
+    "Bridge through a multiple of ten when needed"
    ],
-   "assessmentPrompt": "Can {{name}} work out '36 + 7' or '42 − 5' in their head — keeping the tens in place and only adjusting the ones?",
+   "assessmentPrompt": "Can {{name}} work out 38 + 6 and 52 − 5 mentally without counting by ones?",
    "legacySkill": "add_within_20",
    "gen": {
     "kind": "two_digit_ones"
@@ -481,18 +902,18 @@
   },
   {
    "id": "mt_glPPG-kTQY",
-   "name": "Adding within 100",
+   "name": "Adding and subtracting within 100: ones and tens",
    "kidLabel": "Climb to 100",
    "domain": "Addition & Subtraction",
    "ageRange": [
     6,
-    7
+    8
    ],
-   "description": "Add within 100 using strategies based on place value, including adding a two-digit and one-digit number, and a two-digit and a multiple of 10",
+   "description": "Add and subtract within 100 using strategies based on place value, including a two-digit number and ones, a two-digit number and tens, and subtracting multiples of 10",
    "evidence": [
-    "Calculate 46 + 7 using place value (46 + 4 + 3 = 53)",
-    "Calculate 38 + 40 = 78 using tens understanding",
-    "Relate the strategy to a written method and explain the reasoning"
+    "Calculate 46 + 7 = 53 and 52 − 4 = 48 mentally or using place-value bridging through 10",
+    "Calculate 38 + 40 = 78 and 82 − 40 = 42 mentally, explaining that only the tens digit changes",
+    "Subtract multiples of 10 (e.g. 70 − 30 = 40) using place value strategies and relate mental strategies to a written method"
    ],
    "assessmentPrompt": "Can {{name}} work out sums like '47 + 8' or '35 + 50' by thinking about the tens and ones separately rather than counting up one at a time?",
    "legacySkill": "add_within_20",
@@ -502,7 +923,9 @@
    "fluentMs": null,
    "prereqs": [
     "mt_THl9GLxwoL",
-    "mt_m1W6nTQJ2b"
+    "mt_kw7xmp68rU",
+    "mt_m1W6nTQJ2b",
+    "mt_zuKAX6lcYR"
    ],
    "helpPrereqs": []
   },
@@ -515,13 +938,13 @@
     6,
     7
    ],
-   "description": "Add and subtract two two-digit numbers using concrete objects, pictorial representations, and mental methods",
+   "description": "Add and subtract two two-digit numbers using place value strategies",
    "evidence": [
-    "Calculate 34 + 27 using base-ten blocks or column addition",
-    "Calculate 63 − 28 using a number line or partitioning",
-    "Explain a strategy for adding or subtracting two two-digit numbers"
+    "Add tens and ones separately like 34 + 25 = 59",
+    "Regroup when ones cross ten like 38 + 26 = 64",
+    "Subtract two-digit numbers accurately"
    ],
-   "assessmentPrompt": "Can {{name}} add or subtract two two-digit numbers — like '43 + 28' — using counters, a drawing, or working it out in their head?",
+   "assessmentPrompt": "Can {{name}} add and subtract two-digit numbers like 37 + 25 and 62 − 28?",
    "legacySkill": "add_within_20",
    "gen": {
     "kind": "add_2d2d"
@@ -566,8 +989,8 @@
    "kidLabel": "Mystery Master",
    "domain": "Addition & Subtraction",
    "ageRange": [
-    6,
-    7
+    7,
+    8
    ],
    "description": "Determine the unknown whole number in an addition or subtraction equation relating three whole numbers",
    "evidence": [
@@ -582,9 +1005,15 @@
     "max": 20
    },
    "fluentMs": null,
-   "prereqs": [],
-   "helpPrereqs": [
+   "prereqs": [
+    "mt_OvyoRo47K-",
+    "mt_WcfaSfVT33",
+    "mt_zuKAX6lcYR",
     "mt_ezc2m_0dzN"
+   ],
+   "helpPrereqs": [
+    "mt__h7hvT4tEb",
+    "mt_yqAL6O5i_v"
    ]
   },
   {
@@ -608,7 +1037,9 @@
     "max": 10
    },
    "fluentMs": null,
-   "prereqs": [],
+   "prereqs": [
+    "mt__h7hvT4tEb"
+   ],
    "helpPrereqs": []
   },
   {
@@ -618,7 +1049,7 @@
    "domain": "Counting & Cardinality",
    "ageRange": [
     6,
-    7
+    8
    ],
    "description": "Count forwards and backwards in steps of 3 from 0",
    "evidence": [
@@ -648,7 +1079,7 @@
    "domain": "Counting & Cardinality",
    "ageRange": [
     6,
-    7
+    8
    ],
    "description": "Count forwards and backwards in tens from any number (not just multiples of 10)",
    "evidence": [
@@ -679,7 +1110,7 @@
    "domain": "Counting & Cardinality",
    "ageRange": [
     7,
-    8
+    9
    ],
    "description": "Count from 0 in multiples of 4, 8, 50, and 100",
    "evidence": [
@@ -711,7 +1142,7 @@
    "domain": "Counting & Cardinality",
    "ageRange": [
     7,
-    8
+    9
    ],
    "description": "Count within 1000, including skip-counting by 5s, 10s, and 100s",
    "evidence": [
@@ -735,7 +1166,7 @@
     "mt_nvdpxAJTBG"
    ],
    "helpPrereqs": [
-    "mt_THl9GLxwoL"
+    "mt_aPBzD28_mT"
    ]
   },
   {
@@ -747,13 +1178,12 @@
     6,
     7
    ],
-   "description": "Solve problems involving multiplication and division using arrays, repeated addition, mental methods, and known facts",
+   "description": "Multiply and divide using facts from the 2, 3, 4, 5, and 10 times tables",
    "evidence": [
-    "Solve 'There are 5 bags with 2 apples in each. How many apples?' using repeated addition or known fact",
-    "Solve 'Share 15 sweets equally among 3 children' using grouping",
-    "Draw an array to solve a multiplication problem in context"
+    "Solve mixed multiplication and division problems for 2, 3, 4, 5, and 10",
+    "Use known table facts to work out related division facts"
    ],
-   "assessmentPrompt": "If you tell {{name}} 'you have 5 bags with 4 marbles in each — how many altogether?', can they figure it out using objects, a drawing, or mental adding?",
+   "assessmentPrompt": "Can {{name}} solve mixed multiplication and division facts for 2, 3, 4, 5, and 10?",
    "legacySkill": "multiplication",
    "gen": {
     "kind": "mul_div",
@@ -783,7 +1213,7 @@
    "domain": "Multiplication & Division",
    "ageRange": [
     7,
-    8
+    10
    ],
    "description": "Recall and use multiplication and division facts for the 3, 4, and 8 multiplication tables",
    "evidence": [
@@ -819,13 +1249,13 @@
    "domain": "Multiplication & Division",
    "ageRange": [
     8,
-    9
+    10
    ],
    "description": "Recall multiplication and division facts for multiplication tables up to 12 × 12",
    "evidence": [
-    "Recall any fact from the 1–12 times tables rapidly",
-    "Recall the corresponding division fact for any multiplication fact",
-    "Use known facts to check or derive answers in calculations"
+    "Recall any fact from the 1–12 times tables rapidly (single-digit facts within 3 seconds)",
+    "Recall the corresponding division fact for any multiplication fact within 3 seconds",
+    "Use known facts to derive unknown facts (e.g. 9 × 7 from 10 × 7 − 7) and check answers in calculations"
    ],
    "assessmentPrompt": "Can {{name}} recall any multiplication or division fact from all the times tables up to 12 — like '9 × 8 = 72' or '132 ÷ 12 = 11' — quickly and accurately?",
    "legacySkill": "multiplication",
@@ -848,6 +1278,7 @@
    },
    "fluentMs": 8000,
    "prereqs": [
+    "mt_HhuSDxwDNM",
     "mt_wQ89AEXhz3",
     "tt_3",
     "tt_4",
@@ -859,7 +1290,10 @@
     "tt_12"
    ],
    "helpPrereqs": [
-    "mt_7rJM8eWUfw"
+    "mt_7rJM8eWUfw",
+    "mt_GRWwTDZ3wD",
+    "mt_LpSuPgL31x",
+    "mt_PZ909yPrEC"
    ]
   },
   {
@@ -869,15 +1303,15 @@
    "domain": "Multiplication & Division",
    "ageRange": [
     6,
-    7
+    8
    ],
-   "description": "Recognise odd and even numbers",
+   "description": "Recognise and determine whether a number or group of objects is odd or even by pairing objects, dividing into two equal groups, expressing even numbers as equal addends, and spotting the ones-digit pattern",
    "evidence": [
-    "Identify whether a given number is odd or even",
-    "Explain that even numbers can be divided into 2 equal groups",
-    "Spot the pattern: even numbers end in 0, 2, 4, 6, or 8"
+    "Pair objects or count by 2s to determine whether a collection is odd (one left over) or even (no leftovers)",
+    "Explain that even numbers can be split into 2 equal groups and written as a sum of two equal addends (e.g. 8 = 4 + 4)",
+    "Identify odd and even numbers quickly using the ones-digit pattern (even numbers end in 0, 2, 4, 6, or 8)"
    ],
-   "assessmentPrompt": "If you give {{name}} a number like 37 or 84, can they quickly tell you whether it's odd or even — and explain how they know?",
+   "assessmentPrompt": "If {{name}} is given 14 objects or a number like 37 or 84, can they tell whether it is odd or even — by pairing, splitting into two equal addends, or checking the ones digit?",
    "legacySkill": "division",
    "gen": {
     "kind": "odd_pick"
@@ -887,6 +1321,7 @@
     "mt_LpSuPgL31x"
    ],
    "helpPrereqs": [
+    "mt_OvyoRo47K-",
     "mt_nvdpxAJTBG"
    ]
   },
@@ -897,15 +1332,15 @@
    "domain": "Number Representation & Place Value",
    "ageRange": [
     6,
-    7
+    8
    ],
-   "description": "Compare and order two-digit numbers using the symbols >, =, and <, based on place value understanding",
+   "description": "Compare and order two-digit numbers, and numbers across 100 up to 120, using the symbols >, =, and <, based on place value understanding",
    "evidence": [
     "Correctly place > or < between 34 and 43",
-    "Order a set of two-digit numbers from smallest to largest",
-    "Explain a comparison by referring to the tens digit first, then ones"
+    "Order a set of numbers from smallest to largest, including numbers either side of 100 (e.g. 98, 104, 111, 120)",
+    "Explain a comparison by referring to the highest place value first — hundreds when comparing across 100 (e.g. 98 < 104 because 104 has 1 hundred), then tens and ones when needed"
    ],
-   "assessmentPrompt": "If you show {{name}} the numbers 34, 67, and 21, can they put them in order from smallest to largest — and use the symbols > or < correctly?",
+   "assessmentPrompt": "If you show {{name}} cards with 104, 98, 120 and 111, can they put them in order from smallest to largest — and use > or < correctly, such as 98 < 104?",
    "legacySkill": "place_value",
    "gen": {
     "kind": "compare_pick",
@@ -913,7 +1348,8 @@
    },
    "fluentMs": null,
    "prereqs": [
-    "mt_THl9GLxwoL"
+    "mt_THl9GLxwoL",
+    "mt_dJOKkYMsCv"
    ],
    "helpPrereqs": [
     "mt__YRJ23GuIK"
@@ -926,11 +1362,12 @@
    "domain": "Number Representation & Place Value",
    "ageRange": [
     7,
-    8
+    9
    ],
    "description": "Understand that the three digits of a three-digit number represent amounts of hundreds, tens, and ones",
    "evidence": [
     "State the value of each digit in a three-digit number (e.g. in 362, the 3 represents 3 hundreds)",
+    "Identify and place multiples of 100 (e.g. 300 = 3 hundreds, 0 tens, 0 ones) on a number line to 1000",
     "Partition a three-digit number into hundreds, tens, and ones (e.g. 485 = 400 + 80 + 5)",
     "Explain why 706 has 7 hundreds, 0 tens, and 6 ones"
    ],
@@ -941,6 +1378,7 @@
    },
    "fluentMs": null,
    "prereqs": [
+    "mt_8gy7uxRlF6",
     "mt_THl9GLxwoL"
    ],
    "helpPrereqs": []
@@ -952,13 +1390,13 @@
    "domain": "Number Representation & Place Value",
    "ageRange": [
     7,
-    8
+    9
    ],
    "description": "Find 10 or 100 more or less than a given number up to 1000",
    "evidence": [
     "Given a three-digit number, state what is 10 more and 10 less",
     "Given a three-digit number, state what is 100 more and 100 less",
-    "Explain the strategy using place-value understanding (e.g. only the tens/hundreds digit changes)"
+    "Explain the strategy using place-value understanding, including exchanges across a boundary (e.g. 10 more than 395 is 405, so more than one written digit can change)"
    ],
    "assessmentPrompt": "Can {{name}} quickly work out '10 more than 342' or '100 less than 875' in their head — knowing which digit changes and which stays the same?",
    "legacySkill": "place_value",
@@ -984,7 +1422,7 @@
    "domain": "Measurement",
    "ageRange": [
     5,
-    6
+    7
    ],
    "description": "Recognize US coins and know their values in cents",
    "evidence": [
@@ -992,13 +1430,16 @@
     "Add up a small handful of coins to a total in cents",
     "Know a quarter is worth more than a dime even though it is not much bigger"
    ],
-   "assessmentPrompt": "If {{name}} is given a handful of coins, can they name each one — penny, nickel, dime, quarter — and tell you how many cents each is worth?",
+   "assessmentPrompt": "If {{name}} is given a handful of coins, can they name each one (penny, nickel, dime, quarter) and tell you how many cents each is worth?",
    "legacySkill": "skip_counting",
    "gen": {
     "kind": "coins"
    },
    "fluentMs": null,
-   "prereqs": [],
+   "prereqs": [
+    "mt_WcfaSfVT33",
+    "mt_M5PPDJStGm"
+   ],
    "helpPrereqs": []
   },
   {
@@ -1008,7 +1449,7 @@
    "domain": "Measurement",
    "ageRange": [
     6,
-    7
+    9
    ],
    "description": "Make amounts of money in cents using different combinations of US coins",
    "evidence": [
@@ -1016,7 +1457,7 @@
     "Work out how many more cents are needed to reach an amount",
     "Count up by 5s, 10s, and 25s to total mixed coins"
    ],
-   "assessmentPrompt": "If {{name}} needs to make exactly 30 cents, can they find two different ways to do it — like a quarter and a nickel, or three dimes?",
+   "assessmentPrompt": "If {{name}} needs to make exactly 30 cents, can they find two different ways to do it, like a quarter and a nickel, or three dimes?",
    "legacySkill": "skip_counting",
    "gen": {
     "kind": "money_sum"
@@ -1025,7 +1466,9 @@
    "prereqs": [
     "mt_cPZwlUk8Nd"
    ],
-   "helpPrereqs": []
+   "helpPrereqs": [
+    "mt_OvyoRo47K-"
+   ]
   },
   {
    "id": "mt_QaYfeVL-0C",
@@ -1038,12 +1481,9 @@
    ],
    "description": "Estimate the answer to a calculation and use inverse operations to check answers; apply to increasingly large numbers using rounding and inverse reasoning",
    "evidence": [
-    "Round numbers to the nearest 10 or 100 to estimate a sum or difference before calculating",
+    "Round numbers to the nearest 10 or 100 (or money amounts to the nearest dollar or pound) to estimate a sum or difference before calculating, e.g. $4.95 + $2.10 + $7.85 is about $15",
     "Use addition to check a subtraction answer, or vice versa",
-    "Identify when a calculated answer is unreasonable based on the estimate",
-    "Round numbers to estimate a sum or difference before calculating",
-    "Use addition to check a subtraction answer and vice versa",
-    "Identify an unreasonable answer by comparing to the estimate"
+    "Identify when a calculated answer, such as an amount of change, is unreasonable based on the estimate"
    ],
    "assessmentPrompt": "Before {{name}} works out a calculation, can they make a sensible rough guess — and then check their answer using the opposite operation?",
    "legacySkill": "place_value",
@@ -1096,9 +1536,9 @@
   },
   {
    "id": "mt_3XJkeIn6J6",
-   "name": "Estimating answers (age 7+)",
+   "name": "Estimating sums by rounding",
    "kidLabel": "Round & Add",
-   "domain": "Measurement",
+   "domain": "Addition & Subtraction",
    "ageRange": [
     7,
     8
@@ -1115,12 +1555,11 @@
     "kind": "estimate_sum"
    },
    "fluentMs": null,
-   "prereqs": [],
+   "prereqs": [
+    "mt_QaYfeVL-0C"
+   ],
    "helpPrereqs": [
-    "mt_QaYfeVL-0C",
-    "mt_I5j1ZWo2cn",
-    "mt_LpSuPgL31x",
-    "mt_nvdpxAJTBG"
+    "mt_I5j1ZWo2cn"
    ]
   },
   {
@@ -1130,7 +1569,7 @@
    "domain": "Addition & Subtraction",
    "ageRange": [
     7,
-    8
+    9
    ],
    "description": "Add and subtract within 1000 using concrete models, drawings, and strategies based on place value; understand composing and decomposing tens and hundreds",
    "evidence": [
@@ -1149,7 +1588,9 @@
     "mt_aPBzD28_mT",
     "mt_cChv2j_-Da"
    ],
-   "helpPrereqs": []
+   "helpPrereqs": [
+    "mt_Bt-iORUzdO"
+   ]
   },
   {
    "id": "mt_HFRYjTb-Z5",
@@ -1174,7 +1615,7 @@
    },
    "fluentMs": null,
    "prereqs": [
-    "mt_cChv2j_-Da",
+    "mt_SrrsLiJkr3",
     "mt_ewmuMMPAzP"
    ],
    "helpPrereqs": []
@@ -1186,7 +1627,7 @@
    "domain": "Addition & Subtraction",
    "ageRange": [
     7,
-    8
+    10
    ],
    "description": "Solve addition and subtraction problems including missing-number problems, using number facts, place value, and more complex methods",
    "evidence": [
@@ -1202,11 +1643,10 @@
    },
    "fluentMs": null,
    "prereqs": [
-    "mt_cChv2j_-Da",
-    "mt_s2mfRBoTal"
+    "mt_yTWxkzzoOZ"
    ],
    "helpPrereqs": [
-    "mt_ewmuMMPAzP"
+    "mt_SrrsLiJkr3"
    ]
   },
   {
@@ -1218,13 +1658,12 @@
     8,
     9
    ],
-   "description": "Determine the unknown whole number in a multiplication or division equation relating three whole numbers (e.g. 8 × ? = 48, ? × 6 = 42)",
+   "description": "Find the missing number in multiplication and division equations such as 3 × ? = 24 or 28 ÷ ? = 7",
    "evidence": [
-    "Find the missing factor in 7 × ? = 63",
-    "Find the missing dividend in ? ÷ 5 = 9",
-    "Explain the strategy used (e.g. using the related multiplication fact)"
+    "Find the missing factor in 4 × ? = 32",
+    "Find the missing divisor in 36 ÷ ? = 6"
    ],
-   "assessmentPrompt": "If {{name}} sees '8 × ? = 48' or '? ÷ 6 = 7' written on paper, can they figure out what number goes in the blank?",
+   "assessmentPrompt": "Can {{name}} find the missing number in 6 × ? = 42 and 28 ÷ ? = 4?",
    "legacySkill": "multiplication",
    "gen": {
     "kind": "missing_factor",
@@ -1232,8 +1671,7 @@
    },
    "fluentMs": null,
    "prereqs": [
-    "mt_LpSuPgL31x",
-    "mt_PZ909yPrEC"
+    "mt_HhuSDxwDNM"
    ],
    "helpPrereqs": []
   },
@@ -1244,7 +1682,7 @@
    "domain": "Multiplication & Division",
    "ageRange": [
     7,
-    8
+    10
    ],
    "description": "Write and calculate mathematical statements for multiplication and division using known tables, including two-digit × one-digit, using mental and progressing to formal written methods",
    "evidence": [
@@ -1264,21 +1702,24 @@
     "mt_wQ89AEXhz3"
    ],
    "helpPrereqs": [
-    "mt_aPBzD28_mT"
+    "mt_OvyoRo47K-",
+    "mt_WcfaSfVT33",
+    "mt_aPBzD28_mT",
+    "mt_zuKAX6lcYR"
    ]
   },
   {
    "id": "mt_p-nbe0w_lf",
-   "name": "Division with remainders",
+   "name": "Multi-step four-operation word problems (with remainders)",
    "kidLabel": "Leftovers",
    "domain": "Multiplication & Division",
    "ageRange": [
     9,
-    10
+    11
    ],
    "description": "Solve multi-step word problems using the four operations with whole numbers, including interpreting remainders in context; represent with equations using a letter for the unknown; check with estimation",
    "evidence": [
-    "52 children go on a trip in minibuses holding 9 each — how many minibuses are needed? (interpret remainder)",
+    "52 children go on a trip in minibuses holding 9 each — how many minibuses are needed? (interpret the remainder, including a calculator display such as 5.777… meaning 6 minibuses)",
     "A shop sells packs of 6 pencils for £1.50 each — how much do 5 packs cost?",
     "Represent a two-step problem with an equation using n for the unknown"
    ],
@@ -1290,16 +1731,15 @@
    },
    "fluentMs": null,
    "prereqs": [
+    "mt_18fK9sQdIz",
     "mt_DyGBW3ZHh3",
-    "mt_HhuSDxwDNM",
-    "mt_K5jM7vlVhA",
-    "mt_LpSuPgL31x",
-    "mt_PZ909yPrEC",
-    "mt_wQ89AEXhz3",
-    "mt_wh3UqnWsa7"
+    "mt_MCu_SNg_OW",
+    "mt_q9EaJc2FP8"
    ],
    "helpPrereqs": [
-    "mt_Jvvh5P06NV"
+    "mt_GRWwTDZ3wD",
+    "mt_PZ909yPrEC",
+    "mt_Zdv-b-iW5K"
    ]
   },
   {
@@ -1309,12 +1749,13 @@
    "domain": "Fractions",
    "ageRange": [
     6,
-    7
+    9
    ],
-   "description": "Recognise, find, name, and write fractions 1/3, 1/4, 2/4, and 3/4 of a length, shape, set of objects, or quantity",
+   "description": "Recognise, find, name, and write unit and non-unit fractions with small denominators (including 1/3, 1/4, 2/4, and 3/4) of a length, shape, discrete set of objects, or quantity, and recognise the equivalence of 2/4 and 1/2",
    "evidence": [
     "Find 1/3 of 12 objects by sharing into 3 equal groups",
-    "Shade 3/4 of a rectangle that has been divided into 4 equal parts",
+    "Find 3/4 of 12 objects and write the fraction of a set that is shaded or selected",
+    "Shade 3/4 of a rectangle that has been divided into 4 equal parts and explain that 2/4 is the same as 1/2",
     "Identify 1/4 of a length on a number line or ruler"
    ],
    "assessmentPrompt": "If you put 12 grapes on the table, can {{name}} count out a quarter of them — and then show you what three-quarters of the grapes looks like?",
@@ -1331,10 +1772,16 @@
    },
    "fluentMs": null,
    "prereqs": [
-    "mt_LpSuPgL31x",
+    "mt_-hTTat0mBR",
     "mt_g3W0mdADVu"
    ],
-   "helpPrereqs": []
+   "helpPrereqs": [
+    "mt_LpSuPgL31x",
+    "mt_OvyoRo47K-",
+    "mt_WcfaSfVT33",
+    "mt_gC-6JXAG5S",
+    "mt_zuKAX6lcYR"
+   ]
   },
   {
    "id": "mt_g3W0mdADVu",
@@ -1343,7 +1790,7 @@
    "domain": "Fractions",
    "ageRange": [
     5,
-    6
+    8
    ],
    "description": "Double a number and find half of an even number, up to 200",
    "evidence": [
@@ -1388,9 +1835,12 @@
    "fluentMs": null,
    "prereqs": [
     "mt_AF2BeFQwfX",
-    "mt_cPZwlUk8Nd"
+    "mt_cChv2j_-Da",
+    "mt_zuKAX6lcYR"
    ],
-   "helpPrereqs": []
+   "helpPrereqs": [
+    "mt_cPZwlUk8Nd"
+   ]
   },
   {
    "id": "mt_2XDGT5tei1",
@@ -1401,22 +1851,21 @@
     6,
     7
    ],
-   "description": "Know the number of minutes in an hour and the number of hours in a day",
+   "description": "Know there are 60 minutes in an hour and count elapsed minutes across five-minute jumps",
    "evidence": [
-    "State that there are 60 minutes in an hour",
-    "State that there are 24 hours in a day",
-    "Use these facts to solve simple time problems"
+    "Know 1 hour is 60 minutes and 2 hours is 120 minutes",
+    "Find the minutes between two times like 3:15 and 3:50"
    ],
-   "assessmentPrompt": "If {{name}} knows there are 60 minutes in an hour, can they tell you how many minutes are in 2 hours — and how many hours make a whole day?",
+   "assessmentPrompt": "Does {{name}} know how many minutes are in an hour and how many minutes pass from 3:15 to 3:45?",
    "legacySkill": "skip_counting",
    "gen": {
     "kind": "time_minutes"
    },
    "fluentMs": null,
-   "prereqs": [],
-   "helpPrereqs": [
+   "prereqs": [
     "mt_M2v1A9OEuM"
-   ]
+   ],
+   "helpPrereqs": []
   },
   {
    "id": "mt_wE7-Gs9ENL",
@@ -1425,7 +1874,7 @@
    "domain": "Measurement",
    "ageRange": [
     7,
-    8
+    10
    ],
    "description": "Measure the perimeter of simple 2-D shapes",
    "evidence": [
@@ -1439,10 +1888,13 @@
     "kind": "perimeter_rect"
    },
    "fluentMs": null,
-   "prereqs": [],
+   "prereqs": [
+    "mt_m1W6nTQJ2b"
+   ],
    "helpPrereqs": [
-    "mt_m1W6nTQJ2b",
-    "mt_U0waNfD8PB"
+    "mt_AQcVRBddko",
+    "mt_U0waNfD8PB",
+    "mt_sBcRdUfAzV"
    ]
   },
   {
@@ -1454,22 +1906,21 @@
     8,
     9
    ],
-   "description": "Find the area of a rectangle by tiling it with unit squares and show that the result equals the product of the side lengths",
+   "description": "Find the area of a rectangle by counting or multiplying rows and columns of unit tiles",
    "evidence": [
-    "Tile a 4×6 rectangle and count 24 squares, then verify 4×6=24",
-    "Explain why the number of rows times the number in each row gives the area",
-    "Draw a rectangle on squared paper, tile it, and write the multiplication"
+    "Find total tiles in a 6 by 4 rectangle by multiplying rows and columns",
+    "Connect area tiling to multiplication arrays"
    ],
-   "assessmentPrompt": "If a rectangular room is 4 m long and 3 m wide, can {{name}} work out its area by tiling it with 1-metre squares in their head — and explain why that equals 4 × 3?",
+   "assessmentPrompt": "If a floor has 6 rows of 4 square tiles, can {{name}} find the total area without counting every tile one by one?",
    "legacySkill": "multiplication",
    "gen": {
     "kind": "area_tiles"
    },
    "fluentMs": null,
-   "prereqs": [],
-   "helpPrereqs": [
+   "prereqs": [
     "mt_PZ909yPrEC"
-   ]
+   ],
+   "helpPrereqs": []
   },
   {
    "id": "tt_3",
@@ -1700,6 +2151,1450 @@
    "helpPrereqs": [
     "tt_6"
    ]
+  },
+  {
+   "id": "mt_0ZDouU664X",
+   "name": "Counting big collections in groups",
+   "kidLabel": "Group Counting",
+   "domain": "Counting & Cardinality",
+   "ageRange": [
+    6,
+    8
+   ],
+   "description": "Quantify collections of up to 120 objects by partitioning them into equal groups (twos, fives or tens) and skip counting, explaining why grouping makes counting faster and more reliable",
+   "evidence": [
+    "Count 85 pegs by sorting them into groups of ten and counting on 10, 20, ... 80, 85",
+    "Count 46 shoes by pairing them and skip counting by twos",
+    "Explain why counting 120 straws in bundles of ten is easier than counting one by one"
+   ],
+   "assessmentPrompt": "If {{name}} wants to know how many pasta shells are in a big jar, can they put them into groups of ten and count the groups to find the total?",
+   "legacySkill": "skip_counting",
+   "gen": {
+    "kind": "group_count",
+    "steps": [
+     2,
+     5,
+     10
+    ]
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_nvdpxAJTBG"
+   ],
+   "helpPrereqs": [
+    "mt_PZ909yPrEC",
+    "mt_r0VXbfAmsH",
+    "mt_t9BICauBSI"
+   ]
+  },
+  {
+   "id": "mt_Bt-iORUzdO",
+   "name": "Renaming two-digit numbers",
+   "kidLabel": "Trade a Ten",
+   "domain": "Number Representation & Place Value",
+   "ageRange": [
+    6,
+    9
+   ],
+   "description": "Partition and rename two-digit numbers in standard and non-standard ways (e.g. 34 = 3 tens 4 ones = 2 tens 14 ones) using physical and virtual base-ten materials, recognising that the total stays the same",
+   "evidence": [
+    "Show 34 with real base-ten blocks as 3 tens and 4 ones, then trade a ten to show 2 tens and 14 ones",
+    "Partition 52 in three different ways with an on-screen base-ten app (e.g. 5 tens 2 ones, 4 tens 12 ones, 3 tens 22 ones) and record each",
+    "Explain why 4 tens and 6 ones and 3 tens and 16 ones are the same number"
+   ],
+   "assessmentPrompt": "If {{name}} has 34 counters made up of 3 bags of ten and 4 loose ones, can they show the same number another way — like 2 bags of ten and 14 loose ones?",
+   "legacySkill": "place_value",
+   "gen": {
+    "kind": "rename_tens"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_THl9GLxwoL",
+    "mt_r0VXbfAmsH"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_oDU_8zMZjp",
+   "name": "Mental addition and subtraction of 3-digit numbers with ones, tens, and hundreds",
+   "kidLabel": "3 Digit Mental",
+   "domain": "Addition & Subtraction",
+   "ageRange": [
+    7,
+    9
+   ],
+   "description": "Mentally add and subtract a three-digit number with ones, tens, or hundreds",
+   "evidence": [
+    "Mentally add and subtract ones with a three-digit number (e.g. 345 + 7, 462 − 5), bridging through ten when needed",
+    "Mentally add and subtract tens with a three-digit number (e.g. 345 + 40, 462 − 30), bridging through a hundred when needed",
+    "Mentally add and subtract hundreds with a three-digit number (e.g. 345 + 200, 762 − 400), explaining which place-value digits change"
+   ],
+   "assessmentPrompt": "Can {{name}} work out '436 + 7' or '521 − 8' in their head — keeping the hundreds and tens unchanged while adjusting just the ones?",
+   "legacySkill": "add_within_20",
+   "gen": {
+    "kind": "mental_3d"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_aPBzD28_mT",
+    "mt_izien3ZX51"
+   ],
+   "helpPrereqs": [
+    "mt_cChv2j_-Da"
+   ]
+  },
+  {
+   "id": "mt_TiQbi027PE",
+   "name": "Adding numbers",
+   "kidLabel": "Four Sums",
+   "domain": "Addition & Subtraction",
+   "ageRange": [
+    7,
+    8
+   ],
+   "description": "Add up to four two-digit numbers using strategies based on place value and properties of operations",
+   "evidence": [
+    "Add three or four two-digit numbers by grouping tens and ones",
+    "Look for pairs that make multiples of 10 to simplify addition",
+    "Explain the strategy used to combine multiple addends"
+   ],
+   "assessmentPrompt": "Can {{name}} add up four two-digit numbers — like '14 + 23 + 32 + 19' — by grouping them cleverly, rather than just plodding through from left to right?",
+   "legacySkill": "add_within_20",
+   "gen": {
+    "kind": "add4_2d"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_Zx1xZM-RbX",
+    "mt_cChv2j_-Da"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_SrrsLiJkr3",
+   "name": "Adding and subtracting (age 7+)",
+   "kidLabel": "Column Math",
+   "domain": "Addition & Subtraction",
+   "ageRange": [
+    7,
+    9
+   ],
+   "description": "Add and subtract numbers with up to three digits using formal written methods of columnar addition and subtraction",
+   "evidence": [
+    "Set out a columnar addition correctly with digits aligned by place value",
+    "Carry out columnar subtraction with exchange (borrowing) when needed",
+    "Check the answer using the inverse operation or estimation"
+   ],
+   "assessmentPrompt": "Can {{name}} set out a sum like '347 + 265' or '512 − 278' in columns and work through it step by step, carrying or borrowing where needed?",
+   "legacySkill": "add_within_20",
+   "gen": {
+    "kind": "add_sub_3d",
+    "op": "add"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_cChv2j_-Da",
+    "mt_ewmuMMPAzP"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_AQcVRBddko",
+   "name": "Ordering Numbers to 1000",
+   "kidLabel": "Big Battles",
+   "domain": "Number Representation & Place Value",
+   "ageRange": [
+    7,
+    9
+   ],
+   "description": "Compare and order numbers up to 1000 using >, =, and < symbols, based on place-value understanding",
+   "evidence": [
+    "Compare two three-digit numbers by examining hundreds first, then tens, then ones",
+    "Use >, =, and < correctly to record comparisons of three-digit numbers",
+    "Order a set of numbers up to 1000 from smallest to largest, e.g. by placing them on a paper or interactive number line"
+   ],
+   "assessmentPrompt": "If you give {{name}} a set of three-digit numbers like 456, 231, and 789, can they put them in order and use > and < correctly?",
+   "legacySkill": "place_value",
+   "gen": {
+    "kind": "order_pick",
+    "max": 1000
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_U0waNfD8PB",
+    "mt_aPBzD28_mT"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_mpS-JK_p_m",
+   "name": "Adding and subtracting (age 8+)",
+   "kidLabel": "4 Digit Math",
+   "domain": "Addition & Subtraction",
+   "ageRange": [
+    8,
+    10
+   ],
+   "description": "Add and subtract numbers with up to four digits using formal written methods of columnar addition and subtraction",
+   "evidence": [
+    "Set out and solve a columnar addition with up to four-digit numbers",
+    "Set out and solve a columnar subtraction with exchange across multiple columns",
+    "Check the answer using estimation or inverse operations"
+   ],
+   "assessmentPrompt": "Can {{name}} line up a sum like '3,842 + 1,765' or '4,301 − 2,658' in columns and work through it correctly — carrying and borrowing across multiple columns?",
+   "legacySkill": "add_within_20",
+   "gen": {
+    "kind": "add_sub_4d"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_SrrsLiJkr3",
+    "mt_aPBzD28_mT"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_9XVFje6Tyr",
+   "name": "1000 More or Less",
+   "kidLabel": "Thousand Jumps",
+   "domain": "Number Representation & Place Value",
+   "ageRange": [
+    8,
+    9
+   ],
+   "description": "Find 1000 more or less than a given number",
+   "evidence": [
+    "Given 4,562, state that 1000 more is 5,562 and 1000 less is 3,562",
+    "Explain using place value that only the thousands digit changes",
+    "Apply this skill to numbers beyond 10,000"
+   ],
+   "assessmentPrompt": "Can {{name}} quickly work out '1,000 more than 3,456' or '1,000 less than 7,200' in their head — knowing only the thousands digit changes?",
+   "legacySkill": "place_value",
+   "gen": {
+    "kind": "thousand_more_less"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_aPBzD28_mT",
+    "mt_izien3ZX51"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_NLSfvB9vUl",
+   "name": "Rounding to 10, 100, 1000",
+   "kidLabel": "Mega Rounding",
+   "domain": "Number Representation & Place Value",
+   "ageRange": [
+    8,
+    10
+   ],
+   "description": "Round any number to the nearest 10, 100, or 1000",
+   "evidence": [
+    "Round 4,367 to the nearest 10 (4,370), 100 (4,400), and 1000 (4,000)",
+    "Explain the rounding rule using a number line (which multiple is closer)",
+    "Apply rounding to estimate calculations"
+   ],
+   "assessmentPrompt": "Can {{name}} round a number like 4,738 to the nearest 10 (4,740), 100 (4,700), or 1,000 (5,000) — and explain which digit they look at to decide?",
+   "legacySkill": "place_value",
+   "gen": {
+    "kind": "round_large"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_aPBzD28_mT",
+    "mt_QaYfeVL-0C"
+   ],
+   "helpPrereqs": [
+    "mt_AQcVRBddko"
+   ]
+  },
+  {
+   "id": "mt_vXRzMbiPff",
+   "name": "Negative Numbers",
+   "kidLabel": "Below Zero",
+   "domain": "Number Representation & Place Value",
+   "ageRange": [
+    8,
+    10
+   ],
+   "description": "Count backwards through zero to include negative numbers",
+   "evidence": [
+    "Count backwards from 5 through zero: 5, 4, 3, 2, 1, 0, −1, −2 …",
+    "Place negative numbers on a number line",
+    "Understand that negative numbers are less than zero and use them in context (e.g. temperature)"
+   ],
+   "assessmentPrompt": "Can {{name}} count backwards past zero into negative numbers — like 3, 2, 1, 0, −1, −2, −3 — without hesitating at zero?",
+   "legacySkill": "subtraction",
+   "gen": {
+    "kind": "negative_step"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_M2v1A9OEuM",
+    "mt_izien3ZX51"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_GRWwTDZ3wD",
+   "name": "Arrays for multiplication",
+   "kidLabel": "Array Builder",
+   "domain": "Multiplication & Division",
+   "ageRange": [
+    5,
+    8
+   ],
+   "description": "Use arrays — including both arrangements of objects and rectangles partitioned into equal rows and columns of same-size squares — to represent and solve multiplication and division situations",
+   "evidence": [
+    "Build an array of 3 rows of 4 objects to show 3 × 4 and read an array to state the total",
+    "Partition a rectangle into equal rows and columns of same-size unit squares and count the total using repeated addition, skip counting, or multiplication",
+    "Use an array to solve a simple division problem (e.g. 12 objects in rows of 4 → 3 rows)"
+   ],
+   "assessmentPrompt": "If {{name}} sees eggs arranged in 3 rows of 4 — or draws lines to partition a rectangle into 3 equal rows of 4 unit squares — can they use the rows-and-columns grid to find the total (3 × 4 = 12) and solve 12 ÷ 3 = 4?",
+   "legacySkill": "multiplication",
+   "gen": {
+    "kind": "array_mul"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_LpSuPgL31x",
+    "mt_PZ909yPrEC"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_pjfmCMMPjO",
+   "name": "Mental multiplication and division",
+   "kidLabel": "Mental Mult Div",
+   "domain": "Multiplication & Division",
+   "ageRange": [
+    8,
+    10
+   ],
+   "description": "Use place value, known and derived facts to multiply and divide mentally, including multiplying by 0 and 1, dividing by 1, and multiplying together three numbers",
+   "evidence": [
+    "Calculate 40 × 6 = 240 mentally using place value",
+    "Explain why any number × 0 = 0 and any number × 1 = the number itself",
+    "Multiply three numbers mentally by choosing a useful pair first (e.g. 2 × 7 × 5 = 2 × 5 × 7 = 70)"
+   ],
+   "assessmentPrompt": "Can {{name}} work out things like '6 × 0', '1 × 35', or '100 ÷ 100' instantly in their head — using what they know rather than working everything out from scratch?",
+   "legacySkill": "multiplication",
+   "gen": {
+    "kind": "mental_mul_div"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_DyGBW3ZHh3"
+   ],
+   "helpPrereqs": [
+    "mt_K5jM7vlVhA",
+    "mt_aPBzD28_mT"
+   ]
+  },
+  {
+   "id": "mt_18fK9sQdIz",
+   "name": "Written Multiplication",
+   "kidLabel": "Big Written Times",
+   "domain": "Multiplication & Division",
+   "ageRange": [
+    8,
+    10
+   ],
+   "description": "Multiply two-digit and three-digit numbers by a one-digit number using formal written layout",
+   "evidence": [
+    "Set out and solve 47 × 6 using short multiplication",
+    "Set out and solve 234 × 5 using short multiplication with carrying",
+    "Check the answer using estimation (e.g. 234 × 5 ≈ 200 × 5 = 1000)"
+   ],
+   "assessmentPrompt": "Can {{name}} work out '347 × 6' by setting it out formally in a column — multiplying each digit separately and carrying where needed?",
+   "legacySkill": "multiplication",
+   "gen": {
+    "kind": "mul_3d1d"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_DyGBW3ZHh3"
+   ],
+   "helpPrereqs": [
+    "mt_K5jM7vlVhA"
+   ]
+  },
+  {
+   "id": "mt_q9EaJc2FP8",
+   "name": "Long multiplication",
+   "kidLabel": "Long Multiply",
+   "domain": "Multiplication & Division",
+   "ageRange": [
+    9,
+    11
+   ],
+   "description": "Multiply a whole number of up to four digits by a one-digit number, and multiply two two-digit numbers, using formal written methods including long multiplication; illustrate with area models",
+   "evidence": [
+    "Calculate 2,347 × 6 using formal written layout",
+    "Calculate 34 × 27 using long multiplication",
+    "Draw an area model for 45 × 23 and connect to the written method"
+   ],
+   "assessmentPrompt": "Can {{name}} work out something like '2,346 × 7' or '43 × 28' using the formal column method — setting it out carefully and working through all the steps?",
+   "legacySkill": "multiplication",
+   "gen": {
+    "kind": "mul_2d2d"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_18fK9sQdIz"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_MCu_SNg_OW",
+   "name": "Short division with remainders",
+   "kidLabel": "Short Division",
+   "domain": "Multiplication & Division",
+   "ageRange": [
+    9,
+    11
+   ],
+   "description": "Divide numbers up to four digits by a one-digit number using short division (and place-value/array strategies); interpret remainders appropriately for the context",
+   "evidence": [
+    "Calculate 4,932 ÷ 6 using short division",
+    "Solve 125 ÷ 8 and interpret: 15 remainder 5 means 15 full bags with 5 left over",
+    "Use the multiplication–division relationship to check a division answer"
+   ],
+   "assessmentPrompt": "Can {{name}} use the short division ('bus stop') method to work out something like '2,457 ÷ 6', and decide what to do with any remainder left over?",
+   "legacySkill": "division",
+   "gen": {
+    "kind": "short_div"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_GRWwTDZ3wD",
+    "mt_K5jM7vlVhA",
+    "mt_LpSuPgL31x",
+    "mt_PZ909yPrEC"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_nZkL5-XjRX",
+   "name": "Factor Pairs & Commutativity",
+   "kidLabel": "Factor Pairs",
+   "domain": "Multiplication & Division",
+   "ageRange": [
+    8,
+    10
+   ],
+   "description": "Recognise and use factor pairs and commutativity in mental calculations",
+   "evidence": [
+    "List all factor pairs of a given number (e.g. 24: 1×24, 2×12, 3×8, 4×6)",
+    "Use commutativity to reorder a multiplication for easier mental calculation",
+    "Explain what a factor pair is and how commutativity helps"
+   ],
+   "assessmentPrompt": "If {{name}} needs to multiply '4 × 15', can they spot that splitting it into '4 × 5 × 3 = 20 × 3 = 60' is a clever shortcut — using factor pairs to make it easier?",
+   "legacySkill": "multiplication",
+   "gen": {
+    "kind": "factor_pair"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_K5jM7vlVhA"
+   ],
+   "helpPrereqs": [
+    "mt_GRWwTDZ3wD",
+    "mt_PZ909yPrEC"
+   ]
+  },
+  {
+   "id": "mt_gxCIASSezX",
+   "name": "Square and cube numbers",
+   "kidLabel": "Squares & Cubes",
+   "domain": "Multiplication & Division",
+   "ageRange": [
+    9,
+    11
+   ],
+   "description": "Recognise and use square numbers and cube numbers, and the notation for squared (²) and cubed (³)",
+   "evidence": [
+    "Identify 49 as 7² and explain that 7 × 7 = 49",
+    "Calculate 4³ = 64 and explain it means 4 × 4 × 4",
+    "List the first ten square numbers"
+   ],
+   "assessmentPrompt": "Does {{name}} know that '5²' means 5 × 5 = 25 and '3³' means 3 × 3 × 3 = 27 — and can they work out other squared and cubed numbers?",
+   "legacySkill": "multiplication",
+   "gen": {
+    "kind": "square_cube"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_K5jM7vlVhA"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_gC-6JXAG5S",
+   "name": "Halves, quarters and eighths",
+   "kidLabel": "Halves & Eighths",
+   "domain": "Fractions",
+   "ageRange": [
+    6,
+    9
+   ],
+   "description": "Connect halves, quarters and eighths through repeated halving of shapes, objects, collections and events (such as half-time in a game or an activity split into equal time parts), and represent eighths",
+   "evidence": [
+    "Fold a paper strip in half, then half again, then half again, and label the halves, quarters and eighths",
+    "Show that 2 eighths of a pizza is the same amount as 1 quarter",
+    "Represent a 16-minute activity as a strip of 8 equal parts, shade one part and say it is one eighth of the activity (2 minutes)"
+   ],
+   "assessmentPrompt": "If {{name}} keeps cutting a sandwich in half, then in half again, and again, can they name the pieces as halves, quarters and then eighths?",
+   "legacySkill": "division",
+   "gen": {
+    "kind": "halves_quarters_eighths"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_g3W0mdADVu"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_IfEgu0X449",
+   "name": "Comparing fractions",
+   "kidLabel": "Fraction Battles",
+   "domain": "Fractions",
+   "ageRange": [
+    7,
+    9
+   ],
+   "description": "Compare and order unit fractions, and fractions with the same denominator; at an early stage, compare and order the shares when one whole is shared among different numbers of people, using drawings and words",
+   "evidence": [
+    "Order 1/2, 1/3, 1/4, 1/5 from largest to smallest, or with drawings order the shares when one pizza is shared among 2, 3, 4 and up to 10 people",
+    "Explain that a larger denominator (more sharers) means smaller unit fractions",
+    "Compare 2/5 and 4/5 and explain that 4/5 is larger because it has more fifths"
+   ],
+   "assessmentPrompt": "If {{name}} has eaten 3/8 of a cake and a friend has eaten 5/8 of the same cake, can they tell you who has eaten more — and put those fractions in order from smallest to biggest?",
+   "legacySkill": "division",
+   "gen": {
+    "kind": "compare_fractions"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_g3W0mdADVu"
+   ],
+   "helpPrereqs": [
+    "mt_cFltwUQi-d",
+    "mt_nvdpxAJTBG"
+   ]
+  },
+  {
+   "id": "mt_3y7xKP9MjU",
+   "name": "Fractions of amounts (harder)",
+   "kidLabel": "Fraction Parts",
+   "domain": "Fractions",
+   "ageRange": [
+    8,
+    10
+   ],
+   "description": "Solve problems involving increasingly harder fractions to calculate quantities, including non-unit fractions where the answer is a whole number",
+   "evidence": [
+    "Find 3/5 of 20",
+    "Calculate 2/3 of 18 and explain the two-step process (divide then multiply)",
+    "Solve: A bag has 24 sweets, 3/8 are red — how many red sweets?"
+   ],
+   "assessmentPrompt": "If 3/4 of a class of 28 pupils brought their homework in, can {{name}} work out exactly how many pupils that is?",
+   "legacySkill": "division",
+   "gen": {
+    "kind": "frac_of",
+    "dens": [
+     3,
+     4,
+     5,
+     6,
+     8,
+     10
+    ],
+    "nonUnit": true
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_cFltwUQi-d"
+   ],
+   "helpPrereqs": [
+    "mt_a1FdAsRKOF"
+   ]
+  },
+  {
+   "id": "mt_a1FdAsRKOF",
+   "name": "Simple Fraction Sums",
+   "kidLabel": "Fraction Sums",
+   "domain": "Fractions",
+   "ageRange": [
+    7,
+    9
+   ],
+   "description": "Add and subtract fractions with the same denominator within one whole (e.g. 5/7 + 1/7 = 6/7)",
+   "evidence": [
+    "Calculate 2/5 + 2/5 = 4/5",
+    "Calculate 6/8 − 3/8 = 3/8",
+    "Explain that when denominators are the same, you add/subtract the numerators"
+   ],
+   "assessmentPrompt": "If a recipe calls for 2/8 of a cup of milk and then another 3/8 of a cup, can {{name}} work out the total without a calculator?",
+   "legacySkill": "add_within_20",
+   "gen": {
+    "kind": "frac_add_sub"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_cFltwUQi-d",
+    "mt_g3W0mdADVu"
+   ],
+   "helpPrereqs": [
+    "mt_OvyoRo47K-",
+    "mt_nvdpxAJTBG"
+   ]
+  },
+  {
+   "id": "mt_Ep7TDFuYUa",
+   "name": "Equivalent fractions on a number line",
+   "kidLabel": "Twin Fractions",
+   "domain": "Fractions",
+   "ageRange": [
+    7,
+    10
+   ],
+   "description": "Understand two fractions as equivalent if they are the same size or the same point on a number line; recognise, show, and generate simple equivalent fractions with small denominators using diagrams, fraction walls, and visual fraction models",
+   "evidence": [
+    "Use fraction strips or a fraction wall to show 1/2 = 2/4 = 3/6",
+    "Verify on a number line that 2/3 and 4/6 land on the same point",
+    "Given 1/3, generate 2/6 as equivalent and explain why using an area model",
+    "Complete simple equivalence chains (e.g. 1/4 = ?/8 = ?/12) using diagrams"
+   ],
+   "assessmentPrompt": "If {{name}} sees that 2/4 and 1/2 land on the exact same point on a number line, can they explain in their own words why those two fractions are equal?",
+   "legacySkill": "division",
+   "gen": {
+    "kind": "equiv_fraction"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_cFltwUQi-d",
+    "mt_g3W0mdADVu"
+   ],
+   "helpPrereqs": [
+    "mt_nvdpxAJTBG"
+   ]
+  },
+  {
+   "id": "mt_TqDq6jyOmL",
+   "name": "Decimal equivalents of tenths and hundredths",
+   "kidLabel": "Tenths Decimals",
+   "domain": "Fractions",
+   "ageRange": [
+    8,
+    10
+   ],
+   "description": "Recognise and write decimal equivalents of any number of tenths or hundredths (e.g. 3/10 = 0.3, 27/100 = 0.27)",
+   "evidence": [
+    "Write 7/10 as 0.7 and vice versa",
+    "Convert 45/100 to 0.45",
+    "Place 0.3 and 3/10 at the same point on a number line"
+   ],
+   "assessmentPrompt": "If {{name}} sees 7/10 on a price label, can they rewrite it as a decimal — and do the same thing for 43/100?",
+   "legacySkill": "place_value",
+   "gen": {
+    "kind": "decimal_equiv",
+    "mode": "tenths_hundredths"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_aPBzD28_mT",
+    "mt_cFltwUQi-d",
+    "mt_g3W0mdADVu"
+   ],
+   "helpPrereqs": [
+    "mt_Ep7TDFuYUa",
+    "mt_nvdpxAJTBG"
+   ]
+  },
+  {
+   "id": "mt_DRlbMok2lT",
+   "name": "Fraction-Decimal Equivalents",
+   "kidLabel": "Quarter Decimals",
+   "domain": "Fractions",
+   "ageRange": [
+    8,
+    10
+   ],
+   "description": "Recognise and write decimal equivalents of 1/4, 1/2, and 3/4",
+   "evidence": [
+    "State that 1/2 = 0.5, 1/4 = 0.25, 3/4 = 0.75",
+    "Match fractions to decimals in a sorting activity",
+    "Explain why 1/4 = 25/100 = 0.25 using a hundredths grid"
+   ],
+   "assessmentPrompt": "If a recipe calls for 3/4 of a cup of flour, can {{name}} tell you what that is as a decimal — without looking it up?",
+   "legacySkill": "place_value",
+   "gen": {
+    "kind": "decimal_equiv",
+    "mode": "quarters"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_TqDq6jyOmL"
+   ],
+   "helpPrereqs": [
+    "mt_Ep7TDFuYUa"
+   ]
+  },
+  {
+   "id": "mt_Fl7b8q9pI1",
+   "name": "Rounding tenths to whole numbers",
+   "kidLabel": "Round Decimals",
+   "domain": "Fractions",
+   "ageRange": [
+    8,
+    10
+   ],
+   "description": "Round decimals with one decimal place to the nearest whole number",
+   "evidence": [
+    "Round 3.7 to 4 and 3.2 to 3",
+    "Place 6.5 on a number line between 6 and 7 and decide it rounds to 7",
+    "Round a set of one-decimal-place numbers and explain the rounding rule"
+   ],
+   "assessmentPrompt": "If {{name}} measures something as 3.7 m, can they tell you whether that rounds to 3 m or 4 m — and explain why?",
+   "legacySkill": "place_value",
+   "gen": {
+    "kind": "round_decimal"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_TqDq6jyOmL"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_kDMKJ5Ztt6",
+   "name": "Dividing by 10 and 100",
+   "kidLabel": "Divide by 10",
+   "domain": "Fractions",
+   "ageRange": [
+    8,
+    10
+   ],
+   "description": "Find the effect of dividing a one- or two-digit number by 10 and 100, identifying the value of the digits as ones, tenths, and hundredths",
+   "evidence": [
+    "Calculate 37 ÷ 10 = 3.7 and identify 3 as ones and 7 as tenths",
+    "Calculate 4 ÷ 100 = 0.04 and identify 4 as hundredths",
+    "Explain that dividing by 10 shifts each digit one place to the right"
+   ],
+   "assessmentPrompt": "If {{name}} starts with the number 48 and divides it by 10, can they tell you the answer — and explain what happened to each digit's place value?",
+   "legacySkill": "division",
+   "gen": {
+    "kind": "div_by_10_100"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_TqDq6jyOmL"
+   ],
+   "helpPrereqs": [
+    "mt_cFltwUQi-d",
+    "mt_nvdpxAJTBG"
+   ]
+  },
+  {
+   "id": "mt_VAWV_l7J0D",
+   "name": "Early Word Problems",
+   "kidLabel": "Story Math 20",
+   "domain": "Addition & Subtraction",
+   "ageRange": [
+    5,
+    7
+   ],
+   "description": "Solve one-step word problems involving addition and subtraction to 20, including missing-number problems",
+   "evidence": [
+    "Solve 'I have 12 sweets and eat 4, how many left?'",
+    "Solve missing number: 7 = [ ] – 9",
+    "Solve problems using concrete objects and pictorial representations"
+   ],
+   "assessmentPrompt": "If you say 'I had some sweets, ate 5, and now have 9 left — how many did I start with?', can {{name}} figure out the missing number?",
+   "legacySkill": "add_within_20",
+   "gen": {
+    "kind": "word_problem",
+    "tier": "add_20"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_m1W6nTQJ2b"
+   ],
+   "helpPrereqs": [
+    "mt_OvyoRo47K-",
+    "mt_zuKAX6lcYR"
+   ]
+  },
+  {
+   "id": "mt_yTWxkzzoOZ",
+   "name": "Two-Step Word Problems",
+   "kidLabel": "Two Step Stories",
+   "domain": "Addition & Subtraction",
+   "ageRange": [
+    7,
+    9
+   ],
+   "description": "Solve one- and two-step word problems within 100 using addition and subtraction, with unknowns in all positions",
+   "evidence": [
+    "Solve a two-step word problem involving adding to and taking from, including money and measure contexts (e.g. 'I had 35p, spent 12p, then found 5p' or 'a ribbon is 45cm, I cut off 18cm')",
+    "Represent a word problem with an equation using a symbol for the unknown",
+    "Solve comparison problems (how many more/fewer) within 100"
+   ],
+   "assessmentPrompt": "If a word problem says 'Sam had 78 stickers, gave some away, and now has 45 — how many did he give away?', can {{name}} work out which operation to use and find the answer?",
+   "legacySkill": "add_within_20",
+   "gen": {
+    "kind": "word_problem",
+    "tier": "two_step_100"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_VAWV_l7J0D",
+    "mt_cChv2j_-Da"
+   ],
+   "helpPrereqs": [
+    "mt_OvyoRo47K-",
+    "mt_WcfaSfVT33",
+    "mt__h7hvT4tEb",
+    "mt_yqAL6O5i_v",
+    "mt_zuKAX6lcYR"
+   ]
+  },
+  {
+   "id": "mt_Zdv-b-iW5K",
+   "name": "Multiplication and Division Word Problems",
+   "kidLabel": "Group Stories",
+   "domain": "Multiplication & Division",
+   "ageRange": [
+    7,
+    9
+   ],
+   "description": "Use multiplication and division within 100 to solve word problems involving equal groups, arrays, and measurement quantities",
+   "evidence": [
+    "Solve an equal-groups word problem using multiplication",
+    "Solve a measurement division problem (e.g. 'How many 4-cm pieces from a 28-cm ribbon?')",
+    "Solve an array/area word problem using multiplication"
+   ],
+   "assessmentPrompt": "If you tell {{name}} 'there are 7 boxes with 9 pencils in each — how many pencils?', can they recognise it as a multiplication problem and solve it correctly?",
+   "legacySkill": "multiplication",
+   "gen": {
+    "kind": "word_problem",
+    "tier": "mul_div"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_GRWwTDZ3wD",
+    "mt_HhuSDxwDNM",
+    "mt_LpSuPgL31x",
+    "mt_PZ909yPrEC"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_d8al9JcajP",
+   "name": "Converting whole-number metric and time units",
+   "kidLabel": "Unit Switcher",
+   "domain": "Measurement",
+   "ageRange": [
+    8,
+    10
+   ],
+   "description": "Convert between related metric units (length, mass, capacity) and time units (hours/minutes, minutes/seconds, years/months, weeks/days) with whole-number measurements, using the unit relationship and relative unit sizes to choose multiplication or division, including compound measures, reverse conversions with remainders, and two-column conversion tables.",
+   "evidence": [
+    "Convert 2 hours 35 minutes to 155 minutes and 150 seconds to 2 minutes 30 seconds, preserving the mixed part or remainder and explaining why the rate is 60 rather than 100",
+    "Convert 8 weeks 3 days to 59 days and 2 years 3 months to 27 months; explain why an unspecified month cannot be converted to one fixed number of days",
+    "Build and interpret a two-column equivalence table for cm and mm, explain the factor, and use the same relationship to convert in either direction",
+    "Convert 3 km to 3,000 m and 4,500 ml to 4 l 500 ml using whole-number multiplication and division"
+   ],
+   "assessmentPrompt": "Can {{name}} explain and show how to turn 3.25 kg into grams and 45 cm into metres, change 2 hours 35 minutes into minutes and 150 seconds into minutes and seconds, and make a small cm-to-mm conversion table? Ask how they chose each operation, kept any remainder, and why a month does not always have the same number of days.",
+   "legacySkill": "multiplication",
+   "gen": {
+    "kind": "unit_convert"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_PZ909yPrEC"
+   ],
+   "helpPrereqs": [
+    "mt_AQcVRBddko",
+    "mt_U0waNfD8PB"
+   ]
+  },
+  {
+   "id": "mt_WtcFrxGOgw",
+   "name": "Perimeters of polygons",
+   "kidLabel": "Polygon Fence",
+   "domain": "Measurement",
+   "ageRange": [
+    8,
+    11
+   ],
+   "description": "Solve problems involving perimeters of polygons: find perimeter from side lengths, find an unknown side length, and explore rectangles with same perimeter but different areas (or vice versa)",
+   "evidence": [
+    "Calculate the perimeter of a rectangle with sides 8 cm and 5 cm",
+    "Find the missing side of a pentagon with perimeter 30 cm and four known sides",
+    "Draw two rectangles both with perimeter 24 cm but different areas"
+   ],
+   "assessmentPrompt": "If a rectangle has a perimeter of 24 cm and one side is 8 cm, can {{name}} work out the length of the other side — without drawing it?",
+   "legacySkill": "add_within_20",
+   "gen": {
+    "kind": "polygon_perimeter"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_wE7-Gs9ENL"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_eMtV6tBSJm",
+   "name": "Area of compound shapes",
+   "kidLabel": "L Shape Area",
+   "domain": "Measurement",
+   "ageRange": [
+    8,
+    11
+   ],
+   "description": "Recognise area as additive; find areas of rectilinear figures by decomposing into non-overlapping rectangles and summing their areas",
+   "evidence": [
+    "Decompose an L-shape into two rectangles, find each area, and add them",
+    "Find the area of a floor plan shaped like a T by splitting into rectangles",
+    "Solve: A room is L-shaped (3m×5m plus 2m×4m) — what is the total area?"
+   ],
+   "assessmentPrompt": "If {{name}} is given an L-shaped room on squared paper, can they split it into two rectangles, find the area of each part, and add them to get the total area?",
+   "legacySkill": "multiplication",
+   "gen": {
+    "kind": "compound_area"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_Jvvh5P06NV"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_W3VOAuFwVw",
+   "name": "Describing growing number patterns",
+   "kidLabel": "Number Patterns",
+   "domain": "Algebra",
+   "ageRange": [
+    6,
+    9
+   ],
+   "description": "Recognise, describe and create additive patterns that increase or decrease by a constant amount using numbers, shapes and objects, state the rule, and find missing elements",
+   "evidence": [
+    "Describe 5, 8, 11, 14 as 'start at 5 and add 3 each time'",
+    "Find the missing numbers in 40, 35, __, 25, __, 15",
+    "Build a tower pattern that grows by 2 blocks each step and predict the 6th tower"
+   ],
+   "assessmentPrompt": "If {{name}} sees the house numbers 5, 8, 11, 14 along a street, can they say the numbers go up by 3 each time and work out what comes next?",
+   "legacySkill": "skip_counting",
+   "gen": {
+    "kind": "number_pattern"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_nvdpxAJTBG"
+   ],
+   "helpPrereqs": [
+    "mt_WXW0hjNhph",
+    "mt_aHAM29nidj"
+   ]
+  },
+  {
+   "id": "mt_0XxyaQLRhn",
+   "name": "Telling Time: Hours and Half Hours",
+   "kidLabel": "Clock Hours",
+   "domain": "Measurement",
+   "ageRange": [
+    5,
+    7
+   ],
+   "description": "Tell and write the time to the hour and half past the hour on analogue clocks and digital displays (e.g. 3 o'clock = 3:00, half past 7 = 7:30), and draw clock hands to show these times, placing the hour hand halfway between two numbers for half past",
+   "evidence": [
+    "Read an analogue clock showing 3 o'clock and one showing half past 7",
+    "Write half past 7 as 7:30 and match the digital times 3:00 and 7:30 to the right analogue clocks",
+    "Draw the hands on a blank clock face for half past 2, with the minute hand on 6 and the hour hand halfway between 2 and 3"
+   ],
+   "assessmentPrompt": "If you point to a clock showing 3 o'clock or half past two, can {{name}} tell you the time, say which digital time (3:00 or 2:30) matches it — and draw hands on a blank clock face to show a time you call out?",
+   "legacySkill": "skip_counting",
+   "gen": {
+    "kind": "clock_read",
+    "precision": "half"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_WcfaSfVT33",
+    "mt_M5PPDJStGm"
+   ],
+   "helpPrereqs": [
+    "mt_-hTTat0mBR"
+   ]
+  },
+  {
+   "id": "mt_HNOPGJYiRK",
+   "name": "Telling time to 5 minutes",
+   "kidLabel": "Five Min Clock",
+   "domain": "Measurement",
+   "ageRange": [
+    6,
+    8
+   ],
+   "description": "Tell and write the time to five minutes on analogue clocks, including quarter past and quarter to the hour (linking each to a quarter turn of the minute hand), write these times in digital form, and draw clock hands to show them",
+   "evidence": [
+    "Read an analogue clock showing 3:25 and write the time in digital form as 3:25",
+    "Write 'quarter past 9' as 9:15 and 'twenty to four' as 3:40, and explain that the minute hand has turned a quarter of the way round at quarter past",
+    "Draw clock hands to show quarter to seven or twenty to four, positioning both hands accurately"
+   ],
+   "assessmentPrompt": "If the clock shows quarter to four, can {{name}} tell you the time — and draw hands on a blank clock face to show twenty past three?",
+   "legacySkill": "skip_counting",
+   "gen": {
+    "kind": "clock_read",
+    "precision": "five"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_0XxyaQLRhn"
+   ],
+   "helpPrereqs": [
+    "mt_-hTTat0mBR",
+    "mt_gC-6JXAG5S",
+    "mt_nvdpxAJTBG"
+   ]
+  },
+  {
+   "id": "mt_UNzojLkNdm",
+   "name": "Time to the nearest minute",
+   "kidLabel": "Exact Clock",
+   "domain": "Measurement",
+   "ageRange": [
+    7,
+    9
+   ],
+   "description": "Read and write time to the nearest minute on analogue and digital clocks. Coordinate the minute scale with the hour hand, and express equivalent minutes-past and minutes-to readings.",
+   "evidence": [
+    "Read 7:43 from an analogue clock face and write it on a digital display, keeping the hour as 7 although the hour hand is near 8",
+    "Read an analogue clock showing 11:06, explaining why the hour hand is just past 11 and the minute hand is six minutes past the hour",
+    "Express 9:57 as three minutes to ten and explain the hour-hand position"
+   ],
+   "assessmentPrompt": "If an analogue kitchen clock shows 7:43, can {{name}} read and write the time and explain why the hour is still 7? On another clock showing 9:57, can they write the digital time and say how many minutes remain until ten?",
+   "legacySkill": "skip_counting",
+   "gen": {
+    "kind": "clock_read",
+    "precision": "minute"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_0XxyaQLRhn",
+    "mt_HNOPGJYiRK"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_4emC463IyW",
+   "name": "Calculating elapsed duration",
+   "kidLabel": "Time Jumps",
+   "domain": "Measurement",
+   "ageRange": [
+    7,
+    9
+   ],
+   "description": "Calculate the duration between a known start time and a known finish time, including across an hour boundary; distinguish the interval length from either clock reading.",
+   "evidence": [
+    "Work out that a TV show from 5:17 p.m. to 5:43 p.m. lasted 26 minutes",
+    "Find that an activity from 2:50 p.m. to 4:10 p.m. lasts 1 hour 20 minutes, explaining the regrouping at 60 minutes",
+    "Solve a lesson from 10:15 to 11:00 as a duration of 45 minutes, using a number line or another valid method"
+   ],
+   "assessmentPrompt": "If {{name}} starts cooking at 4:15 p.m. and finishes at 5:00 p.m., can they work out how long it took and explain how they know?",
+   "legacySkill": "add_within_20",
+   "gen": {
+    "kind": "elapsed_clock"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_HNOPGJYiRK"
+   ],
+   "helpPrereqs": [
+    "mt_UNzojLkNdm"
+   ]
+  },
+  {
+   "id": "mt_5J2quSTspi",
+   "name": "Roman-numeral clock faces",
+   "kidLabel": "Roman Clocks",
+   "domain": "Measurement",
+   "ageRange": [
+    7,
+    8
+   ],
+   "description": "Tell and write the time from analogue clocks with Roman-numeral faces I to XII, including IV (also shown as IIII on some clocks) and IX. Interpret the numeral positions and hands as on an ordinary numbered clock face.",
+   "evidence": [
+    "Read a Roman-numeral clock with the minute hand on IX and the hour hand between IV and V as quarter to five (4:45)",
+    "Match I to XII to hour positions on a clock face, including IV or IIII, IX and XII",
+    "Read the same hand positions on Roman and ordinary numbered clock faces, explaining that changing numeral labels does not change the time"
+   ],
+   "assessmentPrompt": "If {{name}} sees a Roman-numeral clock with the minute hand on IX and the hour hand between IV and V, can they read it as quarter to five and explain whether a clock labelled IIII instead of IV would show a different time?",
+   "legacySkill": "skip_counting",
+   "gen": {
+    "kind": "clock_read",
+    "precision": "roman"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_HNOPGJYiRK"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_WXW0hjNhph",
+   "name": "Patterns & Sequences",
+   "kidLabel": "Shape Patterns",
+   "domain": "Geometry",
+   "ageRange": [
+    3,
+    7
+   ],
+   "description": "Order and arrange combinations of mathematical objects in patterns and sequences",
+   "evidence": [
+    "Continue a repeating pattern of shapes or colours",
+    "Describe the rule for a given sequence of objects",
+    "Create own patterns and sequences using mathematical objects"
+   ],
+   "assessmentPrompt": "Can {{name}} spot a repeating pattern made of shapes or objects and continue it, or create their own repeating pattern?",
+   "legacySkill": "skip_counting",
+   "gen": {
+    "kind": "shape_pattern"
+   },
+   "fluentMs": null,
+   "prereqs": [],
+   "helpPrereqs": [
+    "mt_M5PPDJStGm",
+    "mt_nvdpxAJTBG"
+   ]
+  },
+  {
+   "id": "mt_KJeEeTutJI",
+   "name": "2-D shapes",
+   "kidLabel": "2D Shapes",
+   "domain": "Geometry",
+   "ageRange": [
+    3,
+    6
+   ],
+   "description": "Recognise and name common 2-D shapes (circles, triangles, rectangles including squares)",
+   "evidence": [
+    "Name a triangle, circle, rectangle, and square when shown them",
+    "Identify a shape correctly regardless of its size or orientation",
+    "Pick out all the triangles from a mixed set of shapes"
+   ],
+   "assessmentPrompt": "Can {{name}} point to shapes around the house — like a clock, a window, or a pizza — and correctly name whether each is a circle, triangle, rectangle, or square?",
+   "legacySkill": "place_value",
+   "gen": {
+    "kind": "shape_name"
+   },
+   "fluentMs": null,
+   "prereqs": [],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_sBcRdUfAzV",
+   "name": "2-D shapes (age 6+)",
+   "kidLabel": "Shape Sides",
+   "domain": "Geometry",
+   "ageRange": [
+    6,
+    8
+   ],
+   "description": "Identify and describe properties of 2-D shapes including the number of sides and line symmetry in a vertical line",
+   "evidence": [
+    "Count the number of sides of a given 2-D shape",
+    "Identify whether a 2-D shape has a vertical line of symmetry",
+    "Use properties (number of sides, symmetry) to describe and distinguish between shapes"
+   ],
+   "assessmentPrompt": "Can {{name}} count the sides of a shape and say whether it has a line of symmetry — for example, knowing that a rectangle is symmetrical but a scalene triangle is not?",
+   "legacySkill": "skip_counting",
+   "gen": {
+    "kind": "shape_sides"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_KJeEeTutJI"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_Mnodea7mG_",
+   "name": "Edges, vertices, and faces",
+   "kidLabel": "3D Solids",
+   "domain": "Geometry",
+   "ageRange": [
+    6,
+    8
+   ],
+   "description": "Identify and describe properties of 3-D shapes including the number of edges, vertices, and faces",
+   "evidence": [
+    "Count the edges, vertices, and faces of common 3-D shapes",
+    "Use the terms edge, vertex (vertices), and face correctly",
+    "Describe a 3-D shape by its properties (e.g. a cube has 6 faces, 12 edges, 8 vertices)"
+   ],
+   "assessmentPrompt": "Can {{name}} count the faces, edges, and vertices of a 3-D shape like a cube or triangular prism?",
+   "legacySkill": "place_value",
+   "gen": {
+    "kind": "solid_props"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_KJeEeTutJI",
+    "mt_sBcRdUfAzV"
+   ],
+   "helpPrereqs": []
+  },
+  {
+   "id": "mt_h0CVtqI2xo",
+   "name": "Types of angles",
+   "kidLabel": "Angle Hunter",
+   "domain": "Geometry",
+   "ageRange": [
+    8,
+    11
+   ],
+   "description": "Identify acute and obtuse angles; compare and order angles up to two right angles by size",
+   "evidence": [
+    "Classify given angles as acute, right, or obtuse",
+    "Order four angles from smallest to largest by visual comparison",
+    "Identify all acute and obtuse angles in a given triangle or quadrilateral"
+   ],
+   "assessmentPrompt": "If {{name}} looks at the hands on a clock showing different times, can they tell you which angle between the hands is acute (sharper than a right angle) and which is obtuse (wider)?",
+   "legacySkill": "place_value",
+   "gen": {
+    "kind": "angle_type"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_sBcRdUfAzV"
+   ],
+   "helpPrereqs": [
+    "mt_-hTTat0mBR"
+   ]
+  },
+  {
+   "id": "mt_jBQS-CicNn",
+   "name": "First Quadrant Coordinates",
+   "kidLabel": "Grid Explorer",
+   "domain": "Geometry",
+   "ageRange": [
+    8,
+    11
+   ],
+   "description": "Describe positions on a 2-D coordinate grid in the first quadrant using two perpendicular number lines (x-axis and y-axis) meeting at the origin (0, 0), where an ordered pair (x, y) gives horizontal then vertical distance from the origin",
+   "evidence": [
+    "Identify the x-axis, y-axis, and origin (0, 0) on a first-quadrant coordinate grid",
+    "Read the coordinates of a point on a grid as (3, 5) and explain that the first number is the horizontal distance along the x-axis and the second is the vertical distance along the y-axis",
+    "Distinguish (2, 4) from (4, 2) and identify the coordinates of all vertices of a shape plotted on a grid"
+   ],
+   "assessmentPrompt": "If {{name}} is playing a grid-based treasure map game, can they correctly say where the treasure is using two numbers — like \"three across and four up\" — from the corner?",
+   "legacySkill": "place_value",
+   "gen": {
+    "kind": "coord_read"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_M5PPDJStGm",
+    "mt_sBcRdUfAzV"
+   ],
+   "helpPrereqs": [
+    "mt_-hTTat0mBR"
+   ]
+  },
+  {
+   "id": "mt_c29FaCTNsx",
+   "name": "Pictograms and tally charts",
+   "kidLabel": "Tally Charts",
+   "domain": "Data & Statistics",
+   "ageRange": [
+    5,
+    7
+   ],
+   "description": "Interpret and construct simple pictograms, tally charts, block diagrams, and simple tables, including giving displays a title, labels and the source of the data",
+   "evidence": [
+    "Read a pictogram where each symbol represents one item",
+    "Construct a tally chart from collected data",
+    "Draw a block diagram, or build a concrete graph with one real object per data value, and give it a title, category labels and the data source (e.g. 'Our class survey, Monday')"
+   ],
+   "assessmentPrompt": "Can {{name}} read a simple chart or pictogram — like one showing how many children chose each favourite fruit — and answer questions like \"which was most popular\"?",
+   "legacySkill": "skip_counting",
+   "gen": {
+    "kind": "chart_read",
+    "chartType": "pictogram"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_yqAL6O5i_v"
+   ],
+   "helpPrereqs": [
+    "mt_WcfaSfVT33",
+    "mt__h7hvT4tEb"
+   ]
+  },
+  {
+   "id": "mt_1VSfm9yiLn",
+   "name": "Interpreting categorical data",
+   "kidLabel": "Bar Charts",
+   "domain": "Data & Statistics",
+   "ageRange": [
+    6,
+    8
+   ],
+   "description": "Interpret categorical data by asking and answering questions about totals, how many in each category, and how many more or less one category has than another",
+   "evidence": [
+    "Answer 'how many?' for each category in a data set",
+    "Calculate the total number of data points across all categories",
+    "Compare two categories using 'how many more/fewer' language"
+   ],
+   "assessmentPrompt": "If {{name}} looks at a chart showing how many children chose each flavour of ice cream, can they answer questions like \"how many chose chocolate?\" and \"how many more chose vanilla than strawberry?\"",
+   "legacySkill": "add_within_20",
+   "gen": {
+    "kind": "chart_read",
+    "chartType": "bar"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_yqAL6O5i_v",
+    "mt_c29FaCTNsx"
+   ],
+   "helpPrereqs": [
+    "mt_WcfaSfVT33",
+    "mt__h7hvT4tEb"
+   ]
+  },
+  {
+   "id": "mt_r8XnXwRA6g",
+   "name": "Scaled picture and bar graphs",
+   "kidLabel": "Scaled Graphs",
+   "domain": "Data & Statistics",
+   "ageRange": [
+    8,
+    10
+   ],
+   "description": "Draw a scaled picture graph and a scaled bar graph to represent a data set; solve one- and two-step comparison, sum, and difference problems using bar charts, pictograms, and tables",
+   "evidence": [
+    "Draw a bar graph where each square represents 5 pets",
+    "From a scaled pictogram, answer: how many more children chose football than tennis?",
+    "Solve a two-step problem: how many votes in total for the top two choices?"
+   ],
+   "assessmentPrompt": "If {{name}} looked at a bar chart showing how many books different children read last month, could they work out the total, find the difference between the most and least, and draw their own chart with a scale like \"each square = 2 books\"?",
+   "legacySkill": "multiplication",
+   "gen": {
+    "kind": "chart_read",
+    "chartType": "scaled_bar"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_c29FaCTNsx",
+    "mt_yqAL6O5i_v",
+    "mt_1VSfm9yiLn",
+    "mt_HhuSDxwDNM"
+   ],
+   "helpPrereqs": [
+    "mt_WcfaSfVT33",
+    "mt__h7hvT4tEb"
+   ]
+  },
+  {
+   "id": "mt_ryyJWULiP5",
+   "name": "Finding the mode",
+   "kidLabel": "Most Common",
+   "domain": "Data & Statistics",
+   "ageRange": [
+    7,
+    10
+   ],
+   "description": "Identify the mode of a data set shown in a tally, pictograph, concrete graph, bar graph, line plot or table: every value or category that occurs most often, so a data set can have one mode or several tied modes; use the convention that there is no mode when every value occurs exactly once; explain what the mode tells about the data; and compare the modes of two data sets",
+   "evidence": [
+    "Point to the mode on a pictograph or bar graph of favourite fruits and on a line plot of shoe sizes, and say it is the most common response",
+    "Name every mode when two or more categories tie for the most (e.g. apples, bananas and grapes each chosen 6 times), and say there is no mode when every value occurs exactly once",
+    "Find the modes of two classes' favourite-fruit tallies and say whether the modes are the same, even when the counts in each category are different"
+   ],
+   "assessmentPrompt": "After a family vote on pizza toppings, can {{name}} tell you which topping was chosen most often (the mode) and what it means if several toppings tie?",
+   "legacySkill": "skip_counting",
+   "gen": {
+    "kind": "stat_measure",
+    "stat": "mode"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_yqAL6O5i_v",
+    "mt_1VSfm9yiLn"
+   ],
+   "helpPrereqs": [
+    "mt_WcfaSfVT33",
+    "mt__h7hvT4tEb",
+    "mt_c29FaCTNsx"
+   ]
+  },
+  {
+   "id": "mt_qwFJvRRucu",
+   "name": "Finding the median",
+   "kidLabel": "Middle Value",
+   "domain": "Data & Statistics",
+   "ageRange": [
+    9,
+    11
+   ],
+   "description": "Find the median of a data set by putting the values in order and taking the middle value when there is an odd number of values, or the value halfway between the two middle values when there is an even number (so the median need not be one of the data values and need not be a whole number), and explain that the median is a central value of the ordered data: at least half of the values are at or below it and at least half are at or above it",
+   "evidence": [
+    "Put five values such as 12, 7, 15, 9 and 10 in order and state that the median is 10, the middle value",
+    "Find the median of an even number of values such as 4, 6, 7, 8, 10, 12 by finding the value halfway between the two middle values 7 and 8 (7.5, or 7½)",
+    "Find the median of a data set with repeated values, such as 1, 2, 2, 2, 9 (median 2), and explain that at least half of the values are at or below 2 and at least half are at or above 2"
+   ],
+   "assessmentPrompt": "If {{name}} lines up the number of pages five friends read, can they find the middle number — and work out the median for six friends, even when it falls halfway between two numbers?",
+   "legacySkill": "place_value",
+   "gen": {
+    "kind": "stat_measure",
+    "stat": "median"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt_AQcVRBddko",
+    "mt_ryyJWULiP5",
+    "mt_U0waNfD8PB"
+   ],
+   "helpPrereqs": [
+    "mt_8gy7uxRlF6",
+    "mt_THl9GLxwoL",
+    "mt_WcfaSfVT33",
+    "mt_aPBzD28_mT",
+    "mt_cFltwUQi-d"
+   ]
+  },
+  {
+   "id": "mt_iFFKZd-Vgv",
+   "name": "Likelihood Language",
+   "kidLabel": "Chance Words",
+   "domain": "Probability",
+   "ageRange": [
+    6,
+    8
+   ],
+   "description": "Use probability language to describe and compare the likelihood of everyday events using words such as certain, likely, even chance, unlikely, impossible",
+   "evidence": [
+    "Place five everyday events (e.g. 'the sun will rise tomorrow', 'it will snow in July', 'I'll flip heads'; for example an event and its opposite, such as 'it will rain today' and 'it will not rain today') on a scale from impossible to certain",
+    "Use 'likely', 'unlikely', 'certain', 'impossible', and 'even chance' correctly to describe different events",
+    "Explain why pulling a red ball from a bag of mostly red balls is 'likely' but not 'certain'"
+   ],
+   "assessmentPrompt": "Does {{name}} use words like \"certain,\" \"likely,\" \"unlikely,\" and \"impossible\" correctly — for example, knowing that rolling a 7 on a fair die labelled 1–6 is impossible, while rolling an even number has an even chance?",
+   "legacySkill": "place_value",
+   "gen": {
+    "kind": "chance_word"
+   },
+   "fluentMs": null,
+   "prereqs": [
+    "mt__h7hvT4tEb",
+    "mt_M5PPDJStGm"
+   ],
+   "helpPrereqs": []
   }
  ]
 }

@@ -43,7 +43,7 @@ export const GenSpecSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("missing_factor"), maxFactor: z.number().int() }), // 3 × ? = 24
   z.object({ kind: z.literal("mul_2d1d") }),                // 23 × 4
   z.object({ kind: z.literal("div_rem"), maxDivisor: z.number().int() }), // 23 ÷ 4, leftover?
-  z.object({ kind: z.literal("frac_of"), dens: z.array(z.number().int()).min(1) }), // 1/4 of 20
+  z.object({ kind: z.literal("frac_of"), dens: z.array(z.number().int()).min(1), nonUnit: z.boolean().optional() }), // 1/4 of 20 or 3/4 of 20
   z.object({ kind: z.literal("double_half"), max: z.number().int() }), // Double 34 / Half of 60
   z.object({ kind: z.literal("change_from") }),             // Pay 100¢ for 65¢, change?
   z.object({ kind: z.literal("time_minutes") }),            // Minutes in 2 hours? / 3:15 to 3:50
@@ -51,6 +51,57 @@ export const GenSpecSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("area_tiles") }),              // 6 rows of 4 tiles, total?
   // ---- per-table topics (2026-10-07): one times table each, with a fact ladder ----
   z.object({ kind: z.literal("table"), table: z.number().int() }), // 8 × 7, factor 2..12
+  // ---- Wave 1: Early-years visual foundations (ages 3–6) ----
+  z.object({ kind: z.literal("subitise"), max: z.number().int().min(3).max(10) }),
+  z.object({ kind: z.literal("count_objects"), min: z.number().int().min(1), max: z.number().int().max(25) }),
+  z.object({ kind: z.literal("compare_groups"), max: z.number().int().max(15) }),
+  z.object({ kind: z.literal("one_more"), max: z.number().int().max(20) }),
+  z.object({ kind: z.literal("parts_of_ten"), max: z.number().int().max(10) }),
+  z.object({ kind: z.literal("visual_add_sub"), op: z.enum(["add", "sub"]), max: z.number().int().max(12) }),
+  z.object({ kind: z.literal("order_pick"), max: z.number().int().max(1000) }),
+  z.object({ kind: z.literal("teen_compose") }),
+  z.object({ kind: z.literal("make_ten_blocks"), mode: z.enum(["tens", "hundreds"]) }),
+  z.object({ kind: z.literal("half_visual") }),
+  // ---- Wave 2: Upper-elementary expansion (ages 7–11, beyond 0..999) ----
+  z.object({ kind: z.literal("group_count"), steps: z.array(z.number().int()).min(1) }),
+  z.object({ kind: z.literal("rename_tens") }),
+  z.object({ kind: z.literal("mental_3d") }),
+  z.object({ kind: z.literal("add4_2d") }),
+  z.object({ kind: z.literal("add_sub_4d") }),
+  z.object({ kind: z.literal("thousand_more_less") }),
+  z.object({ kind: z.literal("round_large") }),
+  z.object({ kind: z.literal("negative_step") }),
+  z.object({ kind: z.literal("array_mul") }),
+  z.object({ kind: z.literal("mental_mul_div") }),
+  z.object({ kind: z.literal("mul_3d1d") }),
+  z.object({ kind: z.literal("mul_2d2d") }),
+  z.object({ kind: z.literal("short_div") }),
+  z.object({ kind: z.literal("factor_pair") }),
+  z.object({ kind: z.literal("square_cube") }),
+  z.object({ kind: z.literal("halves_quarters_eighths") }),
+  z.object({ kind: z.literal("compare_fractions") }),
+  z.object({ kind: z.literal("frac_add_sub") }),
+  z.object({ kind: z.literal("equiv_fraction") }),
+  z.object({ kind: z.literal("decimal_equiv"), mode: z.enum(["tenths_hundredths", "quarters"]) }),
+  z.object({ kind: z.literal("round_decimal") }),
+  z.object({ kind: z.literal("div_by_10_100") }),
+  z.object({ kind: z.literal("word_problem"), tier: z.enum(["add_20", "two_step_100", "mul_div"]) }),
+  z.object({ kind: z.literal("unit_convert") }),
+  z.object({ kind: z.literal("polygon_perimeter") }),
+  z.object({ kind: z.literal("compound_area") }),
+  z.object({ kind: z.literal("number_pattern") }),
+  // ---- Wave 3: Visual-first domains (Clocks, Geometry, Data, Probability) ----
+  z.object({ kind: z.literal("clock_read"), precision: z.enum(["half", "five", "minute", "roman"]) }),
+  z.object({ kind: z.literal("elapsed_clock") }),
+  z.object({ kind: z.literal("shape_pattern") }),
+  z.object({ kind: z.literal("shape_name") }),
+  z.object({ kind: z.literal("shape_sides") }),
+  z.object({ kind: z.literal("solid_props") }),
+  z.object({ kind: z.literal("angle_type") }),
+  z.object({ kind: z.literal("coord_read") }),
+  z.object({ kind: z.literal("chart_read"), chartType: z.enum(["pictogram", "bar", "scaled_bar"]) }),
+  z.object({ kind: z.literal("stat_measure"), stat: z.enum(["mode", "median"]) }),
+  z.object({ kind: z.literal("chance_word") }),
 ]);
 export type GenSpec = z.infer<typeof GenSpecSchema>;
 

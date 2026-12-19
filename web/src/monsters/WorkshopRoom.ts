@@ -1342,7 +1342,77 @@ export class WorkshopRoom {
       return slots;
     }
 
-    // Default: "count" — friendly semi-circle for <= 5, or neat rows of 5 for larger sets
+    // Default: "count" — if 2+ distinct clusters are provided (e.g. Cluster and Count),
+    // stage them in clearly separated left & right glowing floor rings!
+    const nonEmptyGroups = groups.filter((g) => g.count > 0);
+    if (nonEmptyGroups.length >= 2) {
+      const g1 = nonEmptyGroups[0];
+      const g2 = nonEmptyGroups[1];
+      const sp1 = resolveSpeciesId(g1.speciesId, partnerSpeciesId);
+      const sp2 = resolveSpeciesId(g2.speciesId, partnerSpeciesId);
+      const c1 = g1.count;
+      const c2 = g2.count;
+      const r1 = Math.min(1.9, Math.max(0.95, 0.72 + Math.sqrt(c1) * 0.44));
+      const r2 = Math.min(1.9, Math.max(0.95, 0.72 + Math.sqrt(c2) * 0.44));
+
+      this.addFloorRing(
+        -2.15,
+        0.05,
+        r1,
+        action === "highlight_left" ? 0xf6c343 : 0x35b3a6,
+        action === "highlight_left" ? 0.92 : 0.72,
+      );
+      this.addFloorRing(
+        2.15,
+        0.05,
+        r2,
+        action === "highlight_right" ? 0xf6c343 : 0xe89b3c,
+        action === "highlight_right" ? 0.92 : 0.72,
+      );
+
+      const leftPts = this.computeGridPositions(
+        c1,
+        -2.15,
+        0.05,
+        c1 <= 3 ? c1 : c1 <= 6 ? 3 : c1 <= 10 ? 5 : 4,
+        c1 > 6 ? 0.82 : 0.96,
+        1.1,
+        true,
+      );
+      const rightPts = this.computeGridPositions(
+        c2,
+        2.15,
+        0.05,
+        c2 <= 3 ? c2 : c2 <= 6 ? 3 : c2 <= 10 ? 5 : 4,
+        c2 > 6 ? 0.82 : 0.96,
+        1.1,
+        true,
+      );
+      const hop = action === "split_groups" ? 0.75 : 0.4;
+      leftPts.forEach((p, idx) => {
+        slots.push({
+          speciesId: sp1,
+          pos: p,
+          yaw: 0.16,
+          hopArc: hop,
+          hopDelay: idx * 0.04,
+          scaleMul: 1.0,
+        });
+      });
+      rightPts.forEach((p, idx) => {
+        slots.push({
+          speciesId: sp2,
+          pos: p,
+          yaw: -0.16,
+          hopArc: hop,
+          hopDelay: 0.08 + idx * 0.04,
+          scaleMul: 1.0,
+        });
+      });
+      return slots;
+    }
+
+    // Single group "count" — friendly semi-circle for <= 5, or neat staggered rows of 5 for larger sets
     const all: MonsterSpeciesId[] = [];
     for (const g of groups) {
       const sp = resolveSpeciesId(g.speciesId, partnerSpeciesId);

@@ -38,9 +38,12 @@ import {
   type State,
   type TopicTimeline,
   type WorkshopCheckResponse,
+  type WorkshopCoachRequest,
+  type WorkshopCoachResponse,
   type WorkshopCompleteResponse,
   type WorkshopLesson,
   type WorkshopLessonRequest,
+  formatCorrectAnswer,
 } from "@institute/shared";
 import type { Mastery } from "../rpg/tutor";
 
@@ -1341,6 +1344,39 @@ export class MathGateClient {
     );
     this.online = true;
     return res;
+  }
+
+  async fetchWorkshopCoach(
+    req: WorkshopCoachRequest,
+  ): Promise<WorkshopCoachResponse> {
+    try {
+      const res = await fetchJson<WorkshopCoachResponse>(
+        "/tutor/workshop/coach",
+        {
+          method: "POST",
+          body: JSON.stringify(req),
+        },
+        7000,
+      );
+      this.online = true;
+      return res;
+    } catch {
+      const answerDisp = formatCorrectAnswer({
+        answer: req.answer,
+        answerText: req.answerText,
+        input: req.input,
+      });
+      if (req.missCount >= 3) {
+        return {
+          revealed: true,
+          text: `No worries, let's do this piece together! The answer here is ${answerDisp}. Go ahead and put in ${answerDisp}!`,
+        };
+      }
+      return {
+        revealed: false,
+        text: `Good try! Take another look at the Wildlings and the chalkboard, then try one more time.`,
+      };
+    }
   }
 
   async dismissWorkshop(profileId: string, topicId: string): Promise<void> {

@@ -449,5 +449,34 @@ describe("HTTP /tutor/workshop/* endpoints (in-memory SQLite)", () => {
     const reinvited = await call("GET", `/tutor/workshop/check?profileId=${profileId}`);
     expect(reinvited.json.shouldInvite).toBe(true);
     expect(reinvited.json.recommendedTopic?.topicId).toBe(strugglingTopic.id);
+
+    // 8. Progressive micro-step coaching: Miss 2 adapts to guess (too high / too low), Miss 3 reveals cleanly
+    const coachHigh = await call("POST", "/tutor/workshop/coach", {
+      topicId: strugglingTopic.id,
+      problemPrompt: "8 + 7",
+      stepPrompt: "How many more does 8 need to make 10?",
+      answer: 2,
+      wrongGuess: "4",
+      missCount: 2,
+      previousHint: "Count up from 8 to 10.",
+    });
+    expect(coachHigh.status).toBe(200);
+    expect(coachHigh.json.revealed).toBe(false);
+    expect(coachHigh.json.text).not.toBe("Count up from 8 to 10.");
+    expect(coachHigh.json.text).not.toMatch(/[-–—]/);
+
+    const coachReveal = await call("POST", "/tutor/workshop/coach", {
+      topicId: strugglingTopic.id,
+      problemPrompt: "8 + 7",
+      stepPrompt: "How many more does 8 need to make 10?",
+      answer: 2,
+      wrongGuess: "5",
+      missCount: 3,
+      previousHint: coachHigh.json.text,
+    });
+    expect(coachReveal.status).toBe(200);
+    expect(coachReveal.json.revealed).toBe(true);
+    expect(coachReveal.json.text).toContain("2");
+    expect(coachReveal.json.text).not.toMatch(/[-–—]/);
   });
 });

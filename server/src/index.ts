@@ -18,7 +18,8 @@ import {
   SKILLS, SKILL_LABELS, ProblemSchema, formatCorrectAnswer, type Problem,
   StartRequestSchema, BranchesRequestSchema, TtsRequestSchema, ExplainRequestSchema, DemoRequestSchema,
   PlacementNextRequestSchema, PlacementCompleteRequestSchema,
-  WorkshopActionRequestSchema, WorkshopCheckResponseSchema, WorkshopCompleteResponseSchema,
+  WorkshopActionRequestSchema, WorkshopCheckResponseSchema, WorkshopCoachRequestSchema,
+  WorkshopCoachResponseSchema, WorkshopCompleteResponseSchema,
   WorkshopLessonRequestSchema, WorkshopLessonSchema,
   DailyRecordAckSchema,
   TOPICS, topicById, type Topic,
@@ -35,6 +36,7 @@ import { buildPlacementSummary, generatePlacementProblem, nextPlacementProbe } f
 import {
   computeWorkshopStatus,
   generateWorkshopLesson,
+  generateWorkshopStepCoaching,
   type WorkshopAttemptInput,
   type WorkshopCooldownInput,
 } from "./workshop.ts";
@@ -1135,6 +1137,12 @@ app.post("/tutor/workshop/lesson", async (c) => {
     TUTOR_CONFIG,
   );
   return c.json(WorkshopLessonSchema.parse(lesson));
+});
+
+app.post("/tutor/workshop/coach", async (c) => {
+  const req = WorkshopCoachRequestSchema.parse(await c.req.json());
+  const coaching = await generateWorkshopStepCoaching(req, TUTOR_CONFIG);
+  return c.json(WorkshopCoachResponseSchema.parse(coaching));
 });
 
 app.post("/tutor/workshop/dismiss", async (c) => {

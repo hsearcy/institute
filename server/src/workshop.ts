@@ -12,6 +12,8 @@ import {
   type ProblemVisual,
   type Topic,
   type WorkshopCheckResponse,
+  type WorkshopCoachRequest,
+  type WorkshopCoachResponse,
   type WorkshopIDoBeat,
   type WorkshopLesson,
   type WorkshopMicroStep,
@@ -2932,5 +2934,157 @@ export async function generateWorkshopLesson(
   } catch (e) {
     console.warn("[workshop] LLM enrichment failed, using deterministic lesson:", (e as Error)?.message);
     return base;
+  }
+}
+
+// ---- 4. Progressive Micro-Step Coaching (Miss 2 tailored + Miss 3+ reveal) -
+
+const WORKSHOP_COACH_SYSTEM = `You are Professor Ares, the warm female Frontier Institute field mentor (she/her) inside "Institute: The Wildreach".
+A young Explorer just missed a step during your Field Workshop lesson. Coach them warmly based on the EXACT wrong answer they typed!
+Rules:
+- Sound warm, natural, and encouraging with everyday contractions ("that's", "let's", "you're", "it's", "here's"). Never sound robotic (never say "let us").
+- ZERO dashes of any kind (no hyphen, no en dash, no em dash). Use commas or periods instead.
+- Never repeat the previous hint verbatim — give a fresh angle!
+- If "revealAnswer" is false: DO NOT say or spell out the correct answer! Explain gently why their guess is off (too high, too low, wrong hand/choice, etc.) and nudge them one concrete step closer.
+- If "revealAnswer" is true: calmly walk them to the exact correct answer in one short sentence, say the answer clearly, and invite them to enter it so we can keep going!
+- Keep it short and speakable: 1 to 2 plain sentences (max 45 words), no markdown, no emoji.
+Reply with plain text only.`;
+
+function deterministicStepCoach(req: WorkshopCoachRequest): WorkshopCoachResponse {
+  const answerDisp = formatCorrectAnswer({
+    answer: req.answer,
+    answerText: req.answerText,
+    input: req.input,
+  });
+  const guess = req.wrongGuess.trim();
+
+  if (req.missCount >= 3) {
+    return {
+      revealed: true,
+      text: `No worries, let's do this piece together! The answer for this step is ${answerDisp}. Go ahead and put in ${answerDisp} so we can keep going!`,
+    };
+  }
+
+  if (req.input?.kind === "choice") {
+    return {
+      revealed: false,
+      text: guess
+        ? `Good try! It's not ${guess}. Take another look at the picture and try one of the other choices!`
+        : `Good try! Take a close look at the picture and try another choice!`,
+    };
+  }
+
+  if (req.input?.kind === "time") {
+    return {
+      revealed: false,
+      text: `Nice try! Look at the short hour hand first, then count by fives around the clock for the long minute hand.`,
+    };
+  }
+
+  if (req.input?.kind === "fraction") {
+    return {
+      revealed: false,
+      text: `Close! Count all the equal pieces for the bottom number, and just the shaded pieces for the top number.`,
+    };
+  }
+
+  const parsed = Number(guess.replace(/[−–—]/g, "-"));
+  if (guess !== "" && Number.isFinite(parsed)) {
+    const diff = parsed - req.answer;
+    const veryClose = Math.abs(diff) <= 2;
+    if (diff > 0) {
+      return {
+        revealed: false,
+        text: veryClose
+          ? `Ooh, super close! ${guess} is just a tiny bit too high. Try a smaller number!`
+          : `Good try! ${guess} is a little too high. Count down and try a smaller number!`,
+      };
+    }
+    if (diff < 0) {
+      return {
+        revealed: false,
+        text: veryClose
+          ? `Ooh, super close! ${guess} is just a tiny bit too low. Try a bigger number!`
+          : `Good try! ${guess} is a little too low. Count up a bit higher and try again!`,
+      };
+    }
+  }
+
+  return {
+    revealed: false,
+    text: `Good try! Take another look at the Wildlings and the chalkboard, then give it one more shot.`,
+  };
+}
+
+export async function generateWorkshopStepCoaching(
+  req: WorkshopCoachRequest,
+  cfg: TutorConfig = resolveTutorConfig(),
+): Promise<WorkshopCoachResponse> {
+  const fallback = deterministicStepCoach(req);
+  const revealAnswer = req.missCount >= 3;
+  const hasKey = cfg.provider === "gemini" ? !!cfg.geminiApiKey : !!cfg.anthropicApiKey;
+  if (!hasKey) return fallback;
+
+  const answerDisp = formatCorrectAnswer({
+    answer: req.answer,
+    answerText: req.answerText,
+    input: req.input,
+  });
+
+  const payload = {
+    problemPrompt: req.problemPrompt,
+    stepPrompt: req.stepPrompt,
+    wrongGuess: req.wrongGuess,
+    correctAnswer: answerDisp,
+    missCount: req.missCount,
+    revealAnswer,
+    previousHint: req.previousHint ?? "",
+    scene: req.scene ? describeSceneForLlm(req.scene) : "",
+    visual: describeVisual(req.visual),
+    choices: describeInputChoices(req.input),
+  };
+
+  try {
+    const raw = await generateTutorText(
+      {
+        system: WORKSHOP_COACH_SYSTEM,
+        user: `Coach the Explorer on this missed step:\n${JSON.stringify(payload)}`,
+        maxTokens: 220,
+        thinking: "minimal",
+      },
+      cfg,
+    );
+    const cleaned = cleanSpoken(raw, "");
+    if (!cleaned) return fallback;
+    if (
+      req.previousHint &&
+      cleaned.toLowerCase() === req.previousHint.trim().toLowerCase()
+    ) {
+      return fallback;
+    }
+    if (!revealAnswer) {
+      if (
+        leaksProblemAnswer(cleaned, {
+          answer: req.answer,
+          answerText: req.answerText,
+          input: req.input,
+          topicId: req.topicId,
+        })
+      ) {
+        return fallback;
+      }
+    } else {
+      // On reveal, ensure the answer actually appears so the child isn't left guessing again!
+      if (!cleaned.toLowerCase().includes(answerDisp.toLowerCase())) {
+        return {
+          revealed: true,
+          text: `${cleaned} The answer is ${answerDisp}, go ahead and put that in!`,
+        };
+      }
+    }
+    return { text: cleaned, revealed: revealAnswer };
+  } catch (e) {
+    console.warn("[workshop] step coaching fallback:", (e as Error)?.message);
+    return fallback;
   }
 }

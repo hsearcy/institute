@@ -545,6 +545,27 @@ export const WorkshopCompleteResponseSchema = z.object({
 });
 export type WorkshopCompleteResponse = z.infer<typeof WorkshopCompleteResponseSchema>;
 
+export const WorkshopCoachRequestSchema = z.object({
+  topicId: z.string(),
+  problemPrompt: z.string(),
+  stepPrompt: z.string(),
+  answer: z.number(),
+  answerText: z.string().optional(),
+  input: ProblemInputSchema.optional(),
+  wrongGuess: z.string(),
+  missCount: z.number().int().min(1).max(20),
+  previousHint: z.string().optional(),
+  scene: WorkshopSceneCueSchema.optional(),
+  visual: ProblemVisualSchema.optional(),
+});
+export type WorkshopCoachRequest = z.infer<typeof WorkshopCoachRequestSchema>;
+
+export const WorkshopCoachResponseSchema = z.object({
+  text: z.string().min(1),
+  revealed: z.boolean(),
+});
+export type WorkshopCoachResponse = z.infer<typeof WorkshopCoachResponseSchema>;
+
 // ---- Rewards (gems / streaks / daily quests / shield) ----------------------
 
 /** A daily quest the kid can complete for bonus gems (refreshes each UTC day). */

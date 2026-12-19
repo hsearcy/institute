@@ -58,6 +58,8 @@ import {
   tonicCount,
   type ShopItemDef,
   type TonicId,
+  type WorkshopCoachRequest,
+  type WorkshopCoachResponse,
   type WorkshopLesson,
   type WorkshopSceneCue,
   type WorkshopTopicOption,
@@ -255,6 +257,7 @@ export interface WorkshopLessonRunOpts {
   round: number;
   onSceneCue: (cue: WorkshopSceneCue) => void | Promise<void>;
   onChalkboard?: (title: string, equation?: string, subline?: string) => void;
+  onStepMiss?: (req: WorkshopCoachRequest) => Promise<WorkshopCoachResponse>;
   onCheer: () => void;
   onSpeak: (text: string) => void;
   onStopSpeech: () => void;
@@ -7086,6 +7089,9 @@ export class OverlayManager {
               copyHost.appendChild(body);
 
               let solved = false;
+              let misses = 0;
+              let coachSeq = 0;
+              let lastHintText = "";
               let autoTimer: number | null = null;
               const proceed = () => {
                 if (autoTimer !== null) {
@@ -7104,6 +7110,7 @@ export class OverlayManager {
                   if (solved || isStale() || finished) return;
                   if (checkProblemAnswer(step, raw)) {
                     solved = true;
+                    coachSeq += 1;
                     ctrl.disable();
                     ctrl.cleanupKeys();
                     opts.onCorrectSfx();
@@ -7119,6 +7126,7 @@ export class OverlayManager {
                     const praiseText = step.praise || "Great job!";
                     feedbackEl.className = "iw-ws-feedback is-right";
                     feedbackEl.textContent = praiseText;
+                    currentSpokenLine = praiseText;
                     opts.onSpeak(praiseText);
 
                     const contBtn = el(
@@ -7135,14 +7143,48 @@ export class OverlayManager {
                       if (!isStale() && !finished) proceed();
                     }, 1550);
                   } else {
+                    misses += 1;
                     opts.onWrongSfx();
                     shakeOnWrong();
-                    const hintText =
+                    const firstHint =
                       step.hint ||
                       "Almost! Take another look at the Wildlings on the rug and try again.";
-                    feedbackEl.className = "iw-ws-feedback is-hint";
-                    feedbackEl.textContent = hintText;
-                    opts.onSpeak(hintText);
+
+                    if (misses === 1 || !opts.onStepMiss) {
+                      lastHintText = firstHint;
+                      feedbackEl.className = "iw-ws-feedback is-hint";
+                      feedbackEl.textContent = firstHint;
+                      currentSpokenLine = firstHint;
+                      opts.onSpeak(firstHint);
+                    } else {
+                      const myCoachSeq = ++coachSeq;
+                      feedbackEl.className = "iw-ws-feedback is-hint";
+                      feedbackEl.textContent = "Let's check that one together...";
+                      void opts
+                        .onStepMiss({
+                          topicId: opts.lesson.topicId,
+                          problemPrompt: item.problemPrompt,
+                          stepPrompt: step.prompt,
+                          answer: step.answer,
+                          answerText: step.answerText,
+                          input: step.input,
+                          wrongGuess: raw,
+                          missCount: misses,
+                          previousHint: lastHintText || firstHint,
+                          scene: step.scene,
+                          visual: step.visual,
+                        })
+                        .then((res) => {
+                          if (solved || isStale() || finished || myCoachSeq !== coachSeq) return;
+                          lastHintText = res.text;
+                          feedbackEl.className = res.revealed
+                            ? "iw-ws-feedback is-right"
+                            : "iw-ws-feedback is-hint";
+                          feedbackEl.textContent = res.text;
+                          currentSpokenLine = res.text;
+                          opts.onSpeak(res.text);
+                        });
+                    }
                   }
                 },
               });
@@ -7210,8 +7252,9 @@ export class OverlayManager {
 
             let solved = false;
             let misses = 0;
+            let coachSeq = 0;
+            let lastHintText = "";
             let autoTimer: number | null = null;
-            let rescueShown = false;
 
             const proceed = () => {
               if (autoTimer !== null) {
@@ -7230,6 +7273,7 @@ export class OverlayManager {
                 if (solved || isStale() || finished) return;
                 if (checkProblemAnswer(prob, raw)) {
                   solved = true;
+                  coachSeq += 1;
                   ctrl.disable();
                   ctrl.cleanupKeys();
                   opts.onCorrectSfx();
@@ -7241,6 +7285,7 @@ export class OverlayManager {
                       : `Awesome job! The answer is ${answerDisp}!`;
                   feedbackEl.className = "iw-ws-feedback is-right";
                   feedbackEl.textContent = praise;
+                  currentSpokenLine = praise;
                   opts.onSpeak(praise);
 
                   const contBtn = el(
@@ -7260,42 +7305,44 @@ export class OverlayManager {
                   misses += 1;
                   opts.onWrongSfx();
                   shakeOnWrong();
-                  const hintText =
+                  const firstHint =
                     prob.hint ||
                     "Good try! Use the trick we practiced with the Wildlings and try once more.";
-                  feedbackEl.className = "iw-ws-feedback is-hint";
-                  feedbackEl.textContent = hintText;
-                  opts.onSpeak(hintText);
 
-                  if (misses >= 3 && !rescueShown) {
-                    rescueShown = true;
-                    const revealBtn = el(
-                      "button",
-                      "iw-ws-helper-btn",
-                      "Show me the answer",
-                    );
-                    revealBtn.type = "button";
-                    revealBtn.onclick = () => {
-                      if (solved || isStale() || finished) return;
-                      solved = true;
-                      ctrl.disable();
-                      ctrl.cleanupKeys();
-                      const ans = formatCorrectAnswer(prob);
-                      const msg = `The answer is ${ans}. Nice sticking with it!`;
-                      feedbackEl.className = "iw-ws-feedback is-right";
-                      feedbackEl.textContent = msg;
-                      opts.onSpeak(msg);
-                      const contBtn = el(
-                        "button",
-                        "iw-btn iw-btn-emerald iw-ws-next-btn",
-                        "Continue",
-                      );
-                      contBtn.type = "button";
-                      contBtn.onclick = proceed;
-                      inputCol.innerHTML = "";
-                      inputCol.appendChild(contBtn);
-                    };
-                    leftCol.appendChild(revealBtn);
+                  if (misses === 1 || !opts.onStepMiss) {
+                    lastHintText = firstHint;
+                    feedbackEl.className = "iw-ws-feedback is-hint";
+                    feedbackEl.textContent = firstHint;
+                    currentSpokenLine = firstHint;
+                    opts.onSpeak(firstHint);
+                  } else {
+                    const myCoachSeq = ++coachSeq;
+                    feedbackEl.className = "iw-ws-feedback is-hint";
+                    feedbackEl.textContent = "Let's check that one together...";
+                    void opts
+                      .onStepMiss({
+                        topicId: opts.lesson.topicId,
+                        problemPrompt: prob.prompt,
+                        stepPrompt: prob.spoken || prob.prompt,
+                        answer: prob.answer,
+                        answerText: prob.answerText,
+                        input: prob.input,
+                        wrongGuess: raw,
+                        missCount: misses,
+                        previousHint: lastHintText || firstHint,
+                        scene: item.scene,
+                        visual: prob.visual,
+                      })
+                      .then((res) => {
+                        if (solved || isStale() || finished || myCoachSeq !== coachSeq) return;
+                        lastHintText = res.text;
+                        feedbackEl.className = res.revealed
+                          ? "iw-ws-feedback is-right"
+                          : "iw-ws-feedback is-hint";
+                        feedbackEl.textContent = res.text;
+                        currentSpokenLine = res.text;
+                        opts.onSpeak(res.text);
+                      });
                   }
                 }
               },

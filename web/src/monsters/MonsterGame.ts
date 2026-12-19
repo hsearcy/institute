@@ -1596,7 +1596,63 @@ export class MonsterGame {
           void this.client.sendAction(this.state, { type: "set_flag", flagId }).catch(() => {});
         },
       });
+    } else if (hasStarter) {
+      void this.maybeResumeOnboardingPlacement();
     }
+  }
+
+  private async maybeResumeOnboardingPlacement() {
+    if (!this.state || this.placementActive) return;
+    if (!this.state.starterChosen || this.state.monsters.length === 0) return;
+    if (this.state.storyFlags.includes("placement_complete")) return;
+    const profileId = this.state.profileId;
+    const status = await this.client.fetchPlacementStatus(profileId);
+    if (!this.state || this.state.profileId !== profileId || this.placementActive) return;
+    if (!status.needed) return;
+    const lead = getPartyMonsters(this.state)[0] ?? this.state.monsters[0];
+    const speciesId: MonsterSpeciesId = lead?.speciesId ?? "emberfox";
+    const pName = lead?.nickname || MONSTER_SPECIES[speciesId].name;
+    const aresNpc = this.npcs.find((n) => n.id === "prof_ares") ?? null;
+    this.promptOnboardingPlacement(aresNpc, pName, speciesId, true);
+  }
+
+  private promptOnboardingPlacement(
+    aresNpc: WorldNpcInstance | null,
+    pName: string,
+    speciesId: MonsterSpeciesId,
+    resuming = false,
+  ) {
+    if (!this.state) return;
+    const intro = getPlacementIntroDialogue(this.state, pName, speciesId);
+    const lines = resuming
+      ? [
+          `Welcome back, ${this.state.name || "Explorer"}! Let's finish calibrating your Field Comms before you head out.`,
+          ...intro.lines.slice(2),
+        ]
+      : intro.lines;
+    this.faceNpcInDialogue(aresNpc);
+    this.ui.showDialogue({
+      speaker: intro.speaker,
+      role: intro.role ?? "Lead Field Researcher",
+      portraitId: intro.portraitId ?? "prof_ares",
+      lines,
+      actions: [
+        {
+          label: "Start Field Check!",
+          variant: "emerald",
+          onClick: () => {
+            void this.runOnboardingPlacement(aresNpc, pName, speciesId);
+          },
+        },
+        {
+          label: "Start From Beginning",
+          variant: "secondary",
+          onClick: () => {
+            void this.finishOnboardingPlacement(aresNpc, [], 0, pName, speciesId);
+          },
+        },
+      ],
+    });
   }
 
   private async enterStarterShrine() {
@@ -1735,30 +1791,7 @@ export class MonsterGame {
       return;
     }
 
-    const intro = getPlacementIntroDialogue(this.state, pName, speciesId);
-    this.faceNpcInDialogue(aresNpc);
-    this.ui.showDialogue({
-      speaker: intro.speaker,
-      role: intro.role ?? "Lead Field Researcher",
-      portraitId: intro.portraitId ?? "prof_ares",
-      lines: intro.lines,
-      actions: [
-        {
-          label: "Start Field Check!",
-          variant: "emerald",
-          onClick: () => {
-            void this.runOnboardingPlacement(aresNpc, pName, speciesId);
-          },
-        },
-        {
-          label: "Start From Beginning",
-          variant: "secondary",
-          onClick: () => {
-            void this.finishOnboardingPlacement(aresNpc, [], 0, pName, speciesId);
-          },
-        },
-      ],
-    });
+    this.promptOnboardingPlacement(aresNpc, pName, speciesId, false);
   }
 
   private walkAresBackToSurveyHall(aresNpc: WorldNpcInstance | null) {
@@ -3360,6 +3393,17 @@ export class MonsterGame {
         ],
       });
       return;
+    }
+
+    if (def.id === "prof_ares" && !this.state.storyFlags.includes("placement_complete")) {
+      void this.client.fetchPlacementStatus(this.state.profileId).then((status) => {
+        if (!status.needed || !this.state) return;
+        const lead = getPartyMonsters(this.state)[0] ?? this.state.monsters[0];
+        const speciesId: MonsterSpeciesId = lead?.speciesId ?? "emberfox";
+        const pName = lead?.nickname || MONSTER_SPECIES[speciesId].name;
+        const aresNpc = this.npcs.find((n) => n.id === "prof_ares") ?? null;
+        this.promptOnboardingPlacement(aresNpc, pName, speciesId, true);
+      });
     }
 
     const story = getFriendlyNpcDialogue(def.id, this.state);

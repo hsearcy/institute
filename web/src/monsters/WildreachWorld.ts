@@ -118,7 +118,7 @@ const COAST = "r2_driftglass";
 const CANOPY = "r3_canopy";
 const bounds: Record<PlayableZoneId, [number, number, number, number]> = {
   [VALLEY]: [-190, 260, -105, 315],
-  [COAST]: [-68, 74, -64, 62],
+  [COAST]: [-165, 175, -125, 135],
   [CANOPY]: [-130, 130, -120, 120],
 };
 let activeZone: PlayableZoneId = VALLEY;
@@ -130,8 +130,8 @@ const camps: Record<PlayableZoneId, WorldCampfire[]> = {
     { id: "camp_sunstone", label: "Sunstone Ridge", x: 142, z: 42 },
   ],
   [COAST]: [
-    { id: "camp_saltpray", label: "Saltpray Post", x: -32, z: 8 },
-    { id: "camp_lighthouse", label: "Lighthouse Point", x: 40, z: -28 },
+    { id: "camp_saltpray", label: "Saltpray Post", x: -122, z: 8 },
+    { id: "camp_lighthouse", label: "Lighthouse Point", x: 104, z: -46 },
   ],
   [CANOPY]: [
     { id: "camp_fernhollow", label: "Fernhollow Outpost", x: -82, z: 70 },
@@ -149,14 +149,18 @@ function treasures(zone: PlayableZoneId): WorldChest[] {
           ["Brook Bend", 26, 212],
           ["Windmill Lookout", 198, 86],
           ["Mossy Steps", 150, -76],
+          ["Northwoods Hollow", -86, -82],
+          ["Far South Bluffs", 124, 256],
+          ["Sunstone East Rim", 224, -18],
         ]
       : zone === COAST
         ? [
-            ["Shellwind Bluffs", -54, -9],
-            ["Coral Strand", -42, 29],
-            ["Gull Roost", 25, -18],
-            ["Smuggler's Hoard", 57, 33],
-            ["Keeper's Cache", 64, -53],
+            ["Shellwind Dunes", -68, -42],
+            ["Coral Strand", -62, 82],
+            ["Gull Roost", 74, -52],
+            ["Smuggler's Hoard", 142, 78],
+            ["Keeper's Cache", 152, -98],
+            ["Driftglass Overlook", 146, 6],
           ]
         : [
             ["Fernhollow Root Cache", -104, 52],
@@ -185,7 +189,25 @@ function creek(z: number) {
   return 62 + sin((z - 142) * 0.09) * 5.2;
 }
 function bank(x: number, z: number) {
-  return hypot(x - creek(z), z - clamp(z, 40, 275)) / (5.2 + 0.72 * sin(z * 0.22));
+  return hypot(x - creek(z), z - clamp(z, -108, 318)) / (5.2 + 0.72 * sin(z * 0.22));
+}
+
+export function valleyCreekX(z: number): number {
+  return creek(z);
+}
+
+export function isBlockedByValleyRiver(x: number, z: number, radius = 0.55): boolean {
+  if (x >= 47 && x <= 77 && abs(z - 142) <= 3.35) return false;
+  const cx = creek(z);
+  const halfW = 5.2 + 0.72 * sin(z * 0.22) + radius;
+  return abs(x - cx) < halfW;
+}
+
+export function keepOutOfValleyRiver(pos: THREE.Vector3, radius = 0.55): void {
+  if (!isBlockedByValleyRiver(pos.x, pos.z, radius)) return;
+  const cx = creek(pos.z);
+  const halfW = 5.2 + 0.72 * sin(pos.z * 0.22) + radius;
+  pos.x = pos.x < cx ? cx - halfW : cx + halfW;
 }
 
 function valleyFloor(x: number, z: number) {
@@ -211,52 +233,76 @@ function valleyFloor(x: number, z: number) {
     (1 - smoothstep(abs(x - 62), 14, 24)) * (1 - smoothstep(abs(z - 142), 4.5, 10));
   y = lerp(y, 0.35, bridgeApproach);
   if (x < -28 && x > -84 && abs(z - 36) < 22) y = lerp(-0.62, y, smoothstep(pond(x, z), 0.72, 1.24));
-  if (abs(x - 62) < 16 && z > 28) y = lerp(-0.48, y, smoothstep(bank(x, z), 0.76, 1.38));
+  if (abs(x - 62) < 16) y = lerp(-0.48, y, smoothstep(bank(x, z), 0.76, 1.38));
   return y;
 }
 
-// All causeways rest on the same chalk shelf. The boardwalk continues out over a small inlet.
+// Long planked Fishing Pier & Sea Stack Causeway decks spanning the open channel from Shellwind Beach to the Eastern Headland.
 const decks = [
-  [-17, 39, 5, 5],
-  [12, 12, 5, 26],
-  [22, 22, -16, 5],
-  [-41, -16, 5, 5],
-  [-36, -36, 5, 23],
+  [-10, 86, 6, 6],
+  [44, 44, 6, 58],
+  [72, 72, -48, 6],
 ];
 function onDeck(x: number, z: number) {
   return (
-    (x >= -41 && x <= 39 && abs(z - 5) <= 2.55) ||
-    (abs(x - 12) <= 2.55 && z >= 5 && z <= 26) ||
-    (abs(x - 22) <= 2.55 && z >= -16 && z <= 5) ||
-    (abs(x + 36) <= 2.55 && z >= 5 && z <= 23)
+    (x >= -10 && x <= 86 && abs(z - 6) <= 2.85) ||
+    (abs(x - 44) <= 2.85 && z >= 6 && z <= 58) ||
+    (abs(x - 72) <= 2.85 && z >= -48 && z <= 6)
   );
 }
 
+function boxNorm(x: number, z: number, cx: number, cz: number, rx: number, rz: number) {
+  const dx = max(0, abs(x - cx) - rx);
+  const dz = max(0, abs(z - cz) - rz);
+  return hypot(dx, dz);
+}
+
 function coastFloor(x: number, z: number) {
-  const edge = 0.034 * sin(0.41 * x + z * 0.32) + 0.026 * sin(0.67 * z - x * 0.25);
-  const cove = max(hypot((x + 37) / 30, z / 38) + edge, 1.33 - hypot((x + 36) / 6, (z - 31) / 14) + edge);
-  const stack =
+  const pierQuiet = smoothstep(min(hypot(x + 10, z - 6), hypot(x - 86, z - 6)), 4, 14);
+  const edge = (1.35 * sin(0.11 * x + 0.08 * z) + 0.85 * cos(0.19 * z - 0.13 * x)) * pierQuiet;
+
+  // District 1 & 2: Saltpray Post harbor terrace (x: -158..-86, z: -32..42) + Shellwind Beach & Coastal Dunes (x: -94..-10, z: -96..104)
+  const townDist = boxNorm(x, z, -122, 5, 36, 37) + edge * 0.35;
+  const beachEast = -10 - 0.0008 * (z - 6) * (z - 6);
+  const beachWest = -94;
+  const beachDist =
+    boxNorm(x, z, (beachWest + beachEast) * 0.5, 4, (beachEast - beachWest) * 0.5, 100) + edge;
+  const westDist = min(townDist, beachDist);
+  const dunes =
+    smoothstep(abs(z - 4), 38, 62) *
+    smoothstep(x, -92, -74) *
+    (1 - smoothstep(x, -30, -16)) *
+    (0.32 + 0.22 * sin(x * 0.095) * cos(z * 0.085));
+  const tidepools = min(hypot(x + 26, z - 74), hypot(x + 24, z + 46), hypot(x + 22, z - 32));
+  const westH =
+    lerp(1.04 + dunes, -1.45, smoothstep(westDist, 0.2, 8.0)) -
+    1.22 * (1 - smoothstep(tidepools, 1.4, 3.6));
+
+  // District 3A: 5 walkable chalk Sea Stacks linked by the Pier & Causeway
+  const sEdge = 0.042 * sin(0.32 * x + 0.25 * z) + 0.032 * cos(0.41 * z - 0.28 * x);
+  const stackNorm =
     min(
-      hypot(x, z - 5) / 6,
-      hypot(x - 11, z - 5) / 4.3,
-      hypot(x - 22, z - 5) / 4.7,
-      hypot(x - 12, z - 26) / 6,
-      hypot(x - 22, z + 16) / 6,
-    ) + edge;
-  const cliff =
-    min(
-      hypot((x - 53) / 24, (z + 41) / 26),
-      hypot((x - 43) / 13, z / 32),
-      hypot((x - 50) / 17, (z - 28) / 15),
-    ) + edge;
-  const pools = min(hypot(x + 52, z - 19), hypot(x + 29, z + 17), hypot(x + 21, z - 14));
-  const sand = 1.04 - 2.2 * smoothstep(cove, 0.58, 1.14) - 1.26 * (1 - smoothstep(pools, 1.5, 3.7));
-  const headland = 1.04 + 1.56 * smoothstep(-z, 8, 32);
-  return max(
-    sand,
-    1.04 - 2.3 * smoothstep(stack, 0.72, 1.1),
-    lerp(headland, -1.4, smoothstep(cliff, 0.78, 1.12)),
-  );
+      hypot(x - 16, z - 6) / 9.2,
+      hypot(x - 44, z - 6) / 9.8,
+      hypot(x - 72, z - 6) / 8.8,
+      hypot(x - 44, z - 58) / 11.4,
+      hypot(x - 72, z + 48) / 11.6,
+    ) + sEdge;
+  const stackH = lerp(1.06, -1.45, smoothstep(stackNorm, 0.72, 1.12));
+
+  // District 3B: Eastern Headland (Pierhead landing nose, Smuggler's Tidecave horseshoe cove & Lighthouse Point bluffs)
+  const noseDist = boxNorm(x, z, 102, 6, 16, 18) + edge * 0.45;
+  const mainHeadDist = boxNorm(x, z, 129, -14, 33, 92) + edge;
+  const westCoveArm = boxNorm(x, z, 102, 86, 8, 16) + edge * 0.65;
+  const eastCoveArm = boxNorm(x, z, 150, 86, 10, 16) + edge * 0.65;
+  const eastDist = min(noseDist, mainHeadDist, westCoveArm, eastCoveArm);
+  const headlandRise = 1.04 + 1.56 * smoothstep(-z, 18, 56);
+  let eastH = lerp(headlandRise, -1.45, smoothstep(eastDist, 0.2, 7.8));
+  // Carve the southern Smuggler's Tidecave cove bay around the moored Stray Crown skiff at (124, 96)
+  const caveBay = hypot((x - 124) / 13, (z - 98) / 15) + 0.05 * sin(x * 0.35 + z * 0.28);
+  eastH = lerp(-1.28, eastH, smoothstep(caveBay, 0.72, 1.16));
+
+  return max(westH, stackH, eastH);
 }
 
 function bridgeY(x: number) {
@@ -359,7 +405,7 @@ const atlasPlaza = { z: -40, radius: 5.4 };
 export function terrainHeight(x: number, z: number, zoneId: PlayableZoneId = activeZone): number {
   if (zoneId === COAST) {
     if (onDeck(x, z)) return 1.12;
-    if ((x - 54) ** 2 + (z + 47) ** 2 <= 16) return 2.67;
+    if ((x - 134) ** 2 + (z + 84) ** 2 <= 20.25) return 2.68;
     return coastFloor(x, z);
   }
   if (zoneId === CANOPY) {
@@ -632,6 +678,8 @@ function createArt() {
     depthWrite: false,
     uniforms: {
       time,
+      flowTime: wind,
+      valley: { value: false },
       haze,
       dusk,
       ripples: { value: ripples },
@@ -653,6 +701,8 @@ function createArt() {
     fragmentShader: `
       uniform vec3 haze;
       uniform float time,dusk,reflectionWeight;
+      uniform float flowTime;
+      uniform bool valley;
       uniform vec4 ripples[8];
       uniform mat4 reflectVP;
       uniform sampler2D reflection;
@@ -674,6 +724,14 @@ function createArt() {
           }
         }
         vec3 c=mix(vec3(.06,.72,.61),vec3(.008,.16,.33),smoothstep(.04,.91,shore+.09*wave));
+        if(valley && abs(p.x-62.)<16.){
+          float crossStream=p.x-62.-5.2*sin((p.y-142.)*.09);
+          float downstream=p.y-2.2*flowTime;
+          float thread=sin(6.*crossStream+.8*sin(1.7*downstream+crossStream));
+          float glint=smoothstep(.91,1.,thread)*smoothstep(.45,1.,sin(2.4*downstream+crossStream*3.));
+          c=mix(c,vec3(.009,.135,.24),smoothstep(.12,.48,shore)*.83);
+          c+=vec3(.42,.88,.93)*glint*smoothstep(.1,.35,shore);
+        }
         float skim=1.-clamp(normalize(cameraPosition-world).y,0.,1.);
         c=mix(c,haze,skim*skim*.32);
         float flash=smoothstep(.80,.94,wave)*smoothstep(-.3,.65,sin(p.x*1.9+p.y+time));
@@ -854,10 +912,10 @@ function landscape(zoneId: PlayableZoneId, art: Art, parent: THREE.Group) {
   const coast = zoneId === COAST;
   const canopy = zoneId === CANOPY;
   const floor = coast ? coastFloor : canopy ? canopyFloor : valleyFloor;
-  const cx = coast || canopy ? 0 : 35;
-  const cz = coast || canopy ? 0 : 105;
+  const cx = coast ? 5 : canopy ? 0 : 35;
+  const cz = coast ? 5 : canopy ? 0 : 105;
   const land = coast
-    ? new THREE.PlaneGeometry(176, 160, 176, 160).rotateX(-PI / 2)
+    ? new THREE.PlaneGeometry(380, 300, 190, 150).rotateX(-PI / 2).translate(cx, 0, cz)
     : canopy
       ? new THREE.PlaneGeometry(290, 270, 145, 135).rotateX(-PI / 2)
       : new THREE.PlaneGeometry(480, 450, 240, 225).rotateX(-PI / 2).translate(cx, 0, cz);
@@ -877,6 +935,7 @@ function landscape(zoneId: PlayableZoneId, art: Art, parent: THREE.Group) {
     boughGold = new THREE.Color(0x679e4a);
   const rng = randomStream(831);
   const sea = canopy ? null : land.clone();
+  art.water.uniforms.valley.value = zoneId === VALLEY;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i),
       z = pos.getZ(i),
@@ -888,9 +947,20 @@ function landscape(zoneId: PlayableZoneId, art: Art, parent: THREE.Group) {
       0.12 * sin(x * 0.85 + z * 0.45);
     color.copy(bluegrass).lerp(green, mottling);
     if (coast) {
-      if (x < -9) color.lerp(sand, 1 - smoothstep(y + 0.25 * mottling, 0.75, 1.34));
-      else color.lerp(chalk, 1 - smoothstep(y, 0.25, 1.14));
-      if (sea && (abs(x) === 88 || abs(z) === 80)) sea.attributes.position.setXYZ(i, x * 3, 0, z * 3);
+      if (x < -86 && z > -32 && z < 42) {
+        // Saltpray Post harbor plaza turf & sandy cobblestone lane
+        color.lerp(sand, 0.42 + 0.16 * mottling);
+        if (abs(z - 6) < 6.5 && x > -148) color.lerp(path, 0.55);
+      } else if (x < -4) {
+        // Shellwind Beach & Coastal Dunes
+        color.lerp(sand, 1 - smoothstep(y + 0.16 * mottling, 1.05, 1.56));
+      } else {
+        // Sea Stacks & Eastern Headland chalk cliffs rising to coastal grass
+        color.lerp(chalk, 1 - smoothstep(y, 0.25, 1.28));
+      }
+      if (sea && (abs(x - cx) >= 189.9 || abs(z - cz) >= 149.9)) {
+        sea.attributes.position.setXYZ(i, cx + (x - cx) * 3, 0, cz + (z - cz) * 3);
+      }
     } else if (canopy) {
       const hollowGlow = 1 - smoothstep(hypot((x - 62) / 48, (z + 62) / 46), 0.55, 1.3);
       const boughLift = smoothstep(y, 1.6, 2.6);
@@ -904,7 +974,8 @@ function landscape(zoneId: PlayableZoneId, art: Art, parent: THREE.Group) {
       color.lerp(wheat, mill * (.26 + .52 * mottling));
       color.lerp(cliff, ridge * (0.55 + 0.42 * mottling));
       color.lerp(path, 1 - smoothstep(trailDistance(x, z) + 0.57 * mottling, 1.8, 3.4));
-      color.lerp(sand, 1 - smoothstep(min(pond(x, z), bank(x, z)), 1.04, 1.43));
+      color.lerp(sand, 1 - smoothstep(pond(x, z), 1.04, 1.43));
+      color.lerp(mossBed, 1 - smoothstep(bank(x, z), 1.04, 1.43));
       if (x >= 146 && x <= 198 && z >= -86 && z <= -36) color.lerp(chalk, 0.5).lerp(mossBed, .72 * mottling);
     }
     color.multiplyScalar(0.88 + rng() * 0.2).toArray(colors, i * 3);
@@ -1370,13 +1441,14 @@ function populateWilds(zone: Zone) {
   }
 
   if (coast)
-    for (let i = 0; i < 45; i++) {
+    for (let i = 0; i < 48; i++) {
       const a = i * 2.4,
-        r = 111 + rng() * 36,
-        x = cos(a) * r,
-        z = sin(a) * r;
-      const h = 6 + rng() * 17,
-        w = 4 + rng() * 9;
+        rx = 215 + rng() * 55,
+        rz = 175 + rng() * 48,
+        x = 5 + cos(a) * rx,
+        z = 5 + sin(a) * rz;
+      const h = 7 + rng() * 19,
+        w = 5 + rng() * 10;
       part("taper", art.stone, 0xa3b6af, x, h * 0.5 - 2, z, w, h, w * 0.83, 0, a);
       part("rock", art.leaf, 0x6ca16c, x, h - 2, z, w * 0.83, h * 0.19, w * 0.7, 0, a);
     }
@@ -1389,8 +1461,8 @@ function populateWilds(zone: Zone) {
       }
   }
   const [left, right, north, south] = bounds[id];
-  const totalSamples = coast ? 13000 : canopy ? 26000 : 54000;
-  const largeLimit = coast ? 1050 : canopy ? 1750 : 2500;
+  const totalSamples = coast ? 22000 : canopy ? 26000 : 54000;
+  const largeLimit = coast ? 1500 : canopy ? 1750 : 2500;
   for (let i = 0; i < totalSamples; i++) {
     const x = lerp(left, right, rng()),
       z = lerp(north, south, rng()),
@@ -1398,11 +1470,13 @@ function populateWilds(zone: Zone) {
     const large = i < largeLimit;
     if (coast) {
       if (
-        y < 0.12 ||
+        y < 0.14 ||
         onDeck(x, z) ||
-        (x > 35 && z < -24) ||
-        (x > 38 && z > 17) ||
-        (x < -24 && x > -46 && z > -8 && z < 18)
+        (x >= -159 && x <= -85 && z >= -31 && z <= 41) ||
+        (x >= -26 && x <= -6 && abs(z - 6) < 7) ||
+        (x >= 102 && x <= 146 && z >= 40 && z <= 104) ||
+        (x >= 100 && x <= 162 && z >= -104 && z <= -22) ||
+        (x >= 78 && x <= 96 && abs(z - 6) < 9)
       )
         continue;
       if (y < 0.76) {
@@ -1444,7 +1518,7 @@ function populateWilds(zone: Zone) {
     const patch = sin(x * 0.19 + z * 0.14) + cos(z * 0.31 - x * 0.09);
     if (large) {
       if (near(x, z, 2.2, reserved) || near(x, z, 3.2, colliders) || terrainSlope(x, z, id) > 0.28) continue;
-      if (patch > (canopy ? 0.12 : 0.45) && (!coast || x < -14)) {
+      if (patch > (canopy ? 0.12 : 0.45) && (!coast || x < -54 || x > 96 || abs(z) > 62)) {
         const treeKind = coast ? 2 : canopy ? (i % 4 === 0 ? 0 : 2) : i % 3;
         const treeScale = canopy ? 0.92 + rng() * 0.72 : 0.78 + rng() * 0.65;
         tree(x, y, z, treeScale, treeKind);
@@ -2099,11 +2173,11 @@ function meadow(zone: Zone) {
       dz = -sin(lyaw);
     for (let s = -2; s <= 2; s++) block(lx + dx * s * 1.1, lz + dz * s * 1.1, 0.72);
   }
-  // Pebble Pond & Pebblebrook Creek shorelines: river stones + Ink Studio marsh reeds & lily pads!
-  for (let i = 0; i < 340; i++) {
+  // Pebble Pond & continuous Pebblebrook River (z = -108..318) shorelines: river stones + marsh reeds & lily pads!
+  for (let i = 0; i < 460; i++) {
     const a = i * 2.4,
       pondSide = i < 130;
-    const z = pondSide ? 36 + sin(a) * 14.4 : 42 + rng() * 228;
+    const z = pondSide ? 36 + sin(a) * 14.4 : -108 + rng() * 426;
     const x = pondSide
       ? -56 + cos(a) * 18.3
       : creek(z) + (i % 2 ? 1 : -1) * (5.3 + 0.65 * sin(0.22 * z));
@@ -2131,6 +2205,20 @@ function meadow(zone: Zone) {
         yaw: a * 2.1,
         targetHeight: 0.42 + rng() * 0.22,
       });
+    }
+  }
+  // Keep the steep faces inside the river boundary and follow the bends with their long axis.
+  for (const s of [-1, 1]) {
+    for (let z = -108; z <= 318; z += 2.6 + 0.6 * sin(z * 3)) {
+      if (abs(z - 142) < 5.6 || (s < 0 && springs.some((v) => abs(z - v) < 3))) continue;
+      const bankX = (v: number) => creek(v) + s * (5.2 + 0.72 * sin(v * 0.22));
+      const x = bankX(z) - s * 0.86;
+      const yaw = Math.atan((bankX(z + 1) - bankX(z - 1)) / 2);
+      const h = 0.78 + 0.33 * sin(z * 1.7 + s) + 0.21 * cos(z * 0.53);
+      const span = 1.74 + 0.42 * cos(z + s);
+      part("rock", art.stone, h > 0.9 ? 0x576765 : 0x718380, x, 0, z, 1.04, h, span, 0, yaw);
+      part("rock", art.leaf, h > 0.9 ? moss : 0x599449, x + s * 0.12, h * 0.79, z,
+        0.97, 0.19 + h * 0.1, span * 0.89, 0, yaw);
     }
   }
   // Flowering shallows and rushes around the pond; leave the central view open.
@@ -2168,7 +2256,7 @@ function meadow(zone: Zone) {
       part("rock", art.stone, 0x4c6666, lip + 1.27, .12, springZ + s * 1.28, .78, .53, .65);
     }
   }
-  // Grand Pebblebrook Stone Arch Bridge (x in [48, 76], z = 142)
+  // Grand Pebblebrook Stone Arch Bridge (x in [48, 76], z = 142) with sealed stone parapet colliders
   for (let i = 0; i < 56; i++) {
     const x = 48.25 + i * 0.5,
       y = bridgeY(x);
@@ -2185,15 +2273,32 @@ function meadow(zone: Zone) {
     );
     for (const s of [-1, 1]) {
       const z = 142 + s * 3.35;
-      box(stone, x, y + 0.27, z, 0.52, 0.55, 0.42, art.stone);
-      box(0xe2d2ae, x, y + 0.58, z, 0.53, 0.13, 0.53, art.stone);
-      if (i % 3 === 0) block(x, z, 0.42);
+      const slope = Math.atan(bridgeY(x + 0.5) - bridgeY(x - 0.5));
+      box(i % 3 ? 0x998e7d : stone, x, y + 0.28, z, 0.505, 0.62, 0.45, art.stone, slope);
+      box(0xffdfae, x, y + 0.64, z, 0.515, 0.15, 0.59, art.stone, slope);
+      box(0x796c62, x, y - 0.34, z, 0.53, 0.38, 0.55, art.stone, slope);
+      if (i % 8 === 4) {
+        box(stone, x, y + 0.24, z, 0.75, 1.34, 0.68, art.stone);
+        box(ivory, x, y + 0.95, z, 0.88, 0.17, 0.8, art.stone);
+        for (const side of [-1, 1])
+          part("gem", art.paint, teal, x, y + 0.49, z + side * 0.34, 0.19, 0.32, 0.065);
+      }
     }
+  }
+  // Solid stone side-parapet colliders along z = 138.3 and z = 145.7 (x = 48.5..75.5) so nobody can sneak sideways onto the bridge behind gate_r1_owen
+  for (let x = 48.5; x <= 75.5; x += 0.75) {
+    block(x, 138.3, 0.52);
+    block(x, 145.7, 0.52);
   }
   for (const x of [48, 76])
     for (const z of [138.6, 145.4]) {
-      round(stone, x, 0.54, z, 0.56, 2.2);
-      lantern(zone, x, 1.64, z);
+      round(stone, x, 1.06, z, 0.54, 2.08, art.stone, "taper");
+      round(0x766658, x, 0.52, z, 0.65, 0.43);
+      round(teal, x, 1.83, z, 0.43, 0.32, art.paint);
+      round(gold, x, 1.99, z, 0.48, 0.09, art.paint);
+      round(ivory, x, 2.14, z, 0.61, 0.23);
+      lantern(zone, x, 2.3, z);
+      block(x, z, 0.6);
     }
   const millY = height(168, 96);
   const millTowerFallback = moving("old_windmill_tower", 168, millY, 96, () => {
@@ -2299,65 +2404,254 @@ function meadow(zone: Zone) {
 }
 function saltpray(zone: Zone) {
   const {
-    kit: { box, line, round, part, at, moving, halo },
+    kit: { box, line, round, part, at, moving, halo, glb, ring },
     height,
     art,
     story,
     ticks,
     block,
   } = zone;
-  lodge(zone, -43, -2, 0.48, 0x328ea7);
-  lodge(zone, -29, -2, -0.55, 0xed6e4a);
-  cart(zone, -25.5, 12);
+
+  // =========================================================================
+  // DISTRICT 1: SALTPRAY POST (Safe Harbor Town, x: -156..-88, z: -28..38)
+  // =========================================================================
+  lodge(zone, -142, -16, 0.45, 0x328ea7);
+  lodge(zone, -112, -18, -0.42, 0xed6e4a);
+  lodge(zone, -136, 26, 2.65, 0x3c8f7d);
+  cart(zone, -105, 19);
+
+  // Stagger the warm paving around the fire, with a darker quay edge on each plank run.
+  const plazaY = height(-122, 8);
+  const pavers = [0xd8a06c, 0xe9bd87, 0xffd69b, 0xd99868, 0xf2c995];
+  for (let row = -9; row <= 9; row++) {
+    for (let col = -7; col <= 7; col++) {
+      const dx = col * 1.18 + (row & 1) * 0.59, dz = row * 0.86;
+      const r = hypot(dx, dz);
+      if (r > 8.3) continue;
+      const tint = r > 7.5 || abs(r - 2.8) < 0.42 ? 0xb86b49 : pavers[(col + 2 * row + 25) % 5];
+      box(tint, -122 + dx, plazaY - 0.034, 8 + dz, 1.14, 0.11, 0.82, art.stone);
+    }
+  }
+  for (const [start, end] of [[-149, -130], [-114, -88]]) {
+    for (let x = start + 0.25; x < end; x += 0.5)
+      box(sin(x * 9) > 0 ? 0xb57d59 : 0xd9a677, x, plazaY - 0.04, 6, 0.48, 0.14, 4.6);
+    for (const s of [-1, 1])
+      box(0x83523e, (start + end) / 2, plazaY, 6 + s * 2.31, end - start, 0.13, 0.19);
+  }
+
+  // Timber harbor perimeter fences enclosing x in [-156, -88], z in [-28, 38]
+  fence(zone, -156, -28, 4, 0, 17); // North fence (-156..-88)
+  fence(zone, -156, 38, 4, 0, 17); // South fence (-156..-88)
+  fence(zone, -156, -28, 0, 4.125, 16); // West fence (-28..38)
+  fence(zone, -88, -28, 0, 4, 7); // East fence north of Town Gate (-28..0)
+  fence(zone, -88, 12, 0, 26 / 6, 6); // East fence south of Town Gate (12..38)
+
+  // Arched Harbor Town Gate opening east onto Shellwind Beach at (-88, 6)
+  const gateY = height(-88, 6);
+  for (const s of [-1, 1]) {
+    const gz = 6 + s * 5.8;
+    round(stone, -88, gateY + 0.55, gz, 0.82, 1.2, art.stone);
+    round(timber, -88, gateY + 2.95, gz, 0.49, 4.8, art.wood);
+    for (const h of [1.36, 3.72, 5.13]) {
+      round(teal, -88, gateY + h, gz, 0.54, 0.3, art.paint);
+      round(gold, -88, gateY + h + 0.15, gz, 0.56, 0.07, art.paint);
+    }
+    for (const face of [-1, 1]) {
+      for (let j = 0; j < 3; j++)
+        part("gem", art.wood, ivory, -88 + face * 0.47, gateY + 2 + j * 0.58, gz, 0.08, 0.28, 0.18);
+      box(timber, -88 + face * 0.76, gateY + 4.52, gz, 1.01, 0.18, 0.25);
+      lantern(zone, -88 + face, gateY + 3.63, gz);
+    }
+    round(teal, -88, gateY + 5.66, gz, 0.74, 0.72, art.paint, "cone");
+    part("gem", art.lit, gold, -88, gateY + 6.06, gz, 0.16, 0.32, 0.16);
+    block(-88, gz, 0.9);
+  }
+  // A copper trimmed timber arch with a ship's wheel visible from both approaches.
+  at(-88, gateY, 6, PI / 2, () => {
+    for (let i = -5; i <= 5; i++) {
+      const x = i * 1.06, y = 6.64 - 0.054 * x * x;
+      const roll = Math.atan(-0.108 * x), width = 1.06 / cos(roll);
+      box(timber, x, y, 0, width + 0.07, 0.68, 0.66, art.wood, roll);
+      box(teal, x, y + 0.37, 0, width + 0.04, 0.27, 0.89, art.paint, roll);
+      box(gold, x, y - 0.25, 0, width + 0.03, 0.075, 0.7, art.paint, roll);
+      if (abs(i) > 1)
+        part("cone", art.paint, [ivory, ruby, gold, teal][abs(i) % 4], x, y - 0.67, 0, 0.34, 0.8, 0.055, 0, 0, PI + roll);
+    }
+    for (const face of [-1, 1]) {
+      ring(gold, 0, 6.4, face * 0.49, 0.82, art.paint, true);
+      for (let j = 0; j < 4; j++)
+        box(gold, 0, 6.4, face * 0.49, 2.12, 0.09, 0.1, art.paint, j * PI / 4);
+      part("gem", art.jewel, 0x80ffed, 0, 6.4, face * 0.57, 0.28, 0.33, 0.14);
+    }
+    lantern(zone, 0, 4.7, 0);
+  });
+
+  // Harbor lane lantern garlands inside Saltpray Post (north edge of the main lane)
+  const garlandXs = [-144, -132, -120, -108, -96];
+  for (let idx = 0; idx < garlandXs.length; idx++) {
+    const gx = garlandXs[idx]!;
+    const gy = height(gx, 1.5);
+    line(timber, [gx, gy, 1.5], [gx, gy + 4.2, 1.5], 0.14);
+    line(ivory, [gx, gy + 2.7, 1.5], [gx, gy + 2, 1.94], 0.034);
+    part("rock", art.paint, ruby, gx, gy + 1.78, 1.94, 0.25, 0.4, 0.25);
+    round(ivory, gx, gy + 1.78, 1.94, 0.25, 0.15, art.paint);
+    block(gx, 1.5, 0.35);
+    if (idx + 1 < garlandXs.length) {
+      const nx = garlandXs[idx + 1]!;
+      const steps = 6;
+      for (let i = 0; i < steps; i++) {
+        const t0 = i / steps,
+          t1 = (i + 1) / steps;
+        const h0 = gy + 4.15 - 0.72 * sin(PI * t0);
+        const h1 = gy + 4.15 - 0.72 * sin(PI * t1);
+        line(ivory, [lerp(gx, nx, t0), h0, 1.5], [lerp(gx, nx, t1), h1, 1.5], 0.048);
+        if (i === 2 || i === 4) lantern(zone, lerp(gx, nx, t0), h0 - 0.75, 1.5);
+        else if (i > 0) {
+          const fx = lerp(gx, nx, t0);
+          box([ruby, teal, gold][(idx + i) % 3], fx, h0 - 0.43, 1.5, 0.86, 1, 0.045, art.paint);
+          box(ivory, fx, h0 - 0.55, 1.5, 0.87, 0.17, 0.06, art.paint);
+        }
+      }
+    }
+  }
+
+  // Harbor supply crates & driftglass baskets inside Saltpray Post & Smuggler's Tidecave
+  for (const [x, z] of [
+    [-147, -11],
+    [-118, -13],
+    [-142, 20],
+    [-101, 22],
+    [-93, -3],
+    [134, 70],
+    [135, 70],
+    [136, 70],
+    [114, 72],
+  ]) {
+    crate(zone, x, height(x, z), z);
+    block(x, z, 0.62);
+    if (x === -147 || x === 135) crate(zone, x, height(x, z) + 0.91, z);
+    else if (x < 0)
+      for (let i = -1; i <= 1; i++)
+        part("gem", art.paint, 0x8fe2de, x + i * 0.26, height(x, z) + 1, z, 0.13, 0.14, 0.48);
+  }
+
+  // =========================================================================
+  // DISTRICT 2: SHELLWIND BEACH & COASTAL DUNES (x: -80..-12, z: -96..104)
+  // =========================================================================
+  // Bleached driftwood logs scattered across Shellwind Beach & Coral Strand
+  for (const [lx, lz, lyaw, lw] of [
+    [-38, -22, 0.42, 5.6],
+    [-28, -68, -0.35, 5.8],
+    [-54, 48, 0.28, 6.2],
+    [-30, 82, -0.58, 5.4],
+    [-70, 14, 0.85, 5.0],
+  ]) {
+    glb("/assets/world/downed-log.glb", {
+      x: lx,
+      y: height(lx, lz) - 0.08,
+      z: lz,
+      yaw: lyaw,
+      targetWidth: lw,
+      targetHeight: lw * 0.32,
+      color: 0xe6dbc8,
+    });
+    block(lx, lz, 0.95);
+  }
+
+  // Scenic coastal rock arches framing the North Sea-Glass Dunes & South Coral Strand
+  for (const [ax, az, crystalCol] of [
+    [-48, -50, 0x58ffe6],
+    [-44, 68, 0xff9f8c],
+  ]) {
+    const ay = height(ax, az);
+    for (const s of [-1, 1]) {
+      for (let j = 0; j < 4; j++) {
+        part(
+          "rock",
+          art.stone,
+          j % 2 ? 0xd9cfb8 : 0xc2b8a0,
+          ax + s * (5.1 - j * 0.72),
+          ay + 0.8 + j * 1.45,
+          az,
+          1.95,
+          1.9,
+          2.2,
+          0.12,
+          j + ax,
+          s * 0.26,
+        );
+      }
+      part("gem", art.jewel, crystalCol, ax + s * 4.4, ay + 1.4, az + 1.1, 0.36, 0.72, 0.32);
+      block(ax + s * 5.0, az, 1.85);
+    }
+    part("rock", art.stone, 0xd4cab2, ax, ay + 6.4, az, 3.6, 1.85, 2.35);
+    part("rock", art.leaf, moss, ax, ay + 7.55, az, 3.4, 0.72, 2.15);
+  }
+
+  // Pierhead bollards framing the beach entrance to the Main Pier
+  for (const s of [-1, 1]) {
+    const py = height(-11, 6 + s * 3.4);
+    round(timber, -11, py + 0.9, 6 + s * 3.4, 0.28, 1.9, art.wood);
+    lantern(zone, -11, py + 1.95, 6 + s * 3.4);
+    block(-11, 6 + s * 3.4, 0.42);
+  }
+
+  // =========================================================================
+  // DISTRICT 3: FISHING PIER, 5 SEA STACKS & SMUGGLER'S TIDECAVE
+  // =========================================================================
+  // Chalk rim boulders hugging all 5 walkable Sea Stacks
   for (const [x, z, r] of [
-    [0, 5, 6],
-    [11, 5, 4.3],
-    [22, 5, 4.7],
-    [12, 26, 6],
-    [22, -16, 6],
+    [16, 6, 9.2],
+    [44, 6, 9.8],
+    [72, 6, 8.8],
+    [44, 58, 11.4],
+    [72, -48, 11.6],
   ]) {
     for (let i = 0; i < 20; i++) {
       const a = (i * PI) / 10,
         u = x + r * 0.84 * cos(a),
         v = z + r * 0.84 * sin(a);
-      if (onDeck(u, v) || coastFloor(u, v) > 0.84) continue;
-      part("rock", art.stone, i % 2 ? ivory : 0xe9e0cd, u, -0.25, v, r * 0.23, 1.08, r * 0.2, 0.1, a);
+      if (onDeck(u, v) || coastFloor(u, v) > 0.86) continue;
+      part("rock", art.stone, i % 2 ? ivory : 0xe9e0cd, u, -0.22, v, r * 0.21, 1.12, r * 0.18, 0.1, a);
     }
   }
+
+  // Long planked Fishing Pier & Causeway decks (Main Pier + South & North Branches)
   for (const [x, end, z, last] of decks) {
     const horizontal = x !== end,
       n = end - x + last - z;
     for (let i = 0; i < n; i++) {
       const a = x + (horizontal ? i + 0.5 : 0),
         b = z + (horizontal ? 0 : i + 0.5);
-      if (!horizontal && abs(b - 5) < 2.55) continue;
-      for (const s of [-0.25, 0.25])
-        box(
-          i % 3 ? 0xe6a366 : 0xc78956,
-          a + (horizontal ? s : 0),
-          0.985,
-          b + (horizontal ? 0 : s),
-          horizontal ? 0.487 : 5.1,
-          0.27,
-          horizontal ? 5.1 : 0.487,
-        );
-      if (i % 3) continue;
+      if (!horizontal && abs(b - 6) < 2.85) continue;
+      box(
+        i % 3 ? 0xe6a366 : 0xc78956,
+        a,
+        0.985,
+        b,
+        horizontal ? 0.96 : 5.7,
+        0.27,
+        horizontal ? 5.7 : 0.96,
+      );
+      if (i % 4) continue;
       for (const side of [-1, 1]) {
-        const u = a + (horizontal ? 0 : side * 2.41),
-          v = b + (horizontal ? side * 2.41 : 0);
+        const u = a + (horizontal ? 0 : side * 2.72),
+          v = b + (horizontal ? side * 2.72 : 0);
+        // Keep sea-stack intersections & islet approaches unobstructed
         if (
-          (horizontal && (abs(u - 12) < 4 || abs(u - 22) < 4 || u < -14)) ||
-          (!horizontal && b > 20 && x === 12)
+          (horizontal && (abs(u - 16) < 5.5 || abs(u - 44) < 6.0 || abs(u - 72) < 5.5)) ||
+          (!horizontal && x === 44 && (b < 14 || b > 50)) ||
+          (!horizontal && x === 72 && (b > -2 || b < -40))
         )
           continue;
         round(timber, u, 0.38, v, 0.17, 3.36, art.wood);
         round(ivory, u, 1.82, v, 0.19, 0.13, art.paint);
         if (i % 12 === 0) lantern(zone, u, 2.04, v);
-        if (i + 3 >= n) continue;
-        for (let j = 0; j < 3; j++) {
+        if (i + 4 >= n) continue;
+        for (let j = 0; j < 4; j++) {
           const anchor = (k: number): XYZ => [
             u + (horizontal ? k : 0),
-            1.85 - 0.25 * sin((k * PI) / 3),
+            1.85 - 0.26 * sin((k * PI) / 4),
             v + (horizontal ? 0 : k),
           ];
           line(ivory, anchor(j), anchor(j + 1), 0.052, art.wood);
@@ -2365,73 +2659,64 @@ function saltpray(zone: Zone) {
       }
     }
   }
-  for (const x of [-40, -32, -24, -17]) {
-    line(timber, [x, 1, 2.6], [x, 4.4, 2.6], 0.14);
-    if (x === -17) break;
-    for (let i = 0; i < 8; i++) {
-      const h = (j: number) => 4.35 - 0.86 * sin((PI * j) / 8);
-      line(ivory, [x + i, h(i), 2.6], [x + i + 1, h(i + 1), 2.6], 0.052);
-      if (i % 3 === 1) lantern(zone, x + i, h(i) - 0.82, 2.6);
-    }
-  }
-  for (const [x, z] of [
-    [-38, 6],
-    [-34, 17],
-    [-39, 1],
-    [-30, 15],
-    [49, 33],
-    [50, 33],
-    [51, 33],
-    [56, 29],
-  ]) {
-    crate(zone, x, height(x, z), z);
-    block(x, z, 0.62);
-    if (x === -38 || x === 50) crate(zone, x, height(x, z) + 0.91, z);
-    else if (x < 0)
-      for (let i = -1; i <= 1; i++)
-        part("gem", art.paint, 0x8fe2de, x + i * 0.26, height(x, z) + 1, z, 0.13, 0.14, 0.48);
-  }
-  // Caustic ribbons on the arch itself, not a full-screen pass or extra light.
+
+  // Caustic ribbons on the Smuggler's Tidecave sea-arch at (124, 66)
   const wetStone = art.stone.clone();
   wetStone.onBeforeCompile = (shader) => {
     shader.uniforms.tide = art.wind;
-    shader.vertexShader = "varying vec3 rockPos;\n" + shader.vertexShader.replace(
-      "#include <begin_vertex>", `#include <begin_vertex>
-      rockPos = (instanceMatrix * vec4(position,1.)).xyz;`);
-    shader.fragmentShader = "varying vec3 rockPos; uniform float tide;\n" + shader.fragmentShader.replace(
-      "#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+    shader.vertexShader =
+      "varying vec3 rockPos;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+      rockPos = (instanceMatrix * vec4(position,1.)).xyz;`,
+      );
+    shader.fragmentShader =
+      "varying vec3 rockPos; uniform float tide;\n" +
+      shader.fragmentShader.replace(
+        "#include <emissivemap_fragment>",
+        `#include <emissivemap_fragment>
       float u = dot(rockPos.xz,vec2(2.1,1.3));
       float arc = sin(rockPos.y*5.+sin(u+tide)+.6*sin(u*1.8-tide*1.3)+tide);
       float shimmer = sin(rockPos.y*3.8-u*.63+sin(u*.7+tide*1.5)-tide);
       float light = smoothstep(.49,1.,arc*.64+shimmer*.36)*(1.-smoothstep(1.,6.5,rockPos.y));
-      totalEmissiveRadiance += vec3(.02,.69,.83)*(.06+light*.36);`);
+      totalEmissiveRadiance += vec3(.02,.69,.83)*(.06+light*.36);`,
+      );
   };
   zone.cleanup.push(() => wetStone.dispose());
-  for (const s of [-1, 1]) for (let i = 0; i < 17; i++) {
-    const z = 25 + i * .39, x = 48 + s * (4.32 + .46 * sin(i * 4));
-    const y = height(x, z), h = .57 + .34 * sin(i * 9);
-    part("gem", art.paint, 0x297888, x, y + h * .45, z, .091, h * .75, .086, 0, i, .19);
-    part("rock", art.jewel, i % 2 ? 0x50ffd6 : 0x8fb9ff, x, y + h, z, .32, .16, .31, .16, i);
-    part("gem", art.jewel, 0xcaffff, x - s * .13, y + h + .09, z, .081, .061, .068);
-  }
-  // Carve an arch out of overlapping tilted cliff strata, leaving the tidecave path clear.
+  for (const s of [-1, 1])
+    for (let i = 0; i < 17; i++) {
+      const z = 62 + i * 0.72,
+        x = 124 + s * (5.2 + 0.46 * sin(i * 4));
+      const y = height(x, z),
+        h = 0.57 + 0.34 * sin(i * 9);
+      part("gem", art.paint, 0x297888, x, y + h * 0.45, z, 0.091, h * 0.75, 0.086, 0, i, 0.19);
+      part("rock", art.jewel, i % 2 ? 0x50ffd6 : 0x8fb9ff, x, y + h, z, 0.32, 0.16, 0.31, 0.16, i);
+      part("gem", art.jewel, 0xcaffff, x - s * 0.13, y + h + 0.09, z, 0.081, 0.061, 0.068);
+    }
+  // Carve the Smuggler's Tidecave arch at (124, 66) leaving the path to the Prism wide open
   for (const s of [-1, 1]) {
     for (let j = 0; j < 5; j++) {
-      const x = 48 + s * (6.8 - j * 0.89),
+      const x = 124 + s * (7.2 - j * 0.92),
         y = 1 + j * 1.7;
-      part("rock", wetStone, j % 2 ? 0x466475 : 0x586879, x, y, 28, 2.5, 2.54, 3.25, 0.15, j, s * 0.32);
+      part("rock", wetStone, j % 2 ? 0x466475 : 0x586879, x, y, 66, 2.55, 2.54, 3.3, 0.15, j, s * 0.32);
     }
-    block(48 + s * 6.8, 28, 2.5);
+    block(124 + s * 7.2, 66, 2.55);
   }
-  part("rock", wetStone, 0x516472, 48, 9, 28, 4.52, 2.63, 3.43);
-  part("rock", art.leaf, moss, 48, 10.79, 28, 4.82, 1.15, 3.3);
-  const loot = moving("Lighthouse Prism", 48, height(48, 32), 32, () => {
+  part("rock", wetStone, 0x516472, 124, 9.2, 66, 4.9, 2.65, 3.5);
+  part("rock", art.leaf, moss, 124, 11.0, 66, 5.1, 1.15, 3.35);
+
+  // Lighthouse Prism & Stray Crown banners inside Smuggler's Tidecave at (124, 76)
+  const prismY = height(124, 76);
+  const loot = moving("Lighthouse Prism", 124, prismY, 76, () => {
     part("gem", art.jewel, gold, 0, 2.05, 0, 0.56, 0.89, 0.56);
     halo(gold, 0, 2, 0, 3.5);
-    for (const s of [-1, 1]) banner(zone, s * 3.88, 4, -7.08);
+    for (const s of [-1, 1]) banner(zone, s * 4.2, 4, -7.2);
   });
-  round(stone, 48, 1.65, 32, 0.79, 1.34, art.stone, "taper");
+  round(stone, 124, prismY + 0.65, 76, 0.79, 1.34, art.stone, "taper");
   story.push((p) => (loot.visible = !p.storyFlags.includes("r2_prism_recovered")));
+
+  // Moored Stray Crown Skiff floating in the southern Smuggler's Tidecave bay at (124, 96)
   const skiffFallback = moving("skiff_body", 0, 0, 0, () => {
     part("rock", art.wood, timber, 0, 0.25, 0, 3.45, 0.93, 1.53);
     part("rock", art.wood, dark, 0, 0.69, 0, 3.08, 0.49, 1.35);
@@ -2439,7 +2724,7 @@ function saltpray(zone: Zone) {
     banner(zone, 0, 3.31, 0.13);
     for (const s of [-1, 1]) box(0xffcd77, 1.27 * s, 1.08, 0, 0.44, 0.09, 2.1);
   });
-  const skiff = moving("Stray Crown skiff", 48, 0, 44, () => {});
+  const skiff = moving("Stray Crown skiff", 124, 0, 96, () => {});
   skiff.add(skiffFallback);
   void spawnWorldGlbInstance("/assets/world/coastal-skiff.glb", {
     x: 0,
@@ -2447,23 +2732,25 @@ function saltpray(zone: Zone) {
     z: 0,
     yaw: PI / 2,
     targetHeight: 5.4,
-  }).then((glb) => {
-    if (!glb) return;
+  }).then((glbObj) => {
+    if (!glbObj) return;
     enqueueWorldMount(() => {
       if (!skiff.parent) return;
-      skiff.add(glb);
+      skiff.add(glbObj);
       skiffFallback.visible = false;
     });
   });
-  line(ivory, [48, 1, 39], [48, 0.85, 43], 0.055);
+  line(ivory, [124, height(124, 83) + 0.35, 83], [124, 0.85, 94], 0.055);
   ticks.push((_, t) => {
     skiff.position.y = 0.085 * sin(t * 1.5);
     skiff.rotation.z = 0.054 * cos(t * 1.9);
-    loot.position.y = 1 + 0.12 * sin(t * 2);
+    loot.position.y = prismY + 0.12 * sin(t * 2);
   });
+
+  // Stone headland climb steps framing Lookout Nadia's lighthouse gate around (120, -34)
   for (const s of [-1, 1])
-    at(47 + s * 3.5, 0, -18, 0, () => {
-      for (let i = 0; i < 7; i++) box(stone, 0, height(47, -18 - i) - 0.02, -i, 1.32, 0.25, 1, art.stone);
+    at(120 + s * 3.8, 0, -28, 0, () => {
+      for (let i = 0; i < 10; i++) box(stone, 0, height(120, -28 - i * 1.2) - 0.02, -i * 1.2, 1.38, 0.26, 1.15, art.stone);
     });
 }
 
@@ -2476,19 +2763,23 @@ function lighthouse(zone: Zone) {
     story,
     height,
   } = zone;
-  const base = height(54, -55),
+  const lhX = 134,
+    lhZ = -96;
+  const daisX = 134,
+    daisZ = -84;
+  const base = height(lhX, lhZ),
     angle = (-7 * PI) / 180;
-  const dome: XYZ = [54 - 14.4 * sin(angle), base + 14.4 * cos(angle), -55];
-  const lens: XYZ = [53.03, base + 12.64, -55.25];
+  const dome: XYZ = [lhX - 14.4 * sin(angle), base + 14.4 * cos(angle), lhZ];
+  const lens: XYZ = [lhX - 0.97, base + 12.64, lhZ - 0.25];
   const alignMirrors: Array<() => void> = [];
-  block(54, -55, 3.85);
-  round(stone, 54, base - 0.09, -47, 4, 0.32, art.stone, "disc");
-  ring(gold, 54, base + 0.08, -47, 3.66);
+  block(lhX, lhZ, 3.85);
+  round(stone, daisX, height(daisX, daisZ) - 0.09, daisZ, 4.4, 0.32, art.stone, "disc");
+  ring(gold, daisX, height(daisX, daisZ) + 0.08, daisZ, 4.0);
   for (let i = 0; i < 26; i++) {
     const a = i * 0.208;
-    box(stone, 54 + 3.29 * sin(a), base + i * 0.05, -55 + 3.29 * cos(a), 0.89, 0.22, 1.6, art.stone, 0, a);
+    box(stone, lhX + 3.29 * sin(a), base + i * 0.05, lhZ + 3.29 * cos(a), 0.89, 0.22, 1.6, art.stone, 0, a);
   }
-  const lhFallback = moving("leaning_lighthouse_body", 54, base, -55, () => {
+  const lhFallback = moving("leaning_lighthouse_body", lhX, base, lhZ, () => {
     round(stone, 0, 0.42, 0, 3.14, 1.68);
     for (let i = 0; i < 6; i++) {
       round(i % 2 ? ruby : ivory, 0, 2 + i * 2, 0, 2.79 - i * 0.19, 2.04, art.stone, "disc");
@@ -2515,9 +2806,9 @@ function lighthouse(zone: Zone) {
   });
   lhFallback.rotation.z = angle;
   void spawnWorldGlbInstance("/assets/world/leaning-lighthouse.glb", {
-    x: 54,
+    x: lhX,
     y: base,
-    z: -55,
+    z: lhZ,
     yaw: 0,
     targetHeight: 16.6,
   }).then((glb) => {
@@ -3542,7 +3833,13 @@ function buildZone(
       ? () => {}
       : wayside(root, art.grass, id === COAST, randomStream(412), (x, z) => {
           if (id === COAST) {
-            if (onDeck(x, z) || (x > 38 && z > 17) || hypot(x + 36, z - 4) < 7) return null;
+            if (
+              onDeck(x, z) ||
+              (x >= -158 && x <= -86 && z >= -30 && z <= 40) ||
+              (x >= 106 && x <= 142 && z >= 46 && z <= 100) ||
+              (x >= 118 && x <= 152 && z >= -102 && z <= -62)
+            )
+              return null;
           } else {
             if (trailDistance(x, z) < 2.54 || (x >= 156 && x <= 188 && abs(z + 62) < 3)) return null;
             if (abs(x) < 12 && abs(z + 44) < 19) return null;
@@ -3610,9 +3907,11 @@ function areaName(x: number, z: number, id: PlayableZoneId) {
     if (x >= 4 && z > -34 && z <= 56) return "Lantern Boughs";
     return "Mossroot Floor";
   }
-  if (x < -10) return hypot(x + 36, z - 4) < 14 ? "Saltpray Post" : "Shellwind Cove";
-  if (x > 32 && z < -13) return "The Leaning Lighthouse";
-  return x >= 36 && z >= 16 ? "Smuggler's Tidecave" : "Sea Stack Causeway";
+  if (x >= -162 && x <= -84 && z >= -34 && z <= 42) return "Saltpray Post";
+  if (x < -10) return "Shellwind Beach";
+  if (x >= 84 && z <= -18) return "The Leaning Lighthouse";
+  if (x >= 84 && z >= 32) return "Smuggler's Tidecave";
+  return "Pier & Sea Stack Causeway";
 }
 
 // Project a shore crossing back to shallow water, including the vertical edge of a timber deck.
@@ -3622,8 +3921,8 @@ function keepOnCoast(p: THREE.Vector3) {
     z = 0,
     dist = Infinity;
   for (const [a, b, c, d] of decks) {
-    const u = clamp(p.x, a - (a === b ? 2.54 : 0), b + (a === b ? 2.54 : 0));
-    const v = clamp(p.z, c - (c === d ? 2.54 : 0), d + (c === d ? 2.54 : 0));
+    const u = clamp(p.x, a - (a === b ? 2.84 : 0), b + (a === b ? 2.84 : 0));
+    const v = clamp(p.z, c - (c === d ? 2.84 : 0), d + (c === d ? 2.84 : 0));
     const delta = hypot(p.x - u, p.z - v);
     if (delta < dist) {
       x = u;
@@ -4012,15 +4311,17 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
       pos.x = clamp(pos.x, left, right);
       pos.z = clamp(pos.z, north, south);
       if (current === COAST) keepOnCoast(pos);
-      else if (
-        current === VALLEY &&
-        pos.x >= 156 &&
-        pos.x <= 188 &&
-        pos.z >= -64 &&
-        pos.z <= -60 &&
-        terrainHeight(pos.x, pos.z, current) < 3.35
-      ) {
-        pos.z = pos.z < -62 ? -64.01 : -59.99;
+      else if (current === VALLEY) {
+        keepOutOfValleyRiver(pos, radius);
+        if (
+          pos.x >= 156 &&
+          pos.x <= 188 &&
+          pos.z >= -64 &&
+          pos.z <= -60 &&
+          terrainHeight(pos.x, pos.z, current) < 3.35
+        ) {
+          pos.z = pos.z < -62 ? -64.01 : -59.99;
+        }
       }
       let hit = false;
       for (const c of zone.colliders) {

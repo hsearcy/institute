@@ -70,7 +70,7 @@ export function isInSafeSettlement(zoneId: PlayableZoneId, x: number, z: number)
     return x >= -39 && x <= 31 && z >= -68 && z <= -20;
   }
   if (zoneId === "r2_driftglass") {
-    return Math.hypot(x + 32, z - 8) <= 8;
+    return x >= -162 && x <= -84 && z >= -34 && z <= 42;
   }
   if (zoneId === "r3_canopy") {
     return Math.hypot(x + 86, z - 74) <= 18;
@@ -119,13 +119,13 @@ export const HABITATS: Record<PlayableZoneId, HabitatSite[]> = {
       [-46, 16, 7.5], [-62, 68, 9], [10, 82, 8.5], [-28, 86, 6.5], [-94, 18, 9.5],
       // Wide off-path glades across west, northwest, east, and southwest Birchlight Meadow
       [-68, -4, 9.5], [-114, -10, 10], [-132, 34, 10], [-118, 86, 10], [-82, 118, 9.5],
-      [-44, 126, 9], [-18, 114, 9], [58, 12, 9.5], [84, -14, 9], [74, 48, 9.5],
+      [-44, 126, 9], [-18, 114, 9], [44, 12, 9.0], [84, -14, 9], [74, 48, 9.5], [82, 16, 9.0],
       [-34, -8, 8.5], [36, -6, 8.5],
     ]),
     // Northwoods behind Beacon Town's north wall and flanking the west wall & northwestern timberline
     ...sites("northwoods", 2, 6, { cheeknut: 6, pipwool: 5, puffowl: 5, burrpup: 4, nappaw: 2, mallowbun: 1 }, [
       [0, -82, 9], [-36, -82, 9], [38, -80, 9],
-      [-54, -46, 9], [-76, -80, 9.5], [-104, -50, 9.5], [-126, -80, 9.5],
+      [-54, -46, 9], [-76, -80, 9.5], [-104, -50, 9.5], [-122, -76, 9.5],
       [-162, -74, 9.5], [-156, -34, 9.5],
     ]),
     // Northern highland glades between Beacon Town's east wall and the Moss Courtyard approach
@@ -139,7 +139,7 @@ export const HABITATS: Record<PlayableZoneId, HabitatSite[]> = {
     ]),
     // Ring all four shores of Pebble Pond with thirsty meadow foraging squads
     ...sites("pond", 3, 5, bank, [
-      [-34, 38, 5.5], [-56, 17, 5.5], [-82, 30, 5.5], [-52, 54, 5.5],
+      [-34, 38, 5.5], [-56, 17, 5.5], [-85, 30, 5.5], [-52, 54, 5.5],
     ]),
     // Follow Pebblebrook Creek from upper woods down to the far southern valley banks
     ...sites("creek", 5, 7, bank, [
@@ -149,7 +149,7 @@ export const HABITATS: Record<PlayableZoneId, HabitatSite[]> = {
       [14, 152, 9], [36, 152, 6.5], [94, 134, 8], [98, 168, 9],
       // Broad southern and southeastern valley clearings off the main bridge road
       [-64, 168, 9.5], [-18, 192, 10], [26, 204, 9.5], [108, 202, 10], [154, 184, 9.5], [196, 152, 9],
-      [-16, 160, 9],
+      [-18, 166, 9],
     ]),
     // Far south valley meadows & southern bluffs overlooking Pebblebrook's lower basin
     ...sites("southbluffs", 6, 10, { burrpup: 5, nappaw: 5, pipwool: 4, puffowl: 4, cheeknut: 3, mallowbun: 1 }, [
@@ -176,27 +176,39 @@ export const HABITATS: Record<PlayableZoneId, HabitatSite[]> = {
     ]),
   ],
   r2_driftglass: [
-    // Water-heavy coastal banks ringing Shellwind Cove's sandy shores
+    // District 2A: Shellwind Beach central shoreline (strictly x >= -80, completely clear of Saltpray Post!)
     ...sites("shore", 15, 18, { scuttlet: 5, glimstar: 4, kelpup: 4, dewshell: 2, gullpip: 2 }, [
-      [-24, 16, 4.2], [-48, 22, 4.0], [-34, 24, 3.8],
+      [-22, 22, 6.5], [-26, -12, 6.5], [-48, 28, 7.0], [-54, -22, 7.0],
+      [-72, 16, 6.5], [-72, -16, 6.5], [-40, 2, 6.5],
     ]),
-    // Shellwind Cove clearings outside the Saltpray Post campfire plaza
-    ...sites("cove", 16, 19, { kelpup: 5, dunecko: 5, scuttlet: 3, glimstar: 3, gullpip: 3 }, [
-      [-21, 2, 3.8], [-20, -14, 4.5], [-36, -18, 4.0],
-      [-54, -6, 4.0], [-52, 8, 4.0], [-46, -24, 3.8],
+    // District 2B: North Sea-Glass Dunes (z: -96..-35, x >= -80)
+    ...sites("northdunes", 16, 19, { kelpup: 5, dunecko: 5, scuttlet: 3, glimstar: 3, gullpip: 3 }, [
+      [-76, -46, 7.5], [-50, -42, 7.5], [-26, -38, 6.5],
+      [-74, -70, 7.5], [-48, -74, 7.5], [-26, -66, 7.0],
+      [-72, -90, 7.5], [-46, -90, 7.5], [-26, -86, 6.5],
     ]),
-    // Sea Stack Causeway decks and windswept sea stacks
+    // District 2C: South Coral Strand & Tidepools (z: 45..104, x >= -80)
+    ...sites("southstrand", 16, 19, { scuttlet: 5, kelpup: 4, glimstar: 4, dunecko: 4, dewshell: 2, gullpip: 2 }, [
+      [-76, 52, 7.5], [-52, 54, 7.5], [-26, 52, 6.5],
+      [-74, 76, 7.5], [-50, 76, 7.5], [-28, 76, 6.5],
+      [-70, 94, 7.0], [-46, 94, 7.0], [-26, 92, 6.5],
+    ]),
+    // District 3A: Pier & Sea Stack Causeway islets
     ...sites("causeway", 19, 22, { gullpip: 5, tuskip: 5, kelpup: 3, knuckrill: 3, scuttlet: 2 }, [
-      [0, 5, 3.6], [12, 26, 3.5], [22, -4, 3.8], [22, 5, 3.5],
+      [16, 6, 4.5], [44, 6, 4.8], [72, 6, 4.5], [44, 58, 5.5], [72, -48, 5.5],
     ]),
-    // Southern Tidecave approaches and sea rocks
+    // District 3B: Central Eastern Headland bluffs
+    ...sites("eastbluffs", 20, 23, { tuskip: 5, dunecko: 4, gullpip: 4, knuckrill: 4, voltkit: 3, prismite: 3 }, [
+      [102, -4, 7.0], [126, 4, 7.5], [150, -6, 7.0], [106, 24, 7.0], [142, 24, 7.5],
+    ]),
+    // District 3C: Smuggler's Tidecave approaches & cove bluffs
     ...sites("tidecave", 21, 24, { inklet: 5, knuckrill: 5, scuttlet: 3, tuskip: 3, dunecko: 2 }, [
-      [36, 26, 3.6], [42, 16, 3.6], [58, 24, 3.6], [54, 36, 3.6],
+      [102, 56, 6.5], [102, 84, 5.5], [126, 52, 6.5], [148, 56, 7.0], [150, 86, 5.5],
     ]),
-    // Northern Headland and Leaning Lighthouse bluffs
+    // District 3D: Lighthouse Point & Leaning Lighthouse northern bluffs
     ...sites("cliffs", 22, 26, { tuskip: 4, prismite: 5, wicklet: 5, dunecko: 4, knuckrill: 3, inklet: 2, voltkit: 3 }, [
-      [46, -4, 3.6], [40, -20, 3.8], [50, -24, 3.4], [60, -22, 3.4],
-      [42, -42, 3.8], [62, -42, 3.8], [44, -54, 3.6], [64, -54, 3.6],
+      [104, -32, 6.5], [138, -32, 7.0], [154, -46, 6.5],
+      [106, -68, 7.0], [154, -68, 6.5], [108, -96, 6.5], [148, -96, 6.5],
     ]),
   ],
   r3_canopy: [

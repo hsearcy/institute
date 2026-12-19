@@ -76,13 +76,19 @@ describe("ZoneMinimap coordinate projection (north-up)", () => {
     assert.ok(windmill.u > bridge.u, "Old Windmill Hill should be east of Pebblebrook Bridge");
   });
 
-  test("places Driftglass Coast landmarks in accurate cardinal positions", () => {
-    const saltpray = worldToZoneUv(-32, 8, "r2_driftglass");
-    const causeway = worldToZoneUv(14, 4, "r2_driftglass");
-    const lighthouse = worldToZoneUv(54, -40, "r2_driftglass");
+  test("places expanded Driftglass Coast landmarks in accurate cardinal positions and uses world radius 105", () => {
+    assert.equal(getMinimapWorldRadius("r2_driftglass"), 105);
+    assert.deepEqual(ZONE_BOUNDS.r2_driftglass, { minX: -165, maxX: 175, minZ: -125, maxZ: 135 });
 
-    assert.ok(saltpray.u < causeway.u && causeway.u < lighthouse.u);
+    const saltpray = worldToZoneUv(-122, 8, "r2_driftglass");
+    const beach = worldToZoneUv(-48, 4, "r2_driftglass");
+    const causeway = worldToZoneUv(44, 6, "r2_driftglass");
+    const tidecave = worldToZoneUv(124, 72, "r2_driftglass");
+    const lighthouse = worldToZoneUv(134, -84, "r2_driftglass");
+
+    assert.ok(saltpray.u < beach.u && beach.u < causeway.u && causeway.u < lighthouse.u);
     assert.ok(lighthouse.v < causeway.v, "Leaning Lighthouse should be north of the causeway");
+    assert.ok(tidecave.v > causeway.v, "Smuggler's Tidecave should be south of the causeway");
   });
 
   test("places Whispering Canopy landmarks in accurate cardinal positions and uses world radius 95", () => {
@@ -193,7 +199,26 @@ describe("ZoneMinimap sub-area labels and headless rendering safety", () => {
     }
 
     const coastLabels = getZoneMapLabels("r2_driftglass");
-    assert.equal(coastLabels.length, REGION_PODS.r2_driftglass.subAreas.length);
+    assert.ok(
+      coastLabels.some((l) => l.name === "Saltpray Post"),
+      "r2_driftglass map labels must include Saltpray Post",
+    );
+    assert.ok(
+      coastLabels.some((l) => l.name.includes("Shellwind")),
+      "r2_driftglass map labels must include Shellwind Beach",
+    );
+    assert.ok(
+      coastLabels.some((l) => l.name.includes("Causeway")),
+      "r2_driftglass map labels must include Pier & Causeway",
+    );
+    assert.ok(
+      coastLabels.some((l) => l.name.includes("Tidecave")),
+      "r2_driftglass map labels must include Smuggler's Tidecave",
+    );
+    assert.ok(
+      coastLabels.some((l) => l.name.includes("Lighthouse")),
+      "r2_driftglass map labels must include The Leaning Lighthouse",
+    );
 
     for (const zoneId of ["r1_sunmeadow", "r2_driftglass", "r3_canopy"] as const) {
       const labels = getZoneMapLabels(zoneId);

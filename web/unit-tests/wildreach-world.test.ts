@@ -1,18 +1,25 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import { Group } from "three";
+import { Group, Vector3 } from "three";
 import { createGrandCompassVfx } from "../src/monsters/GrandCompassVfx";
 import {
   BADGE_ORDER,
   compassFlagForBadge,
   FRIENDLY_NPCS,
   GATE_BARRIERS,
+  REGION_PODS,
   SANCTUM_SWITCHES,
   TRAINERS,
   WAY_ARCHES,
   WORLD_COLLECTIBLES,
 } from "../../shared/src/wildreach";
-import { terrainHeight, terrainSlope } from "../src/monsters/WildreachWorld";
+import {
+  isBlockedByValleyRiver,
+  keepOutOfValleyRiver,
+  terrainHeight,
+  terrainSlope,
+  valleyCreekX,
+} from "../src/monsters/WildreachWorld";
 
 test("Beacon Town plaza curbs meet the path and slope up to the flagstones", () => {
   for (const [z, radius, boss] of [[-52, 5.55, 0.19], [-40, 5.4, 0.165]]) {
@@ -56,7 +63,7 @@ test("Grand Compass grows only the new relic and restores all lit sockets on loa
   compass.dispose();
 });
 
-test("Wildreach story locations have dry, walkable ground", () => {
+test("Wildreach story locations, chests, campfires, and spawns have dry, walkable ground", () => {
   for (const { id, x, z, zoneId } of [
     ...FRIENDLY_NPCS,
     ...GATE_BARRIERS,
@@ -65,32 +72,120 @@ test("Wildreach story locations have dry, walkable ground", () => {
     ...WAY_ARCHES,
     ...WORLD_COLLECTIBLES,
   ]) {
-    assert(terrainHeight(x, z, zoneId) > 0, id);
-    assert(terrainSlope(x, z, zoneId) < 0.4, id);
+    const y = terrainHeight(x, z, zoneId);
+    const slope = terrainSlope(x, z, zoneId);
+    assert(y >= 0.15, `${id} (${x}, ${z}) in ${zoneId} height ${y} < 0.15`);
+    assert(slope < 0.4, `${id} (${x}, ${z}) in ${zoneId} slope ${slope} >= 0.4`);
   }
+
+  // Zone 1 outer-corner treasure chests & campfires
+  const valleyExtras: Array<[string, number, number]> = [
+    ["chest_northwoods", -86, -82],
+    ["chest_south_bluffs", 124, 256],
+    ["chest_east_rim", 224, -18],
+    ["camp_town", 10, -37],
+    ["camp_birchlight", -16, 48],
+    ["camp_sunstone", 142, 42],
+  ];
+  for (const [label, x, z] of valleyExtras) {
+    assert(terrainHeight(x, z, "r1_sunmeadow") >= 0.15, `${label} dry`);
+    assert(terrainSlope(x, z, "r1_sunmeadow") < 0.4, `${label} gentle slope`);
+  }
+
+  // Expanded Zone 2 (Driftglass Coast) chests, campfires, spawn, and key landmarks
+  const coastPoints: Array<[string, number, number]> = [
+    ["spawn", REGION_PODS.r2_driftglass.spawnX, REGION_PODS.r2_driftglass.spawnZ],
+    ["camp_saltpray", -122, 8],
+    ["camp_lighthouse", 104, -46],
+    ["town_gate", -88, 6],
+    ["tidecave_arch", 124, 66],
+    ["tidecave_prism", 124, 76],
+    ["lighthouse_dais", 134, -84],
+    ["lighthouse_base", 134, -96],
+    ["chest_dunes", -68, -42],
+    ["chest_strand", -62, 82],
+    ["chest_gull_roost", 74, -52],
+    ["chest_smuggler", 142, 78],
+    ["chest_keeper", 152, -98],
+    ["chest_overlook", 146, 6],
+  ];
+  for (const [label, x, z] of coastPoints) {
+    const y = terrainHeight(x, z, "r2_driftglass");
+    const slope = terrainSlope(x, z, "r2_driftglass");
+    assert(y >= 0.15, `Coast ${label} (${x}, ${z}) height ${y} < 0.15`);
+    assert(slope < 0.4, `Coast ${label} (${x}, ${z}) slope ${slope} >= 0.4`);
+  }
+
+  // Smuggler's Tidecave bay water holds the moored skiff at (124, 96)
+  assert(terrainHeight(124, 96, "r2_driftglass") < -0.2, "Stray Crown skiff floats in deep cave bay");
 });
 
-test("Pebblebrook and the full causeway network carry the player above the water", () => {
+test("Pebblebrook River is continuous from north Veil to south Veil and impassable except across Pebblebrook Bridge", () => {
+  // Bridge deck stays smooth and dry above water across x = 48..76, z = 142
   for (let x = 48; x <= 76; x += 0.25) {
     for (const z of [139, 142, 145]) {
       const y = terrainHeight(x, z, "r1_sunmeadow");
       assert(y >= 0.35);
       assert(Math.abs(y - terrainHeight(x - 0.25, z, "r1_sunmeadow")) < 0.08);
     }
+    // Crossing on Pebblebrook Bridge (z = 142) is never blocked
+    assert.equal(isBlockedByValleyRiver(x, 142), false, `Bridge should allow x=${x}`);
   }
   assert(terrainHeight(62, 142, "r1_sunmeadow") > 1.5);
-  assert(terrainHeight(62, 149, "r1_sunmeadow") < 0);
+
+  // Everywhere north and south of the bridge (z = -105..315), the river cuts underwater and blocks crossing!
+  for (const z of [-100, -80, -30, 20, 100, 149, 200, 260, 300]) {
+    const cx = valleyCreekX(z);
+    assert(terrainHeight(cx, z, "r1_sunmeadow") < 0, `River underwater at z=${z} (cx=${cx})`);
+    assert.equal(isBlockedByValleyRiver(cx, z), true, `River center blocked at z=${z}`);
+
+    // Simulate walking east from the west bank (x = 46) across the river in 0.5m steps: player MUST stay on the west bank!
+    const walker = new Vector3(46, 0, z);
+    for (let step = 0; step < 80; step++) {
+      walker.x += 0.5;
+      keepOutOfValleyRiver(walker, 0.55);
+    }
+    assert(walker.x < cx, `Walker must not cross Pebblebrook River at z=${z} (ended at x=${walker.x}, cx=${cx})`);
+  }
+
+  // Walking east across Pebblebrook Bridge at z = 142 succeeds cleanly
+  const bridgeWalker = new Vector3(44, 0, 142);
+  for (let step = 0; step < 80; step++) {
+    bridgeWalker.x += 0.5;
+    keepOutOfValleyRiver(bridgeWalker, 0.55);
+  }
+  assert(bridgeWalker.x >= 80, `Bridge walker should cross to east bank (ended at x=${bridgeWalker.x})`);
+});
+
+test("Driftglass Coast pier & causeway decks carry the player across deep ocean to the Eastern Headland", () => {
+  // All 3 planked piers (Main Pier, South Branch, North Branch) stay elevated at 1.12m
   for (const [x0, x1, z0, z1] of [
-    [-41, 38, 4, 6],
-    [11, 13, 5, 26],
-    [21, 23, -16, 5],
-    [-37, -35, 5, 23],
+    [-10, 86, 4, 8],
+    [42, 46, 6, 58],
+    [70, 74, -48, 6],
   ]) {
-    for (let x = x0; x <= x1; x += 0.5) {
-      for (let z = z0; z <= z1; z += 0.5) {
-        assert(terrainHeight(x, z, "r2_driftglass") >= 1, `Deck at ${x}, ${z}`);
+    for (let x = x0; x <= x1; x += 1) {
+      for (let z = z0; z <= z1; z += 1) {
+        assert(terrainHeight(x, z, "r2_driftglass") >= 1.0, `Pier deck dry at (${x}, ${z})`);
       }
     }
+  }
+
+  // Deep ocean separates Shellwind Beach from the Eastern Headland everywhere off the piers & sea stacks
+  for (const [x, z] of [
+    [2, -40],
+    [2, 45],
+    [30, -30],
+    [30, 30],
+    [58, -25],
+    [58, 35],
+    [86, -48],
+    [60, 58],
+  ]) {
+    assert(
+      terrainHeight(x, z, "r2_driftglass") < -0.13,
+      `Open ocean channel expected at (${x}, ${z}), got ${terrainHeight(x, z, "r2_driftglass")}`,
+    );
   }
 });
 

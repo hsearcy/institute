@@ -2,12 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { normalizeMonsterSave, type MonsterSaveState } from "./monsters";
 import {
   FRIENDLY_NPCS,
+  GATE_BARRIERS,
   REGION_PODS,
+  SANCTUM_SWITCHES,
   TRAINERS,
   WAY_ARCHES,
   WILDREACH_QUESTS,
   WORLD_COLLECTIBLES,
   getActiveObjectiveSummary,
+  getNpcTurnInInfo,
   remainingApprentices,
 } from "./wildreach";
 import {
@@ -351,15 +354,24 @@ describe("wildreachStory", () => {
     });
     expect(briarstag?.beat.id).toBe("beat_r1_briarstag_awakens");
 
-    // Driftglass Coast area trigger
+    // Driftglass Coast arrival & area trigger
+    const coastArrival = findNextStoryDiscoveryBeat({
+      state: makeState({ starterChosen: true, currentZoneId: "r2_driftglass" }),
+      zoneId: "r2_driftglass",
+      x: -134,
+      z: 10,
+      areaLabel: "Saltpray Post & Shellwind Beach",
+    });
+    expect(coastArrival?.beat.id).toBe("beat_r2_coast_arrival");
+
     const causeway = findNextStoryDiscoveryBeat({
       state: makeState({
         starterChosen: true,
         storyFlags: ["story_beat_coast_arrival"],
       }),
       zoneId: "r2_driftglass",
-      x: 14,
-      z: 4,
+      x: 38,
+      z: 6,
       areaLabel: "Sea Stack Causeway",
     });
     expect(causeway?.beat.id).toBe("beat_r2_causeway");
@@ -717,5 +729,75 @@ describe("wildreachStory", () => {
     assertCleanPayload(aresAfterTidecrest, "ares_after_tidecrest");
     expect(aresAfterTidecrest.lines.join(" ")).toContain("Leaning Lighthouse");
     expect(aresAfterTidecrest.lines.join(" ")).toContain("Captain Mara");
+  });
+
+  test("Zone 1 outer frontier upgrades and expanded Zone 2 coordinates are wired and dash-free", () => {
+    const owen = TRAINERS.find((t) => t.id === "tr_r1_owen");
+    expect(owen?.x).toBe(53);
+    expect(owen?.z).toBe(142);
+
+    const owenGate = GATE_BARRIERS.find((g) => g.id === "gate_r1_owen");
+    expect(owenGate).toMatchObject({ x: 62, z: 142, width: 7.4, yaw: Math.PI * 0.5 });
+
+    for (const id of ["tr_r1_west_scout", "tr_r1_south_ranger"]) {
+      const trainer = TRAINERS.find((t) => t.id === id);
+      expect(trainer, `missing ${id}`).toBeDefined();
+      const nameStr = typeof trainer!.displayName === "string" ? trainer!.displayName : "";
+      for (const s of [
+        nameStr,
+        trainer!.title,
+        trainer!.introLine,
+        trainer!.victoryLine,
+        trainer!.defeatLine,
+        trainer!.postDefeatLine,
+      ]) {
+        expect(ANY_DASH.test(s), `${id} contains dash: ${s}`).toBe(false);
+      }
+    }
+
+    const northHerbs = WORLD_COLLECTIBLES.filter((c) => c.itemId === "north_herb");
+    expect(northHerbs.map((c) => c.id)).toEqual(["col_herb_1", "col_herb_2", "col_herb_3"]);
+    const surveyMarkers = WORLD_COLLECTIBLES.filter((c) => c.itemId === "survey_marker");
+    expect(surveyMarkers.map((c) => c.id)).toEqual([
+      "col_survey_nw",
+      "col_survey_sw",
+      "col_survey_se",
+      "col_survey_ne",
+    ]);
+    for (const c of [...northHerbs, ...surveyMarkers]) {
+      expect(ANY_DASH.test(c.label), `${c.id} label has dash`).toBe(false);
+    }
+
+    for (const qId of ["q_r1_northwoods_herbs", "q_r1_frontier_beacons"]) {
+      const quest = WILDREACH_QUESTS.find((q) => q.id === qId);
+      expect(quest, `missing ${qId}`).toBeDefined();
+      expect(ANY_DASH.test(quest!.title), `${qId} title has dash`).toBe(false);
+      expect(ANY_DASH.test(quest!.description), `${qId} description has dash`).toBe(false);
+      expect(getNpcTurnInInfo(quest!.giverNpcId).npcId).toBe(quest!.giverNpcId);
+    }
+
+    // Expanded Zone 2 coordinates
+    expect(REGION_PODS.r2_driftglass.spawnX).toBe(-134);
+    expect(REGION_PODS.r2_driftglass.spawnZ).toBe(10);
+    expect(WAY_ARCHES.find((a) => a.id === "arch_r1_to_r2")).toMatchObject({
+      targetSpawnX: -134,
+      targetSpawnZ: 10,
+    });
+    expect(WAY_ARCHES.find((a) => a.id === "arch_r2_to_r1")).toMatchObject({
+      x: -148,
+      z: 12,
+      yaw: Math.PI * 0.5,
+    });
+    expect(WAY_ARCHES.find((a) => a.id === "arch_r2_to_r3")).toMatchObject({
+      x: 156,
+      z: -86,
+      yaw: -Math.PI * 0.35,
+    });
+    expect(WAY_ARCHES.find((a) => a.id === "arch_r3_to_r2")).toMatchObject({
+      targetSpawnX: 146,
+      targetSpawnZ: -84,
+    });
+    expect(SANCTUM_SWITCHES.find((s) => s.id === "sw_r2_1")).toMatchObject({ x: 124, z: -76 });
+    expect(SANCTUM_SWITCHES.find((s) => s.id === "sw_r2_2")).toMatchObject({ x: 144, z: -76 });
   });
 });

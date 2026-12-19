@@ -8260,7 +8260,7 @@ export class MonsterGame {
           const inR2Choke =
             n.trainer.id === "tr_r2_rival2" &&
             this.activeZoneId === "r2_driftglass" &&
-            ((this.tamerPos.x >= 18 && this.tamerPos.z >= -24 && this.tamerPos.z <= 34) ||
+            ((this.tamerPos.x >= 72 && Math.abs(this.tamerPos.z - 6) <= 18) ||
               dist < 17.5);
           const inR3Choke =
             n.trainer.id === "tr_r3_rival3" &&

@@ -34,14 +34,14 @@ export interface ZoneBounds {
 
 export const ZONE_BOUNDS: Record<PlayableZoneId, ZoneBounds> = {
   r1_sunmeadow: { minX: -190, maxX: 260, minZ: -105, maxZ: 315 },
-  r2_driftglass: { minX: -68, maxX: 74, minZ: -64, maxZ: 62 },
+  r2_driftglass: { minX: -165, maxX: 175, minZ: -125, maxZ: 135 },
   r3_canopy: { minX: -130, maxX: 130, minZ: -120, maxZ: 120 },
 };
 
 export const DEFAULT_MINIMAP_WORLD_RADIUS = 115;
 
 export function getMinimapWorldRadius(zoneId: PlayableZoneId): number {
-  if (zoneId === "r2_driftglass") return 66;
+  if (zoneId === "r2_driftglass") return 105;
   if (zoneId === "r3_canopy") return 95;
   return DEFAULT_MINIMAP_WORLD_RADIUS;
 }
@@ -121,6 +121,19 @@ export function getZoneMapLabels(
       x: 0,
       z: -42,
     });
+  } else if (zoneId === "r2_driftglass") {
+    const hasStandaloneSaltpray = labels.some(
+      (l) => l.name.toLowerCase() === "saltpray post" && l.x <= -90,
+    );
+    if (!hasStandaloneSaltpray) {
+      return [
+        { id: "r2_saltpray", name: "Saltpray Post", x: -122, z: 6 },
+        { id: "r2_beach", name: "Shellwind Beach", x: -48, z: 4 },
+        { id: "r2_causeway", name: "Pier & Causeway", x: 44, z: 6 },
+        { id: "r2_tidecave", name: "Smuggler's Tidecave", x: 124, z: 72 },
+        { id: "r2_sanctum", name: "The Leaning Lighthouse", x: 134, z: -84 },
+      ];
+    }
   } else if (zoneId === "r3_canopy") {
     if (labels.length === 0) {
       labels.push(
@@ -228,12 +241,11 @@ const VALLEY_TRAILS: readonly (readonly Point2[])[] = [
   ],
 ];
 
-// Sea Stack Causeway boardwalks in r2_driftglass: [x0, x1, z0, z1]
+// Fishing Pier & Sea Stack Causeway decks in r2_driftglass: [x0, x1, z0, z1]
 const COAST_DECKS: readonly (readonly [number, number, number, number])[] = [
-  [-41, 39, 5, 5],
-  [12, 12, 5, 26],
-  [22, 22, -16, 5],
-  [-36, -36, 5, 23],
+  [-10, 86, 6, 6],
+  [44, 44, 6, 58],
+  [72, 72, -48, 6],
 ];
 
 // Whispering Canopy (r3_canopy) root trails, rope bridges & ancient redwood trunk rings
@@ -547,7 +559,7 @@ function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
   ctx.save();
   ctx.strokeStyle = "rgba(75, 59, 49, 0.075)";
   ctx.lineWidth = 1;
-  const gridStep = isCoast ? 20 : isCanopy ? 40 : 50;
+  const gridStep = isCoast ? 40 : isCanopy ? 40 : 50;
   for (let gx = Math.ceil(b.minX / gridStep) * gridStep; gx <= b.maxX; gx += gridStep) {
     const [xPx] = toPx(gx, b.minZ);
     ctx.beginPath();
@@ -905,31 +917,125 @@ function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
     }
     ctx.restore();
   } else {
-    // r2_driftglass: timber Sea Stack Causeway boardwalks + Leaning Lighthouse pad.
+    // r2_driftglass: Saltpray Post harbor town plaza, long Fishing Pier & Sea Stack Causeway, Tidecave arch & Leaning Lighthouse.
     ctx.save();
+
+    // 1. Saltpray Post fenced harbor plaza: x in [-156, -88], z in [-28, 38], East Town Gate opening at x = -88, z in [0, 12]
+    const [spX, spY] = toPx(-156, -28);
+    const spW = 68 * scaleX;
+    const spH = 66 * scaleZ;
+    ctx.fillStyle = "rgba(234, 219, 192, 0.88)";
+    roundRectPath(ctx, spX, spY, spW, spH, 3);
+    ctx.fill();
+
+    // Harbor town inner lane leading east out the Town Gate
+    const [laneX0, laneY] = toPx(-148, 6);
+    const [laneX1] = toPx(-84, 6);
+    ctx.strokeStyle = "rgba(218, 190, 142, 0.9)";
+    ctx.lineWidth = Math.max(2.4, 6.5 * scaleZ);
     ctx.lineCap = "round";
-    const deckW = Math.max(3.6, 5.1 * scaleX);
+    ctx.beginPath();
+    ctx.moveTo(laneX0, laneY);
+    ctx.lineTo(laneX1, laneY);
+    ctx.stroke();
+
+    // Timber harbor perimeter fence with East Town Gate opening at z in [0, 12]
+    const [gateX, gateTopY] = toPx(-88, 0);
+    const [, gateBotY] = toPx(-88, 12);
+    ctx.strokeStyle = "#5c3d23";
+    ctx.lineWidth = 2.0;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(gateX, gateTopY);
+    ctx.lineTo(spX + spW, spY);
+    ctx.lineTo(spX, spY);
+    ctx.lineTo(spX, spY + spH);
+    ctx.lineTo(spX + spW, spY + spH);
+    ctx.lineTo(gateX, gateBotY);
+    ctx.stroke();
+
+    // Three Saltpray Post coastal lodge rooftops
+    for (const [lx, lz, roofCol] of [
+      [-142, -16, "#328ea7"],
+      [-112, -18, "#ed6e4a"],
+      [-136, 26, "#3c8f7d"],
+    ] as const) {
+      const [rx, ry] = toPx(lx, lz);
+      const rw = Math.max(3.2, 6.4 * scaleX);
+      const rh = Math.max(2.8, 5.2 * scaleZ);
+      ctx.fillStyle = roofCol;
+      ctx.strokeStyle = "#4b3322";
+      ctx.lineWidth = 0.9;
+      roundRectPath(ctx, rx - rw * 0.5, ry - rh * 0.5, rw, rh, 1.2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 2. Main Fishing Pier + South & North Sea Stack Causeway branches
+    ctx.lineCap = "butt";
+    const deckW = Math.max(3.6, 5.7 * scaleX);
     for (const [x0, x1, z0, z1] of COAST_DECKS) {
       const [px0, py0] = toPx(x0, z0);
       const [px1, py1] = toPx(x1, z1);
       ctx.strokeStyle = "#54381e";
-      ctx.lineWidth = deckW + 2;
+      ctx.lineWidth = deckW + 1.8;
       ctx.beginPath();
       ctx.moveTo(px0, py0);
       ctx.lineTo(px1, py1);
       ctx.stroke();
 
-      ctx.strokeStyle = "#c49158";
-      ctx.lineWidth = deckW;
+      ctx.strokeStyle = "#c9955a";
+      ctx.lineWidth = deckW - 0.3;
       ctx.beginPath();
       ctx.moveTo(px0, py0);
       ctx.lineTo(px1, py1);
       ctx.stroke();
+
+      // Subtle timber cross-plank ticks along the piers
+      const pdx = px1 - px0;
+      const pdy = py1 - py0;
+      const pLen = Math.hypot(pdx, pdy);
+      if (pLen > 4) {
+        const nx = (-pdy / pLen) * (deckW * 0.44);
+        const ny = (pdx / pLen) * (deckW * 0.44);
+        const ticks = Math.max(5, Math.round(pLen / 5.5));
+        ctx.strokeStyle = "rgba(84, 56, 30, 0.48)";
+        ctx.lineWidth = 0.75;
+        for (let i = 1; i < ticks; i++) {
+          const t = i / ticks;
+          const mx = px0 + pdx * t;
+          const my = py0 + pdy * t;
+          ctx.beginPath();
+          ctx.moveTo(mx - nx, my - ny);
+          ctx.lineTo(mx + nx, my + ny);
+          ctx.stroke();
+        }
+      }
     }
 
-    // Leaning Lighthouse stone beacon base at (54, -47)
-    const [lhX, lhY] = toPx(54, -47);
-    const lhR = Math.max(4.5, 4.6 * scaleX);
+    // 3. Smuggler's Tidecave sea-arch marker at (124, 66)
+    const [tcX, tcY] = toPx(124, 66);
+    const tcW = Math.max(6.5, 13.5 * scaleX);
+    ctx.strokeStyle = "#3f5968";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(tcX, tcY, tcW * 0.5, Math.PI, 0);
+    ctx.stroke();
+
+    // 4. Captain Mara's stone dais at (134, -84) and Leaning Lighthouse tower at (134, -96)
+    const [daisX, daisY] = toPx(134, -84);
+    const daisR = Math.max(3.6, 4.8 * scaleX);
+    ctx.fillStyle = "#e8dec6";
+    ctx.strokeStyle = "#6b4a18";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(daisX, daisY, daisR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    const [lhX, lhY] = toPx(134, -96);
+    const lhR = Math.max(4.4, 5.2 * scaleX);
     ctx.fillStyle = "#efe5cf";
     ctx.strokeStyle = "#564538";
     ctx.lineWidth = 1.6;
@@ -939,7 +1045,7 @@ function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
     ctx.stroke();
     ctx.fillStyle = "#5de0e6";
     ctx.beginPath();
-    ctx.arc(lhX, lhY, lhR * 0.42, 0, Math.PI * 2);
+    ctx.arc(lhX, lhY, lhR * 0.44, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }

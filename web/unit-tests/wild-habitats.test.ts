@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { MONSTER_SPECIES, remainingApprentices, type MonsterSpeciesId, type PlayableZoneId } from "@institute/shared";
 import { HABITATS, isInSafeSettlement, rollWild, SCRIPTED } from "../src/monsters/WildHabitats";
-import { terrainHeight } from "../src/monsters/WildreachWorld";
+import { terrainHeight, valleyCreekX } from "../src/monsters/WildreachWorld";
 
 test("tutorial and guardian stay fixed; every habitat has dry ground, valid species, safe-zone clearance, and varied residents", () => {
   expect(SCRIPTED.r1_sunmeadow.map(s => s.id)).toEqual(["r1-puffowl-1", "r1-briarstag"]);
@@ -24,16 +24,21 @@ test("tutorial and guardian stay fixed; every habitat has dry ground, valid spec
 });
 
 test("Sunmeadow Valley and Driftglass Coast have dense wilderness coverage and clear safe settlements", () => {
-  // Safe settlement checks for both Beacon Town and Saltpray Post
+  // Safe settlement checks for both Beacon Town and expanded Saltpray Post (x: -162..-84, z: -34..42)
   expect(isInSafeSettlement("r1_sunmeadow", 0, -40)).toBe(true);
   expect(isInSafeSettlement("r1_sunmeadow", 0, 10)).toBe(false);
-  expect(isInSafeSettlement("r2_driftglass", -32, 8)).toBe(true);
-  expect(isInSafeSettlement("r2_driftglass", -28, 6)).toBe(true);
-  expect(isInSafeSettlement("r2_driftglass", -20, -14)).toBe(false);
+  expect(isInSafeSettlement("r2_driftglass", -148, 12)).toBe(true);
+  expect(isInSafeSettlement("r2_driftglass", -122, 8)).toBe(true);
+  expect(isInSafeSettlement("r2_driftglass", -112, 16)).toBe(true);
+  expect(isInSafeSettlement("r2_driftglass", -88, 6)).toBe(true);
+  expect(isInSafeSettlement("r2_driftglass", -76, 6)).toBe(false);
+  expect(isInSafeSettlement("r2_driftglass", -48, -66)).toBe(false);
 
   const valleySites = HABITATS.r1_sunmeadow;
   for (const site of valleySites) {
     expect(isInSafeSettlement("r1_sunmeadow", site.x, site.z)).toBe(false);
+    expect(terrainHeight(site.x, site.z, "r1_sunmeadow")).toBeGreaterThanOrEqual(0.15);
+    expect(Math.abs(site.x - valleyCreekX(site.z))).toBeGreaterThanOrEqual(8.5);
     expect(site.x).toBeGreaterThanOrEqual(-185);
     expect(site.x).toBeLessThanOrEqual(255);
     expect(site.z).toBeGreaterThanOrEqual(-100);
@@ -60,21 +65,27 @@ test("Sunmeadow Valley and Driftglass Coast have dense wilderness coverage and c
   }
   expect(worstValleyDist).toBeLessThanOrEqual(42);
 
-  // Dense grid across playable dry ground on Driftglass Coast
+  // Expanded Driftglass Coast: 42-50 habitats, ZERO inside or adjacent to Saltpray Post (x >= -80), dense coverage across Beach, Stacks & Headland!
   const coastSites = HABITATS.r2_driftglass;
+  expect(coastSites.length).toBeGreaterThanOrEqual(42);
+  expect(coastSites.length).toBeLessThanOrEqual(52);
   for (const site of coastSites) {
     expect(isInSafeSettlement("r2_driftglass", site.x, site.z)).toBe(false);
+    expect(site.x).toBeGreaterThanOrEqual(-80);
+    expect(terrainHeight(site.x, site.z, "r2_driftglass")).toBeGreaterThanOrEqual(0.15);
   }
+
+  // Dense grid across Shellwind Beach, Sea Stacks & Eastern Headland (excluding Saltpray Post harbor peninsula)
   let worstCoastDist = 0;
-  for (let x = -66; x <= 72; x += 4) {
-    for (let z = -62; z <= 60; z += 4) {
+  for (let x = -80; x <= 160; x += 5) {
+    for (let z = -104; z <= 104; z += 5) {
       if (isInSafeSettlement("r2_driftglass", x, z)) continue;
       if (terrainHeight(x, z, "r2_driftglass") < 0.15) continue;
       const d = nearestDist(coastSites, x, z);
       if (d > worstCoastDist) worstCoastDist = d;
     }
   }
-  expect(worstCoastDist).toBeLessThanOrEqual(28);
+  expect(worstCoastDist).toBeLessThanOrEqual(38);
 });
 
 test("Driftglass Coast features the 10 unevolved coastal species, water-specialist banks, and scales above Sunmeadow Valley", () => {

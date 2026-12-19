@@ -856,6 +856,26 @@ export function getTrainerStoryScript(
         ],
       };
 
+    case "tr_r1_west_scout":
+      return {
+        introLines: [
+          "Whoa, another explorer actually trekked all the way out to Far West Birch Hollow!",
+          "I track rare Wildlings out here past the birch ridge. Let us see if your squad can handle the outer woods!",
+        ],
+        victoryLines: [
+          `Sharp calls and tough partners, ${player}! You earned the deep birch trail.`,
+          "Keep scouting just south of this glade and you will find a glowing Ancient Survey Marker tucked in the grass!",
+        ],
+        defeatLines: [
+          "The western woods pack a real punch! Even veteran scouts get surprised out here.",
+          "Heal up by the Beacon Town campfire and hike back out for round two!",
+        ],
+        postDefeatLines: [
+          "Grab that glowing Ancient Survey Marker nearby if you have not logged it for Professor Ares yet.",
+          "Between the Northwest Timberline and this hollow, the western frontier hides plenty of rare catches!",
+        ],
+      };
+
     case "tr_r1_owen":
       return {
         introLines: [
@@ -873,6 +893,26 @@ export function getTrainerStoryScript(
         postDefeatLines: [
           `${rival.name} tore across this bridge right before you, bragging that nobody in Beacon Town could touch ${rival.obj}!`,
           "Keep an eye on Old Miller Hale's windmill to the east. Those Stray Crown raiders mean trouble.",
+        ],
+      };
+
+    case "tr_r1_south_ranger":
+      return {
+        introLines: [
+          "Impressive hike! Not many explorers push south past Pebblebrook Bridge all the way down to these cliffs.",
+          "I am Bluff Scout Kira, and nobody claims the Southern Bluffs overlook without testing their squad against mine!",
+        ],
+        victoryLines: [
+          `Fierce tactics, ${player}! Your Wildlings did not even flinch up on the rim.`,
+          "Head just down the bluff edge to pick up a glowing Ancient Survey Marker for your frontier map!",
+        ],
+        defeatLines: [
+          "The Southern Bluffs belong to battle tested teams! My rocky squad holds high ground.",
+          "Patch up at a campfire and march back south whenever you want a rematch!",
+        ],
+        postDefeatLines: [
+          "That Ancient Survey Marker near the southern overlook is one of four markers charting Sunmeadow Valley.",
+          "Wild Gritclaw and Pebblit love these warm southern ledges. Keep your Capture Orbs ready!",
         ],
       };
 
@@ -1776,9 +1816,9 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
     zoneId: "r2_driftglass",
     trigger: {
       kind: "near",
-      x: -42,
+      x: -134,
       z: 10,
-      radius: 22,
+      radius: 24,
       requiresStarter: true,
     },
     build: (state) => {

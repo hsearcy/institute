@@ -68,6 +68,7 @@ const AUDIO_MANIFEST: Record<string, string> = {
   "math-wrong": "/assets/audio/sfx/math-wrong.mp3",
   "heal-campfire": "/assets/audio/sfx/heal-campfire.mp3",
   victory: "/assets/audio/sfx/victory.mp3",
+  "level-up": "/assets/audio/sfx/level-up-vault.wav",
   "ui-click": "/assets/audio/sfx/ui-click.mp3",
 };
 
@@ -287,6 +288,7 @@ export class SoundEngine {
       "orb-absorb",
       "orb-wiggle",
       "orb-catch",
+      "level-up",
       "victory",
     ];
     const prioritySet = new Set(priorityKeys);
@@ -1041,34 +1043,11 @@ export class SoundEngine {
   }
 
   playLevelUp() {
-    if (this.muted || this.disposed) return;
-    const ctx = this.ensureContext();
-    const out = this.groups.sfx ?? this.master;
-    if (!ctx || !out) return;
-    this.duckAmbience(0.86, 0.24, 0.55);
-    const start = ctx.currentTime + 0.01;
-    const ring = (midi: number, offset: number, length: number, volume: number, wave: OscillatorType) => {
-      const at = start + offset;
-      const osc = ctx.createOscillator();
-      const env = ctx.createGain();
-      osc.type = wave;
-      osc.frequency.value = 440 * 2 ** ((midi - 69) / 12);
-      env.gain.setValueAtTime(0, at);
-      env.gain.linearRampToValueAtTime(volume, at + 0.009);
-      env.gain.exponentialRampToValueAtTime(0.0001, at + length);
-      osc.connect(env).connect(out);
-      osc.onended = () => { osc.disconnect(); env.disconnect(); };
-      osc.start(at);
-      osc.stop(at + length);
-    };
-    // Answer the victory call an octave up, then land on a ringing G6 chord.
-    [67, 71, 74, 79, 83, 81].forEach((note, i) => {
-      ring(note, i * 0.078, 0.36, 0.145, "triangle");
-      ring(note + 12, i * 0.078, 0.21, 0.046, "sine");
-    });
-    [67, 74, 83, 88, 91].forEach((note, i) => {
-      ring(note, 0.52 + i * 0.023, 1.05, 0.092 - i * 0.009, "sine");
-    });
+    if (this.muted || this.disposed || !this.ensureContext()) return;
+    // The music shares the ambience bus. Let the pickup cut through, then
+    // bring the score back under the final chord without changing mute state.
+    this.duckAmbience(1.07, 0.05, 0.3);
+    this.playSample("level-up", { group: "sfx", vol: 0.88, delay: 0.055, cooldownMs: 180 });
   }
 
   /** Classic rising crystalline pulse for each alternating flash of the evolution sequence */

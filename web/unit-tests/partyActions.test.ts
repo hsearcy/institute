@@ -61,7 +61,7 @@ test("battle tonic locks one turn, keeps the pending question and uses the switc
   expect(actions).toHaveLength(0);
   game.client.sendAction = async (state: any, action: any) => {
     actions.push(action);
-    return { state: { ...state, tonics: 0, monsters: [ally, { ...active, hp: 50 }] }, meta: { healed: 40 } };
+    return { state: { ...state, tonics: 0, monsters: [ally, { ...active, hp: 70 }] }, meta: { healed: 60 } };
   };
   await Promise.all([game.useBattleTonic(), game.useBattleTonic()]);
   expect(actions).toHaveLength(1);
@@ -69,7 +69,7 @@ test("battle tonic locks one turn, keeps the pending question and uses the switc
   expect(game.battle.pendingMath).toBe(pendingMath);
   expect(game.battle.busy).toBe(true);
   expect(game.battle.pendingCounterTimer).toBeGreaterThan(0);
-  expect(game.battle.statusText).toContain("40 HP");
+  expect(game.battle.statusText).toContain("60 HP");
 });
 
 test("an unconfirmed tonic never restores old HP or costs a battle turn", async () => {

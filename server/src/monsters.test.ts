@@ -78,17 +78,17 @@ test("battle tonics commit the party snapshot and spend one dose per revision", 
   const action = { type: "use_tonic", profileId, monsterId, tonic: "tonic", revision: 0,
     partyHp: { [partner]: 0, [monsterId]: 7 } };
   const use = (fields = {}) => applyMonsterAction(db, ActionSchema.parse({ ...action, ...fields }));
-  expect(use().meta?.healed).toBe(40);
+  expect(use().meta?.healed).toBe(60);
   const saved = getMonsterState(db, profileId);
-  expect(saved.monsters.map(m => m.hp)).toEqual([0, 47]);
+  expect(saved.monsters.map(m => m.hp)).toEqual([0, 67]);
   expect(saved.tonics).toBe(1);
   expect(saved.tonicRevision).toBe(1);
   expect(use().meta?.healed).toBe(0);
   expect(use({ revision: 1, monsterId: partner, partyHp: { [partner]: 1 } }).meta?.healed).toBe(0);
   expect(getMonsterState(db, profileId)).toEqual(saved);
   const revived = use({ revision: 1, monsterId: partner, partyHp: undefined });
-  expect(revived.meta?.healed).toBe(40);
-  expect(getMonsterState(db, profileId).monsters.map(m => m.hp)).toEqual([40, 47]);
+  expect(revived.meta?.healed).toBe(60);
+  expect(getMonsterState(db, profileId).monsters.map(m => m.hp)).toEqual([60, 67]);
   for (const bad of [{ tonic: "free" }, { partyHp: { [monsterId]: -1 } }, { revision: 0.5 }]) {
     expect(() => use(bad)).toThrow();
   }
@@ -110,11 +110,11 @@ test("stronger tonics can be bought, crafted, used and reloaded independently", 
     expect(act({ type: "buy_item", itemId: tonic }).meta?.purchased).toBe(tonic);
     expect(act({ type: "craft", recipe: tonic, revision }).meta?.crafted).toBe(true);
     const result = act({ type: "use_tonic", tonic, monsterId, revision, partyHp: { [monsterId]: 10 } });
-    expect(result.meta?.healed).toBe(tonic === "sunleaf" ? 80 : 150);
+    expect(result.meta?.healed).toBe(tonic === "sunleaf" ? 100 : 200);
   }
   const saved = getMonsterState(db, profileId);
   expect(saved).toMatchObject({ tonics: 2, sunleafTonics: 1, driftglassTonics: 1, tonicRevision: 2 });
-  expect(saved.monsters[0].hp).toBe(160);
+  expect(saved.monsters[0].hp).toBe(210);
   expect(saved.coins).toBe(130);
   db.close();
 });
@@ -560,8 +560,8 @@ describe("server monsters persistence & multi-kid profiles", () => {
     });
     expect(tonicHeal.state.tonics).toBe(1);
     const lead = winRowan.state.monsters[0];
-    expect(tonicHeal.meta?.healed).toBe(Math.min(40, lead.maxHp - lead.hp));
-    expect(tonicHeal.state.monsters[0].hp).toBe(Math.min(lead.maxHp, lead.hp + 40));
+    expect(tonicHeal.meta?.healed).toBe(Math.min(60, lead.maxHp - lead.hp));
+    expect(tonicHeal.state.monsters[0].hp).toBe(Math.min(lead.maxHp, lead.hp + 60));
 
     // Collect Pippa's Satchel + Claim Quest + Buy Capture Orb
     applyMonsterAction(db, {

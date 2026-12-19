@@ -77,7 +77,7 @@ try {
     await tonic.click();
     await picker.locator('[data-tonic=tonic]').click();
     await page.waitForFunction(() => window.game.battle.pendingCounterTimer > 0, null, {timeout: 3000});
-    assert.deepEqual(await page.evaluate(() => [window.game.state.tonics, window.game.getBattlePlayer().hp]), [1, 50]);
+    assert.deepEqual(await page.evaluate(() => [window.game.state.tonics, window.game.getBattlePlayer().hp]), [1, 70]);
     await page.evaluate(() => window.reward());
     const reward = page.locator('.is-new-move');
     assert.match(await reward.innerText(), /NEW: Gale Cut/i);

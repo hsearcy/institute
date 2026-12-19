@@ -63,6 +63,6 @@ test("a battle snapshot preserves move healing and other party wounds without re
   const state = normalizeMonsterSave({ profileId: "test", monsters });
   const result = useTonic(state, { type: "use_tonic", monsterId: "lead", revision: 0,
     partyHp: { lead: 20, wounded: 4, fallen: 10 } });
-  expect(result.meta.healed).toBe(40);
-  expect(result.state.monsters.map(m => m.hp)).toEqual([60, 4, 0]);
+  expect(result.meta.healed).toBe(60);
+  expect(result.state.monsters.map(m => m.hp)).toEqual([80, 4, 0]);
 });

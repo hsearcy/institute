@@ -4,9 +4,9 @@ import type { MonsterSaveState } from "./monsters";
 export const TONIC_IDS = ["tonic", "sunleaf", "driftglass"] as const;
 export type TonicId = typeof TONIC_IDS[number];
 export const TONICS = {
-  tonic: { name: "Meadow Tonic", hp: 40, item: "tonics" },
-  sunleaf: { name: "Sunleaf Tonic", hp: 80, item: "sunleafTonics" },
-  driftglass: { name: "Driftglass Tonic", hp: 150, item: "driftglassTonics" },
+  tonic: { name: "Meadow Tonic", hp: 60, item: "tonics" },
+  sunleaf: { name: "Sunleaf Tonic", hp: 100, item: "sunleafTonics" },
+  driftglass: { name: "Driftglass Tonic", hp: 200, item: "driftglassTonics" },
 } as const;
 
 export function tonicCount(state: MonsterSaveState): number {

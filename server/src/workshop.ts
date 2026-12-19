@@ -516,7 +516,7 @@ function makeCountLesson(
   const iDo: WorkshopIDoBeat[] = [
     {
       title: "Spot the Wildlings",
-      spoken: `Look who hopped onto the Workshop rug! Let us count these ${spA.plural} together without skipping any.`,
+      spoken: `Look who hopped onto the Workshop rug! Let's count these ${spA.plural} together without skipping any.`,
       scene: {
         mode: "count",
         groups: [{ speciesId: spA.id, speciesName: spA.name, count: n0, role: "group" }],
@@ -562,7 +562,7 @@ function makeCountLesson(
       action: "highlight_left",
     };
     return {
-      intro: `${label} Some ${sp.plural} just trotted onto the rug! Let us count them in two neat steps.`,
+      intro: `${label} Some ${sp.plural} just trotted onto the rug! Let's count them in two neat steps.`,
       problemPrompt: `How many ${sp.plural} are on the rug?`,
       steps: [
         {
@@ -570,7 +570,7 @@ function makeCountLesson(
           spoken: `First, count the ${sp.plural} on the left side of the rug.`,
           answer: first,
           hint: `Point to each ${sp.name} on the left side, one by one.`,
-          praise: `Spot on! That is ${first} on the left.`,
+          praise: `Spot on! That's ${first} on the left.`,
           scene: baseScene,
           afterScene: { ...baseScene, action: "highlight_right" },
         },
@@ -594,11 +594,11 @@ function makeCountLesson(
 
   return {
     strategyName: "Cluster and Count",
-    welcomeLine: `Welcome to the Field Workshop, Explorer! Today we are practicing ${topic.kidLabel} with our Wildling friends right here on the rug.`,
+    welcomeLine: `Welcome, Explorer! Let's learn ${topic.kidLabel} together!`,
     iDo,
     weDo: [
       buildWeDo(n1, spB, "Your turn to help!"),
-      buildWeDo(n2, spC, "Let us try one more bunch!"),
+      buildWeDo(n2, spC, "Let's try one more bunch!"),
     ],
     usedPrompts: [],
   };
@@ -703,7 +703,7 @@ function makeCompareLesson(
       action: "highlight_left",
     };
     return {
-      intro: `Let us compare ${sL.plural} on the left and ${sR.plural} on the right!`,
+      intro: `Let's compare ${sL.plural} on the left and ${sR.plural} on the right!`,
       problemPrompt: `Which side has ${askMore ? "more" : "fewer"}?`,
       steps: [
         {
@@ -744,7 +744,7 @@ function makeCompareLesson(
 
   return {
     strategyName: "Count and Compare",
-    welcomeLine: `Welcome to the Workshop! Let us line up our Wildlings side by side to master ${topic.kidLabel}.`,
+    welcomeLine: `Welcome, Explorer! Let's learn ${topic.kidLabel} together!`,
     iDo,
     weDo: [buildWeDo(a1, b1, spA, spB, true), buildWeDo(a2, b2, spB, spC, false)],
     usedPrompts: [],
@@ -777,7 +777,7 @@ function makeAddJoinLesson(
   const iDo: WorkshopIDoBeat[] = [
     {
       title: "Meet both Wildling groups",
-      spoken: `Look on the rug! Here are ${countWildlings(a0, spA)} and ${countWildlings(b0, spB)}. Let us find out how many are here in all.`,
+      spoken: `Look on the rug! Here are ${countWildlings(a0, spA)} and ${countWildlings(b0, spB)}. Let's find out how many are here in all.`,
       equation: `${a0} + ${b0}`,
       scene: {
         mode: "add_join",
@@ -847,7 +847,7 @@ function makeAddJoinLesson(
       },
     ];
     return {
-      intro: `Here come ${countWildlings(a, sL)} and ${countWildlings(b, sR)}! Let us add them together.`,
+      intro: `Here come ${countWildlings(a, sL)} and ${countWildlings(b, sR)}! Let's add them together.`,
       problemPrompt: `${a} + ${b}`,
       steps,
     };
@@ -855,7 +855,7 @@ function makeAddJoinLesson(
 
   return {
     strategyName: "Count On Together",
-    welcomeLine: `Welcome to the Field Workshop! Let us bring our Wildlings together on the rug to practice ${topic.kidLabel}.`,
+    welcomeLine: `Welcome, Explorer! Let's learn ${topic.kidLabel} together!`,
     iDo,
     weDo: [buildWeDo(a1, b1, spA, spB), buildWeDo(a2, b2, spB, spC)],
     usedPrompts: [`${a0} + ${b0}`, `${a1} + ${b1}`, `${a2} + ${b2}`],
@@ -942,7 +942,7 @@ function makeMakeTenLesson(
       callout: `10 and ${rem}`,
     };
     return {
-      intro: `Here are ${countWildlings(a, sL)} and ${countWildlings(b, sR)}! Let us make a ten together.`,
+      intro: `Here are ${countWildlings(a, sL)} and ${countWildlings(b, sR)}! Let's make a ten together.`,
       problemPrompt: `${a} + ${b}`,
       steps: [
         {
@@ -977,7 +977,7 @@ function makeMakeTenLesson(
 
   return {
     strategyName: "Make a Ten",
-    welcomeLine: `Welcome to the Field Workshop! Let us use the Make a Ten trick with our Wildlings right on the rug.`,
+    welcomeLine: `Welcome, Explorer! Let's learn ${topic.kidLabel} together!`,
     iDo,
     weDo: [buildWeDo(a1, b1, spA, spB), buildWeDo(a2, b2, spB, spC)],
     usedPrompts: [`${a0} + ${b0}`, `${a1} + ${b1}`, `${a2} + ${b2}`],
@@ -1052,7 +1052,7 @@ function makeTakeAwayLesson(
       const toTen = a - 10;
       const more = b - toTen;
       return {
-        intro: `${countWildlings(a, sp)} are on the rug, and ${b} trot away! Let us hop down to 10 first.`,
+        intro: `${countWildlings(a, sp)} are on the rug, and ${b} trot away! Let's hop down to 10 first.`,
         problemPrompt: `${a} − ${b}`,
         steps: [
           {
@@ -1096,7 +1096,7 @@ function makeTakeAwayLesson(
       steps: [
         {
           prompt: `Start at ${a} and count back 1`,
-          spoken: `Let us start counting back from ${a}. When just 1 ${sp.name} trots off, how many are left?`,
+          spoken: `Let's start counting back from ${a}. When just 1 ${sp.name} trots off, how many are left?`,
           answer: a - 1,
           hint: `Say the number right before ${a}.`,
           praise: `Yes! One step back lands on ${a - 1}.`,
@@ -1123,7 +1123,7 @@ function makeTakeAwayLesson(
 
   return {
     strategyName: "Count Back on the Rug",
-    welcomeLine: `Welcome to the Field Workshop! Watch our Wildlings trot off the rug as we master ${topic.kidLabel}.`,
+    welcomeLine: `Welcome, Explorer! Let's learn ${topic.kidLabel} together!`,
     iDo,
     weDo: [buildWeDo(a1, b1, spB), buildWeDo(a2, b2, spC)],
     usedPrompts: [`${a0} − ${b0}`, `${a1} − ${b1}`, `${a2} − ${b2}`],
@@ -1201,7 +1201,7 @@ function makeEqualGroupsLesson(
       groupCount: rows,
     };
     return {
-      intro: `${rows} teams of ${countWildlings(per, sp)} just lined up! Let us skip count together.`,
+      intro: `${rows} teams of ${countWildlings(per, sp)} just lined up! Let's skip count together.`,
       problemPrompt: `${rows} × ${per}`,
       steps: [
         {
@@ -1227,7 +1227,7 @@ function makeEqualGroupsLesson(
 
   return {
     strategyName: "Skip Count Equal Groups",
-    welcomeLine: `Welcome to the Field Workshop! Our Wildlings are lining up in equal squads for ${topic.kidLabel}.`,
+    welcomeLine: `Welcome, Explorer! Let's learn ${topic.kidLabel} together!`,
     iDo,
     weDo: [buildWeDo(r1, p1, spB), buildWeDo(r2, p2, spC)],
     usedPrompts: [`${r0} × ${p0}`, `${r1} × ${p1}`, `${r2} × ${p2}`],
@@ -1260,7 +1260,7 @@ function makeFairShareLesson(
   const iDo: WorkshopIDoBeat[] = [
     {
       title: "Count the whole squad",
-      spoken: `Look! ${countWildlings(t0, spA)} want to split into fair teams of ${d0}. Let us find how many teams they make!`,
+      spoken: `Look! ${countWildlings(t0, spA)} want to split into fair teams of ${d0}. Let's find how many teams they make!`,
       equation: `${t0} ÷ ${d0}`,
       scene: {
         mode: "fair_share",
@@ -1304,7 +1304,7 @@ function makeFairShareLesson(
       groupCount: div,
     };
     return {
-      intro: `${countWildlings(total, sp)} want to share into groups of ${div}! Let us skip count together.`,
+      intro: `${countWildlings(total, sp)} want to share into groups of ${div}! Let's skip count together.`,
       problemPrompt: `${total} ÷ ${div}`,
       steps: [
         {
@@ -1330,7 +1330,7 @@ function makeFairShareLesson(
 
   return {
     strategyName: "Skip Count to Divide",
-    welcomeLine: `Welcome to the Field Workshop! Let us skip count with our Wildlings to master ${topic.kidLabel}.`,
+    welcomeLine: `Welcome, Explorer! Let's learn ${topic.kidLabel} together!`,
     iDo,
     weDo: [buildWeDo(d1, q1, spB), buildWeDo(d2, q2, spC)],
     usedPrompts: [`${t0} ÷ ${d0}`, `${d1 * q1} ÷ ${d1}`, `${d2 * q2} ÷ ${d2}`],
@@ -1353,7 +1353,7 @@ function makeMissingAddendLesson(
     const iDo: WorkshopIDoBeat[] = [
       {
         title: "See who is already here",
-        spoken: `We have ${countWildlings(a0, spA)} on the rug, and our goal is ${t0}. Let us find how many more need to join!`,
+        spoken: `We have ${countWildlings(a0, spA)} on the rug, and our goal is ${t0}. Let's find how many more need to join!`,
         equation: `${a0} + ? = ${t0}`,
         scene: {
           mode: "add_join",
@@ -1433,7 +1433,7 @@ function makeMissingAddendLesson(
     };
     return {
       strategyName: "Count Up to the Goal",
-      welcomeLine: `Welcome to the Field Workshop! Let us find the missing Wildlings for ${topic.kidLabel}.`,
+      welcomeLine: `Welcome, Explorer! Let's learn ${topic.kidLabel} together!`,
       iDo,
       weDo: [buildWeDo(a1, t1, spA, spB), buildWeDo(a2, t2, spB, spC)],
       usedPrompts: [`${a0} + ? = ${t0}`, `${a1} + ? = ${t1}`, `${a2} + ? = ${t2}`],
@@ -1451,7 +1451,7 @@ function makeMissingAddendLesson(
   const iDo: WorkshopIDoBeat[] = [
     {
       title: "Add a whole ten first",
-      spoken: `We start with ${countWildlings(a0, spA)} and want ${t0} in all. Here is the golden trick: jump up by a whole ten first!`,
+      spoken: `We start with ${countWildlings(a0, spA)} and want ${t0} in all. Here's the golden trick: jump up by a whole ten first!`,
       equation: `${a0} + ? = ${t0}`,
       scene: {
         mode: "add_join",
@@ -1505,7 +1505,7 @@ function makeMissingAddendLesson(
       action: "join_together",
     };
     return {
-      intro: `Let us solve ${a} plus what makes ${t} by adding a whole ten first!`,
+      intro: `Let's solve ${a} plus what makes ${t} by adding a whole ten first!`,
       problemPrompt: `${a} + ? = ${t}`,
       steps: [
         {
@@ -1518,7 +1518,7 @@ function makeMissingAddendLesson(
         },
         {
           prompt: `How many more from ${plusTen} to reach ${t}?`,
-          spoken: `We are at ${plusTen}. How many more ones do we need to reach ${t}?`,
+          spoken: `We're at ${plusTen}. How many more ones do we need to reach ${t}?`,
           answer: adj,
           hint: `Count up from ${plusTen} to ${t}.`,
           praise: `Yes! Just ${adj} more ones.`,
@@ -1539,7 +1539,7 @@ function makeMissingAddendLesson(
 
   return {
     strategyName: "Add a Ten Then Adjust",
-    welcomeLine: `Welcome to the Field Workshop! Today we will master ${topic.kidLabel} by adding a whole ten first.`,
+    welcomeLine: `Welcome, Explorer! Let's learn ${topic.kidLabel} together!`,
     iDo,
     weDo: [buildWeDo(a1, t1, spA, spB), buildWeDo(a2, t2, spB, spC)],
     usedPrompts: [`${a0} + ? = ${t0}`, `${a1} + ? = ${t1}`, `${a2} + ? = ${t2}`],
@@ -1594,7 +1594,7 @@ function makeTwoDigitAddSubLesson(
       const visT: ProblemVisual = { kind: "base_ten", hundreds: 0, tens: Math.floor(a / 10), ones: ao, highlight: "tens" };
       const visO: ProblemVisual = { kind: "base_ten", hundreds: 0, tens: Math.floor(b / 10), ones: bo, highlight: "ones" };
       return {
-        intro: `Let us split ${a} plus ${b} into tens and ones together!`,
+        intro: `Let's split ${a} plus ${b} into tens and ones together!`,
         problemPrompt: `${a} + ${b}`,
         steps: [
           {
@@ -1630,7 +1630,7 @@ function makeTwoDigitAddSubLesson(
 
     return {
       strategyName: "Split Tens and Ones",
-      welcomeLine: `Welcome to the Field Workshop! ${spA.name} and ${spB.name} are cheering you on as we tackle ${topic.kidLabel}.`,
+      welcomeLine: `Welcome, Explorer! Let's learn ${topic.kidLabel} together!`,
       iDo,
       weDo: [buildWeDo(a1, b1), buildWeDo(a2, b2)],
       usedPrompts: [`${a0} + ${b0}`, `${a1} + ${b1}`, `${a2} + ${b2}`],
@@ -1669,7 +1669,7 @@ function makeTwoDigitAddSubLesson(
     const bo = b % 10;
     const mid = a - bt;
     return {
-      intro: `Let us solve ${a} minus ${b} in two smooth hops!`,
+      intro: `Let's solve ${a} minus ${b} in two smooth hops!`,
       problemPrompt: `${a} − ${b}`,
       steps: [
         {
@@ -1697,7 +1697,7 @@ function makeTwoDigitAddSubLesson(
 
   return {
     strategyName: "Hop Back Tens Then Ones",
-    welcomeLine: `Welcome to the Field Workshop! ${spA.name} and ${spB.name} are right here as we practice ${topic.kidLabel}.`,
+    welcomeLine: `Welcome, Explorer! Let's learn ${topic.kidLabel} together!`,
     iDo,
     weDo: [buildWeDoSub(a1, b1), buildWeDoSub(a2, b2)],
     usedPrompts: [`${a0} − ${b0}`, `${a1} − ${b1}`, `${a2} − ${b2}`],
@@ -1783,7 +1783,7 @@ function makePlaceValueLesson(
       visual: visO,
     });
     return {
-      intro: `Let us read these base ten blocks together!`,
+      intro: `Let's read these base ten blocks together!`,
       problemPrompt: label(p),
       steps,
     };
@@ -1791,7 +1791,7 @@ function makePlaceValueLesson(
 
   return {
     strategyName: "Build by Place Value",
-    welcomeLine: `Welcome to the Field Workshop! Let us snap base ten blocks together for ${topic.kidLabel}.`,
+    welcomeLine: `Welcome, Explorer! Let's learn ${topic.kidLabel} together!`,
     iDo,
     weDo: [buildWeDo(p1), buildWeDo(p2)],
     usedPrompts: [label(p0), label(p1), label(p2)],
@@ -1846,7 +1846,7 @@ function makeAnchorMulLesson(
     const rem = k - anc;
     const vis = factLadder(t, k, 0);
     return {
-      intro: `Let us crack ${t} times ${k} using the friendly ${anc}s anchor!`,
+      intro: `Let's crack ${t} times ${k} using the friendly ${anc}s anchor!`,
       problemPrompt: `${t} × ${k}`,
       steps: [
         {
@@ -1874,7 +1874,7 @@ function makeAnchorMulLesson(
 
   return {
     strategyName: "Friendly Anchor Facts",
-    welcomeLine: `Welcome to the Field Workshop! Let us break big facts into friendly anchors for ${topic.kidLabel}.`,
+    welcomeLine: `Welcome, Explorer! Let's learn ${topic.kidLabel} together!`,
     iDo,
     weDo: [buildWeDo(t1, k1), buildWeDo(t2, k2)],
     usedPrompts: [`${t0} × ${k0}`, `${t1} × ${k1}`, `${t2} × ${k2}`],
@@ -1927,7 +1927,7 @@ function makeLargeDivLesson(
     const chk = d * 5;
     const rem = total - chk;
     return {
-      intro: `Let us solve ${total} divided by ${d} using our 5 jumps checkpoint!`,
+      intro: `Let's solve ${total} divided by ${d} using our 5 jumps checkpoint!`,
       problemPrompt: `${total} ÷ ${d}`,
       steps: [
         {
@@ -1963,7 +1963,7 @@ function makeLargeDivLesson(
 
   return {
     strategyName: "Skip Count Checkpoint",
-    welcomeLine: `Welcome to the Field Workshop! Let us use smart skip counting checkpoints for ${topic.kidLabel}.`,
+    welcomeLine: `Welcome, Explorer! Let's learn ${topic.kidLabel} together!`,
     iDo,
     weDo: [buildWeDo(d1, q1), buildWeDo(d2, q2)],
     usedPrompts: [`${n0} ÷ ${d0}`, `${d1 * q1} ÷ ${d1}`, `${d2 * q2} ÷ ${d2}`],
@@ -2037,7 +2037,7 @@ function makeFractionsLesson(
       } else {
         steps.push({
           prompt: `Check it: ${f.den} pieces of ${f.unit} make?`,
-          spoken: `Let us double check! ${f.den} equal pieces of ${f.unit} put back together make what total?`,
+          spoken: `Let's double check! ${f.den} equal pieces of ${f.unit} put back together make what total?`,
           answer: f.total,
           hint: `Multiply ${f.den} times ${f.unit}.`,
           praise: `Spot on! ${f.total} checks out, so 1/${f.den} of ${f.total} is ${f.unit}!`,
@@ -2047,14 +2047,14 @@ function makeFractionsLesson(
         });
       }
       return {
-        intro: `Let us find ${f.num}/${f.den} of ${f.total} step by step!`,
+        intro: `Let's find ${f.num}/${f.den} of ${f.total} step by step!`,
         problemPrompt: `${f.num}/${f.den} of ${f.total}`,
         steps,
       };
     };
     return {
       strategyName: "Split Into Equal Parts",
-      welcomeLine: `Welcome to the Field Workshop! Let us slice equal shares together for ${topic.kidLabel}.`,
+      welcomeLine: `Welcome, Explorer! Let's learn ${topic.kidLabel} together!`,
       iDo,
       weDo: [buildWeDo(f1), buildWeDo(f2)],
       usedPrompts: [`${f0.num}/${f0.den} of ${f0.total}`, `${f1.num}/${f1.den} of ${f1.total}`, `${f2.num}/${f2.den} of ${f2.total}`],
@@ -2094,12 +2094,12 @@ function makeFractionsLesson(
   const buildWeDo = (s: { parts: number; shaded: number; shape: "bar" | "circle" }): WorkshopWeDoProblem => {
     const vis: ProblemVisual = { kind: "fraction_model", shape: s.shape, parts: s.parts, shaded: s.shaded };
     return {
-      intro: `Let us read this shaded fraction together!`,
+      intro: `Let's read this shaded fraction together!`,
       problemPrompt: `What fraction is shaded?`,
       steps: [
         {
           prompt: `How many equal pieces in the whole shape?`,
-          spoken: `First, count all the equal pieces in the whole shape. That is our bottom number!`,
+          spoken: `First, count all the equal pieces in the whole shape. That's our bottom number!`,
           answer: s.parts,
           hint: `Count every equal section, both shaded and unshaded.`,
           praise: `Yes! ${s.parts} equal pieces in all.`,
@@ -2123,7 +2123,7 @@ function makeFractionsLesson(
   };
   return {
     strategyName: "Top Shaded, Bottom Total",
-    welcomeLine: `Welcome to the Field Workshop! Let us explore fraction pieces together for ${topic.kidLabel}.`,
+    welcomeLine: `Welcome, Explorer! Let's learn ${topic.kidLabel} together!`,
     iDo,
     weDo: [buildWeDo(s1), buildWeDo(s2)],
     usedPrompts: [],
@@ -2178,7 +2178,7 @@ function makeClockLesson(
   const buildWeDo = (c: { hour: number; minute: number; text: string }): WorkshopWeDoProblem => {
     const vis: ProblemVisual = { kind: "clock_face", hour: c.hour, minute: c.minute, roman, showMinuteTicks: showTicks };
     return {
-      intro: `Let us read this clock together, one hand at a time!`,
+      intro: `Let's read this clock together, one hand at a time!`,
       problemPrompt: `What time does the clock show?`,
       steps: [
         {
@@ -2208,7 +2208,7 @@ function makeClockLesson(
 
   return {
     strategyName: "Short Hand Hour, Long Hand Minutes",
-    welcomeLine: `Welcome to the Field Workshop! Let us practice reading clock hands for ${topic.kidLabel}.`,
+    welcomeLine: `Welcome, Explorer! Let's learn ${topic.kidLabel} together!`,
     iDo,
     weDo: [buildWeDo(c1), buildWeDo(c2)],
     usedPrompts: [],
@@ -2266,7 +2266,7 @@ function makeCoinsLesson(
     const vis: ProblemVisual = { kind: "coins", coins: m.coins };
     const firstVal = m.na * m.a.v;
     return {
-      intro: `Let us count these American coins from biggest to smallest!`,
+      intro: `Let's count these American coins from biggest to smallest!`,
       problemPrompt: `${m.na} ${m.na === 1 ? m.a.name : m.a.plural} + ${m.nb} ${m.nb === 1 ? m.b.name : m.b.plural} = ?¢`,
       steps: [
         {
@@ -2294,7 +2294,7 @@ function makeCoinsLesson(
 
   return {
     strategyName: "Count Biggest Coins First",
-    welcomeLine: `Welcome to the Field Workshop! Let us sort and count American coins for ${topic.kidLabel}.`,
+    welcomeLine: `Welcome, Explorer! Let's learn ${topic.kidLabel} together!`,
     iDo,
     weDo: [buildWeDo(m1), buildWeDo(m2)],
     usedPrompts: [],
@@ -2339,7 +2339,7 @@ function makeNegativeLesson(
     const ans = a - b;
     const vis: ProblemVisual = { kind: "number_line", min: -10, max: 10, step: 2, hopFrom: a, hopBy: -b };
     return {
-      intro: `Let us hop across zero to solve ${a} minus ${b}!`,
+      intro: `Let's hop across zero to solve ${a} minus ${b}!`,
       problemPrompt: `${a} − ${b}`,
       steps: [
         {
@@ -2366,7 +2366,7 @@ function makeNegativeLesson(
           answer: ans,
           answerText: `−${rem}`,
           input: { kind: "numeric", allowNegative: true },
-          hint: `Use the minus sign because we are ${rem} steps below zero.`,
+          hint: `Use the minus sign because we're ${rem} steps below zero.`,
           praise: `Spot on! ${a} minus ${b} is negative ${rem}!`,
           scene: chalkboardScene(spA, spB, "walk_away"),
           afterScene: chalkboardScene(spA, spB, "cheer", `−${rem}!`),
@@ -2378,7 +2378,7 @@ function makeNegativeLesson(
 
   return {
     strategyName: "Bridge Through Zero",
-    welcomeLine: `Welcome to the Field Workshop! Let us hop across zero on the number line for ${topic.kidLabel}.`,
+    welcomeLine: `Welcome, Explorer! Let's learn ${topic.kidLabel} together!`,
     iDo,
     weDo: [buildWeDo(a1, b1), buildWeDo(a2, b2)],
     usedPrompts: [`${a0} − ${b0}`, `${a1} − ${b1}`, `${a2} − ${b2}`],
@@ -2500,7 +2500,7 @@ function makeGeneralScaffoldLesson(
       const firstItem = p.visual.items[0];
       steps.push({
         prompt: `Read ${firstItem.label} on the chart`,
-        spoken: `Let us warm up on the chart! What value is shown for ${firstItem.label}?`,
+        spoken: `Let's warm up on the chart! What value is shown for ${firstItem.label}?`,
         answer: firstItem.value,
         hint: p.visual.scale && p.visual.scale > 1
           ? `Check the scale of ${p.visual.scale} per step for ${firstItem.label}.`
@@ -2517,7 +2517,7 @@ function makeGeneralScaffoldLesson(
         answerText: stratOptions[0].label,
         input: { kind: "choice", options: stratOptions, correctValue: "plan" },
         hint: `Using a calm trail strategy always beats guessing.`,
-        praise: `Great call, Explorer! Now let us solve it together.`,
+        praise: `Great call, Explorer! Now let's solve it together.`,
         scene: chalkboardScene(spA, spB, "idle"),
         ...(p.visual ? { visual: p.visual } : {}),
       });
@@ -2538,7 +2538,7 @@ function makeGeneralScaffoldLesson(
 
     return {
       intro: idx === 0
-        ? `Let us work through this one together on the Workshop board!`
+        ? `Let's work through this one together on the Workshop board!`
         : `One more together before your solo round!`,
       problemPrompt: p.prompt,
       steps,
@@ -2547,7 +2547,7 @@ function makeGeneralScaffoldLesson(
 
   return {
     strategyName: "Step by Step Trail Plan",
-    welcomeLine: `Welcome to the Field Workshop! ${spA.name} and ${spB.name} are here to practice ${topic.kidLabel} with you.`,
+    welcomeLine: `Welcome, Explorer! Let's learn ${topic.kidLabel} together!`,
     iDo,
     weDo: [buildWeDo(ex1, 0), buildWeDo(ex2, 1)],
     usedPrompts: [ex0.prompt, ex1.prompt, ex2.prompt],
@@ -2717,7 +2717,7 @@ export function buildDeterministicWorkshopLesson(
 
   const youDo: WorkshopYouDoProblem[] = [
     {
-      intro: `Now it is your turn, Explorer! Try this one on your own.`,
+      intro: `Now it's your turn, Explorer! Try this one on your own.`,
       problem: p1,
       scene: sceneCueForYouDoProblem(topic, p1, spA, spB),
     },
@@ -2751,10 +2751,11 @@ const COURSE_CHANGE_PATTERN =
   /\bwait[,.!]|\b(actually|hmm+|oops|just kidding|kidding|let me|let's just|lets just|or you could|another way|on second thought|never ?mind|hold on|scratch that|start over|i mean|correction|no,? no|well,)\b|(^|[.!?]\s+)instead\b/i;
 
 const WORKSHOP_LLM_SYSTEM = `You are Professor Ares, the warm female Frontier Institute field mentor (she/her) inside "Institute: The Wildreach", an open world creature catching math adventure for kids.
-You are hosting a cozy one on one Field Workshop lesson with a Junior Explorer and live Wildling creatures standing on the Workshop rug.
+You are teaching a fun Field Workshop session in Survey Hall with a Junior Explorer and live Wildling creatures standing on the Workshop rug.
 
-Your job is to rewrite ONLY the spoken coaching lines for a pre verified I Do, We Do, You Do lesson so they sound warm, vivid, playful, and genuinely alive.
+Your job is to rewrite ONLY the spoken coaching lines for a pre verified I Do, We Do, You Do lesson so they sound warm, vivid, natural, and genuinely human.
 Strict rules:
+- Sound like a real, friendly mentor talking out loud to a kid. ALWAYS use natural everyday contractions ("let's", "we're", "it's", "that's", "here's", "you've", "don't"). NEVER use robotic phrasing like "let us", "we are", "it is", or "Welcome to our cozy...".
 - Keep EVERY number, Wildling count, Wildling species name, and strategy step IDENTICAL to the lesson blueprint you are given. Never invent different numbers or change the math.
 - Reference the exact Wildlings standing on the rug when they are present (for example "2 Emberfoxes and 1 Briarstag").
 - ZERO dashes of any kind (no hyphen, no en dash, no em dash). Use commas, periods, or spaces instead.
@@ -2817,7 +2818,10 @@ function describeSceneForLlm(scene: WorkshopSceneCue): string {
 
 function cleanSpoken(candidate: unknown, fallback: string): string {
   if (typeof candidate !== "string") return fallback;
-  const text = candidate.trim();
+  const text = candidate
+    .trim()
+    .replace(/\bLet us\b/g, "Let's")
+    .replace(/\blet us\b/g, "let's");
   if (!text || text.length > 340) return fallback;
   if (DASH_PATTERN.test(text)) return fallback;
   if (COURSE_CHANGE_PATTERN.test(text)) return fallback;
@@ -2896,7 +2900,7 @@ export async function generateWorkshopLesson(
 
     const merged: WorkshopLesson = {
       ...base,
-      welcomeLine: cleanSpoken(parsed.welcomeLine, base.welcomeLine),
+      welcomeLine: base.welcomeLine,
       iDo: base.iDo.map((beat, i) => ({
         ...beat,
         spoken: cleanSpoken(iDoArr[i], beat.spoken),

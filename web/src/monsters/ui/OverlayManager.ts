@@ -6820,12 +6820,61 @@ export class OverlayManager {
         }
       };
 
-      // ---- Bottom Docked Compact Warm Ivory Card ----
-      const dock = el("div", "iw-ws-bottom-dock iw-interactive");
-      const card = el("div", "iw-ws-card");
-      dock.appendChild(card);
+      // ---- Bottom Docked Field Atlas Dialogue Box (exact Wildreach dialogue frame!) ----
+      const atlasStage = el(
+        "div",
+        "iw-atlas-stage is-left is-teal has-portrait is-workshop-atlas",
+      );
+      const atlasFrame = el("div", "iw-atlas-frame");
+      const banner = el("div", "iw-atlas-banner iw-ws-atlas-banner");
+      banner.setAttribute("data-dialogue-box", "true");
 
-      this.workshopLayer.append(topbar, calloutChip, dock);
+      const paper = el("div", "iw-atlas-paper");
+      paper.setAttribute("aria-hidden", "true");
+      paper.innerHTML = `
+        <div class="iw-atlas-surface">
+          <svg class="iw-atlas-chart"><use href="#iw-atlas-rose"/></svg>
+          <svg class="iw-atlas-grain"><rect width="100%" height="100%" filter="url(#iw-atlas-tooth)"/></svg>
+        </div>
+        <svg class="iw-atlas-pin is-upper"><use href="#iw-atlas-mount"/></svg>
+        <svg class="iw-atlas-pin is-lower"><use href="#iw-atlas-mount"/></svg>
+      `;
+      banner.appendChild(paper);
+
+      const speakerBadge = el("div", "iw-atlas-speaker");
+      speakerBadge.innerHTML = `<svg class="iw-atlas-compass" aria-hidden="true"><use href="#iw-atlas-coin"/></svg>`;
+      speakerBadge.appendChild(el("span", "iw-atlas-speaker-name", "Professor Ares"));
+      const roleSpan = el("span", "iw-atlas-role", "Field Workshop");
+      speakerBadge.appendChild(roleSpan);
+      banner.appendChild(speakerBadge);
+
+      const replayBtn = el("button", "iw-ws-audio-btn is-atlas-audio") as HTMLButtonElement;
+      replayBtn.type = "button";
+      replayBtn.innerHTML = `${UI_ICONS.speaker(14)}<span>Listen</span>`;
+      let currentSpokenLine = "";
+      replayBtn.onclick = (e) => {
+        e.stopPropagation();
+        if (currentSpokenLine) opts.onSpeak(currentSpokenLine);
+      };
+      banner.appendChild(replayBtn);
+
+      const copyHost = el("div", "iw-atlas-copy iw-ws-atlas-copy");
+      banner.appendChild(copyHost);
+
+      const portrait = document.createElement("img");
+      portrait.className = "iw-atlas-portrait is-flipped";
+      portrait.src = npcBustUrl("prof_ares");
+      portrait.alt = "Professor Ares";
+      portrait.onerror = () => {
+        if (portrait.dataset.fallbackTried) return;
+        portrait.dataset.fallbackTried = "1";
+        portrait.src = npcPortraitUrl("prof_ares");
+      };
+
+      atlasFrame.append(banner, portrait);
+      atlasStage.appendChild(atlasFrame);
+
+      this.workshopLayer.append(topbar, calloutChip, atlasStage);
 
       const applyCue = (cue: WorkshopSceneCue) => {
         setCallout(cue.callout);
@@ -6839,39 +6888,115 @@ export class OverlayManager {
         }
       };
 
-      const buildCardHeader = (
-        badgeText: string,
-        spokenToReplay: string,
-        extraBadge?: string,
-      ) => {
-        const hdr = el("div", "iw-ws-card-header");
-        const left = el("div", "iw-ws-speaker-row");
-        const avatar = el("img", "iw-ws-ares-avatar") as HTMLImageElement;
-        avatar.src = npcBustUrl("prof_ares");
-        avatar.alt = "Professor Ares";
-        left.append(
-          avatar,
-          el("span", "iw-ws-speaker-name", "Professor Ares"),
-          el("span", "iw-ws-step-badge", badgeText),
-        );
-        if (extraBadge) {
-          left.appendChild(el("span", "iw-ws-problem-badge", extraBadge));
+      let activeAdvanceBtn: HTMLButtonElement | null = null;
+      const setBannerMeta = (roleText: string, spokenToReplay: string, interactive: boolean) => {
+        roleSpan.textContent = roleText;
+        currentSpokenLine = spokenToReplay;
+        banner.classList.toggle("is-ws-interactive", interactive);
+        if (activeAdvanceBtn) {
+          activeAdvanceBtn.remove();
+          activeAdvanceBtn = null;
         }
-
-        const replayBtn = el("button", "iw-ws-audio-btn") as HTMLButtonElement;
-        replayBtn.type = "button";
-        replayBtn.innerHTML = `${UI_ICONS.speaker(14)}<span>Listen</span>`;
-        replayBtn.onclick = () => opts.onSpeak(spokenToReplay);
-
-        hdr.append(left, replayBtn);
-        return hdr;
+        copyHost.innerHTML = "";
       };
 
-      // ---- Async Lesson State Machine: I Do -> We Do -> You Do ----
+      const renderDialogueBeat = (cfg: {
+        roleText: string;
+        spoken: string;
+        equation?: string;
+        visual?: Problem["visual"];
+        nextLabel?: string;
+      }) =>
+        new Promise<void>((nextBeat) => {
+          clearStepKeys();
+          setBannerMeta(cfg.roleText, cfg.spoken, false);
+          opts.onSpeak(cfg.spoken);
+
+          const body = el("div", "iw-ws-atlas-narrative");
+          const textCol = el("div", "iw-ws-text-col");
+          if (cfg.equation && cfg.equation.trim()) {
+            const eqRow = el("div", "iw-ws-title-row");
+            eqRow.appendChild(el("span", "iw-ws-equation-pill", cfg.equation.trim()));
+            textCol.appendChild(eqRow);
+          }
+          const lineEl = el("p", "iw-atlas-line", cfg.spoken);
+          textCol.appendChild(lineEl);
+          body.appendChild(textCol);
+
+          if (cfg.visual) {
+            const vis = renderProblemVisual(cfg.visual);
+            if (vis) {
+              const visWrap = el("div", "iw-ws-visual-wrap");
+              visWrap.appendChild(vis);
+              body.appendChild(visWrap);
+            }
+          }
+          copyHost.appendChild(body);
+
+          let advanced = false;
+          const advance = () => {
+            if (advanced || isStale() || finished) return;
+            advanced = true;
+            clearStepKeys();
+            opts.onUiPop?.();
+            nextBeat();
+          };
+
+          const advanceBtn = document.createElement("button");
+          advanceBtn.type = "button";
+          advanceBtn.className = "iw-atlas-advance iw-ws-atlas-advance";
+          advanceBtn.setAttribute("data-ws-next", "true");
+          advanceBtn.setAttribute("aria-label", cfg.nextLabel || "Next");
+          const chevronWrap = el("span", "iw-atlas-chevron");
+          chevronWrap.setAttribute("aria-hidden", "true");
+          chevronWrap.innerHTML = `
+            <svg viewBox="0 0 32 24"><path d="M4 6 16 17 28 6" stroke="currentColor" stroke-width="4.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          `;
+          advanceBtn.appendChild(chevronWrap);
+          advanceBtn.onclick = advance;
+          banner.appendChild(advanceBtn);
+          activeAdvanceBtn = advanceBtn;
+
+          const onKey = (e: KeyboardEvent) => {
+            if (isStale() || finished) return;
+            if (e.key === "Enter" || e.key === " ") {
+              const activeTag = document.activeElement?.tagName;
+              if (activeTag === "BUTTON" && document.activeElement !== advanceBtn) {
+                return;
+              }
+              e.preventDefault();
+              advance();
+            }
+          };
+          window.addEventListener("keydown", onKey);
+          this.workshopKeyCleanup = () => {
+            window.removeEventListener("keydown", onKey);
+          };
+        });
+
+      // ---- Async Lesson State Machine: Welcome -> I Do -> We Do -> You Do ----
       const runSequence = async () => {
-        // 1. I DO ("See the Trick")
+        // 0. Natural Welcome Beat right inside Professor Ares's dialogue box
         setPhase("ido");
         const iDoBeats = opts.lesson.iDo;
+        if (iDoBeats[0]) {
+          applyCue(iDoBeats[0].scene);
+        }
+        opts.onChalkboard?.(
+          opts.lesson.topicLabel,
+          opts.lesson.strategyName,
+          "Field Workshop",
+        );
+        if (opts.lesson.welcomeLine && opts.lesson.welcomeLine.trim()) {
+          await renderDialogueBeat({
+            roleText: "Field Workshop",
+            spoken: opts.lesson.welcomeLine.trim(),
+            nextLabel: "Continue",
+          });
+          if (isStale() || finished) return;
+        }
+
+        // 1. I DO ("See the Trick")
         for (let i = 0; i < iDoBeats.length; i++) {
           if (isStale() || finished) return;
           const beat = iDoBeats[i];
@@ -6881,88 +7006,12 @@ export class OverlayManager {
             beat.equation || beat.scene.callout || beat.title,
             opts.lesson.strategyName,
           );
-
-          const spokenLine =
-            i === 0 && opts.lesson.welcomeLine
-              ? `${opts.lesson.welcomeLine} ${beat.spoken}`
-              : beat.spoken;
-          opts.onSpeak(spokenLine);
-
-          await new Promise<void>((nextBeat) => {
-            clearStepKeys();
-            card.innerHTML = "";
-            card.className = "iw-ws-card is-ido";
-
-            card.appendChild(
-              buildCardHeader(
-                `Example ${i + 1} of ${iDoBeats.length}`,
-                spokenLine,
-              ),
-            );
-
-            const body = el("div", "iw-ws-body");
-            const textCol = el("div", "iw-ws-text-col");
-            const titleRow = el("div", "iw-ws-title-row");
-            titleRow.appendChild(el("div", "iw-ws-beat-title", beat.title));
-            if (beat.equation && beat.equation.trim()) {
-              titleRow.appendChild(
-                el("span", "iw-ws-equation-pill", beat.equation.trim()),
-              );
-            }
-            textCol.appendChild(titleRow);
-
-            if (i === 0 && opts.lesson.welcomeLine) {
-              textCol.appendChild(
-                el("div", "iw-ws-welcome-note", opts.lesson.welcomeLine),
-              );
-            }
-            textCol.appendChild(el("p", "iw-ws-spoken", beat.spoken));
-            body.appendChild(textCol);
-
-            if (beat.visual) {
-              const vis = renderProblemVisual(beat.visual);
-              if (vis) {
-                const visWrap = el("div", "iw-ws-visual-wrap");
-                visWrap.appendChild(vis);
-                body.appendChild(visWrap);
-              }
-            }
-
-            const footer = el("div", "iw-ws-footer");
-            const isLast = i === iDoBeats.length - 1;
-            const nextBtn = el(
-              "button",
-              "iw-btn iw-btn-emerald iw-ws-next-btn",
-              isLast ? "Build Together!" : "Next",
-            ) as HTMLButtonElement;
-            nextBtn.type = "button";
-            nextBtn.setAttribute("data-ws-next", "true");
-            const advance = () => {
-              if (nextBtn.disabled || isStale() || finished) return;
-              nextBtn.disabled = true;
-              clearStepKeys();
-              opts.onUiPop?.();
-              nextBeat();
-            };
-            nextBtn.onclick = advance;
-            footer.appendChild(nextBtn);
-
-            card.append(body, footer);
-
-            const onKey = (e: KeyboardEvent) => {
-              if (isStale() || finished) return;
-              if (e.key === "Enter" || e.key === " ") {
-                const activeTag = document.activeElement?.tagName;
-                if (activeTag === "BUTTON" && document.activeElement !== nextBtn) {
-                  return;
-                }
-                e.preventDefault();
-                advance();
-              }
-            };
-            window.addEventListener("keydown", onKey);
-            this.workshopKeyCleanup = () =>
-              window.removeEventListener("keydown", onKey);
+          await renderDialogueBeat({
+            roleText: `See the Trick ${i + 1}/${iDoBeats.length}`,
+            spoken: beat.spoken,
+            equation: beat.equation,
+            visual: beat.visual,
+            nextLabel: i === iDoBeats.length - 1 ? "Build Together!" : "Next",
           });
         }
 
@@ -6986,16 +7035,15 @@ export class OverlayManager {
 
             await new Promise<void>((nextStep) => {
               clearStepKeys();
-              card.innerHTML = "";
-              card.className = "iw-ws-card is-wedo";
-
-              const stepBadge = `Step ${sIdx + 1} of ${item.steps.length}`;
-              card.appendChild(
-                buildCardHeader(stepBadge, introSpeak, item.problemPrompt),
+              setBannerMeta(
+                `Step ${sIdx + 1} of ${item.steps.length}`,
+                introSpeak,
+                true,
               );
 
-              // Micro-step progress dots
+              // Micro-step progress dots + target problem badge
               const dotsRow = el("div", "iw-ws-micro-dots");
+              dotsRow.appendChild(el("span", "iw-ws-problem-badge", item.problemPrompt));
               for (let d = 0; d < item.steps.length; d++) {
                 const dot = el(
                   "span",
@@ -7008,11 +7056,11 @@ export class OverlayManager {
                   el("span", "iw-ws-micro-intro", item.intro),
                 );
               }
-              card.appendChild(dotsRow);
+              copyHost.appendChild(dotsRow);
 
               const body = el("div", "iw-ws-body is-interactive-body");
               const leftCol = el("div", "iw-ws-text-col");
-              leftCol.appendChild(el("div", "iw-ws-prompt", step.prompt));
+              leftCol.appendChild(el("p", "iw-atlas-line iw-ws-atlas-prompt", step.prompt));
               if (
                 step.spoken &&
                 step.spoken.trim().toLowerCase() !==
@@ -7035,7 +7083,7 @@ export class OverlayManager {
 
               const inputCol = el("div", "iw-ws-input-col");
               body.append(leftCol, inputCol);
-              card.appendChild(body);
+              copyHost.appendChild(body);
 
               let solved = false;
               let autoTimer: number | null = null;
@@ -7131,15 +7179,10 @@ export class OverlayManager {
 
           await new Promise<void>((nextProb) => {
             clearStepKeys();
-            card.innerHTML = "";
-            card.className = "iw-ws-card is-youdo";
-
-            card.appendChild(
-              buildCardHeader(
-                `Your Turn ${yIdx + 1} of ${youDoList.length}`,
-                speakStr,
-                prob.topicLabel ?? opts.lesson.topicLabel,
-              ),
+            setBannerMeta(
+              `Your Turn ${yIdx + 1} of ${youDoList.length}`,
+              speakStr,
+              true,
             );
 
             const body = el("div", "iw-ws-body is-interactive-body");
@@ -7147,7 +7190,7 @@ export class OverlayManager {
             if (item.intro) {
               leftCol.appendChild(el("div", "iw-ws-welcome-note", item.intro));
             }
-            leftCol.appendChild(el("div", "iw-ws-prompt", prob.prompt));
+            leftCol.appendChild(el("p", "iw-atlas-line iw-ws-atlas-prompt", prob.prompt));
 
             const feedbackEl = el("div", "iw-ws-feedback iw-hidden");
             leftCol.appendChild(feedbackEl);
@@ -7163,7 +7206,7 @@ export class OverlayManager {
 
             const inputCol = el("div", "iw-ws-input-col");
             body.append(leftCol, inputCol);
-            card.appendChild(body);
+            copyHost.appendChild(body);
 
             let solved = false;
             let misses = 0;
@@ -7269,8 +7312,8 @@ export class OverlayManager {
         }
 
         if (!isStale() && !finished) {
-          // Clear bottom card so Professor Ares's closing dialogue shines cleanly
-          dock.classList.add("iw-hidden");
+          // Clear bottom dialogue banner so Professor Ares's closing dialogue shines cleanly
+          atlasStage.classList.add("iw-hidden");
           setCallout("");
           finish("completed");
         }

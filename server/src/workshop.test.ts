@@ -309,10 +309,10 @@ describe("generateWorkshopLesson — LLM fallback & guardrails", () => {
           timeoutMs: 500,
         },
       );
-      // Clean lines adopted
-      expect(enriched.welcomeLine).toBe(fakePayload.welcomeLine);
+      // Welcome stays crisp and natural, clean lines adopted, and "Let us" naturalized to "Let's"
+      expect(enriched.welcomeLine).toBe(`Welcome, Explorer! Let's learn ${topic.kidLabel} together!`);
       expect(enriched.iDo[2].spoken).toBe(fakePayload.iDoSpoken[2]);
-      expect(enriched.weDo[0].intro).toBe("Let us team up on the rug right now!");
+      expect(enriched.weDo[0].intro).toBe("Let's team up on the rug right now!");
       expect(enriched.weDo[0].steps[0].spoken).toBe("How many more Wildlings hop across to fill ten?");
       expect(enriched.youDo[0].intro).toBe("Solo time on the rug!");
 

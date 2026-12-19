@@ -6,6 +6,7 @@ import {
   DAILY_VILLAGER_QUESTS,
   dailyQuestClaimId,
   ELEMENT_LABELS,
+  elementMultiplier,
   GRADE_BANDS,
   GRADE_BAND_META,
   MAX_PARTY_SIZE,
@@ -334,10 +335,50 @@ function elementPillHtml(element: MonsterElement, iconSize = 12): string {
   return `<span class="iw-el-pill" style="--el-bg:${th.pillBg};--el-border:${th.pillBorder};--el-text:${th.pillText};">${elementIconSvg(element, iconSize)}<span>${ELEMENT_LABELS[element]}</span></span>`;
 }
 
-function speciesElementsHtml(speciesId: MonsterSpeciesId, iconSize = 11): string {
-  const els = getSpeciesElements(speciesId);
-  if (els.length === 1) return elementPillHtml(els[0], iconSize);
-  return `<span class="iw-el-pill-group">${els.map((e) => elementPillHtml(e, iconSize)).join("")}</span>`;
+function speciesElementsHtml(speciesId: MonsterSpeciesId, iconSize = 11, interactive = true): string {
+  const pills = getSpeciesElements(speciesId).map(type => {
+    const pill = elementPillHtml(type, iconSize);
+    if (!interactive) return pill;
+    return `<button type="button" class="iw-type-link" data-guide-species="${speciesId}" data-guide-type="${type}"
+      aria-haspopup="dialog" aria-label="${ELEMENT_LABELS[type]} type chart for ${MONSTER_SPECIES[speciesId].name}">${pill}</button>`;
+  });
+  return `<span class="iw-el-pill-group">${pills.join("")}</span>`;
+}
+
+function showTypeGuide(root: HTMLElement, species: MonsterSpeciesId, selected: MonsterElement) {
+  const dialog = el("dialog", "iw-type-guide iw-interactive");
+  dialog.setAttribute("aria-label", "Wildling type chart");
+  const types = Object.keys(ELEMENT_LABELS) as MonsterElement[];
+  const [first, second] = getSpeciesElements(species);
+  const power = (move: MonsterElement) => elementMultiplier(move, first, second);
+  const strong = types.filter(move => power(move) > 1.05).sort((a, b) => power(b) - power(a));
+  const answers = strong.map(move => `<span>${elementPillHtml(move, 16)}${power(move) === 2 ? " <b>2×</b>" : ""}</span>`);
+  const rows = [selected, ...types.filter(t => t !== selected)].map(move => {
+    const targets = types.filter(t => elementMultiplier(move, t) > 1.05);
+    return `<tr data-move="${move}"><th scope="row">${elementPillHtml(move, 16)}</th>
+      <td>${targets.map(t => elementPillHtml(t, 14)).join(" ") || "No extra damage"}</td></tr>`;
+  });
+  dialog.innerHTML = `
+    <header>
+      ${portraitHtml(species, "iw-guide-face")}
+      <div><strong>Strong moves against ${escapeHtml(MONSTER_SPECIES[species].name)}</strong>
+        <div class="iw-guide-answers">${answers.join("") || "No type hits harder"}</div>
+      </div>
+    </header>
+    <section tabindex="0" aria-label="All move types">
+      <table><thead><tr><th>Move type</th><th>Hits harder against</th></tr></thead>
+      <tbody>${rows.join("")}</tbody></table>
+    </section>
+    <footer>Two types? Check the moves at the top!</footer>`;
+  const close = el("button", "", "Close");
+  close.onclick = () => dialog.close();
+  dialog.querySelector("header")!.append(close);
+  dialog.onkeydown = event => event.stopPropagation();
+  dialog.onclose = () => dialog.remove();
+  root.append(dialog);
+  dialog.showModal();
+  const list = dialog.querySelector("section")!;
+  if (list.scrollHeight > list.clientHeight) dialog.querySelector("footer")!.textContent = "Scroll for more types ↓";
 }
 
 function portraitHtml(
@@ -504,6 +545,12 @@ export class OverlayManager {
     this.cb = cb;
     this.root = el("div", "iw-ui-root");
     mount.appendChild(this.root);
+    this.root.addEventListener("click", event => {
+      const link = event.target instanceof Element && event.target.closest<HTMLElement>(".iw-type-link");
+      if (!link || this.isMathGateOpen()) return;
+      event.stopPropagation();
+      showTypeGuide(this.root, link.dataset.guideSpecies as MonsterSpeciesId, link.dataset.guideType as MonsterElement);
+    }, true);
 
     this.toastEl = el("div", "iw-toast iw-hidden");
     this.root.appendChild(this.toastEl);
@@ -1214,7 +1261,7 @@ export class OverlayManager {
         <div style="flex:1;min-width:0;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
             <span style="font-family:var(--iw-font-display);font-size:18px;font-weight:700;color:var(--iw-ink);">${escapeHtml(sp.name)}</span>
-            ${speciesElementsHtml(id, 11)}
+            ${speciesElementsHtml(id, 11, false)}
           </div>
           <div style="font-size:12px;color:#b85814;font-weight:800;margin-top:2px;">${escapeHtml(sp.title)}</div>
           <div style="font-size:12px;color:var(--iw-ink-soft);font-weight:700;margin-top:5px;line-height:1.35;">${escapeHtml(sp.lore)}</div>
@@ -2019,7 +2066,7 @@ export class OverlayManager {
       <div class="iw-status-body">
         <div class="iw-status-head">
           <span class="iw-status-name">${escapeHtml(monsterDisplayName(b.player))}</span>
-          ${speciesElementsHtml(b.player.speciesId, 11)}
+          ${speciesElementsHtml(b.player.speciesId, 11, !b.busy && !b.victoryBanner)}
         </div>
         <div class="iw-status-lv" data-battle-lv="true">Lv. ${b.player.level}${pStatusHtml}</div>
         <div class="iw-battle-hp-row">
@@ -2072,7 +2119,7 @@ export class OverlayManager {
         <div class="iw-status-head">
           <span class="iw-status-name">${oppTitleHtml}</span>
           ${b.wildCaughtBefore ? `<span class="iw-caught" role="img" aria-label="Caught before" title="Caught before">${UI_ICONS.orb(18)}</span>` : ""}
-          ${speciesElementsHtml(b.wildSpeciesId, 11)}
+          ${speciesElementsHtml(b.wildSpeciesId, 11, !b.busy && !b.victoryBanner)}
         </div>
         <div class="iw-status-lv">Lv. ${b.wildLevel}${teamDotsHtml}${wStatusHtml}</div>
         <div class="iw-battle-hp-row">
@@ -3625,7 +3672,7 @@ export class OverlayManager {
                 ${isLead ? '<span class="iw-catch-swap-lead">Lead</span>' : ""}
                 <span style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(monsterDisplayName(mon))}</span>
               </span>
-              ${speciesElementsHtml(mon.speciesId, 10)}
+              ${speciesElementsHtml(mon.speciesId, 10, false)}
             </div>
             <div class="iw-catch-swap-meta">
               <span>Lv. ${mon.level}</span>
@@ -4549,7 +4596,7 @@ export class OverlayManager {
   isAnyOverlayOpen(): boolean {
     return (
       this.blackoutActive ||
-      Boolean(this.root.querySelector(".iw-move-celebration[open]")) ||
+      Boolean(this.root.querySelector(".iw-move-celebration[open], .iw-type-guide[open]")) ||
       this.isPartyOpen() ||
       this.isExplorerMenuOpen() ||
       this.isDialogueOpen() ||

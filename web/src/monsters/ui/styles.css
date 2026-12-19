@@ -6930,6 +6930,89 @@ body,
   flex-wrap: wrap;
 }
 
+@media (min-width: 951px) {
+  .iw-status-card:has(.iw-type-link) { max-width: min(450px, 46vw); }
+}
+.iw-status-head:has(.iw-type-link) .iw-status-name { flex-shrink: 0; max-width: 60%; }
+.iw-type-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 20px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.iw-type-link:hover, .iw-type-link:focus-visible { outline: 2px solid var(--iw-ink); }
+.iw-type-link .iw-el-pill { display: inline-flex; padding-inline: 5px; }
+.iw-type-link .iw-el-pill::after { content: '?'; font-size: 12px; }
+@media (max-width: 950px) {
+  .iw-status-head .iw-type-link .iw-el-pill span { display: none; }
+  .iw-status-head .iw-type-link svg { width: 15px; height: 15px; }
+}
+.iw-type-guide {
+  width: min(710px, 96vw);
+  max-height: 94dvh;
+  padding: 0;
+  margin: auto;
+  overflow: hidden;
+  border: 3px solid var(--iw-outline);
+  border-radius: 22px;
+  background: var(--iw-ivory-top);
+  color: var(--iw-ink);
+  font: 700 15px var(--iw-font-display);
+  box-shadow: 0 6px 0 #412f24;
+}
+.iw-type-guide[open] { display: flex; flex-direction: column; }
+.iw-type-guide::backdrop { background: #211b1ac2; }
+.iw-type-guide header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  background: var(--iw-ivory-soft);
+}
+.iw-type-guide strong { font-size: clamp(16px, 3vw, 22px); }
+.iw-guide-face { width: 64px; height: 64px; flex: none; }
+.iw-guide-answers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+.iw-guide-answers > span { display: inline-flex; align-items: center; gap: 3px; }
+.iw-type-guide button {
+  margin-left: auto;
+  border: 2px solid var(--iw-outline);
+  border-radius: 14px;
+  padding: 10px 14px;
+  color: inherit;
+  background: #ffdc79;
+  font: inherit;
+  cursor: pointer;
+}
+.iw-type-guide section { overflow: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.iw-type-guide table { width: 100%; text-align: left; border-spacing: 0; }
+.iw-type-guide thead { position: sticky; top: 0; color: white; background: #245c54; }
+.iw-type-guide th, .iw-type-guide td { padding: 6px 10px; }
+.iw-type-guide th:first-child { width: 118px; }
+.iw-type-guide tbody th { border-right: 2px solid var(--iw-ivory-well); }
+.iw-type-guide tr:nth-child(even) { background: #f6f1e6; }
+.iw-type-guide tbody tr:first-child { background: #ffebad; }
+.iw-type-guide .iw-el-pill {
+  display: inline-flex;
+  font-size: 14px;
+  text-transform: none;
+  letter-spacing: normal;
+  vertical-align: middle;
+  margin-block: 1px;
+}
+.iw-type-guide footer { padding: 8px; text-align: center; background: var(--iw-ivory-well); }
+@media (max-width: 740px), (max-height: 480px) {
+  .iw-type-guide header { gap: 6px; padding: 7px; }
+  .iw-type-guide .iw-el-pill { font-size: 13px; padding: 3px 5px; }
+  .iw-type-guide th, .iw-type-guide td { padding: 4px; }
+  .iw-type-guide th:first-child { width: 94px; }
+  .iw-guide-face { width: 44px; height: 44px; }
+}
+
 /* Party "Evolve!" shimmering golden button */
 @keyframes iwEvolveBtnGlow {
   0%, 100% {

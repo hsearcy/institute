@@ -215,6 +215,21 @@ describe("wildreachStory", () => {
     expect(aresGirl.lines.join(" ")).toContain("her");
   });
 
+  test("Ares moves on after the Sunleaf turn in, including on repeat visits", () => {
+    const state = makeState({ starterChosen: true, badges: ["badge_sunleaf"], claimedQuests: ["q_atlas_1"] });
+    const talk = () => getFriendlyNpcDialogue("prof_ares", state).lines.join(" ");
+    expect(talk()).toContain("Wait, hold everything");
+    state.claimedQuests.push("q_main_sunleaf");
+    expect(talk()).toContain("Grand Compass");
+    state.storyFlags.push("compass_sunleaf_lit");
+    for (let visit = 0; visit < 2; visit++) {
+      expect(talk()).not.toMatch(/Wait, hold everything|claim|reward/i);
+      expect(talk()).toContain("Driftglass");
+    }
+    state.storyFlags.push("r2_prism_recovered");
+    expect(talk()).toContain("Prism");
+  });
+
   test("covers every single trainer in wildreach.ts with multi-line dash-free scripts", () => {
     const boyState = makeState({ name: "Alex", gender: "boy" });
     const girlState = makeState({ name: "Maya", gender: "girl" });

@@ -5,6 +5,7 @@ import {
 } from "./monsters";
 import {
   WORLD_COLLECTIBLES,
+  isCompassBadgeActivated,
   resolveRivalName,
   type NpcPortraitId,
   type PlayableZoneId,
@@ -312,6 +313,23 @@ export function getFriendlyNpcDialogue(
               `Word travels fast across the Way Arch, ${player}! You chased Lieutenant Trix right out of Smuggler's Tidecave and rescued that stolen Prism!`,
               "Carry it north up the coastal cliffs and uncover what ancient tower or guardian is waiting by the sea. Report back the second you find out!",
             ],
+          };
+        }
+
+        if (state.claimedQuests.includes("q_main_sunleaf")) {
+          return {
+            speaker: "Professor Ares",
+            role: "Lead Field Researcher",
+            portraitId: "prof_ares",
+            lines: isCompassBadgeActivated("badge_sunleaf", state)
+              ? [
+                  `How is the coast looking, ${player}?`,
+                  "Take the Way Arch east of the Moss Courtyard to Driftglass Coast. Ask the folks at Saltpray Post what they have seen!",
+                ]
+              : [
+                  `Ready to light up the town, ${player}?`,
+                  "Set your Sunleaf Badge in the Grand Compass in the plaza. Watch which way the light points!",
+                ],
           };
         }
 

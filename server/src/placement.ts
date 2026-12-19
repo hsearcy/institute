@@ -10,9 +10,9 @@
 //   4. applied     — Shapes, Money, Clocks, Charts & Measurement (rungs 1..5)
 //
 // Question budget scales gently with level:
-//   - Pre-K / Early K (arithmetic 0..1): ~6 to 8 gentle visual questions
-//   - Grades 1..2     (arithmetic 2..3): ~11 to 14 questions
-//   - Grades 3..5     (arithmetic 4..6): ~14 to 18 questions
+//   - Pre-K / Early K (arithmetic 0..1): ~7 to 9 gentle visual questions
+//   - Grades 1..2     (arithmetic 2..3): ~10 to 16 questions
+//   - Grades 3..5     (arithmetic 4..6): ~13 to 20 questions
 import {
   TOPICS,
   topicById,
@@ -50,6 +50,7 @@ export const STRAND_SPECS: Record<PlacementStrand, StrandSpec> = {
         probes: [
           { topicId: "mt_WcfaSfVT33", difficulty: 0.35 }, // Count Them (1-10)
           { topicId: "mt_t9BICauBSI", difficulty: 0.5 },  // Quick Dots (subitising 1-5)
+          { topicId: "mt__h7hvT4tEb", difficulty: 0.45 }, // More or Fewer (visual compare)
         ],
         creditTopicIds: [],
       },
@@ -68,8 +69,9 @@ export const STRAND_SPECS: Record<PlacementStrand, StrandSpec> = {
       {
         rung: 2,
         probes: [
-          { topicId: "mt__we2TDqnJx", difficulty: 0.6 }, // Add & Take to 10
+          { topicId: "mt__we2TDqnJx", difficulty: 0.6 },  // Add & Take to 10
           { topicId: "mt_THl9GLxwoL", difficulty: 0.55 }, // Tens & Ones
+          { topicId: "mt_e8CZ7E5qW7", difficulty: 0.55 }, // Number Bonds (tiebreaker on Q1 slip)
         ],
         creditTopicIds: [
           "mt__we2TDqnJx", "mt_e8CZ7E5qW7", "mt_THl9GLxwoL", "mt__YRJ23GuIK",
@@ -235,6 +237,7 @@ export const STRAND_SPECS: Record<PlacementStrand, StrandSpec> = {
         probes: [
           { topicId: "mt_cPZwlUk8Nd", difficulty: 0.55 }, // Coin Counter
           { topicId: "mt_0XxyaQLRhn", difficulty: 0.55 }, // Clock Hours
+          { topicId: "mt_c29FaCTNsx", difficulty: 0.5 },  // Tally Charts
         ],
         creditTopicIds: ["mt_cPZwlUk8Nd", "mt_0XxyaQLRhn", "mt_c29FaCTNsx", "mt_sBcRdUfAzV"],
       },
@@ -269,7 +272,7 @@ export const STRAND_SPECS: Record<PlacementStrand, StrandSpec> = {
 /** Legacy compatibility export (maps 0..6 overall ranks & arithmetic spine). */
 export const PLACEMENT_RUNGS = STRAND_SPECS.arithmetic.rungs;
 
-const MAX_TOTAL_QUESTIONS = 18;
+const MAX_TOTAL_QUESTIONS = 20;
 
 const RANK_BY_LEVEL: readonly { gradeBand: GradeBand; rankTitle: string }[] = [
   { gradeBand: "prek", rankTitle: "Seedling Explorer" },
@@ -318,20 +321,30 @@ function statsForStrand(
   return map;
 }
 
+interface StrandProbeOptions {
+  startRung?: number;
+  maxRung?: number;
+  minQuestions?: number;
+  maxQuestions?: number;
+}
+
 function nextProbeInStrand(
   spec: StrandSpec,
   items: readonly PlacementAnswerRecord[],
-  startRungOverride?: number,
-  maxForStrand = 6,
+  opts: StrandProbeOptions = {},
 ): { rung: number; topicId: string; difficulty: number } | null {
+  const maxForStrand = opts.maxQuestions ?? 6;
+  const minForStrand = opts.minQuestions ?? 2;
   if (items.length >= maxForStrand) return null;
 
   const stats = statsForStrand(spec, items);
   const minRung = spec.rungs[0]!.rung;
-  const maxRung = spec.rungs[spec.rungs.length - 1]!.rung;
-  const start = Math.max(minRung, Math.min(maxRung, startRungOverride ?? spec.startRung));
+  const specMaxRung = spec.rungs[spec.rungs.length - 1]!.rung;
+  const maxRung = Math.max(minRung, Math.min(specMaxRung, opts.maxRung ?? specMaxRung));
+  const start = Math.max(minRung, Math.min(maxRung, opts.startRung ?? spec.startRung));
 
   const pickAt = (rung: number) => {
+    if (rung < minRung || rung > maxRung) return null;
     const def = spec.rungs.find((r) => r.rung === rung);
     const st = stats.get(rung);
     if (!def || !st) return null;
@@ -343,18 +356,21 @@ function nextProbeInStrand(
     const st = stats.get(rung);
     if (!st || (st.passed === 0 && st.failed === 0)) return "none";
     if (st.passed > 0 && st.failed === 0) return "pass";
+    // Majority pass on a 3-probe tiebreaker (2 right, 1 miss) recovers from a single Q1 slip
+    if (st.passed >= 2 && st.passed > st.failed) return "pass";
     if (st.failed > 0 && st.passed === 0) return "fail";
     return "mixed";
   };
 
   if (items.length === 0) return pickAt(start);
 
-  // Determine current bracket [loPass, hiFail]:
-  //   loPass = highest rung with a clean pass (or -1 if none passed yet)
-  //   hiFail = lowest rung with any fail (or maxRung + 1 if none failed yet)
+  // Determine current bracket [loPass, hiFail] within [minRung, maxRung]:
+  //   loPass = highest rung with a clean (or tiebreak-recovered) pass, or -1
+  //   hiFail = lowest rung with any unresolved fail/mixed result, or maxRung + 1
   let loPass = -1;
   let hiFail = maxRung + 1;
   for (const r of spec.rungs) {
+    if (r.rung < minRung || r.rung > maxRung) continue;
     const res = resultOf(r.rung);
     if (res === "pass" && r.rung > loPass) loPass = r.rung;
     if ((res === "fail" || res === "mixed") && r.rung < hiFail) hiFail = r.rung;
@@ -367,11 +383,17 @@ function nextProbeInStrand(
       const p = pickAt(lower);
       if (p) return p;
     }
-    // At minRung (e.g. Rung 0 Pre-K): ask the 2nd visual probe once so we see both counting & dots, then stop!
-    if (minRung === 0 && resultOf(0) !== "none") {
-      const st0 = stats.get(0)!;
-      if (st0.passed + st0.failed < 2) {
+    // At minRung:
+    // - For Pre-K rung 0, give all gentle visual probes (counting, dots, more/fewer).
+    // - For strands starting at rung 1, always check at least minForStrand probes so one miss
+    //   never zeros out a whole domain in a single click!
+    const stMin = stats.get(minRung);
+    if (stMin) {
+      if (minRung === 0) {
         const p = pickAt(0);
+        if (p) return p;
+      } else if (items.length < minForStrand || stMin.passed + stMin.failed < 2) {
+        const p = pickAt(minRung);
         if (p) return p;
       }
     }
@@ -385,9 +407,12 @@ function nextProbeInStrand(
       const p = pickAt(jump);
       if (p) return p;
     }
-    // Reached maxRung cleanly — confirm maxRung with its 2nd probe!
-    const p = pickAt(maxRung);
-    if (p) return p;
+    // Reached maxRung cleanly — confirm maxRung with its 2nd (and if still under min, 3rd) probe!
+    const stMax = stats.get(maxRung);
+    if (stMax && (stMax.passed + stMax.failed < 2 || items.length < minForStrand)) {
+      const p = pickAt(maxRung);
+      if (p) return p;
+    }
     return null;
   }
 
@@ -398,9 +423,31 @@ function nextProbeInStrand(
     if (p) return p;
   }
 
-  // Case 4: Tight bracket (hiFail === loPass + 1) — confirm loPass with its 2nd probe (different sub-skill)!
-  const confirm = pickAt(loPass);
-  if (confirm) return confirm;
+  // Case 4: Tight bracket (hiFail === loPass + 1) — confirm loPass with its 2nd sub-skill!
+  // For Pre-K rung 0, check all 3 gentle visual probes (Count Them, Quick Dots, More or Fewer)
+  // so early learners get a calm, thorough visual warmup before Shapes & Patterns.
+  const stLo = stats.get(loPass);
+  const loConfirmTarget = loPass === 0 ? 3 : 2;
+  if (stLo && stLo.passed + stLo.failed < loConfirmTarget) {
+    const confirm = pickAt(loPass);
+    if (confirm) return confirm;
+  }
+
+  // Anti-slip / tiebreaker check on hiFail:
+  //   a) If hiFail is mixed (1 pass, 1 fail) and has a 3rd probe (e.g. Number Bonds on a2),
+  //      run the tiebreaker so a single typo on Q1 can recover cleanly.
+  //   b) If we haven't met minForStrand yet and hiFail was only probed once, check its 2nd sub-skill.
+  const stHi = stats.get(hiFail);
+  if (stHi) {
+    const isMixedTie = stHi.passed === 1 && stHi.failed === 1;
+    const singleMissUnderMin =
+      items.length < minForStrand && stHi.failed === 1 && stHi.passed === 0;
+    if (isMixedTie || singleMissUnderMin) {
+      const checkHi = pickAt(hiFail);
+      if (checkHi) return checkHi;
+    }
+  }
+
   return null;
 }
 
@@ -416,7 +463,7 @@ export function computeStrandRung(
   for (const r of rungsDesc) {
     if (r.rung === 0) continue;
     const st = stats.get(r.rung)!;
-    if (st.passed >= 2 && st.failed === 0) return r.rung;
+    if (st.passed >= 2 && (st.failed === 0 || st.passed > st.failed)) return r.rung;
     if (st.passed >= 1 && st.failed === 0) {
       // Only credit if no lower rung was completely failed
       let lowerFailed = false;
@@ -448,80 +495,132 @@ export function nextPlacementProbe(
 } | null {
   if (history.length >= MAX_TOTAL_QUESTIONS) return null;
 
-  // 1. Always finish the Arithmetic spine first (up to 6 questions).
+  // 1. Always finish the Arithmetic spine first (4..6 questions).
   const arithHist = strandHistory(history, "arithmetic");
-  const nextArith = nextProbeInStrand(STRAND_SPECS.arithmetic, arithHist, 2, 6);
+  const nextArith = nextProbeInStrand(STRAND_SPECS.arithmetic, arithHist, {
+    startRung: 2,
+    minQuestions: 4,
+    maxQuestions: 6,
+  });
   if (nextArith) {
-    // Estimate total: young learners who miss Rung 2 will finish around ~6-8; older around ~14-16.
     const missed2 = arithHist.some((h) => h.rung === 2 && (!h.correct || h.skipped));
-    const est = missed2 ? 7 : 14;
+    const missed1 = arithHist.some((h) => h.rung === 1 && (!h.correct || h.skipped));
+    const est = missed2 && missed1 ? 7 : missed2 ? 8 : 14;
     return {
       strand: "arithmetic",
       strandLabel: STRAND_SPECS.arithmetic.label,
       ...nextArith,
-      estimatedTotal: Math.max(history.length + 1, est),
+      estimatedTotal: Math.min(MAX_TOTAL_QUESTIONS, Math.max(history.length + 1, est)),
     };
   }
 
   const arithLevel = computeStrandRung(STRAND_SPECS.arithmetic, arithHist);
 
-  // 2. Pre-K / Early K (arithLevel <= 1): ONLY run 1 gentle Shapes/Patterns check (max 2 qs) so
-  //    a 4-5 year old never sees multiplication, fractions, or hard clocks!
-  if (arithLevel <= 1) {
+  // 2. Pre-K (arithLevel === 0): always check BOTH gentle visual geometry probes
+  //    (2D Shapes & Shape Patterns) so Pre-K gets 7..8 calm visual questions and
+  //    never sees multiplication, fractions, or clocks.
+  if (arithLevel === 0) {
     const appHist = strandHistory(history, "applied");
-    if (appHist.length < 2) {
-      const nextApp = nextProbeInStrand(STRAND_SPECS.applied, appHist, 1, 2);
-      if (nextApp && nextApp.rung === 1) {
-        return {
-          strand: "applied",
-          strandLabel: "Shapes & Patterns",
-          ...nextApp,
-          estimatedTotal: history.length + (2 - appHist.length),
-        };
-      }
+    const nextApp = nextProbeInStrand(STRAND_SPECS.applied, appHist, {
+      startRung: 1,
+      maxRung: 1,
+      minQuestions: 2,
+      maxQuestions: 2,
+    });
+    if (nextApp) {
+      return {
+        strand: "applied",
+        strandLabel: "Shapes & Patterns",
+        ...nextApp,
+        estimatedTotal: history.length + Math.max(1, 2 - appHist.length),
+      };
     }
     return null;
   }
 
-  // 3. Multiplication & Division (for arithLevel >= 2, up to 4 questions, seeded near arithLevel)
+  // 3. Early K-1 (arithLevel === 1): check visual Applied World across Shapes,
+  //    Coins, Clocks, and Tally Charts (3..4 questions) without scary mult/fractions.
+  if (arithLevel === 1) {
+    const appHist = strandHistory(history, "applied");
+    const nextApp = nextProbeInStrand(STRAND_SPECS.applied, appHist, {
+      startRung: 2,
+      maxRung: 2,
+      minQuestions: 3,
+      maxQuestions: 4,
+    });
+    if (nextApp) {
+      const targetApp = appHist.some((h) => h.rung === 2 && (!h.correct || h.skipped)) ? 4 : 3;
+      return {
+        strand: "applied",
+        strandLabel: "Shapes, Coins & Clocks",
+        ...nextApp,
+        estimatedTotal: Math.min(
+          MAX_TOTAL_QUESTIONS,
+          history.length + Math.max(1, targetApp - appHist.length),
+        ),
+      };
+    }
+    return null;
+  }
+
+  // 4. Multiplication & Division (for arithLevel >= 2, 2..5 questions)
   const mulHist = strandHistory(history, "muldiv");
   const mulStart = arithLevel >= 5 ? 3 : arithLevel >= 4 ? 2 : 1;
-  const nextMul = nextProbeInStrand(STRAND_SPECS.muldiv, mulHist, mulStart, 4);
+  const nextMul = nextProbeInStrand(STRAND_SPECS.muldiv, mulHist, {
+    startRung: mulStart,
+    minQuestions: 2,
+    maxQuestions: 5,
+  });
   if (nextMul) {
-    const est = arithLevel >= 3 ? 15 : 12;
+    const est = arithLevel >= 3 ? 16 : 12;
     return {
       strand: "muldiv",
       strandLabel: STRAND_SPECS.muldiv.label,
       ...nextMul,
-      estimatedTotal: Math.max(history.length + 1, est),
+      estimatedTotal: Math.min(MAX_TOTAL_QUESTIONS, Math.max(history.length + 1, est)),
     };
   }
 
-  // 4. Fractions & Decimals (for arithLevel >= 3, up to 4 questions)
-  if (arithLevel >= 3) {
+  const mulLevel = computeStrandRung(STRAND_SPECS.muldiv, mulHist);
+
+  // 5. Fractions & Decimals (for arithLevel >= 3, or Grade 1-2 learners who cleared muldiv >= 1)
+  if (arithLevel >= 3 || mulLevel >= 1) {
     const fracHist = strandHistory(history, "fractions");
     const fracStart = arithLevel >= 5 ? 3 : arithLevel >= 4 ? 2 : 1;
-    const nextFrac = nextProbeInStrand(STRAND_SPECS.fractions, fracHist, fracStart, 4);
+    const fracMax = arithLevel >= 3 ? 4 : 2;
+    const nextFrac = nextProbeInStrand(STRAND_SPECS.fractions, fracHist, {
+      startRung: fracStart,
+      maxRung: fracMax,
+      minQuestions: 2,
+      maxQuestions: 4,
+    });
     if (nextFrac) {
       return {
         strand: "fractions",
         strandLabel: STRAND_SPECS.fractions.label,
         ...nextFrac,
-        estimatedTotal: Math.max(history.length + 1, 16),
+        estimatedTotal: Math.min(MAX_TOTAL_QUESTIONS, Math.max(history.length + 1, 16)),
       };
     }
   }
 
-  // 5. Applied World: Clocks, Money, Charts & Geometry (up to 4 questions)
+  // 6. Applied World: Clocks, Money, Charts & Geometry (3..5 questions)
   const appHist = strandHistory(history, "applied");
   const appStart = arithLevel >= 5 ? 4 : arithLevel >= 4 ? 3 : 2;
-  const nextApp = nextProbeInStrand(STRAND_SPECS.applied, appHist, appStart, 4);
+  const nextApp = nextProbeInStrand(STRAND_SPECS.applied, appHist, {
+    startRung: appStart,
+    minQuestions: 3,
+    maxQuestions: 5,
+  });
   if (nextApp) {
     return {
       strand: "applied",
       strandLabel: STRAND_SPECS.applied.label,
       ...nextApp,
-      estimatedTotal: Math.max(history.length + 1, history.length + Math.max(1, 4 - appHist.length)),
+      estimatedTotal: Math.min(
+        MAX_TOTAL_QUESTIONS,
+        history.length + Math.max(1, 3 - appHist.length),
+      ),
     };
   }
 

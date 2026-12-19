@@ -58,24 +58,88 @@ describe("Professor Ares multi-strand onboarding placement", () => {
     }
   });
 
-  test("a Pre-K learner finishes gently in <= 6 questions and never sees mult/fractions/clocks", () => {
+  test("a Pre-K learner finishes gently in 7..8 visual questions and never sees mult/fractions/clocks", () => {
     const { history, summary } = runMultiStrandSim({
       arithmetic: -1, muldiv: 0, fractions: 0, applied: 0,
     });
-    expect(history.length).toBeGreaterThanOrEqual(4);
-    expect(history.length).toBeLessThanOrEqual(6);
+    expect(history.length).toBeGreaterThanOrEqual(7);
+    expect(history.length).toBeLessThanOrEqual(8);
     expect(history.some((h) => h.strand === "muldiv" || h.strand === "fractions")).toBe(false);
     expect(summary.placedRung).toBe(0);
     expect(summary.gradeBand).toBe("prek");
     expect(summary.masteredTopicIds).toEqual([]);
   });
 
+  test("a K-1 learner who misses Q1 still gets 7..10 visual questions across numbers, shapes, coins, and clocks", () => {
+    const { history, summary } = runMultiStrandSim({
+      arithmetic: 1, muldiv: 0, fractions: 0, applied: 2,
+    });
+    expect(history.length).toBeGreaterThanOrEqual(7);
+    expect(history.length).toBeLessThanOrEqual(10);
+    expect(history.some((h) => h.strand === "muldiv" || h.strand === "fractions")).toBe(false);
+    expect(summary.strandLevels).toEqual({
+      arithmetic: 1,
+      muldiv: 0,
+      fractions: 0,
+      applied: 2,
+    });
+    expect(summary.masteredTopicIds).toContain("mt_0XxyaQLRhn"); // Clock Hours
+    expect(summary.masteredTopicIds).toContain("mt_cPZwlUk8Nd"); // Coin Counter
+  });
+
+  test("a single slip on Question 1 recovers cleanly via Tens & Ones + Number Bonds tiebreaker", () => {
+    const ceilings: Record<PlacementStrand, number> = {
+      arithmetic: 4, muldiv: 2, fractions: 2, applied: 3,
+    };
+    const history: PlacementAnswerRecord[] = [];
+    for (let i = 0; i < 24; i++) {
+      const probe = nextPlacementProbe(history);
+      if (!probe) break;
+      const correct = i === 0 ? false : probe.rung <= ceilings[probe.strand];
+      history.push({
+        strand: probe.strand,
+        rung: probe.rung,
+        topicId: probe.topicId,
+        correct,
+        skipped: !correct,
+      });
+    }
+    const summary = buildPlacementSummary(history);
+    expect(history.length).toBeGreaterThanOrEqual(14);
+    expect(summary.strandLevels).toEqual(ceilings);
+  });
+
+  test("exhaustive decision-tree check guarantees no path ever exits before 7 questions or exceeds 20", () => {
+    let minLen = Infinity;
+    let maxLen = 0;
+    let leaves = 0;
+    const walk = (hist: PlacementAnswerRecord[]) => {
+      const next = nextPlacementProbe(hist);
+      if (!next) {
+        leaves += 1;
+        if (hist.length < minLen) minLen = hist.length;
+        if (hist.length > maxLen) maxLen = hist.length;
+        return;
+      }
+      for (const correct of [false, true]) {
+        walk([
+          ...hist,
+          { strand: next.strand, rung: next.rung, topicId: next.topicId, correct, skipped: !correct },
+        ]);
+      }
+    };
+    walk([]);
+    expect(leaves).toBeGreaterThan(1000);
+    expect(minLen).toBeGreaterThanOrEqual(7);
+    expect(maxLen).toBeLessThanOrEqual(20);
+  });
+
   test("spiky learner (strong arithmetic A4, weak mult/fractions/clocks) is placed independently per strand", () => {
     const { history, summary } = runMultiStrandSim({
       arithmetic: 4, muldiv: 0, fractions: 0, applied: 1,
     });
-    expect(history.length).toBeGreaterThanOrEqual(10);
-    expect(history.length).toBeLessThanOrEqual(18);
+    expect(history.length).toBeGreaterThanOrEqual(12);
+    expect(history.length).toBeLessThanOrEqual(20);
     expect(summary.strandLevels).toEqual({
       arithmetic: 4,
       muldiv: 0,
@@ -92,12 +156,12 @@ describe("Professor Ares multi-strand onboarding placement", () => {
     expect(summary.masteredTopicIds).not.toContain("mt_0XxyaQLRhn"); // Clock Hours
   });
 
-  test("advanced Grade 4-5 learner probes all 4 strands in 12..18 questions and places accurately", () => {
+  test("advanced Grade 4-5 learner probes all 4 strands in 12..20 questions and places accurately", () => {
     const { history, summary } = runMultiStrandSim({
       arithmetic: 6, muldiv: 5, fractions: 4, applied: 5,
     });
     expect(history.length).toBeGreaterThanOrEqual(12);
-    expect(history.length).toBeLessThanOrEqual(18);
+    expect(history.length).toBeLessThanOrEqual(20);
     const strandsSeen = new Set(history.map((h) => h.strand));
     expect(strandsSeen).toEqual(new Set(["arithmetic", "muldiv", "fractions", "applied"]));
     expect(summary.strandLevels).toEqual({

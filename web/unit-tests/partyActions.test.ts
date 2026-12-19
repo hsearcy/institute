@@ -3,6 +3,35 @@ import { createOwnedMonster, getActiveMonsterMoves, getPartyMonsters, monsterXpF
 import { MathGateClient } from "../src/monsters/MathGateClient";
 import { MonsterGame } from "../src/monsters/MonsterGame";
 
+test("a wild win keeps the victory tune through XP and restores the map on Continue", async () => {
+  const game = Object.create(MonsterGame.prototype);
+  const lead = createOwnedMonster("galeblade", 12, "blade");
+  const zones: string[] = [];
+  game.state = { monsters: [lead] };
+  game.mode = "battle";
+  game.tamerPos = { x: 0, z: 0 };
+  game.battle = { playerMonsterId: lead.id, wild: {
+    spec: { speciesId: lead.speciesId, level: 5 }, actor: { anchor: {} },
+  } };
+  game.vfx = { spawnDustPuff() {} };
+  game.sound = {
+    setBattleDuck() {}, isMusicMuted: () => false,
+    setMusicZone: (zone: string) => zones.push(zone),
+  };
+  game.awardAndAnimateKoXp = async (opts: any) => {
+    opts.onActionResolved();
+    game.syncMusicZone();
+    expect(zones).toEqual(["victory", "victory"]);
+    return { completed: true };
+  };
+  game.enterExploreMode = async () => {
+    game.mode = "explore";
+    game.syncMusicZone();
+  };
+  await game.handleBattleVictory();
+  expect(zones.at(-1)).toBe("valley");
+});
+
 test("buff text and effects reflect only the stages actually gained", () => {
   const { game } = fixture();
   const player = createOwnedMonster("galeblade", 12, "blade");
@@ -617,7 +646,13 @@ describe("party action paths", () => {
     game.tamer = { playAction: () => {} };
     game.partner = { playAction: () => {} };
     game.vfx = { spawnDustPuff: () => {}, spawnHealBurst: () => {} };
+    const zones: string[] = [];
+    let closeTrainer!: () => void;
+    game.activeZoneId = "r2_driftglass";
     game.sound = {
+      isMusicMuted: () => false,
+      setMusicZone: (zone: string) => zones.push(zone),
+      setBattleDuck: () => {},
       playLevelUp: () => {},
       playVictory: () => {},
       playMathCorrect: () => {},
@@ -639,7 +674,7 @@ describe("party action paths", () => {
       },
       updateBattleXpBar: () => {},
       resetBattleHpGhosts: () => {},
-      showDialogue: () => {},
+      showDialogue: (dialogue: any) => { closeTrainer = dialogue.onClose; },
     };
     game.enterExploreMode = async () => {
       game.battle = null;
@@ -775,7 +810,13 @@ describe("party action paths", () => {
     expect(game.battle.deferredEvolutions).toEqual([fakePendingEvo]);
 
     // 3. Final trainer KO sends defeat_trainer with only the reset participant and the final opponent
+    game.syncMusicZone();
+    expect(zones).toEqual(["battle"]);
     await game.handleBattleVictory();
+    game.syncMusicZone();
+    expect(zones).toEqual(["battle", "victory", "victory"]);
+    closeTrainer();
+    expect(zones.at(-1)).toBe("coast");
 
     expect(actions).toHaveLength(2);
     expect(actions[1]).toMatchObject({

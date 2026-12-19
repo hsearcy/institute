@@ -1,4 +1,4 @@
-export type MusicZone = "town" | "valley" | "coast" | "battle" | "none";
+export type MusicZone = "town" | "valley" | "coast" | "battle" | "victory" | "none";
 
 type Zone = Exclude<MusicZone, "none">;
 
@@ -298,6 +298,30 @@ interface Step {
   hits: { drum: Drum; velocity: number; rate: number }[];
 }
 
+// High Five! Two bars of brass on entry only, then a skipping eight bar
+// refrain and a lighter flute variation. D7 leads back into the G pickup.
+const VICTORY: Bar[] = [
+  ["G",    [[0, 67, 1], [1, 71, 1], [2, 74, 1], [3, 79, 3], [6, 76, 1], [7, 79, 1]]],
+  ["D7",   [[0, 81, 2], [3, 78, 1], [4, 74, 2]], [[6, 69, 1], [7, 74, 1]]],
+  ["G",    [[0, 79, 2], [2, 74, 1], [3, 71, 2], [6, 74, 1], [7, 76, 1]]],
+  ["G/B",  [[0, 74, 3], [4, 71, 2]], [[5, 67, 1], [6, 69, 1], [7, 71, 1]]],
+  ["C",    [[0, 72, 2], [2, 76, 1], [3, 79, 2], [6, 81, 2]]],
+  ["D7",   [[0, 78, 3], [4, 74, 2]], [[5, 66, 1], [6, 69, 1], [7, 74, 1]]],
+  ["Em",   [[0, 79, 2], [2, 74, 1], [3, 71, 2], [6, 76, 2]]],
+  ["C",    [[0, 79, 1], [1, 76, 1], [2, 72, 3]], [[5, 64, 1], [6, 67, 1], [7, 72, 1]]],
+  ["D",    [[0, 74, 2], [3, 69, 1], [4, 78, 2], [6, 74, 1], [7, 78, 1]]],
+  ["G",    [[0, 79, 5]], [[4, 71, 1], [5, 74, 1], [6, 79, 2]]],
+  ["C",    [[0, 76, 3], [3, 72, 1], [4, 79, 3]]],
+  ["G/B",  [[0, 74, 3], [4, 71, 2]], [[3, 67, 1], [6, 71, 1], [7, 74, 1]]],
+  ["Am",   [[0, 76, 2], [2, 72, 1], [3, 69, 2], [6, 72, 2]]],
+  ["D",    [[0, 74, 4]], [[4, 69, 1], [5, 74, 1], [6, 78, 2]]],
+  ["Bm",   [[0, 78, 2], [2, 74, 1], [3, 71, 2], [6, 74, 2]]],
+  ["Em",   [[0, 76, 3], [4, 79, 2], [6, 83, 2]]],
+  ["Am",   [[0, 81, 2], [2, 79, 1], [3, 76, 2], [6, 72, 2]]],
+  ["D7",   [[0, 74, 3], [4, 69, 1], [5, 72, 1], [6, 74, 1], [7, 78, 1]]],
+];
+const VICTORY_LOOP_START = 2 * 8;
+
 function score(zone: Zone, bpm: number, swing: number, bars: Bar[]): Step[] {
   const eighth = 30 / bpm;
   const steps = Array.from({ length: bars.length * 8 }, (_, i): Step => ({
@@ -345,6 +369,24 @@ function score(zone: Zone, bpm: number, swing: number, bars: Bar[]): Step[] {
         play("strings", 0, mid, 7, 0.31);
         if (section === 3) play("strings", 0, high, 7, 0.24);
       }
+    } else if (zone === "victory") {
+      const intro = start < VICTORY_LOOP_START;
+      const light = bar >= 10;
+      phrase(intro ? "brass" : light ? "flute" : "mallet", melody, intro ? 1 : 0.92);
+      phrase(light ? "mallet" : "piano", answer, 0.72);
+      play("bass", 0, bass, 1.9, 0.86);
+      play("bass", 4, alternate, 1.6, 0.76);
+      if (!light) play("bass", 7, bass + 12, 0.8, 0.5);
+      for (const beat of [2, 6]) {
+        play("piano", beat, low, 1, 0.48);
+        play("piano", beat, high, 1, 0.46);
+        hit(intro ? "snare" : "brush", beat, 0.65);
+      }
+      play("strings", 0, mid, 6, 0.34);
+      hit("kick", 0, 0.68);
+      if (!light) hit("kick", 4, 0.46);
+      if (bar === 1 || bar === bars.length - 1) hit("snare", 7, 0.46);
+      else for (const beat of [1, 5]) hit("shaker", beat, 0.5);
     } else if (zone === "valley") {
       const open = section === 2;
       phrase("flute", melody);
@@ -432,6 +474,7 @@ const TRACKS = {
   town: score("town", 96, 0.026, TOWN),
   valley: score("valley", 124, 0.085, VALLEY),
   coast: score("coast", 116, 0.055, COAST),
+  victory: score("victory", 138, 0.09, VICTORY),
   battle: score("battle", 148, 0.008, BATTLE),
 };
 
@@ -855,7 +898,7 @@ export class ZoneMusicSynth {
       while (next < now + LOOKAHEAD_SEC) {
         ensemble.play(track[step], next, channels);
         next += track[step].seconds;
-        step = (step + 1) % track.length;
+        if (++step === track.length) step = this.zone === "victory" ? VICTORY_LOOP_START : 0;
       }
     };
     tick();

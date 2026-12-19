@@ -7804,7 +7804,7 @@ body,
 }
 
 .iw-ws-atlas-banner.is-ws-interactive {
-  min-height: clamp(160px, 23vh, 208px);
+  min-height: clamp(172px, 24vh, 224px);
 }
 
 .iw-ws-atlas-copy {
@@ -7816,6 +7816,12 @@ body,
   padding-bottom: 18px;
   position: relative;
   z-index: 2;
+}
+
+.iw-ws-atlas-banner.is-ws-interactive .iw-ws-atlas-copy {
+  padding-top: 20px;
+  padding-bottom: 14px;
+  padding-right: clamp(22px, 2.6vw, 34px);
 }
 
 .iw-ws-atlas-narrative {
@@ -7842,7 +7848,7 @@ body,
 .iw-ws-audio-btn.is-atlas-audio {
   position: absolute;
   top: -17px;
-  right: 26px;
+  right: 34px;
   z-index: 6;
   border: 2.2px solid #382b23;
   box-shadow: 0 3px 0 rgba(57, 32, 18, 0.55);

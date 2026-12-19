@@ -145,8 +145,8 @@ export class WorkshopRoom {
   private cueSeq = 0;
   private disposed = false;
 
-  private readonly camBasePos = new THREE.Vector3(0, 3.45, 10.65);
-  private readonly camBaseLook = new THREE.Vector3(0, 1.45, -1.25);
+  private readonly camBasePos = new THREE.Vector3(0, 5.15, 9.45);
+  private readonly camBaseLook = new THREE.Vector3(0, 0.72, -0.55);
   private readonly lookScratch = new THREE.Vector3();
 
   constructor() {
@@ -632,6 +632,7 @@ export class WorkshopRoom {
     maxCols: number,
     spacingX: number,
     spacingZ: number,
+    stagger = false,
   ): THREE.Vector3[] {
     const out: THREE.Vector3[] = [];
     if (count <= 0) return out;
@@ -642,7 +643,12 @@ export class WorkshopRoom {
       const col = i % cols;
       const rowCount =
         row === rows - 1 ? count - row * cols : cols;
-      const x = centerX + (col - (rowCount - 1) / 2) * spacingX;
+      // Brick-stagger equal-length rows so front Wildlings never hide back Wildlings
+      const staggerX =
+        stagger && rows > 1 && rowCount === cols
+          ? (row % 2 === 0 ? -0.18 : 0.18) * spacingX
+          : 0;
+      const x = centerX + (col - (rowCount - 1) / 2) * spacingX + staggerX;
       const z = centerZ + (row - (rows - 1) / 2) * spacingZ;
       out.push(new THREE.Vector3(x, FLOOR_Y, z));
     }
@@ -700,10 +706,10 @@ export class WorkshopRoom {
           ? Math.min(c2, cue.shiftCount ?? openSlots)
           : 0;
 
-      const cellW = 0.78;
-      const cellD = 0.88;
-      const originX = -3.15;
-      const originZ = -0.35;
+      const cellW = 0.86;
+      const cellD = 1.12;
+      const originX = -3.35;
+      const originZ = -0.45;
 
       this.addTenFrameMarkers(
         originX,
@@ -789,9 +795,9 @@ export class WorkshopRoom {
       if (action === "join_together") {
         this.addFloorRing(0, 0.15, Math.min(3.4, 1.55 + total * 0.12), 0x45c47a, 0.72);
         const maxCols = total <= 5 ? total : 5;
-        const spX = total > 10 ? 0.88 : 1.02;
-        const spZ = total > 10 ? 0.88 : 1.0;
-        const united = this.computeGridPositions(total, 0, 0.15, maxCols, spX, spZ);
+        const spX = total > 10 ? 0.94 : 1.06;
+        const spZ = total > 10 ? 1.08 : 1.16;
+        const united = this.computeGridPositions(total, 0, 0.05, maxCols, spX, spZ, true);
         for (let i = 0; i < total; i++) {
           slots.push({
             speciesId: i < c1 ? sp1 : sp2,
@@ -819,19 +825,21 @@ export class WorkshopRoom {
         );
         const leftPts = this.computeGridPositions(
           c1,
-          -1.95,
-          0.15,
-          c1 <= 4 ? 2 : 3,
-          0.86,
-          0.86,
+          -2.1,
+          0.05,
+          c1 <= 3 ? c1 : c1 <= 6 ? 3 : 4,
+          0.96,
+          1.14,
+          true,
         );
         const rightPts = this.computeGridPositions(
           c2,
-          1.95,
-          0.15,
-          c2 <= 4 ? 2 : 3,
-          0.86,
-          0.86,
+          2.05,
+          0.05,
+          c2 <= 3 ? c2 : c2 <= 6 ? 3 : 4,
+          0.96,
+          1.14,
+          true,
         );
         leftPts.forEach((p, idx) => {
           slots.push({
@@ -889,10 +897,11 @@ export class WorkshopRoom {
         const stayPts = this.computeGridPositions(
           stayingList.length,
           -0.9,
-          0.15,
+          0.05,
           stayingList.length <= 4 ? stayingList.length : 4,
-          0.96,
-          0.95,
+          1.0,
+          1.14,
+          true,
         );
         stayingList.forEach((sp, i) => {
           slots.push({
@@ -911,8 +920,9 @@ export class WorkshopRoom {
           3.95,
           -0.1,
           2,
-          0.74,
           0.84,
+          1.02,
+          true,
         );
         leavingList.forEach((sp, i) => {
           slots.push({
@@ -930,10 +940,11 @@ export class WorkshopRoom {
         const pts = this.computeGridPositions(
           combined.length,
           0,
-          0.15,
+          0.05,
           combined.length <= 5 ? combined.length : 5,
-          0.98,
-          0.95,
+          1.02,
+          1.14,
+          true,
         );
         combined.forEach((sp, i) => {
           slots.push({
@@ -1007,8 +1018,9 @@ export class WorkshopRoom {
           cx,
           cz,
           members.length <= 2 ? members.length : members.length <= 4 ? 2 : 3,
-          members.length > 4 ? 0.62 : 0.72,
-          0.68,
+          members.length > 4 ? 0.68 : 0.8,
+          0.86,
+          true,
         );
         innerPts.forEach((p, idx) => {
           slots.push({
@@ -1038,18 +1050,20 @@ export class WorkshopRoom {
       const leftPts = this.computeGridPositions(
         c1,
         -2.1,
-        0.15,
-        c1 <= 4 ? 2 : 3,
-        0.86,
-        0.86,
+        0.05,
+        c1 <= 3 ? c1 : c1 <= 6 ? 3 : 4,
+        0.96,
+        1.14,
+        true,
       );
       const rightPts = this.computeGridPositions(
         c2,
         2.1,
-        0.15,
-        c2 <= 4 ? 2 : 3,
-        0.86,
-        0.86,
+        0.05,
+        c2 <= 3 ? c2 : c2 <= 6 ? 3 : 4,
+        0.96,
+        1.14,
+        true,
       );
       leftPts.forEach((p, i) => {
         slots.push({
@@ -1103,10 +1117,11 @@ export class WorkshopRoom {
       const pts = this.computeGridPositions(
         all.length,
         0,
-        0.15,
+        0.05,
         5,
-        all.length > 12 ? 0.96 : 1.12,
-        all.length > 15 ? 0.88 : 1.04,
+        all.length > 12 ? 1.0 : 1.14,
+        all.length > 15 ? 1.02 : 1.16,
+        true,
       );
       all.forEach((sp, i) => {
         slots.push({

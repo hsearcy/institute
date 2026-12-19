@@ -18,8 +18,11 @@ import {
   SKILLS, SKILL_LABELS, ProblemSchema, formatCorrectAnswer, type Problem,
   StartRequestSchema, BranchesRequestSchema, TtsRequestSchema, ExplainRequestSchema, DemoRequestSchema,
   PlacementNextRequestSchema, PlacementCompleteRequestSchema,
+  WorkshopActionRequestSchema, WorkshopCheckResponseSchema, WorkshopCompleteResponseSchema,
+  WorkshopLessonRequestSchema, WorkshopLessonSchema,
   DailyRecordAckSchema,
   TOPICS, topicById, type Topic,
+  applyMonsterXp, getPartyMonsters, normalizeMonsterSave,
 } from "@institute/shared";
 import {
   describeInputChoices, describeVisual, generateTutorText,
@@ -29,6 +32,12 @@ import { localProblem, type ProblemDraft, type SkillStat } from "./generate.ts";
 import { effectiveMastered, unlockedTopics, frontierTopics, hardDescendants } from "./graph.ts";
 import { problemForTopic, serveProblem, maybeCostume } from "./topicgen.ts";
 import { buildPlacementSummary, generatePlacementProblem, nextPlacementProbe } from "./placement.ts";
+import {
+  computeWorkshopStatus,
+  generateWorkshopLesson,
+  type WorkshopAttemptInput,
+  type WorkshopCooldownInput,
+} from "./workshop.ts";
 import { rememberServed } from "./servedProblems.ts";
 import { topicState } from "./mastery.ts";
 import { TABLE_STEP_UP, UNAIDED_FROM } from "./visuals.ts";
@@ -157,6 +166,15 @@ db.exec(`CREATE TABLE IF NOT EXISTS topic_demos (
   profile_id TEXT NOT NULL,
   topic_id TEXT NOT NULL,
   seen_at INTEGER NOT NULL,
+  PRIMARY KEY (profile_id, topic_id)
+)`);
+db.exec(`CREATE TABLE IF NOT EXISTS topic_workshops (
+  profile_id TEXT NOT NULL,
+  topic_id TEXT NOT NULL,
+  completed_count INTEGER NOT NULL DEFAULT 0,
+  completed_at INTEGER,
+  dismissed_at INTEGER,
+  attempts_at_event INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (profile_id, topic_id)
 )`);
 // Spaced-review schedule per mastered topic (guarded ALTERs).
@@ -1036,6 +1054,153 @@ app.post("/tutor/placement/complete", async (c) => {
     } catch { /* ignore if monster tables absent */ }
   }
   return c.json({ applied: canSeed, summary });
+});
+
+// ---- Professor Ares's Field Workshop (Interactive Deep-Dive Lessons) -------
+
+function currentTopicAttemptCount(profileId: string, topicId: string): number {
+  const masteryRow = db.query(
+    `SELECT attempts FROM topic_mastery WHERE profile_id = ? AND topic_id = ?`,
+  ).get(profileId, topicId) as { attempts: number } | null;
+  const attemptRow = db.query(
+    `SELECT COUNT(*) AS n FROM attempts WHERE profile_id = ? AND topic_id = ?`,
+  ).get(profileId, topicId) as { n: number };
+  return Math.max(masteryRow?.attempts ?? 0, attemptRow.n);
+}
+
+app.get("/tutor/workshop/check", (c) => {
+  const profileId = c.req.query("profileId") ?? "default";
+  const mastery = topicMasteryRows(profileId).map((r) => ({
+    topicId: r.topic_id,
+    attempts: r.attempts,
+    correct: r.correct,
+    state: r.state,
+    lastDifficulty: r.last_difficulty,
+  }));
+
+  const recentRows = db.query(
+    `SELECT topic_id, correct, skipped FROM (
+       SELECT topic_id, correct, COALESCE(skipped, 0) AS skipped,
+              ROW_NUMBER() OVER (PARTITION BY topic_id ORDER BY created_at DESC, id DESC) AS rn
+       FROM attempts
+       WHERE profile_id = ? AND topic_id IS NOT NULL
+     ) WHERE rn <= 8`,
+  ).all(profileId) as { topic_id: string; correct: number; skipped: number }[];
+
+  const recentAttemptsByTopic = new Map<string, WorkshopAttemptInput[]>();
+  for (const row of recentRows) {
+    const list = recentAttemptsByTopic.get(row.topic_id) ?? [];
+    list.push({ topicId: row.topic_id, correct: !!row.correct, skipped: !!row.skipped });
+    recentAttemptsByTopic.set(row.topic_id, list);
+  }
+
+  const cdRows = db.query(
+    `SELECT topic_id, completed_count, completed_at, dismissed_at, attempts_at_event
+     FROM topic_workshops WHERE profile_id = ?`,
+  ).all(profileId) as {
+    topic_id: string;
+    completed_count: number;
+    completed_at: number | null;
+    dismissed_at: number | null;
+    attempts_at_event: number;
+  }[];
+
+  const cooldowns = new Map<string, WorkshopCooldownInput>();
+  for (const row of cdRows) {
+    cooldowns.set(row.topic_id, {
+      topicId: row.topic_id,
+      completedCount: row.completed_count,
+      completedAt: row.completed_at,
+      dismissedAt: row.dismissed_at,
+      attemptsAtEvent: row.attempts_at_event,
+    });
+  }
+
+  const status = computeWorkshopStatus({
+    topics: TOPICS,
+    mastery,
+    recentAttemptsByTopic,
+    cooldowns,
+  });
+  return c.json(WorkshopCheckResponseSchema.parse(status));
+});
+
+app.post("/tutor/workshop/lesson", async (c) => {
+  const { topicId, round, partnerSpeciesId } = WorkshopLessonRequestSchema.parse(await c.req.json());
+  const topic = topicById(topicId);
+  if (!topic) return c.json({ error: "unknown topic" }, 404);
+  const lesson = await generateWorkshopLesson(
+    topic,
+    { round: round ?? 1, partnerSpeciesId },
+    TUTOR_CONFIG,
+  );
+  return c.json(WorkshopLessonSchema.parse(lesson));
+});
+
+app.post("/tutor/workshop/dismiss", async (c) => {
+  const { profileId, topicId } = WorkshopActionRequestSchema.parse(await c.req.json());
+  const now = Date.now();
+  const attemptsNow = currentTopicAttemptCount(profileId, topicId);
+  db.query(
+    `INSERT INTO topic_workshops (profile_id, topic_id, completed_count, completed_at, dismissed_at, attempts_at_event)
+     VALUES (?, ?, 0, NULL, ?, ?)
+     ON CONFLICT(profile_id, topic_id) DO UPDATE SET
+       dismissed_at = excluded.dismissed_at,
+       attempts_at_event = excluded.attempts_at_event`,
+  ).run(profileId, topicId, now, attemptsNow);
+  return c.json({ ok: true });
+});
+
+app.post("/tutor/workshop/complete", async (c) => {
+  const { profileId, topicId } = WorkshopActionRequestSchema.parse(await c.req.json());
+  const now = Date.now();
+  const attemptsNow = currentTopicAttemptCount(profileId, topicId);
+  db.query(
+    `INSERT INTO topic_workshops (profile_id, topic_id, completed_count, completed_at, dismissed_at, attempts_at_event)
+     VALUES (?, ?, 1, ?, NULL, ?)
+     ON CONFLICT(profile_id, topic_id) DO UPDATE SET
+       completed_count = topic_workshops.completed_count + 1,
+       completed_at = excluded.completed_at,
+       attempts_at_event = excluded.attempts_at_event`,
+  ).run(profileId, topicId, now, attemptsNow);
+
+  // Gently ease difficulty on practicing topics only; never demote a mastered topic.
+  db.query(
+    `UPDATE topic_mastery
+     SET last_difficulty = MIN(last_difficulty, 0.30), updated_at = ?
+     WHERE profile_id = ? AND topic_id = ? AND state = 'practicing'`,
+  ).run(now, profileId, topicId);
+
+  const reward = { xpBerries: 2, captureOrbs: 1, partnerXp: 20 };
+
+  // Persist the Workshop reward directly onto the Wildreach save so reloads keep it.
+  try {
+    const row = db.query(`SELECT state_json FROM monster_saves WHERE profile_id = ?`)
+      .get(profileId) as { state_json: string } | null;
+    if (row?.state_json) {
+      const state = normalizeMonsterSave(JSON.parse(row.state_json), profileId);
+      const lead = getPartyMonsters(state)[0] ?? state.monsters[0] ?? null;
+      const monsters = state.monsters.map((m) =>
+        lead && m.id === lead.id ? applyMonsterXp(m, reward.partnerXp).monster : m,
+      );
+      const updated = {
+        ...state,
+        xpBerries: state.xpBerries + reward.xpBerries,
+        orbs: state.orbs + reward.captureOrbs,
+        monsters,
+        updatedAt: now,
+      };
+      db.query(`UPDATE monster_saves SET state_json = ?, updated_at = ? WHERE profile_id = ?`)
+        .run(JSON.stringify(updated), now, profileId);
+    }
+  } catch { /* ignore if monster_saves row absent */ }
+
+  return c.json(
+    WorkshopCompleteResponseSchema.parse({
+      ok: true,
+      reward,
+    }),
+  );
 });
 
 app.post("/tutor/first", async (c) => {

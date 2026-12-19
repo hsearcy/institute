@@ -125,6 +125,7 @@ import {
   type ZoneMinimapFrame,
 } from "./ui/OverlayManager";
 import { ParentDashboardHost } from "./ui/ParentDashboardHost";
+import { WorkshopRoom } from "./WorkshopRoom";
 
 type GameMode =
   | "profile"
@@ -132,7 +133,8 @@ type GameMode =
   | "explore"
   | "battle"
   | "bestiary"
-  | "evolution";
+  | "evolution"
+  | "workshop";
 
 function terrainSlope(x: number, z: number): { hx: number; hz: number } {
   const eps = 0.45;
@@ -433,6 +435,9 @@ export class MonsterGame {
   private trainerBattleActor: CreatureActor | null = null;
   private starterShowcase: { speciesId: MonsterSpeciesId; actor: CreatureActor }[] = [];
   private placementActive = false;
+  private workshopRoom: WorkshopRoom | null = null;
+  private workshopSessionSeq = 0;
+  private workshopInviteCheckSeq = 0;
   private starterCeremony: {
     phase: "walking" | "picking";
     elapsed: number;
@@ -1494,6 +1499,7 @@ export class MonsterGame {
     this.syncStudioBounceLight();
     this.clearStarterShowcase();
     this.clearBestiaryActor();
+    this.disposeWorkshopRoom();
     this.applyMood(this.savedExploreMood);
     const profiles = await this.client.listProfiles();
     this.ui.showProfilePicker(profiles);
@@ -2327,7 +2333,10 @@ export class MonsterGame {
       };
       this.savedExploreCam = null;
       this.camSnapClear = false;
-    } else if (prevMode === "bestiary" && this.savedExploreCam) {
+    } else if (
+      (prevMode === "bestiary" || prevMode === "workshop") &&
+      this.savedExploreCam
+    ) {
       this.camYaw = this.savedExploreCam.yaw;
       this.camPitch = this.savedExploreCam.pitch;
       this.camDist = this.savedExploreCam.dist;
@@ -2342,6 +2351,17 @@ export class MonsterGame {
     }
     this.ui.setModeVisibility("explore");
     this.syncExploreHud();
+
+    if (
+      wasBattle &&
+      !this.placementActive &&
+      !this.firstHuntTutorial &&
+      this.state &&
+      this.state.starterChosen &&
+      this.state.storyFlags.includes("placement_complete")
+    ) {
+      void this.schedulePostBattleWorkshopCheck(this.state.profileId);
+    }
   }
 
   private async swapLead(monsterId: string) {
@@ -3468,6 +3488,11 @@ export class MonsterGame {
       });
     }
     if (def.id === "prof_ares") {
+      actions.push({
+        label: "Field Workshop",
+        variant: "emerald",
+        onClick: () => void this.openWorkshopTopicPicker(),
+      });
       actions.push({
         label: "Open World Map",
         variant: "teal",
@@ -7106,6 +7131,293 @@ export class MonsterGame {
     void this.enterExploreMode();
   }
 
+  // ---- Professor Ares's 3D Field Workshop ----
+
+  private disposeWorkshopRoom() {
+    this.workshopSessionSeq += 1;
+    this.ui.closeWorkshop();
+    if (this.workshopRoom) {
+      this.scene.remove(this.workshopRoom.group);
+      this.workshopRoom.dispose();
+      this.workshopRoom = null;
+    }
+  }
+
+  private async schedulePostBattleWorkshopCheck(profileId: string) {
+    const seq = ++this.workshopInviteCheckSeq;
+    await new Promise((r) => window.setTimeout(r, 900));
+    if (
+      this.disposed ||
+      seq !== this.workshopInviteCheckSeq ||
+      this.mode !== "explore" ||
+      this.placementActive ||
+      !this.state ||
+      this.state.profileId !== profileId ||
+      this.ui.isDialogueOpen() ||
+      this.ui.isMathGateOpen() ||
+      this.ui.isAnyOverlayOpen()
+    ) {
+      return;
+    }
+
+    const check = await this.client.checkWorkshop(profileId);
+    if (
+      this.disposed ||
+      seq !== this.workshopInviteCheckSeq ||
+      this.mode !== "explore" ||
+      !this.state ||
+      this.state.profileId !== profileId ||
+      this.ui.isDialogueOpen() ||
+      this.ui.isMathGateOpen() ||
+      this.ui.isAnyOverlayOpen()
+    ) {
+      return;
+    }
+    if (!check.shouldInvite || !check.recommendedTopic) return;
+
+    const topic = check.recommendedTopic;
+    const lead = getPartyMonsters(this.state)[0] ?? this.state.monsters[0];
+    const partnerName = lead ? monsterDisplayName(lead) : "your partner";
+    this.keys.clear();
+    this.sound.playUiPop(1.16);
+    this.ui.showDialogue({
+      speaker: "Professor Ares",
+      role: "Field Comms",
+      portraitId: "prof_ares",
+      lines: [
+        `Explorer! Quick stop back at Beacon Town. I found a great Field Guide trick for ${topic.kidLabel} that will make ${partnerName} even stronger! Want to hop into the Field Workshop?`,
+      ],
+      actions: [
+        {
+          label: "Head to Survey Hall!",
+          variant: "emerald",
+          onClick: () => {
+            void this.enterWorkshop(topic.topicId, topic.kidLabel);
+          },
+        },
+        {
+          label: "Maybe later",
+          variant: "secondary",
+          onClick: () => {
+            void this.client.dismissWorkshop(profileId, topic.topicId);
+          },
+        },
+      ],
+    });
+  }
+
+  private async openWorkshopTopicPicker() {
+    if (!this.state || this.mode !== "explore") return;
+    this.keys.clear();
+    this.sound.playUiPop(1.06);
+    const check = await this.client.checkWorkshop(this.state.profileId);
+    if (this.disposed || this.mode !== "explore" || !this.state) return;
+    this.ui.showWorkshopTopicPicker({
+      topics: check.topics,
+      onSelectTopic: (topicId) => {
+        const picked = check.topics.find((t) => t.topicId === topicId);
+        void this.enterWorkshop(topicId, picked?.kidLabel);
+      },
+    });
+  }
+
+  private async enterWorkshop(topicId: string, topicLabelHint?: string) {
+    if (!this.state || this.placementActive || this.mode === "battle" || this.mode === "evolution") {
+      return;
+    }
+    const profileId = this.state.profileId;
+    const lead = getPartyMonsters(this.state)[0] ?? this.state.monsters[0];
+    const partnerSpeciesId = lead?.speciesId;
+
+    if (this.mode === "explore") {
+      this.savedExploreCam = this.exploreCamTransition
+        ? {
+            yaw: this.exploreCamTransition.targetYaw,
+            pitch: this.exploreCamTransition.targetPitch,
+            dist: this.exploreCamTransition.targetDist,
+          }
+        : {
+            yaw: this.camYaw,
+            pitch: this.camPitch,
+            dist: this.camDist,
+          };
+      this.exploreCamTransition = null;
+    }
+
+    this.keys.clear();
+    this.ui.closeAllPopups();
+    this.disposeWorkshopRoom();
+
+    const seq = ++this.workshopSessionSeq;
+    this.mode = "workshop";
+    this.syncStudioBounceLight();
+    this.setOverworldActorsVisible(false);
+    this.applyMood("slateStudio");
+    this.world.studioStageGroup.visible = false;
+    this.scene.background = new THREE.Color(0x261a12);
+    if (this.scene.fog && "color" in this.scene.fog) {
+      this.scene.fog.color.setHex(0x261a12);
+      if ("density" in this.scene.fog) {
+        (this.scene.fog as THREE.FogExp2).density = 0.0022;
+      }
+    }
+
+    const room = new WorkshopRoom();
+    this.workshopRoom = room;
+    this.scene.add(room.group);
+    await room.init();
+    if (this.disposed || seq !== this.workshopSessionSeq) return;
+
+    let round = 1;
+    while (!this.disposed && seq === this.workshopSessionSeq) {
+      this.ui.showWorkshopLoading(
+        topicLabelHint ?? "Field Workshop",
+        () => void this.exitWorkshop(),
+      );
+      room.setChalkboard(
+        topicLabelHint ?? "Field Workshop",
+        "Getting Ready...",
+        "With Professor Ares",
+      );
+
+      let lesson;
+      try {
+        lesson = await this.client.fetchWorkshopLesson({
+          profileId,
+          topicId,
+          round,
+          partnerSpeciesId,
+        });
+      } catch {
+        if (this.disposed || seq !== this.workshopSessionSeq) return;
+        this.ui.toast(
+          "Professor Ares's chalkboard is still warming up. Try the Field Workshop again in a moment!",
+          3600,
+        );
+        await this.exitWorkshop();
+        return;
+      }
+
+      if (this.disposed || seq !== this.workshopSessionSeq) return;
+      topicLabelHint = lesson.topicLabel;
+      room.playWave();
+      this.sound.playUiPop(1.1);
+
+      const outcome = await this.ui.runWorkshopLesson({
+        lesson,
+        round,
+        onSceneCue: (cue) => room.applySceneCue(cue, partnerSpeciesId),
+        onChalkboard: (title, eq, sub) => room.setChalkboard(title, eq, sub),
+        onCheer: () => room.playCheer(),
+        onSpeak: (text) => void this.client.speakText(text),
+        onStopSpeech: () => this.client.stopSpeech(),
+        onCorrectSfx: () => this.sound.playMathCorrect(2),
+        onWrongSfx: () => this.sound.playMathWrong(),
+        onUiPop: () => this.sound.playUiPop(1.08),
+      });
+
+      if (this.disposed || seq !== this.workshopSessionSeq) return;
+      if (outcome === "exited") {
+        await this.exitWorkshop();
+        return;
+      }
+
+      // Completed I Do -> We Do -> You Do! Ask if they feel ready or want a fresh round!
+      room.setChalkboard(lesson.topicLabel, "Awesome Work!", lesson.strategyName);
+      room.playCheer();
+      this.sound.playLevelUp();
+
+      const repeatDecision = await new Promise<"done" | "again">((resolve) => {
+        this.ui.showDialogue({
+          speaker: "Professor Ares",
+          role: "Field Workshop",
+          portraitId: "prof_ares",
+          lines: [
+            lesson.closingPrompt ||
+              `Nice work, Explorer! Do you think you have ${lesson.topicLabel} down, or do you want to do it again?`,
+          ],
+          actions: [
+            {
+              label: "I've got it!",
+              variant: "emerald",
+              onClick: () => resolve("done"),
+            },
+            {
+              label: "Let's do it again!",
+              variant: "teal",
+              onClick: () => resolve("again"),
+            },
+          ],
+        });
+      });
+
+      if (this.disposed || seq !== this.workshopSessionSeq) return;
+      if (repeatDecision === "again") {
+        round += 1;
+        this.sound.playUiPop(1.14);
+        continue;
+      }
+
+      await this.finishWorkshopWithReward(profileId, topicId, round);
+      await this.exitWorkshop();
+      return;
+    }
+  }
+
+  private async finishWorkshopWithReward(
+    profileId: string,
+    topicId: string,
+    roundsCompleted: number,
+  ) {
+    if (!this.state || this.state.profileId !== profileId) return;
+    const prevBerries = this.state.xpBerries;
+    const prevOrbs = this.state.orbs;
+
+    const completed = await this.client.completeWorkshop(
+      profileId,
+      topicId,
+      roundsCompleted,
+    );
+    const refreshed = await this.client.loadState(profileId);
+    if (!this.state || this.state.profileId !== profileId) return;
+
+    const serverApplied =
+      refreshed.xpBerries > prevBerries || refreshed.orbs > prevOrbs;
+    this.state = serverApplied
+      ? refreshed
+      : this.client.applyLocalWorkshopReward(refreshed, completed.reward);
+
+    const r = completed.reward;
+    const rewardParts: string[] = [];
+    if (r.xpBerries > 0) {
+      rewardParts.push(
+        `+${r.xpBerries} ${r.xpBerries === 1 ? "XP Berry" : "XP Berries"}`,
+      );
+    }
+    if (r.captureOrbs > 0) {
+      rewardParts.push(
+        `+${r.captureOrbs} ${r.captureOrbs === 1 ? "Capture Orb" : "Capture Orbs"}`,
+      );
+    }
+    if (r.partnerXp > 0) {
+      rewardParts.push(`+${r.partnerXp} Partner XP`);
+    }
+    this.sound.playCatchFanfare();
+    const rewardSummary =
+      rewardParts.length > 0
+        ? `Workshop complete! Earned ${rewardParts.join(", ")}!`
+        : "Workshop complete! You and your partner grew stronger!";
+    this.ui.toast(rewardSummary, 4200);
+  }
+
+  private async exitWorkshop() {
+    this.client.stopSpeech();
+    this.disposeWorkshopRoom();
+    if (this.disposed) return;
+    await this.enterExploreMode();
+    this.partner?.playAction("cheer");
+  }
+
   // ---- Input & Event Binding ----
 
   private bindEvents() {
@@ -7172,6 +7484,13 @@ export class MonsterGame {
     }
     if (this.ui.isQuestJournalOpen()) {
       if (code === "Escape" || code === "KeyJ") this.ui.closeQuestJournal();
+      return;
+    }
+    if (this.ui.isWorkshopPickerOpen()) {
+      if (code === "Escape") this.ui.closeWorkshopPicker();
+      return;
+    }
+    if (this.mode === "workshop") {
       return;
     }
     if (this.ui.isIdeaOpen()) {
@@ -7343,6 +7662,7 @@ export class MonsterGame {
 
   private onPointerDown = (e: PointerEvent) => {
     this.sound.unlock();
+    if (this.mode === "workshop") return;
     if (e.button === 2 && this.mode === "explore" && !this.sneakBusy) {
       this.sneakAiming = true;
       return;
@@ -7379,6 +7699,7 @@ export class MonsterGame {
   };
 
   private onWheel = (e: WheelEvent) => {
+    if (this.mode === "workshop") return;
     this.battleCamTransition = null;
     this.exploreCamTransition = null;
     const minD = this.mode === "bestiary" ? 2.6 : this.mode === "battle" ? 5.0 : 5.2;
@@ -7531,6 +7852,7 @@ export class MonsterGame {
     if (
       this.mode !== "bestiary" &&
       this.mode !== "evolution" &&
+      this.mode !== "workshop" &&
       this.world.getMood() !== "slateStudio"
     ) {
       const dn = this.world.getDayNightState();
@@ -7548,6 +7870,8 @@ export class MonsterGame {
       this.updateBestiary(dt);
     } else if (this.mode === "evolution") {
       this.updateEvolution(dt);
+    } else if (this.mode === "workshop") {
+      this.workshopRoom?.update(dt, this.camera);
     } else {
       // Gentle scenic flyover over Beacon Town Welcome Plaza & Grand Compass behind Profile Picker!
       this.camYaw += dt * 0.14;
@@ -9958,6 +10282,7 @@ export class MonsterGame {
     this.partner?.dispose();
     this.clearStarterShowcase();
     this.clearBestiaryActor();
+    this.disposeWorkshopRoom();
     this.disposeZoneEntities();
     this.ui.dispose();
     this.sound.dispose();

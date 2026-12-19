@@ -58,6 +58,9 @@ import {
   tonicCount,
   type ShopItemDef,
   type TonicId,
+  type WorkshopLesson,
+  type WorkshopSceneCue,
+  type WorkshopTopicOption,
 } from "@institute/shared";
 import {
   ELEMENT_THEMES,
@@ -239,6 +242,25 @@ export interface DialogueBoxOpts {
   lines: string[];
   actions?: DialogueAction[];
   onClose?: () => void;
+}
+
+export interface WorkshopTopicPickerOpts {
+  topics: WorkshopTopicOption[];
+  onSelectTopic: (topicId: string) => void;
+  onClose?: () => void;
+}
+
+export interface WorkshopLessonRunOpts {
+  lesson: WorkshopLesson;
+  round: number;
+  onSceneCue: (cue: WorkshopSceneCue) => void | Promise<void>;
+  onChalkboard?: (title: string, equation?: string, subline?: string) => void;
+  onCheer: () => void;
+  onSpeak: (text: string) => void;
+  onStopSpeech: () => void;
+  onCorrectSfx: () => void;
+  onWrongSfx: () => void;
+  onUiPop?: () => void;
 }
 
 export interface ExploreWorldHudInfo {
@@ -521,12 +543,17 @@ export class OverlayManager {
   private mathLayer: HTMLDivElement;
   private bestiaryLayer: HTMLDivElement;
   private evolutionLayer: HTMLDivElement;
+  private workshopLayer: HTMLDivElement;
+  private workshopPickerLayer: HTMLDivElement;
   private blackoutLayer: HTMLDivElement;
   private blackoutActive = false;
 
   private seenDemoTopics = new Set<string>();
   private mathGateSeq = 0;
   private mathKeyCleanup: (() => void) | null = null;
+  private workshopRunSeq = 0;
+  private workshopKeyCleanup: (() => void) | null = null;
+  private workshopAbort: (() => void) | null = null;
 
   private selectedStarter: MonsterSpeciesId = "emberfox";
   private selectedBestiaryId: string | null = null;
@@ -640,6 +667,11 @@ export class OverlayManager {
     this.battleLayer = el("div", "iw-battle-hud iw-hidden");
     this.bestiaryLayer = el("div", "iw-bestiary-hud iw-hidden");
     this.evolutionLayer = el("div", "iw-evo-hud iw-hidden");
+    this.workshopLayer = el("div", "iw-workshop-hud iw-hidden");
+    this.workshopPickerLayer = el(
+      "div",
+      "iw-modal-backdrop iw-interactive iw-hidden",
+    );
     this.modalLayer = el("div", "iw-modal-backdrop iw-interactive iw-hidden");
     this.partyLayer = el("div", "iw-modal-backdrop iw-interactive iw-hidden");
     this.menuLayer = el("div", "iw-modal-backdrop iw-interactive iw-hidden");
@@ -658,8 +690,10 @@ export class OverlayManager {
       this.battleLayer,
       this.bestiaryLayer,
       this.evolutionLayer,
+      this.workshopLayer,
       this.dialogueLayer,
       this.modalLayer,
+      this.workshopPickerLayer,
       this.partyLayer,
       this.menuLayer,
       this.mapLayer,
@@ -745,7 +779,14 @@ export class OverlayManager {
   }
 
   setModeVisibility(
-    mode: "profile" | "starter" | "explore" | "battle" | "bestiary" | "evolution",
+    mode:
+      | "profile"
+      | "starter"
+      | "explore"
+      | "battle"
+      | "bestiary"
+      | "evolution"
+      | "workshop",
   ) {
     this.exploreLayer.classList.toggle("iw-hidden", mode !== "explore");
     this.zoneMinimap.setVisible(mode === "explore");
@@ -753,6 +794,7 @@ export class OverlayManager {
     this.battleLayer.classList.toggle("iw-hidden", mode !== "battle");
     this.bestiaryLayer.classList.toggle("iw-hidden", mode !== "bestiary");
     this.evolutionLayer.classList.toggle("iw-hidden", mode !== "evolution");
+    this.workshopLayer.classList.toggle("iw-hidden", mode !== "workshop");
   }
 
   updateMinimap(frame: ZoneMinimapFrame) {
@@ -4644,6 +4686,34 @@ export class OverlayManager {
     return !this.mathLayer.classList.contains("iw-hidden");
   }
 
+  isWorkshopPickerOpen(): boolean {
+    return !this.workshopPickerLayer.classList.contains("iw-hidden");
+  }
+
+  closeWorkshopPicker(): void {
+    this.workshopPickerLayer.classList.add("iw-hidden");
+    this.workshopPickerLayer.innerHTML = "";
+  }
+
+  isWorkshopOpen(): boolean {
+    return !this.workshopLayer.classList.contains("iw-hidden");
+  }
+
+  closeWorkshop(): void {
+    this.workshopRunSeq += 1;
+    if (this.workshopKeyCleanup) {
+      this.workshopKeyCleanup();
+      this.workshopKeyCleanup = null;
+    }
+    if (this.workshopAbort) {
+      const abort = this.workshopAbort;
+      this.workshopAbort = null;
+      abort();
+    }
+    this.workshopLayer.classList.add("iw-hidden");
+    this.workshopLayer.innerHTML = "";
+  }
+
   isAnyOverlayOpen(): boolean {
     return (
       this.blackoutActive ||
@@ -4655,6 +4725,7 @@ export class OverlayManager {
       this.isQuestJournalOpen() ||
       this.isShopOpen() ||
       this.isIdeaOpen() ||
+      this.isWorkshopPickerOpen() ||
       !this.modalLayer.classList.contains("iw-hidden")
     );
   }
@@ -4667,6 +4738,7 @@ export class OverlayManager {
     this.closeShopModal();
     this.closeIdeaModal();
     this.closePartyMenu();
+    this.closeWorkshopPicker();
   }
 
   private formatDialogueLineHtml(raw: string): string {
@@ -6035,5 +6107,1176 @@ export class OverlayManager {
     modal.append(filterRow, listWrap);
     renderList();
     this.journalLayer.appendChild(modal);
+  }
+
+  // ---- Professor Ares's Field Workshop (Struggle-Ordered Topic Picker + I Do / We Do / You Do) ----
+
+  showWorkshopTopicPicker(opts: WorkshopTopicPickerOpts): void {
+    this.closeAllPopups();
+    this.workshopPickerLayer.innerHTML = "";
+    this.workshopPickerLayer.classList.remove("iw-hidden");
+
+    const modal = el("div", "iw-modal iw-ws-picker-modal");
+    modal.setAttribute("data-workshop-picker", "true");
+
+    const header = el("div", "iw-ws-picker-header");
+    const aresWrap = el("div", "iw-ws-picker-hero");
+    const portrait = el("img", "iw-ws-picker-portrait") as HTMLImageElement;
+    portrait.src = npcPortraitUrl("prof_ares");
+    portrait.alt = "Professor Ares";
+    const titles = el("div", "iw-ws-picker-titles");
+    titles.append(
+      el("div", "iw-ws-picker-eyebrow", "SURVEY HALL"),
+      el("h2", "iw-ws-picker-title", "Professor Ares's Field Workshop"),
+      el(
+        "p",
+        "iw-ws-picker-subtitle",
+        "Pick any skill to practice together with live Wildlings. Skills that need extra help are right at the top.",
+      ),
+    );
+    aresWrap.append(portrait, titles);
+
+    const closeBtn = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Close");
+    closeBtn.type = "button";
+    closeBtn.onclick = () => {
+      this.closeWorkshopPicker();
+      opts.onClose?.();
+    };
+    header.append(aresWrap, closeBtn);
+    modal.appendChild(header);
+
+    // Search + filter bar
+    const controls = el("div", "iw-ws-picker-controls");
+    const filterTabs = el("div", "iw-ws-picker-tabs");
+    const searchInput = el("input", "iw-ws-picker-search") as HTMLInputElement;
+    searchInput.type = "search";
+    searchInput.placeholder = "Search skills...";
+    searchInput.setAttribute("aria-label", "Search workshop skills");
+    searchInput.onkeydown = (e) => e.stopPropagation();
+
+    type PickerFilter = "all" | "struggling" | "practicing" | "frontier" | "mastered";
+    let activeFilter: PickerFilter = "all";
+    let searchQuery = "";
+
+    const counts = {
+      all: opts.topics.length,
+      struggling: opts.topics.filter((t) => t.state === "struggling").length,
+      practicing: opts.topics.filter((t) => t.state === "practicing").length,
+      frontier: opts.topics.filter((t) => t.state === "frontier").length,
+      mastered: opts.topics.filter((t) => t.state === "mastered").length,
+    };
+
+    const filterDefs: Array<[PickerFilter, string]> = [
+      ["all", `All (${counts.all})`],
+      ["struggling", `Needs Practice (${counts.struggling})`],
+      ["practicing", `Practicing (${counts.practicing})`],
+      ["frontier", `Up Next (${counts.frontier})`],
+      ["mastered", `Review (${counts.mastered})`],
+    ];
+
+    const listEl = el("div", "iw-ws-picker-list");
+
+    const stateLabel = (st: WorkshopTopicOption["state"]): string => {
+      switch (st) {
+        case "struggling":
+          return "Needs a hand";
+        case "practicing":
+          return "Practicing";
+        case "frontier":
+          return "Up next";
+        case "mastered":
+          return "Review";
+      }
+    };
+
+    const renderList = () => {
+      listEl.innerHTML = "";
+      const q = searchQuery.trim().toLowerCase();
+      const filtered = opts.topics.filter((t) => {
+        if (activeFilter !== "all" && t.state !== activeFilter) return false;
+        if (!q) return true;
+        return (
+          t.kidLabel.toLowerCase().includes(q) ||
+          t.name.toLowerCase().includes(q) ||
+          t.domain.toLowerCase().includes(q)
+        );
+      });
+
+      if (filtered.length === 0) {
+        const empty = el(
+          "div",
+          "iw-ws-picker-empty",
+          opts.topics.length === 0
+            ? "Professor Ares is setting up the Field Workshop topics. Try again in a moment."
+            : "No skills match that filter yet. Try switching back to All.",
+        );
+        listEl.appendChild(empty);
+        return;
+      }
+
+      for (const topic of filtered) {
+        const row = el("button", `iw-ws-topic-card is-${topic.state}`) as HTMLButtonElement;
+        row.type = "button";
+        row.setAttribute("data-workshop-topic", topic.topicId);
+
+        const left = el("div", "iw-ws-topic-main");
+        const topLine = el("div", "iw-ws-topic-top");
+        topLine.append(
+          el("span", "iw-ws-topic-label", topic.kidLabel),
+          el("span", `iw-ws-topic-badge is-${topic.state}`, stateLabel(topic.state)),
+        );
+
+        const metaParts: string[] = [];
+        if (topic.attempts > 0 && topic.accuracyPct !== null) {
+          metaParts.push(`${topic.accuracyPct}% right`);
+          metaParts.push(
+            `${topic.attempts} ${topic.attempts === 1 ? "try" : "tries"}`,
+          );
+        }
+        if (topic.reason && topic.reason.trim()) {
+          metaParts.push(topic.reason.trim());
+        } else if (metaParts.length === 0) {
+          metaParts.push(topic.domain);
+        }
+        const meta = el("div", "iw-ws-topic-meta", metaParts.join(" · "));
+        left.append(topLine, meta);
+
+        const goTag = el("span", "iw-ws-topic-go", "Practice");
+        row.append(left, goTag);
+
+        row.onclick = () => {
+          this.closeWorkshopPicker();
+          opts.onSelectTopic(topic.topicId);
+        };
+        listEl.appendChild(row);
+      }
+    };
+
+    const tabBtns: HTMLButtonElement[] = [];
+    for (const [key, label] of filterDefs) {
+      const btn = el(
+        "button",
+        `iw-ws-picker-tab${key === activeFilter ? " is-active" : ""}`,
+        label,
+      ) as HTMLButtonElement;
+      btn.type = "button";
+      btn.onclick = () => {
+        activeFilter = key;
+        tabBtns.forEach((b, idx) =>
+          b.classList.toggle("is-active", filterDefs[idx][0] === key),
+        );
+        renderList();
+      };
+      tabBtns.push(btn);
+      filterTabs.appendChild(btn);
+    }
+
+    searchInput.oninput = () => {
+      searchQuery = searchInput.value;
+      renderList();
+    };
+
+    controls.append(filterTabs, searchInput);
+    modal.append(controls, listEl);
+    renderList();
+
+    this.workshopPickerLayer.onclick = (e) => {
+      if (e.target === this.workshopPickerLayer) {
+        this.closeWorkshopPicker();
+        opts.onClose?.();
+      }
+    };
+    this.workshopPickerLayer.appendChild(modal);
+  }
+
+  showWorkshopLoading(topicLabel: string, onExit: () => void): void {
+    this.setModeVisibility("workshop");
+    this.workshopLayer.innerHTML = "";
+    this.workshopLayer.classList.remove("iw-hidden");
+
+    const topbar = el("div", "iw-ws-topbar iw-interactive");
+    const leftGroup = el("div", "iw-ws-top-left");
+    leftGroup.appendChild(
+      el("span", "iw-ws-pill is-topic", topicLabel || "Field Workshop"),
+    );
+    const exitBtn = el("button", "iw-ws-leave-btn", "Leave Workshop");
+    exitBtn.type = "button";
+    exitBtn.onclick = onExit;
+    topbar.append(leftGroup, exitBtn);
+
+    const dock = el("div", "iw-ws-bottom-dock iw-interactive");
+    const card = el("div", "iw-ws-card is-loading");
+    const speakerRow = el("div", "iw-ws-speaker-row");
+    const avatar = el("img", "iw-ws-ares-avatar") as HTMLImageElement;
+    avatar.src = npcBustUrl("prof_ares");
+    avatar.alt = "Professor Ares";
+    speakerRow.append(
+      avatar,
+      el("span", "iw-ws-speaker-name", "Professor Ares"),
+    );
+    const msg = el(
+      "p",
+      "iw-ws-spoken",
+      "Professor Ares is getting the Wildlings ready on the rug for your lesson...",
+    );
+    card.append(speakerRow, msg);
+    dock.appendChild(card);
+
+    this.workshopLayer.append(topbar, dock);
+  }
+
+  private mountWorkshopAnswerControl(opts: {
+    container: HTMLElement;
+    answerSpec: Pick<Problem, "answer" | "answerText" | "input">;
+    onSubmit: (rawAnswer: string, shakeOnWrong: () => void) => void;
+    onWrongShakeTarget?: (target: HTMLElement) => void;
+    isStale: () => boolean;
+  }): {
+    disable: () => void;
+    focus: () => void;
+    cleanupKeys: () => void;
+  } {
+    const { container, answerSpec, onSubmit, isStale } = opts;
+    const mode = answerSpec.input;
+
+    const shakeEl = (target: HTMLElement) => {
+      target.classList.remove("iw-math-shake");
+      void target.offsetWidth;
+      target.classList.add("iw-math-shake");
+      opts.onWrongShakeTarget?.(target);
+    };
+
+    // Mode 1: Multiple Choice
+    if (mode?.kind === "choice") {
+      const count = mode.options.length;
+      const gridClass =
+        count === 2
+          ? "iw-choice-grid is-cols-2 iw-ws-choice-grid"
+          : count === 3
+            ? "iw-choice-grid is-cols-3 iw-ws-choice-grid"
+            : "iw-choice-grid iw-ws-choice-grid";
+      const grid = el("div", gridClass);
+      const btns: HTMLButtonElement[] = [];
+
+      mode.options.forEach((opt, idx) => {
+        const iconSvg = renderChoiceIcon(opt.icon, opt.iconOnly ? 38 : 24);
+        const btn = el(
+          "button",
+          iconSvg && opt.iconOnly ? "iw-choice-btn is-icon-only" : "iw-choice-btn",
+        ) as HTMLButtonElement;
+        btn.type = "button";
+        btn.setAttribute("data-ws-choice", String(idx + 1));
+        btn.setAttribute("aria-label", opt.label);
+        const idxBadge = el("span", "iw-choice-idx", String(idx + 1));
+        if (iconSvg && opt.iconOnly) {
+          const iw = el("span", "iw-choice-icon-wrap");
+          iw.appendChild(iconSvg);
+          btn.append(idxBadge, iw);
+        } else {
+          const tw = el("span", "iw-choice-text");
+          tw.appendChild(el("span", "iw-choice-label", opt.label));
+          if (opt.sublabel) {
+            tw.appendChild(el("span", "iw-choice-sub", opt.sublabel));
+          }
+          if (iconSvg) {
+            const iw = el("span", "iw-choice-icon-wrap");
+            iw.appendChild(iconSvg);
+            btn.append(idxBadge, iw, tw);
+          } else {
+            btn.append(idxBadge, tw);
+          }
+        }
+        btn.onclick = () => {
+          if (isStale() || btn.disabled) return;
+          const ok = checkProblemAnswer(answerSpec, opt.value);
+          if (ok) btn.classList.add("is-correct");
+          onSubmit(opt.value, () => {
+            btn.classList.add("is-wrong");
+            shakeEl(btn);
+            window.setTimeout(() => btn.classList.remove("is-wrong"), 500);
+          });
+        };
+        btns.push(btn);
+        grid.appendChild(btn);
+      });
+
+      const onKey = (e: KeyboardEvent) => {
+        if (isStale() || e.metaKey || e.ctrlKey || e.altKey) return;
+        const n = Number(e.key);
+        if (Number.isInteger(n) && n >= 1 && n <= btns.length) {
+          e.preventDefault();
+          e.stopPropagation();
+          btns[n - 1].click();
+        }
+      };
+      window.addEventListener("keydown", onKey);
+      container.appendChild(grid);
+
+      return {
+        disable: () => btns.forEach((b) => (b.disabled = true)),
+        focus: () => btns[0]?.focus({ preventScroll: true }),
+        cleanupKeys: () => window.removeEventListener("keydown", onKey),
+      };
+    }
+
+    // Mode 2: Stacked Fraction
+    if (mode?.kind === "fraction") {
+      const row = el("div", "iw-ws-input-row");
+      const fracBox = el("div", "iw-fraction-input");
+      const numInput = el("input", "iw-fraction-box") as HTMLInputElement;
+      numInput.type = "text";
+      numInput.inputMode = "numeric";
+      numInput.autocomplete = "off";
+      numInput.placeholder = "?";
+      numInput.maxLength = 3;
+      numInput.setAttribute("aria-label", "Numerator");
+      const bar = el("div", "iw-fraction-bar");
+      const denInput = el("input", "iw-fraction-box") as HTMLInputElement;
+      denInput.type = "text";
+      denInput.inputMode = "numeric";
+      denInput.autocomplete = "off";
+      denInput.placeholder = "?";
+      denInput.maxLength = 3;
+      denInput.setAttribute("aria-label", "Denominator");
+      fracBox.append(numInput, bar, denInput);
+
+      const goBtn = el("button", "iw-btn iw-btn-emerald iw-ws-check-btn", "Check!");
+      goBtn.type = "button";
+      row.append(fracBox, goBtn);
+      container.appendChild(row);
+
+      let activeField: HTMLInputElement = numInput;
+      numInput.onfocus = () => (activeField = numInput);
+      denInput.onfocus = () => (activeField = denInput);
+
+      const submitFrac = () => {
+        if (isStale() || goBtn.disabled) return;
+        const nRaw = numInput.value.trim();
+        const dRaw = denInput.value.trim();
+        if (!nRaw || !/^-?\d+$/.test(nRaw)) {
+          numInput.focus();
+          return;
+        }
+        if (!dRaw || !/^\d+$/.test(dRaw) || Number(dRaw) <= 0) {
+          denInput.focus();
+          return;
+        }
+        onSubmit(`${nRaw}/${dRaw}`, () => {
+          shakeEl(fracBox);
+          numInput.value = "";
+          denInput.value = "";
+          activeField = numInput;
+          numInput.focus();
+        });
+      };
+      goBtn.onclick = submitFrac;
+      const allowNeg = mode.numerator < 0;
+      const onFieldKey = (field: "num" | "den", e: KeyboardEvent) => {
+        e.stopPropagation();
+        if (e.key === "/" || (field === "num" && e.key === "ArrowDown")) {
+          e.preventDefault();
+          denInput.focus();
+          return;
+        }
+        if (field === "den" && e.key === "ArrowUp") {
+          e.preventDefault();
+          numInput.focus();
+          return;
+        }
+        if (e.key === "Enter") {
+          e.preventDefault();
+          if (field === "num" && !denInput.value.trim()) denInput.focus();
+          else submitFrac();
+          return;
+        }
+        if (
+          e.key.length === 1 &&
+          !/\d/.test(e.key) &&
+          !(field === "num" && allowNeg && e.key === "-")
+        ) {
+          e.preventDefault();
+        }
+      };
+      numInput.onkeydown = (e) => onFieldKey("num", e);
+      denInput.onkeydown = (e) => onFieldKey("den", e);
+
+      window.setTimeout(() => {
+        if (!isStale()) numInput.focus({ preventScroll: true });
+      }, 30);
+
+      return {
+        disable: () => {
+          numInput.disabled = true;
+          denInput.disabled = true;
+          goBtn.disabled = true;
+        },
+        focus: () => activeField.focus({ preventScroll: true }),
+        cleanupKeys: () => {},
+      };
+    }
+
+    // Mode 3: Time
+    if (mode?.kind === "time") {
+      const row = el("div", "iw-ws-input-row");
+      const timeBox = el("div", "iw-time-input");
+      const hourInput = el("input", "iw-time-box") as HTMLInputElement;
+      hourInput.type = "text";
+      hourInput.inputMode = "numeric";
+      hourInput.autocomplete = "off";
+      hourInput.placeholder = "H";
+      hourInput.maxLength = 2;
+      hourInput.setAttribute("aria-label", "Hour");
+      const colon = el("span", "iw-time-colon", ":");
+      const minInput = el("input", "iw-time-box") as HTMLInputElement;
+      minInput.type = "text";
+      minInput.inputMode = "numeric";
+      minInput.autocomplete = "off";
+      minInput.placeholder = "MM";
+      minInput.maxLength = 2;
+      minInput.setAttribute("aria-label", "Minute");
+      timeBox.append(hourInput, colon, minInput);
+
+      const goBtn = el("button", "iw-btn iw-btn-emerald iw-ws-check-btn", "Check!");
+      goBtn.type = "button";
+      row.append(timeBox, goBtn);
+      container.appendChild(row);
+
+      let activeField: HTMLInputElement = hourInput;
+      hourInput.onfocus = () => (activeField = hourInput);
+      minInput.onfocus = () => (activeField = minInput);
+
+      const submitTime = () => {
+        if (isStale() || goBtn.disabled) return;
+        const hRaw = hourInput.value.trim();
+        const mRaw = minInput.value.trim();
+        if (!hRaw || !/^\d{1,2}$/.test(hRaw)) {
+          hourInput.focus();
+          return;
+        }
+        if (!mRaw || !/^\d{1,2}$/.test(mRaw)) {
+          minInput.focus();
+          return;
+        }
+        onSubmit(`${hRaw}:${mRaw.padStart(2, "0")}`, () => {
+          shakeEl(timeBox);
+          hourInput.value = "";
+          minInput.value = "";
+          activeField = hourInput;
+          hourInput.focus();
+        });
+      };
+      goBtn.onclick = submitTime;
+      hourInput.oninput = () => {
+        hourInput.value = hourInput.value.replace(/\D/g, "").slice(0, 2);
+        if (hourInput.value.length === 2) minInput.focus();
+      };
+      minInput.oninput = () => {
+        minInput.value = minInput.value.replace(/\D/g, "").slice(0, 2);
+      };
+      hourInput.onkeydown = (e) => {
+        e.stopPropagation();
+        if (e.key === ":" || e.key === "ArrowRight") {
+          e.preventDefault();
+          minInput.focus();
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          if (!minInput.value.trim()) minInput.focus();
+          else submitTime();
+        }
+      };
+      minInput.onkeydown = (e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") {
+          e.preventDefault();
+          submitTime();
+        }
+      };
+
+      window.setTimeout(() => {
+        if (!isStale()) hourInput.focus({ preventScroll: true });
+      }, 30);
+
+      return {
+        disable: () => {
+          hourInput.disabled = true;
+          minInput.disabled = true;
+          goBtn.disabled = true;
+        },
+        focus: () => activeField.focus({ preventScroll: true }),
+        cleanupKeys: () => {},
+      };
+    }
+
+    // Mode 4: Numeric (Default, compact inline input + Check! + compact 0-9 keypad)
+    const numCfg = mode?.kind === "numeric" ? mode : undefined;
+    const maxLen = numCfg?.maxLength ?? 8;
+    const allowNegative =
+      Boolean(numCfg?.allowNegative) || answerSpec.answer < 0;
+    const allowDecimal =
+      Boolean(numCfg?.allowDecimal) || !Number.isInteger(answerSpec.answer);
+
+    const wrap = el("div", "iw-ws-numeric-wrap");
+    const row = el("div", "iw-ws-input-row");
+    const input = el("input", "iw-math-answer iw-ws-answer-input") as HTMLInputElement;
+    input.type = "text";
+    input.inputMode = allowDecimal ? "decimal" : "numeric";
+    input.autocomplete = "off";
+    input.placeholder = "?";
+    input.maxLength = maxLen;
+    input.setAttribute("data-ws-input", "true");
+
+    const goBtn = el("button", "iw-btn iw-btn-emerald iw-ws-check-btn", "Check!");
+    goBtn.type = "button";
+    goBtn.setAttribute("data-ws-submit", "true");
+    row.append(input, goBtn);
+
+    const submitNum = () => {
+      if (isStale() || goBtn.disabled) return;
+      const raw = input.value.trim();
+      if (!raw) {
+        input.focus();
+        return;
+      }
+      onSubmit(raw, () => {
+        shakeEl(input);
+        input.select();
+        input.focus();
+      });
+    };
+
+    goBtn.onclick = submitNum;
+    input.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") {
+        e.preventDefault();
+        submitNum();
+        return;
+      }
+      if (
+        e.key.length === 1 &&
+        !/\d/.test(e.key) &&
+        !(allowNegative && (e.key === "-" || e.key === "−")) &&
+        !(allowDecimal && e.key === ".")
+      ) {
+        e.preventDefault();
+      }
+    };
+
+    const keypad = el("div", "iw-ws-numpad");
+    const digits = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
+    for (const d of digits) {
+      const kb = el("button", "iw-ws-num-key", d) as HTMLButtonElement;
+      kb.type = "button";
+      kb.onclick = () => {
+        if (input.disabled) return;
+        if (input.value.length < maxLen) input.value += d;
+        input.focus();
+      };
+      keypad.appendChild(kb);
+    }
+    if (allowDecimal) {
+      const dot = el("button", "iw-ws-num-key is-op", ".") as HTMLButtonElement;
+      dot.type = "button";
+      dot.onclick = () => {
+        if (input.disabled) return;
+        if (!input.value.includes(".") && input.value.length < maxLen) {
+          input.value += ".";
+        }
+        input.focus();
+      };
+      keypad.appendChild(dot);
+    }
+    if (allowNegative) {
+      const neg = el("button", "iw-ws-num-key is-op", "−") as HTMLButtonElement;
+      neg.type = "button";
+      neg.onclick = () => {
+        if (input.disabled) return;
+        if (input.value.startsWith("−") || input.value.startsWith("-")) {
+          input.value = input.value.slice(1);
+        } else if (input.value.length < maxLen) {
+          input.value = `−${input.value}`;
+        }
+        input.focus();
+      };
+      keypad.appendChild(neg);
+    }
+    const backBtn = el("button", "iw-ws-num-key is-back", "⌫") as HTMLButtonElement;
+    backBtn.type = "button";
+    backBtn.title = "Backspace";
+    backBtn.onclick = () => {
+      if (input.disabled) return;
+      input.value = input.value.slice(0, -1);
+      input.focus();
+    };
+    keypad.appendChild(backBtn);
+
+    wrap.append(row, keypad);
+    container.appendChild(wrap);
+
+    window.setTimeout(() => {
+      if (!isStale()) input.focus({ preventScroll: true });
+    }, 30);
+
+    return {
+      disable: () => {
+        input.disabled = true;
+        goBtn.disabled = true;
+        keypad
+          .querySelectorAll<HTMLButtonElement>("button")
+          .forEach((b) => (b.disabled = true));
+      },
+      focus: () => input.focus({ preventScroll: true }),
+      cleanupKeys: () => {},
+    };
+  }
+
+  runWorkshopLesson(opts: WorkshopLessonRunOpts): Promise<"completed" | "exited"> {
+    const seq = ++this.workshopRunSeq;
+    const isStale = () => seq !== this.workshopRunSeq;
+
+    if (this.workshopKeyCleanup) {
+      this.workshopKeyCleanup();
+      this.workshopKeyCleanup = null;
+    }
+
+    this.setModeVisibility("workshop");
+    this.workshopLayer.innerHTML = "";
+    this.workshopLayer.classList.remove("iw-hidden");
+
+    return new Promise<"completed" | "exited">((resolve) => {
+      let finished = false;
+      const finish = (result: "completed" | "exited") => {
+        if (finished) return;
+        finished = true;
+        this.workshopAbort = null;
+        if (this.workshopKeyCleanup) {
+          this.workshopKeyCleanup();
+          this.workshopKeyCleanup = null;
+        }
+        if (result === "exited") {
+          opts.onStopSpeech();
+        }
+        resolve(result);
+      };
+
+      this.workshopAbort = () => finish("exited");
+
+      // ---- Top Bar: Topic badge + Strategy pill + 3-stage Stepper + Leave button ----
+      const topbar = el("div", "iw-ws-topbar iw-interactive");
+      const topLeft = el("div", "iw-ws-top-left");
+      topLeft.append(
+        el("span", "iw-ws-pill is-topic", opts.lesson.topicLabel),
+        el("span", "iw-ws-pill is-strategy", opts.lesson.strategyName),
+      );
+      if (opts.round > 1) {
+        topLeft.appendChild(
+          el("span", "iw-ws-pill is-round", `Round ${opts.round}`),
+        );
+      }
+
+      const stepper = el("div", "iw-ws-stepper");
+      const stepLabels: Array<["ido" | "wedo" | "youdo", string]> = [
+        ["ido", "1. See the Trick"],
+        ["wedo", "2. Build Together"],
+        ["youdo", "3. Your Turn"],
+      ];
+      const stepNodes = new Map<"ido" | "wedo" | "youdo", HTMLDivElement>();
+      stepLabels.forEach(([key, label]) => {
+        const node = el("div", "iw-ws-step-pill", label);
+        stepNodes.set(key, node);
+        stepper.appendChild(node);
+      });
+
+      const setPhase = (active: "ido" | "wedo" | "youdo") => {
+        const order: Array<"ido" | "wedo" | "youdo"> = ["ido", "wedo", "youdo"];
+        const activeIdx = order.indexOf(active);
+        order.forEach((k, idx) => {
+          const node = stepNodes.get(k);
+          if (!node) return;
+          node.classList.toggle("is-active", idx === activeIdx);
+          node.classList.toggle("is-done", idx < activeIdx);
+        });
+      };
+
+      const leaveBtn = el("button", "iw-ws-leave-btn", "Leave Workshop");
+      leaveBtn.type = "button";
+      leaveBtn.setAttribute("data-ws-leave", "true");
+      leaveBtn.onclick = () => {
+        opts.onUiPop?.();
+        finish("exited");
+      };
+
+      topbar.append(topLeft, stepper, leaveBtn);
+
+      // ---- Floating Chalkboard / Scene Callout Pill ----
+      const calloutChip = el("div", "iw-ws-scene-callout iw-hidden");
+      const setCallout = (text?: string) => {
+        if (text && text.trim()) {
+          calloutChip.textContent = text.trim();
+          calloutChip.classList.remove("iw-hidden");
+        } else {
+          calloutChip.textContent = "";
+          calloutChip.classList.add("iw-hidden");
+        }
+      };
+
+      // ---- Bottom Docked Compact Warm Ivory Card ----
+      const dock = el("div", "iw-ws-bottom-dock iw-interactive");
+      const card = el("div", "iw-ws-card");
+      dock.appendChild(card);
+
+      this.workshopLayer.append(topbar, calloutChip, dock);
+
+      const applyCue = (cue: WorkshopSceneCue) => {
+        setCallout(cue.callout);
+        void opts.onSceneCue(cue);
+      };
+
+      const clearStepKeys = () => {
+        if (this.workshopKeyCleanup) {
+          this.workshopKeyCleanup();
+          this.workshopKeyCleanup = null;
+        }
+      };
+
+      const buildCardHeader = (
+        badgeText: string,
+        spokenToReplay: string,
+        extraBadge?: string,
+      ) => {
+        const hdr = el("div", "iw-ws-card-header");
+        const left = el("div", "iw-ws-speaker-row");
+        const avatar = el("img", "iw-ws-ares-avatar") as HTMLImageElement;
+        avatar.src = npcBustUrl("prof_ares");
+        avatar.alt = "Professor Ares";
+        left.append(
+          avatar,
+          el("span", "iw-ws-speaker-name", "Professor Ares"),
+          el("span", "iw-ws-step-badge", badgeText),
+        );
+        if (extraBadge) {
+          left.appendChild(el("span", "iw-ws-problem-badge", extraBadge));
+        }
+
+        const replayBtn = el("button", "iw-ws-audio-btn") as HTMLButtonElement;
+        replayBtn.type = "button";
+        replayBtn.innerHTML = `${UI_ICONS.speaker(14)}<span>Listen</span>`;
+        replayBtn.onclick = () => opts.onSpeak(spokenToReplay);
+
+        hdr.append(left, replayBtn);
+        return hdr;
+      };
+
+      // ---- Async Lesson State Machine: I Do -> We Do -> You Do ----
+      const runSequence = async () => {
+        // 1. I DO ("See the Trick")
+        setPhase("ido");
+        const iDoBeats = opts.lesson.iDo;
+        for (let i = 0; i < iDoBeats.length; i++) {
+          if (isStale() || finished) return;
+          const beat = iDoBeats[i];
+          applyCue(beat.scene);
+          opts.onChalkboard?.(
+            opts.lesson.topicLabel,
+            beat.equation || beat.scene.callout || beat.title,
+            opts.lesson.strategyName,
+          );
+
+          const spokenLine =
+            i === 0 && opts.lesson.welcomeLine
+              ? `${opts.lesson.welcomeLine} ${beat.spoken}`
+              : beat.spoken;
+          opts.onSpeak(spokenLine);
+
+          await new Promise<void>((nextBeat) => {
+            clearStepKeys();
+            card.innerHTML = "";
+            card.className = "iw-ws-card is-ido";
+
+            card.appendChild(
+              buildCardHeader(
+                `Example ${i + 1} of ${iDoBeats.length}`,
+                spokenLine,
+              ),
+            );
+
+            const body = el("div", "iw-ws-body");
+            const textCol = el("div", "iw-ws-text-col");
+            const titleRow = el("div", "iw-ws-title-row");
+            titleRow.appendChild(el("div", "iw-ws-beat-title", beat.title));
+            if (beat.equation && beat.equation.trim()) {
+              titleRow.appendChild(
+                el("span", "iw-ws-equation-pill", beat.equation.trim()),
+              );
+            }
+            textCol.appendChild(titleRow);
+
+            if (i === 0 && opts.lesson.welcomeLine) {
+              textCol.appendChild(
+                el("div", "iw-ws-welcome-note", opts.lesson.welcomeLine),
+              );
+            }
+            textCol.appendChild(el("p", "iw-ws-spoken", beat.spoken));
+            body.appendChild(textCol);
+
+            if (beat.visual) {
+              const vis = renderProblemVisual(beat.visual);
+              if (vis) {
+                const visWrap = el("div", "iw-ws-visual-wrap");
+                visWrap.appendChild(vis);
+                body.appendChild(visWrap);
+              }
+            }
+
+            const footer = el("div", "iw-ws-footer");
+            const isLast = i === iDoBeats.length - 1;
+            const nextBtn = el(
+              "button",
+              "iw-btn iw-btn-emerald iw-ws-next-btn",
+              isLast ? "Build Together!" : "Next",
+            ) as HTMLButtonElement;
+            nextBtn.type = "button";
+            nextBtn.setAttribute("data-ws-next", "true");
+            const advance = () => {
+              if (nextBtn.disabled || isStale() || finished) return;
+              nextBtn.disabled = true;
+              clearStepKeys();
+              opts.onUiPop?.();
+              nextBeat();
+            };
+            nextBtn.onclick = advance;
+            footer.appendChild(nextBtn);
+
+            card.append(body, footer);
+
+            const onKey = (e: KeyboardEvent) => {
+              if (isStale() || finished) return;
+              if (e.key === "Enter" || e.key === " ") {
+                const activeTag = document.activeElement?.tagName;
+                if (activeTag === "BUTTON" && document.activeElement !== nextBtn) {
+                  return;
+                }
+                e.preventDefault();
+                advance();
+              }
+            };
+            window.addEventListener("keydown", onKey);
+            this.workshopKeyCleanup = () =>
+              window.removeEventListener("keydown", onKey);
+          });
+        }
+
+        // 2. WE DO ("Build Together")
+        setPhase("wedo");
+        const weDoList = opts.lesson.weDo;
+        for (let pIdx = 0; pIdx < weDoList.length; pIdx++) {
+          const item = weDoList[pIdx];
+          for (let sIdx = 0; sIdx < item.steps.length; sIdx++) {
+            if (isStale() || finished) return;
+            const step = item.steps[sIdx];
+            applyCue(step.scene);
+            opts.onChalkboard?.(
+              opts.lesson.topicLabel,
+              item.problemPrompt,
+              step.scene.callout || opts.lesson.strategyName,
+            );
+            const introSpeak =
+              sIdx === 0 && item.intro ? `${item.intro} ${step.spoken}` : step.spoken;
+            opts.onSpeak(introSpeak);
+
+            await new Promise<void>((nextStep) => {
+              clearStepKeys();
+              card.innerHTML = "";
+              card.className = "iw-ws-card is-wedo";
+
+              const stepBadge = `Step ${sIdx + 1} of ${item.steps.length}`;
+              card.appendChild(
+                buildCardHeader(stepBadge, introSpeak, item.problemPrompt),
+              );
+
+              // Micro-step progress dots
+              const dotsRow = el("div", "iw-ws-micro-dots");
+              for (let d = 0; d < item.steps.length; d++) {
+                const dot = el(
+                  "span",
+                  `iw-ws-micro-dot${d < sIdx ? " is-done" : d === sIdx ? " is-active" : ""}`,
+                );
+                dotsRow.appendChild(dot);
+              }
+              if (sIdx === 0 && item.intro) {
+                dotsRow.appendChild(
+                  el("span", "iw-ws-micro-intro", item.intro),
+                );
+              }
+              card.appendChild(dotsRow);
+
+              const body = el("div", "iw-ws-body is-interactive-body");
+              const leftCol = el("div", "iw-ws-text-col");
+              leftCol.appendChild(el("div", "iw-ws-prompt", step.prompt));
+              if (
+                step.spoken &&
+                step.spoken.trim().toLowerCase() !==
+                  step.prompt.trim().toLowerCase()
+              ) {
+                leftCol.appendChild(el("p", "iw-ws-spoken is-sub", step.spoken));
+              }
+
+              const feedbackEl = el("div", "iw-ws-feedback iw-hidden");
+              leftCol.appendChild(feedbackEl);
+
+              if (step.visual) {
+                const vis = renderProblemVisual(step.visual);
+                if (vis) {
+                  const visWrap = el("div", "iw-ws-visual-wrap");
+                  visWrap.appendChild(vis);
+                  leftCol.appendChild(visWrap);
+                }
+              }
+
+              const inputCol = el("div", "iw-ws-input-col");
+              body.append(leftCol, inputCol);
+              card.appendChild(body);
+
+              let solved = false;
+              let autoTimer: number | null = null;
+              const proceed = () => {
+                if (autoTimer !== null) {
+                  window.clearTimeout(autoTimer);
+                  autoTimer = null;
+                }
+                clearStepKeys();
+                nextStep();
+              };
+
+              const ctrl = this.mountWorkshopAnswerControl({
+                container: inputCol,
+                answerSpec: step,
+                isStale: () => isStale() || finished || solved,
+                onSubmit: (raw, shakeOnWrong) => {
+                  if (solved || isStale() || finished) return;
+                  if (checkProblemAnswer(step, raw)) {
+                    solved = true;
+                    ctrl.disable();
+                    ctrl.cleanupKeys();
+                    opts.onCorrectSfx();
+                    opts.onCheer();
+                    if (step.afterScene) {
+                      applyCue(step.afterScene);
+                      opts.onChalkboard?.(
+                        opts.lesson.topicLabel,
+                        step.afterScene.callout || item.problemPrompt,
+                        step.praise || opts.lesson.strategyName,
+                      );
+                    }
+                    const praiseText = step.praise || "Great job!";
+                    feedbackEl.className = "iw-ws-feedback is-right";
+                    feedbackEl.textContent = praiseText;
+                    opts.onSpeak(praiseText);
+
+                    const contBtn = el(
+                      "button",
+                      "iw-btn iw-btn-emerald iw-ws-next-btn",
+                      "Next",
+                    );
+                    contBtn.type = "button";
+                    contBtn.onclick = proceed;
+                    inputCol.innerHTML = "";
+                    inputCol.appendChild(contBtn);
+
+                    autoTimer = window.setTimeout(() => {
+                      if (!isStale() && !finished) proceed();
+                    }, 1550);
+                  } else {
+                    opts.onWrongSfx();
+                    shakeOnWrong();
+                    const hintText =
+                      step.hint ||
+                      "Almost! Take another look at the Wildlings on the rug and try again.";
+                    feedbackEl.className = "iw-ws-feedback is-hint";
+                    feedbackEl.textContent = hintText;
+                    opts.onSpeak(hintText);
+                  }
+                },
+              });
+
+              this.workshopKeyCleanup = () => {
+                ctrl.cleanupKeys();
+                if (autoTimer !== null) {
+                  window.clearTimeout(autoTimer);
+                  autoTimer = null;
+                }
+              };
+            });
+          }
+        }
+
+        // 3. YOU DO ("Your Turn")
+        setPhase("youdo");
+        const youDoList = opts.lesson.youDo;
+        for (let yIdx = 0; yIdx < youDoList.length; yIdx++) {
+          if (isStale() || finished) return;
+          const item = youDoList[yIdx];
+          const prob = item.problem;
+          applyCue(item.scene);
+          opts.onChalkboard?.(
+            opts.lesson.topicLabel,
+            prob.prompt,
+            item.scene.callout || opts.lesson.strategyName,
+          );
+          const speakStr =
+            item.intro && yIdx === 0
+              ? `${item.intro} ${prob.spoken}`
+              : prob.spoken;
+          opts.onSpeak(speakStr);
+
+          await new Promise<void>((nextProb) => {
+            clearStepKeys();
+            card.innerHTML = "";
+            card.className = "iw-ws-card is-youdo";
+
+            card.appendChild(
+              buildCardHeader(
+                `Your Turn ${yIdx + 1} of ${youDoList.length}`,
+                speakStr,
+                prob.topicLabel ?? opts.lesson.topicLabel,
+              ),
+            );
+
+            const body = el("div", "iw-ws-body is-interactive-body");
+            const leftCol = el("div", "iw-ws-text-col");
+            if (item.intro) {
+              leftCol.appendChild(el("div", "iw-ws-welcome-note", item.intro));
+            }
+            leftCol.appendChild(el("div", "iw-ws-prompt", prob.prompt));
+
+            const feedbackEl = el("div", "iw-ws-feedback iw-hidden");
+            leftCol.appendChild(feedbackEl);
+
+            if (prob.visual) {
+              const vis = renderProblemVisual(prob.visual);
+              if (vis) {
+                const visWrap = el("div", "iw-ws-visual-wrap");
+                visWrap.appendChild(vis);
+                leftCol.appendChild(visWrap);
+              }
+            }
+
+            const inputCol = el("div", "iw-ws-input-col");
+            body.append(leftCol, inputCol);
+            card.appendChild(body);
+
+            let solved = false;
+            let misses = 0;
+            let autoTimer: number | null = null;
+            let rescueShown = false;
+
+            const proceed = () => {
+              if (autoTimer !== null) {
+                window.clearTimeout(autoTimer);
+                autoTimer = null;
+              }
+              clearStepKeys();
+              nextProb();
+            };
+
+            const ctrl = this.mountWorkshopAnswerControl({
+              container: inputCol,
+              answerSpec: prob,
+              isStale: () => isStale() || finished || solved,
+              onSubmit: (raw, shakeOnWrong) => {
+                if (solved || isStale() || finished) return;
+                if (checkProblemAnswer(prob, raw)) {
+                  solved = true;
+                  ctrl.disable();
+                  ctrl.cleanupKeys();
+                  opts.onCorrectSfx();
+                  opts.onCheer();
+                  const answerDisp = formatCorrectAnswer(prob);
+                  const praise =
+                    yIdx === youDoList.length - 1
+                      ? `Brilliant! The answer is ${answerDisp}!`
+                      : `Awesome job! The answer is ${answerDisp}!`;
+                  feedbackEl.className = "iw-ws-feedback is-right";
+                  feedbackEl.textContent = praise;
+                  opts.onSpeak(praise);
+
+                  const contBtn = el(
+                    "button",
+                    "iw-btn iw-btn-emerald iw-ws-next-btn",
+                    yIdx === youDoList.length - 1 ? "Finish!" : "Next",
+                  );
+                  contBtn.type = "button";
+                  contBtn.onclick = proceed;
+                  inputCol.innerHTML = "";
+                  inputCol.appendChild(contBtn);
+
+                  autoTimer = window.setTimeout(() => {
+                    if (!isStale() && !finished) proceed();
+                  }, 1450);
+                } else {
+                  misses += 1;
+                  opts.onWrongSfx();
+                  shakeOnWrong();
+                  const hintText =
+                    prob.hint ||
+                    "Good try! Use the trick we practiced with the Wildlings and try once more.";
+                  feedbackEl.className = "iw-ws-feedback is-hint";
+                  feedbackEl.textContent = hintText;
+                  opts.onSpeak(hintText);
+
+                  if (misses >= 3 && !rescueShown) {
+                    rescueShown = true;
+                    const revealBtn = el(
+                      "button",
+                      "iw-ws-helper-btn",
+                      "Show me the answer",
+                    );
+                    revealBtn.type = "button";
+                    revealBtn.onclick = () => {
+                      if (solved || isStale() || finished) return;
+                      solved = true;
+                      ctrl.disable();
+                      ctrl.cleanupKeys();
+                      const ans = formatCorrectAnswer(prob);
+                      const msg = `The answer is ${ans}. Nice sticking with it!`;
+                      feedbackEl.className = "iw-ws-feedback is-right";
+                      feedbackEl.textContent = msg;
+                      opts.onSpeak(msg);
+                      const contBtn = el(
+                        "button",
+                        "iw-btn iw-btn-emerald iw-ws-next-btn",
+                        "Continue",
+                      );
+                      contBtn.type = "button";
+                      contBtn.onclick = proceed;
+                      inputCol.innerHTML = "";
+                      inputCol.appendChild(contBtn);
+                    };
+                    leftCol.appendChild(revealBtn);
+                  }
+                }
+              },
+            });
+
+            this.workshopKeyCleanup = () => {
+              ctrl.cleanupKeys();
+              if (autoTimer !== null) {
+                window.clearTimeout(autoTimer);
+                autoTimer = null;
+              }
+            };
+          });
+        }
+
+        if (!isStale() && !finished) {
+          // Clear bottom card so Professor Ares's closing dialogue shines cleanly
+          dock.classList.add("iw-hidden");
+          setCallout("");
+          finish("completed");
+        }
+      };
+
+      void runSequence();
+    });
   }
 }

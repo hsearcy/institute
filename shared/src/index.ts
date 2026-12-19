@@ -400,6 +400,151 @@ export const PlacementCompleteRequestSchema = z.object({
 });
 export type PlacementCompleteRequest = z.infer<typeof PlacementCompleteRequestSchema>;
 
+// ---- Professor Ares's Field Workshop (Interactive Deep-Dive Lessons) -------
+
+export const WorkshopSceneModeSchema = z.enum([
+  "count",
+  "add_join",
+  "make_ten",
+  "take_away",
+  "equal_groups",
+  "fair_share",
+  "compare",
+  "chalkboard",
+]);
+export type WorkshopSceneMode = z.infer<typeof WorkshopSceneModeSchema>;
+
+export const WorkshopSceneActionSchema = z.enum([
+  "idle",
+  "highlight_left",
+  "highlight_right",
+  "join_together",
+  "move_to_ten",
+  "walk_away",
+  "split_groups",
+  "cheer",
+]);
+export type WorkshopSceneAction = z.infer<typeof WorkshopSceneActionSchema>;
+
+export const WorkshopWildlingGroupSchema = z.object({
+  speciesId: z.string(),
+  speciesName: z.string(),
+  count: z.number().int().min(0).max(20),
+  label: z.string().optional(),
+  role: z.enum(["left", "right", "stay", "leave", "moved", "group"]).optional(),
+});
+export type WorkshopWildlingGroup = z.infer<typeof WorkshopWildlingGroupSchema>;
+
+export const WorkshopSceneCueSchema = z.object({
+  mode: WorkshopSceneModeSchema,
+  groups: z.array(WorkshopWildlingGroupSchema).max(6),
+  action: WorkshopSceneActionSchema.default("idle"),
+  /** Optional count of Wildlings that shift (e.g. move_to_ten or walk_away). */
+  shiftCount: z.number().int().min(0).max(20).optional(),
+  /** Optional number of equal rows/groups (for equal_groups / fair_share). */
+  groupCount: z.number().int().min(1).max(6).optional(),
+  callout: z.string().optional(),
+});
+export type WorkshopSceneCue = z.infer<typeof WorkshopSceneCueSchema>;
+
+export const WorkshopIDoBeatSchema = z.object({
+  title: z.string(),
+  spoken: z.string(),
+  equation: z.string().optional(),
+  scene: WorkshopSceneCueSchema,
+  visual: ProblemVisualSchema.optional(),
+});
+export type WorkshopIDoBeat = z.infer<typeof WorkshopIDoBeatSchema>;
+
+export const WorkshopMicroStepSchema = z.object({
+  prompt: z.string(),
+  spoken: z.string(),
+  answer: z.number(),
+  answerText: z.string().optional(),
+  input: ProblemInputSchema.optional(),
+  hint: z.string(),
+  praise: z.string(),
+  scene: WorkshopSceneCueSchema,
+  afterScene: WorkshopSceneCueSchema.optional(),
+  visual: ProblemVisualSchema.optional(),
+});
+export type WorkshopMicroStep = z.infer<typeof WorkshopMicroStepSchema>;
+
+export const WorkshopWeDoProblemSchema = z.object({
+  intro: z.string(),
+  problemPrompt: z.string(),
+  steps: z.array(WorkshopMicroStepSchema).min(1).max(4),
+});
+export type WorkshopWeDoProblem = z.infer<typeof WorkshopWeDoProblemSchema>;
+
+export const WorkshopYouDoProblemSchema = z.object({
+  intro: z.string(),
+  problem: ProblemSchema,
+  scene: WorkshopSceneCueSchema,
+});
+export type WorkshopYouDoProblem = z.infer<typeof WorkshopYouDoProblemSchema>;
+
+export const WorkshopLessonSchema = z.object({
+  lessonId: z.string(),
+  topicId: z.string(),
+  topicLabel: z.string(),
+  topicName: z.string(),
+  strategyName: z.string(),
+  welcomeLine: z.string(),
+  iDo: z.array(WorkshopIDoBeatSchema).min(2).max(4),
+  weDo: z.array(WorkshopWeDoProblemSchema).min(1).max(3),
+  youDo: z.array(WorkshopYouDoProblemSchema).min(1).max(3),
+  closingPrompt: z.string(),
+});
+export type WorkshopLesson = z.infer<typeof WorkshopLessonSchema>;
+
+export const WorkshopTopicOptionSchema = z.object({
+  topicId: z.string(),
+  kidLabel: z.string(),
+  name: z.string(),
+  domain: z.string(),
+  state: z.enum(["struggling", "practicing", "frontier", "mastered"]),
+  struggleScore: z.number(),
+  recentMisses: z.number().int().min(0),
+  recentSkips: z.number().int().min(0),
+  attempts: z.number().int().min(0),
+  accuracyPct: z.number().int().min(0).max(100).nullable(),
+  reason: z.string(),
+});
+export type WorkshopTopicOption = z.infer<typeof WorkshopTopicOptionSchema>;
+
+export const WorkshopCheckResponseSchema = z.object({
+  shouldInvite: z.boolean(),
+  recommendedTopic: WorkshopTopicOptionSchema.nullable(),
+  topics: z.array(WorkshopTopicOptionSchema),
+});
+export type WorkshopCheckResponse = z.infer<typeof WorkshopCheckResponseSchema>;
+
+export const WorkshopLessonRequestSchema = z.object({
+  profileId: z.string(),
+  topicId: z.string(),
+  round: z.number().int().min(1).max(20).optional(),
+  partnerSpeciesId: z.string().optional(),
+});
+export type WorkshopLessonRequest = z.infer<typeof WorkshopLessonRequestSchema>;
+
+export const WorkshopActionRequestSchema = z.object({
+  profileId: z.string(),
+  topicId: z.string(),
+  roundsCompleted: z.number().int().min(1).max(20).optional(),
+});
+export type WorkshopActionRequest = z.infer<typeof WorkshopActionRequestSchema>;
+
+export const WorkshopCompleteResponseSchema = z.object({
+  ok: z.literal(true),
+  reward: z.object({
+    xpBerries: z.number().int().min(0),
+    captureOrbs: z.number().int().min(0),
+    partnerXp: z.number().int().min(0),
+  }),
+});
+export type WorkshopCompleteResponse = z.infer<typeof WorkshopCompleteResponseSchema>;
+
 // ---- Rewards (gems / streaks / daily quests / shield) ----------------------
 
 /** A daily quest the kid can complete for bonus gems (refreshes each UTC day). */

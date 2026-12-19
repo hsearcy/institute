@@ -37,6 +37,10 @@ import {
   type ProblemVisual,
   type State,
   type TopicTimeline,
+  type WorkshopCheckResponse,
+  type WorkshopCompleteResponse,
+  type WorkshopLesson,
+  type WorkshopLessonRequest,
 } from "@institute/shared";
 import type { Mastery } from "../rpg/tutor";
 
@@ -1304,6 +1308,105 @@ export class MathGateClient {
     } catch {
       return null;
     }
+  }
+
+  async checkWorkshop(profileId: string): Promise<WorkshopCheckResponse> {
+    try {
+      const res = await fetchJson<WorkshopCheckResponse>(
+        `/tutor/workshop/check?profileId=${encodeURIComponent(profileId)}`,
+        undefined,
+        6000,
+      );
+      this.online = true;
+      return res;
+    } catch {
+      return {
+        shouldInvite: false,
+        recommendedTopic: null,
+        topics: [],
+      };
+    }
+  }
+
+  async fetchWorkshopLesson(
+    req: WorkshopLessonRequest,
+  ): Promise<WorkshopLesson> {
+    const res = await fetchJson<WorkshopLesson>(
+      "/tutor/workshop/lesson",
+      {
+        method: "POST",
+        body: JSON.stringify(req),
+      },
+      15000,
+    );
+    this.online = true;
+    return res;
+  }
+
+  async dismissWorkshop(profileId: string, topicId: string): Promise<void> {
+    try {
+      await fetchJson(
+        "/tutor/workshop/dismiss",
+        {
+          method: "POST",
+          body: JSON.stringify({ profileId, topicId }),
+        },
+        5000,
+      );
+    } catch {
+      /* non-fatal */
+    }
+  }
+
+  async completeWorkshop(
+    profileId: string,
+    topicId: string,
+    roundsCompleted: number,
+  ): Promise<WorkshopCompleteResponse> {
+    try {
+      const res = await fetchJson<WorkshopCompleteResponse>(
+        "/tutor/workshop/complete",
+        {
+          method: "POST",
+          body: JSON.stringify({ profileId, topicId, roundsCompleted }),
+        },
+        8000,
+      );
+      this.online = true;
+      return res;
+    } catch {
+      return {
+        ok: true,
+        reward: {
+          xpBerries: 2,
+          captureOrbs: 1,
+          partnerXp: 25,
+        },
+      };
+    }
+  }
+
+  applyLocalWorkshopReward(
+    state: MonsterSaveState,
+    reward: WorkshopCompleteResponse["reward"],
+  ): MonsterSaveState {
+    const lead =
+      getPartyMonsters(state)[0] ?? state.monsters[0] ?? null;
+    const monsters = state.monsters.map((m) => {
+      if (lead && m.id === lead.id && reward.partnerXp > 0) {
+        return applyMonsterXp(m, reward.partnerXp).monster;
+      }
+      return m;
+    });
+    const next: MonsterSaveState = {
+      ...state,
+      xpBerries: state.xpBerries + reward.xpBerries,
+      orbs: state.orbs + reward.captureOrbs,
+      monsters,
+      updatedAt: Date.now(),
+    };
+    writeLocalSave(next);
+    return next;
   }
 
   stopSpeech(): void {

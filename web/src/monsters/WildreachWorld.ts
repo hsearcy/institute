@@ -2402,9 +2402,15 @@ function meadow(zone: Zone) {
     }
   }
 }
+
+const COASTAL_ARCHES = [
+  [-48, -50, 0.15],
+  [-44, 68, -0.18],
+] as const;
+
 function saltpray(zone: Zone) {
   const {
-    kit: { box, line, round, part, at, moving, halo, glb, ring },
+    kit: { box, line, round, part, at, moving, halo, glb },
     height,
     art,
     story,
@@ -2448,43 +2454,13 @@ function saltpray(zone: Zone) {
 
   // Arched Harbor Town Gate opening east onto Shellwind Beach at (-88, 6)
   const gateY = height(-88, 6);
-  for (const s of [-1, 1]) {
-    const gz = 6 + s * 5.8;
-    round(stone, -88, gateY + 0.55, gz, 0.82, 1.2, art.stone);
-    round(timber, -88, gateY + 2.95, gz, 0.49, 4.8, art.wood);
-    for (const h of [1.36, 3.72, 5.13]) {
-      round(teal, -88, gateY + h, gz, 0.54, 0.3, art.paint);
-      round(gold, -88, gateY + h + 0.15, gz, 0.56, 0.07, art.paint);
-    }
-    for (const face of [-1, 1]) {
-      for (let j = 0; j < 3; j++)
-        part("gem", art.wood, ivory, -88 + face * 0.47, gateY + 2 + j * 0.58, gz, 0.08, 0.28, 0.18);
-      box(timber, -88 + face * 0.76, gateY + 4.52, gz, 1.01, 0.18, 0.25);
-      lantern(zone, -88 + face, gateY + 3.63, gz);
-    }
-    round(teal, -88, gateY + 5.66, gz, 0.74, 0.72, art.paint, "cone");
-    part("gem", art.lit, gold, -88, gateY + 6.06, gz, 0.16, 0.32, 0.16);
-    block(-88, gz, 0.9);
-  }
-  // A copper trimmed timber arch with a ship's wheel visible from both approaches.
-  at(-88, gateY, 6, PI / 2, () => {
-    for (let i = -5; i <= 5; i++) {
-      const x = i * 1.06, y = 6.64 - 0.054 * x * x;
-      const roll = Math.atan(-0.108 * x), width = 1.06 / cos(roll);
-      box(timber, x, y, 0, width + 0.07, 0.68, 0.66, art.wood, roll);
-      box(teal, x, y + 0.37, 0, width + 0.04, 0.27, 0.89, art.paint, roll);
-      box(gold, x, y - 0.25, 0, width + 0.03, 0.075, 0.7, art.paint, roll);
-      if (abs(i) > 1)
-        part("cone", art.paint, [ivory, ruby, gold, teal][abs(i) % 4], x, y - 0.67, 0, 0.34, 0.8, 0.055, 0, 0, PI + roll);
-    }
-    for (const face of [-1, 1]) {
-      ring(gold, 0, 6.4, face * 0.49, 0.82, art.paint, true);
-      for (let j = 0; j < 4; j++)
-        box(gold, 0, 6.4, face * 0.49, 2.12, 0.09, 0.1, art.paint, j * PI / 4);
-      part("gem", art.jewel, 0x80ffed, 0, 6.4, face * 0.57, 0.28, 0.33, 0.14);
-    }
-    lantern(zone, 0, 4.7, 0);
+  glb("/assets/world/coastal-town-gate.glb", {
+    x: -88, y: gateY - 0.08, z: 6, yaw: PI / 2, targetWidth: 12.8,
   });
+  for (const s of [-1, 1]) {
+    block(-88, 6 + s * 4.6, 0.95);
+    halo(gold, -88.05, gateY + 4.64, 6 + s * 5.44, 2.1);
+  }
 
   // Harbor lane lantern garlands inside Saltpray Post (north edge of the main lane)
   const garlandXs = [-144, -132, -120, -108, -96];
@@ -2559,41 +2535,22 @@ function saltpray(zone: Zone) {
   }
 
   // Scenic coastal rock arches framing the North Sea-Glass Dunes & South Coral Strand
-  for (const [ax, az, crystalCol] of [
-    [-48, -50, 0x58ffe6],
-    [-44, 68, 0xff9f8c],
-  ]) {
+  for (const [ax, az, yaw] of COASTAL_ARCHES) {
     const ay = height(ax, az);
-    for (const s of [-1, 1]) {
-      for (let j = 0; j < 4; j++) {
-        part(
-          "rock",
-          art.stone,
-          j % 2 ? 0xd9cfb8 : 0xc2b8a0,
-          ax + s * (5.1 - j * 0.72),
-          ay + 0.8 + j * 1.45,
-          az,
-          1.95,
-          1.9,
-          2.2,
-          0.12,
-          j + ax,
-          s * 0.26,
-        );
-      }
-      part("gem", art.jewel, crystalCol, ax + s * 4.4, ay + 1.4, az + 1.1, 0.36, 0.72, 0.32);
-      block(ax + s * 5.0, az, 1.85);
-    }
-    part("rock", art.stone, 0xd4cab2, ax, ay + 6.4, az, 3.6, 1.85, 2.35);
-    part("rock", art.leaf, moss, ax, ay + 7.55, az, 3.4, 0.72, 2.15);
+    glb("/assets/world/coastal-rock-arch.glb", {
+      x: ax, y: ay - 0.14, z: az, yaw, targetWidth: 14,
+    });
+    // Preserve the original tree exclusion radius (1.85 + 3.2) with the 2.2 reserved margin.
+    for (const dx of [-5, 5]) zone.reserved.push({ x: ax + dx, z: az, r: 2.85 });
   }
 
-  // Pierhead bollards framing the beach entrance to the Main Pier
+  // Pierhead lamps face the Main Pier entrance.
   for (const s of [-1, 1]) {
-    const py = height(-11, 6 + s * 3.4);
-    round(timber, -11, py + 0.9, 6 + s * 3.4, 0.28, 1.9, art.wood);
-    lantern(zone, -11, py + 1.95, 6 + s * 3.4);
-    block(-11, 6 + s * 3.4, 0.42);
+    const z = 6 + s * 3.4;
+    glb("/assets/world/town-lamppost.glb", {
+      x: -11, y: height(-11, z) - 0.02, z, yaw: s < 0 ? 0 : PI, targetHeight: 3.4,
+    });
+    block(-11, z, 0.42);
   }
 
   // =========================================================================
@@ -2984,71 +2941,33 @@ function canopyZone(zone: Zone, root: THREE.Group) {
   const barkDeep = 0x5c2b19;
   const plankWarm = 0xb87a46;
   const plankDark = 0x7c4a28;
-  const emeraldDark = 0x1d583a;
   const emeraldMid = 0x2d7b47;
-  const emeraldBright = 0x4fa34d;
 
   function giantRedwood(x: number, z: number, r: number, h: number) {
     const y = canopyFloor(x, z);
     shadow(x, y, z, r * 3.1);
-    // Towering cinnamon-redwood trunk
-    round(barkRed, x, y + h * 0.5 - 0.5, z, r, h + 1, art.wood, "taper");
-    // Flared mossy root buttresses hugging the forest floor
-    for (let i = 0; i < 5; i++) {
-      const a = (i * TAU) / 5 + (x + z) * 0.13;
-      const rx = cos(a),
-        rz = sin(a);
-      line(
-        i % 2 ? barkRed : barkDeep,
-        [x + rx * r * 0.45, y + 3.2, z + rz * r * 0.45],
-        [x + rx * r * 1.95, y - 0.4, z + rz * r * 1.95],
-        r * 0.34,
-        art.wood,
-        "taper",
-      );
-    }
-    // High multi-tiered emerald needle crowns (kept well overhead for clear camera sightlines)
-    for (let tier = 0; tier < 3; tier++) {
-      const ty = y + h * (0.64 + tier * 0.15);
-      const spread = r * (2.6 - tier * 0.45);
-      const c = [emeraldDark, emeraldMid, emeraldBright][tier]!;
-      for (let j = 0; j < 4; j++) {
-        const a = (j * TAU) / 4 + tier * 0.8 + x;
-        part(
-          "rock",
-          art.leaf,
-          c,
-          x + cos(a) * spread * 0.58,
-          ty,
-          z + sin(a) * spread * 0.58,
-          spread * 0.92,
-          2.6 + tier * 0.4,
-          spread * 0.88,
-          0,
-          a,
-        );
-      }
-      part("rock", art.leaf, c, x, ty + 1.4, z, spread * 0.95, 2.5, spread * 0.95, 0, tier);
-    }
+    glb("/assets/world/giant-redwood.glb", {
+      x, y: y - 0.25, z, yaw: (x * 0.33 + z * 0.51) % TAU, targetHeight: h,
+    });
     block(x, z, r * 0.86);
   }
 
-  function glowMushrooms(cx: number, cz: number, count: number, palette: readonly number[], withHalo = false) {
-    for (let i = 0; i < count; i++) {
-      const a = (i * TAU) / count + cx * 0.27;
-      const dist = 0.45 + ((i * 0.618) % 1) * 1.75;
-      const x = cx + cos(a) * dist;
-      const z = cz + sin(a) * dist;
-      const y = canopyFloor(x, z);
-      const h = 0.36 + (i % 3) * 0.18;
-      const capR = 0.24 + (i % 3) * 0.12;
-      const col = palette[i % palette.length]!;
-      round(ivory, x, y + h * 0.5, z, capR * 0.28, h, art.paint);
-      part("rock", art.jewel, col, x, y + h + capR * 0.22, z, capR, capR * 0.52, capR, 0, a);
+  function glowMushrooms(cx: number, cz: number, count: number, withHalo: boolean) {
+    const angle = cx * 0.27 + cz * 0.41;
+    const clusters = count >= 7 ? 3 : count >= 6 ? 2 : 1;
+    for (let i = 0; i < clusters; i++) {
+      const yaw = angle + i * 2.4;
+      const dist = i === 0 ? 0 : 1.4 + 0.2 * cos(yaw);
+      const x = cx + cos(yaw) * dist;
+      const z = cz + sin(yaw) * dist;
+      const y = canopyFloor(x, z) - 0.04;
+      const h = i === 0 ? 1.5 + 0.15 * sin(yaw) : 1 + 0.15 * sin(yaw);
+      const bridgeY = canopyBridgeHeight(x, z);
+      // Leave room for the planks and their slope in the shallow gullies.
+      const targetHeight = bridgeY === null ? h : min(h, bridgeY - y - 0.25);
+      glb("/assets/world/glow-mushroom-cluster.glb", { x, y, z, yaw, targetHeight });
     }
-    if (withHalo) {
-      halo(palette[0]!, cx, canopyFloor(cx, cz) + 0.65, cz, 2.3);
-    }
+    if (withHalo) halo(0x46ffd4, cx, canopyFloor(cx, cz) + 0.65, cz, 2.3);
   }
 
   function rangerTent(x: number, z: number, yaw: number, canvasCol: number) {
@@ -3244,9 +3163,10 @@ function canopyZone(zone: Zone, root: THREE.Group) {
   for (const s of [-1, 1]) {
     const px = gx + gRx * s * 3.85;
     const pz = gz + gRz * s * 3.85;
-    round(barkRed, px, gy + 2.4, pz, 0.38, 4.9, art.wood);
-    lantern(zone, px, gy + 3.65, pz);
-    block(px, pz, 0.55);
+    glb("/assets/world/lantern-pillar.glb", {
+      x: px, y: gy - 0.05, z: pz, yaw: gateAngle, targetHeight: 4.8,
+    });
+    block(px, pz, 0.58);
   }
   line(timber, [gx - gRx * 4.1, gy + 4.5, gz - gRz * 4.1], [gx + gRx * 4.1, gy + 4.5, gz + gRz * 4.1], 0.24);
   lantern(zone, gx, gy + 3.9, gz);
@@ -3271,8 +3191,6 @@ function canopyZone(zone: Zone, root: THREE.Group) {
   }
 
   // Bioluminescent turquoise & amber mushroom clusters across Mossroot Floor & under bridges
-  const tealCaps = [0x46ffd4, 0x38d8f0, 0x76ffea] as const;
-  const twilightCaps = [0x46ffd4, 0x9e8bff, 0xffd15c] as const;
   for (const [mx, mz, cnt, hFlag] of [
     [-84, 84, 5, true],
     [-60, 56, 6, true],
@@ -3290,7 +3208,7 @@ function canopyZone(zone: Zone, root: THREE.Group) {
     [68, -46, 6, true],
     [48, -88, 7, true],
   ] as const) {
-    glowMushrooms(mx, mz, cnt, mz < -30 ? twilightCaps : tealCaps, hFlag);
+    glowMushrooms(mx, mz, cnt, hFlag);
   }
 
   // 3. Sub-Area 2: Lantern Boughs Treehouse Platforms, Rope Bridges & 3 Lantern Pillars
@@ -3319,21 +3237,12 @@ function canopyZone(zone: Zone, root: THREE.Group) {
     const [px, pz] = pillarPositions[i]!;
     const py = height(px, pz);
     shadow(px, py, pz, 1.7);
-    round(stone, px, py + 0.55, pz, 1.15, 1.1, art.stone, "taper");
-    round(barkRed, px, py + 3.2, pz, 0.78, 4.4, art.wood, "taper");
-    ring(gold, px, py + 5.25, pz, 0.88, art.paint);
-    for (let j = 0; j < 4; j++) {
-      const a = (j * PI) / 2;
-      line(gold, [px + cos(a) * 0.72, py + 5.25, pz + sin(a) * 0.72], [px + cos(a) * 0.45, py + 6.6, pz + sin(a) * 0.45], 0.075, art.paint);
-    }
-    round(plankDark, px, py + 6.72, pz, 0.96, 0.56, art.wood, "cone");
-    const orb = moving(`lantern_pillar_orb_${i}`, px, py + 5.85, pz, () => {
-      part("gem", art.jewel, gold, 0, 0, 0, 0.48, 0.72, 0.48);
-      halo(gold, 0, 0, 0, 4.1);
+    glb("/assets/world/lantern-pillar.glb", {
+      x: px, y: py - 0.06, z: pz, yaw: i * 1.15, targetHeight: 6.4,
     });
+    const glow = halo(gold, px, py + 4.75, pz, 4.1);
     ticks.push((_, t) => {
-      orb.position.y = py + 5.85 + 0.14 * sin(t * 2.1 + i * 2.1);
-      orb.rotation.y = t * 0.9 + i;
+      glow.scale.setScalar(art.reduced.matches ? 4.1 : 4.1 + 0.22 * sin(t * 2.1 + i * 2.1));
     });
     block(px, pz, 1.18);
   }
@@ -3452,16 +3361,19 @@ function canopyZone(zone: Zone, root: THREE.Group) {
   pedestalSpecs.forEach(({ x, z, id, isLit }, idx) => {
     const y = height(x, z);
     const col = switchColors[idx % switchColors.length]!;
-    round(barkRed, x, y + 0.68, z, 0.72, 1.36, art.wood, "taper");
-    ring(gold, x, y + 1.35, z, 0.64, art.paint);
+    glb("/assets/world/lantern-pillar.glb", {
+      x, y: y - 0.05, z, yaw: idx * 2.09, targetHeight: 3,
+    });
+    const gemY = y + 3.55;
     block(x, z, 0.85);
-    const lanternGem = moving(id, x, y + 2.1, z, () => {
-      ring(gold, 0, 0, 0, 0.75, art.paint, true);
-      part("gem", art.jewel, col, 0, 0, 0, 0.44, 0.66, 0.44);
+    const lanternGem = moving(id, x, gemY, z, () => {
+      // At the bottom of the bob, only 0.5 m separates the center from the cap.
+      ring(gold, 0, 0, 0, 0.46, art.paint, true);
+      part("gem", art.jewel, col, 0, 0, 0, 0.27, 0.4, 0.27);
       halo(col, 0, 0, 0, 2.8);
     });
-    const beam = moving(`${id}_beam`, x, y + 2.1, z, () => {
-      const target: XYZ = [crownPos[0] - x, crownPos[1] - y - 2.1, crownPos[2] - z];
+    const beam = moving(`${id}_beam`, x, gemY, z, () => {
+      const target: XYZ = [crownPos[0] - x, crownPos[1] - gemY, crownPos[2] - z];
       line(col, [0, 0, 0], target, 0.22, art.beam);
       line(0xfff0aa, [0, 0, 0], target, 0.055, art.jewel);
       halo(col, 0, 0, 0, 4.2);
@@ -3469,7 +3381,7 @@ function canopyZone(zone: Zone, root: THREE.Group) {
     story.push((p) => (beam.visible = isLit(p)));
     ticks.push((_, t) => {
       lanternGem.rotation.y = t * (beam.visible ? 1.8 : 0.6) + idx;
-      lanternGem.position.y = y + 2.1 + 0.1 * sin(t * 2.4 + idx);
+      lanternGem.position.y = gemY + 0.1 * sin(t * 2.4 + idx);
     });
   });
 
@@ -3826,6 +3738,12 @@ function buildZone(
   ways(zone);
   pickups(zone, chests);
   const treeSpecies = populateWilds(zone);
+  // Rotated arch bases would change the seeded placement of unrelated trees and rocks.
+  if (id === COAST) {
+    for (const [ax, az, yaw] of COASTAL_ARCHES) {
+      for (const dx of [-4.7, 4.7]) zone.block(ax + dx * cos(yaw), az - dx * sin(yaw), 1.85);
+    }
+  }
   const groveTriangles = kit.finish();
   // Separate seed: visual density must never advance the world-generation RNG.
   const flowers =

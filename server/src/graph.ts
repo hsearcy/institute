@@ -34,3 +34,28 @@ export function frontierTopics(topics: Topic[], mastered: Set<string>): Topic[] 
   const eff = effectiveMastered(topics, mastered);
   return unlockedTopics(topics, eff).filter((t) => !eff.has(t.id));
 }
+
+/** All topics that transitively depend on `topicId` via hard prerequisites.
+ *  Used when a mastered prerequisite demotes so unverified placement-seeded
+ *  descendants above it do not keep masking the demotion in effectiveMastered(). */
+export function hardDescendants(topics: Topic[], topicId: string): string[] {
+  const childrenByPrereq = new Map<string, string[]>();
+  for (const t of topics) {
+    for (const p of t.prereqs) {
+      const list = childrenByPrereq.get(p);
+      if (list) list.push(t.id);
+      else childrenByPrereq.set(p, [t.id]);
+    }
+  }
+  const seen = new Set<string>();
+  const stack = [...(childrenByPrereq.get(topicId) ?? [])];
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (seen.has(id) || id === topicId) continue;
+    seen.add(id);
+    for (const child of childrenByPrereq.get(id) ?? []) {
+      if (!seen.has(child)) stack.push(child);
+    }
+  }
+  return [...seen];
+}

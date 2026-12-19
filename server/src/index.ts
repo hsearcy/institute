@@ -23,7 +23,7 @@ import {
   TOPICS, topicById, type Topic,
 } from "@institute/shared";
 import { localProblem, type ProblemDraft, type SkillStat } from "./generate.ts";
-import { effectiveMastered, unlockedTopics, frontierTopics } from "./graph.ts";
+import { effectiveMastered, unlockedTopics, frontierTopics, hardDescendants } from "./graph.ts";
 import { problemForTopic, serveProblem, maybeCostume } from "./topicgen.ts";
 import { buildPlacementSummary, generatePlacementProblem, nextPlacementProbe } from "./placement.ts";
 import { rememberServed } from "./servedProblems.ts";
@@ -322,6 +322,27 @@ function recordTopicMastery(profileId: string, topicId: string, correct: boolean
   ).run(profileId, topicId, attempts, corr, difficulty, state, masteryDifficulty,
     schedule?.intervalDays ?? null, schedule?.dueAt ?? null, masteredAt, now,
     hasSchedule, hasSchedule);
+
+  // If a previously mastered topic just demoted back to practicing, also clear any
+  // unverified (zero real attempts) placement-seeded descendants above it so
+  // effectiveMastered() does not keep masking this demotion. Earned mastery with
+  // real attempt history is never touched.
+  if (wasMastered && state !== "mastered") {
+    const clearMastery = db.query(
+      `DELETE FROM topic_mastery
+       WHERE profile_id = ? AND topic_id = ? AND state = 'mastered'
+         AND NOT EXISTS (SELECT 1 FROM attempts WHERE profile_id = ? AND topic_id = ?)`,
+    );
+    const clearDemo = db.query(
+      `DELETE FROM topic_demos
+       WHERE profile_id = ? AND topic_id = ?
+         AND NOT EXISTS (SELECT 1 FROM attempts WHERE profile_id = ? AND topic_id = ?)`,
+    );
+    for (const descId of hardDescendants(TOPICS, topicId)) {
+      clearMastery.run(profileId, descId, profileId, descId);
+      clearDemo.run(profileId, descId, profileId, descId);
+    }
+  }
 }
 
 /** Map an old-model mastered skill onto curated-topic grants (synthetic 8/8). */

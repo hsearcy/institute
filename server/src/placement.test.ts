@@ -244,4 +244,74 @@ describe("Professor Ares multi-strand onboarding placement", () => {
     const replay = await call("POST", "/tutor/placement/complete", { profileId: pid, history: [], forceRung: 0 });
     expect(replay.applied).toBe(false);
   });
+
+  test("demoting a placement-seeded prerequisite clears unverified descendants without touching earned mastery", async () => {
+    process.env.DB_PATH = ":memory:";
+    process.env.NODE_ENV = "test";
+    const server = (await import("./index.ts")).default;
+
+    const call = async (method: string, path: string, body?: unknown) => {
+      const res = await server.fetch(new Request(`http://local${path}`, {
+        method,
+        headers: body ? { "Content-Type": "application/json" } : undefined,
+        body: body ? JSON.stringify(body) : undefined,
+      }));
+      expect(res.ok).toBe(true);
+      return res.json();
+    };
+
+    // Profile A: placement-seeded at rung 3 (Add & Take to 10 + Add & Take to 20 both unverified mastered)
+    const profA = await call("POST", "/monsters/profiles", {
+      name: "Milo", cloakColor: "sage", gradeBand: "k1", gender: "boy",
+    });
+    const pidA = profA.profile.profileId as string;
+    await call("POST", "/tutor/placement/complete", { profileId: pidA, history: [], forceRung: 3 });
+
+    const beforeA = await call("GET", `/mastery?profileId=${pidA}`);
+    const stateOf = (res: { topics: { id: string; state: string }[] }, id: string) =>
+      res.topics.find((t) => t.id === id)?.state;
+    expect(stateOf(beforeA, "mt__we2TDqnJx")).toBe("mastered"); // Add & Take to 10
+    expect(stateOf(beforeA, "mt_m1W6nTQJ2b")).toBe("mastered"); // Add & Take to 20
+
+    // Miss Add & Take to 10 (e.g., on a rescue or review) -> demotes it AND clears unverified Add & Take to 20
+    await call("POST", "/tutor/attempt", {
+      profileId: pidA,
+      problemId: "demote_1",
+      skill: "add_within_20",
+      topicId: "mt__we2TDqnJx",
+      correct: false,
+      solveMs: 3000,
+      difficulty: 0.5,
+    });
+    const afterA = await call("GET", `/mastery?profileId=${pidA}`);
+    expect(stateOf(afterA, "mt__we2TDqnJx")).toBe("practicing");
+    expect(stateOf(afterA, "mt_m1W6nTQJ2b")).toBe("unstarted");
+
+    // Profile B: earned real attempt on Add & Take to 20 -> must NOT be wiped if a lower topic demotes
+    const profB = await call("POST", "/monsters/profiles", {
+      name: "PaxLike", cloakColor: "crimson", gradeBand: "k1", gender: "boy",
+    });
+    const pidB = profB.profile.profileId as string;
+    await call("POST", "/tutor/placement/complete", { profileId: pidB, history: [], forceRung: 3 });
+    await call("POST", "/tutor/attempt", {
+      profileId: pidB,
+      problemId: "earned_1",
+      skill: "add_within_20",
+      topicId: "mt_m1W6nTQJ2b",
+      correct: true,
+      solveMs: 2000,
+      difficulty: 0.7,
+    });
+    await call("POST", "/tutor/attempt", {
+      profileId: pidB,
+      problemId: "demote_2",
+      skill: "add_within_20",
+      topicId: "mt__we2TDqnJx",
+      correct: false,
+      solveMs: 3000,
+      difficulty: 0.5,
+    });
+    const afterB = await call("GET", `/mastery?profileId=${pidB}`);
+    expect(stateOf(afterB, "mt_m1W6nTQJ2b")).toBe("mastered");
+  });
 });

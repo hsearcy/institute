@@ -7790,12 +7790,21 @@ body,
   z-index: 2;
 }
 
+.iw-atlas-stage.is-workshop-atlas .iw-atlas-portrait {
+  height: clamp(150px, 24vh, 215px);
+  bottom: clamp(-20px, -2.6vh, -12px);
+  left: clamp(8px, 1.6vw, 22px);
+  max-width: 24vw;
+}
+
 .iw-ws-atlas-banner {
-  min-height: clamp(144px, 21vh, 186px);
+  bottom: clamp(10px, 1.8vh, 20px);
+  min-height: clamp(118px, 16.5vh, 148px);
+  --atlas-start: clamp(146px, 16.5vw, 206px);
 }
 
 .iw-ws-atlas-banner.is-ws-interactive {
-  min-height: clamp(188px, 28vh, 248px);
+  min-height: clamp(160px, 23vh, 208px);
 }
 
 .iw-ws-atlas-copy {

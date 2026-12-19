@@ -145,8 +145,8 @@ export class WorkshopRoom {
   private cueSeq = 0;
   private disposed = false;
 
-  private readonly camBasePos = new THREE.Vector3(0, 3.65, 8.9);
-  private readonly camBaseLook = new THREE.Vector3(0, 1.45, -0.8);
+  private readonly camBasePos = new THREE.Vector3(0, 3.45, 10.65);
+  private readonly camBaseLook = new THREE.Vector3(0, 1.45, -1.25);
   private readonly lookScratch = new THREE.Vector3();
 
   constructor() {
@@ -155,6 +155,9 @@ export class WorkshopRoom {
     this.lightsGroup.name = "workshop_lights";
     this.ringsGroup.name = "workshop_rings";
     this.actorsGroup.name = "workshop_actors";
+    // Keep staged Wildlings & floor rings clear of the bottom-left portrait and dialogue banner
+    this.ringsGroup.position.set(0.32, 0, -0.45);
+    this.actorsGroup.position.set(0.32, 0, -0.45);
 
     this.buildFallbackRoom();
     this.buildLights();

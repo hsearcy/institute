@@ -188,11 +188,10 @@ export class WorkshopRoom {
     this.chalkTexture.anisotropy = 4;
 
     const chalkGeo = this.trackGeo(new THREE.PlaneGeometry(4.24, 1.8));
+    // Unlit MeshBasicMaterial keeps chalk crisp and prevents UnrealBloomPass glare
     const chalkMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshBasicMaterial({
         map: this.chalkTexture,
-        roughness: 0.92,
-        metalness: 0.0,
       }),
     );
     this.chalkMesh = new THREE.Mesh(chalkGeo, chalkMat);
@@ -224,27 +223,19 @@ export class WorkshopRoom {
     );
     const brassMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0xd9a241,
-        roughness: 0.32,
-        metalness: 0.72,
+        color: 0x8f6626,
+        roughness: 0.58,
+        metalness: 0.45,
       }),
     );
     const hourHandMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0xc9382b,
-        emissive: 0x45110d,
-        emissiveIntensity: 0.25,
-        roughness: 0.35,
-        metalness: 0.18,
+      new THREE.MeshBasicMaterial({
+        color: 0xb82920,
       }),
     );
     const minuteHandMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x1b6276,
-        emissive: 0x0b2c36,
-        emissiveIntensity: 0.25,
-        roughness: 0.35,
-        metalness: 0.18,
+      new THREE.MeshBasicMaterial({
+        color: 0x124e62,
       }),
     );
 
@@ -312,13 +303,12 @@ export class WorkshopRoom {
     this.clockFaceTexture.anisotropy = 4;
     this.redrawClockDial(false);
 
+    // Unlit MeshBasicMaterial on warm parchment dial avoids HDR specular blowouts & bloom glare
     const faceMesh = new THREE.Mesh(
       this.trackGeo(new THREE.CircleGeometry(R, 48)),
       this.trackMat(
-        new THREE.MeshStandardMaterial({
+        new THREE.MeshBasicMaterial({
           map: this.clockFaceTexture,
-          roughness: 0.72,
-          metalness: 0.0,
         }),
       ),
     );
@@ -377,10 +367,11 @@ export class WorkshopRoom {
     const rad = 486;
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    // Warm parchment tone (luminance well below Bloom threshold) so numerals & hands stay razor-sharp
     const grad = ctx.createRadialGradient(cx, cy - 60, 40, cx, cy, rad);
-    grad.addColorStop(0, "#fffef8");
-    grad.addColorStop(0.82, "#fbf3dc");
-    grad.addColorStop(1, "#eadab4");
+    grad.addColorStop(0, "#d8cfb8");
+    grad.addColorStop(0.82, "#cdc1a4");
+    grad.addColorStop(1, "#baa986");
     ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.arc(cx, cy, rad, 0, Math.PI * 2);

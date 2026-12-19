@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { BEACON_WALLS } from "./partyLocation";
 import type { Level } from "./Graphics";
 import { sceneryBatch } from "./Scenery";
 import { createGrandCompassVfx, compassOffset } from "./GrandCompassVfx";
@@ -1833,10 +1834,7 @@ function beaconTown(zone: Zone) {
   // WALLED BEACON TOWN PERIMETER + 4 CORNER WATCHTOWERS + SOUTH GATEHOUSE
   // Encloses x in [-37, 29], z in [-66, -22] with wide South Gate at (0, -22)
   // =========================================================================
-  const wallMinX = -37,
-    wallMaxX = 29,
-    wallNorthZ = -66,
-    wallSouthZ = -22;
+  const { west: wallMinX, east: wallMaxX, north: wallNorthZ, south: wallSouthZ } = BEACON_WALLS;
 
   const addWallSpan = (x0: number, z0: number, x1: number, z1: number, outwardYaw: number) => {
     const dx = x1 - x0,

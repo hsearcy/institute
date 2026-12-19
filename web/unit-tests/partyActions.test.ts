@@ -96,6 +96,32 @@ describe("party action paths", () => {
     menu.actions[2].onClick();
     expect([opened, healed]).toEqual([1, 1]);
   });
+  test("Beacon Town party healing works inside the walls and never in battle or the field", () => {
+    const { game } = fixture();
+    let menu: any;
+    let heals = 0;
+    game.ui.showPartyMenu = (_state: any, opts: any) => { menu = opts; };
+    game.healAtCampfire = () => { heals++; };
+    for (const [x, z] of [[0, -25], [-34, -40], [10, -37]]) {
+      game.tamerPos = { x, z };
+      game.showExplorePartyMenu();
+      menu.onRest();
+    }
+    expect(heals).toBe(3);
+    game.mode = "battle";
+    menu.onRest();
+    expect(heals).toBe(3);
+    game.mode = "explore";
+    for (const [x, z] of [[0, -20], [31, -40], [-39, -40], [0, -70]]) {
+      game.tamerPos = { x, z };
+      game.showExplorePartyMenu();
+      expect(menu.onRest).toBeUndefined();
+    }
+    game.activeZoneId = "r2_driftglass";
+    game.tamerPos = { x: 0, z: -40 };
+    game.showExplorePartyMenu();
+    expect(menu.onRest).toBeUndefined();
+  });
   test("party viewing and battle switches stay available away from camp", () => {
     const { game } = fixture();
     const menus: any[] = [];

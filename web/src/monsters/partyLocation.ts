@@ -1,3 +1,10 @@
+export const BEACON_WALLS = { west: -37, east: 29, north: -66, south: -22 } as const;
+
+export function inBeaconTown(zoneId: string, { x, z }: { x: number; z: number }) {
+  const { west, east, north, south } = BEACON_WALLS;
+  return zoneId === "r1_sunmeadow" && x > west && x < east && z > north && z < south;
+}
+
 /** Party reserves can be managed in Beacon Town or beside a campfire. */
 export function canManagePartyRoster(
   zoneId: string,

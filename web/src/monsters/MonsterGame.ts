@@ -102,7 +102,7 @@ import {
   type MonsterAction,
 } from "./MathGateClient";
 import { SoundEngine } from "./SoundEngine";
-import { canManagePartyRoster } from "./partyLocation";
+import { canManagePartyRoster, inBeaconTown } from "./partyLocation";
 import {
   OverlayManager,
   setLastPlayedProfileId,
@@ -2108,7 +2108,15 @@ export class MonsterGame {
   }
 
   private showExplorePartyMenu() {
-    if (this.state) this.ui.showPartyMenu(this.state, { mode: "explore", canManageRoster: this.canManageRoster() });
+    if (!this.state) return;
+    const canRest = () => this.mode === "explore" && inBeaconTown(this.activeZoneId, this.tamerPos);
+    this.ui.showPartyMenu(this.state, {
+      mode: "explore",
+      canManageRoster: this.canManageRoster(),
+      onRest: canRest() ? () => {
+        if (canRest()) void this.healAtCampfire(this.tamerPos);
+      } : undefined,
+    });
   }
 
   private openPartyMenu() {
@@ -3552,12 +3560,12 @@ export class MonsterGame {
     });
   }
 
-  private async healAtCampfire() {
+  private async healAtCampfire(origin?: { x: number; z: number }) {
     if (!this.state) return;
     const res = await this.client.sendAction(this.state, { type: "heal_campfire" });
     this.state = res.state;
     await this.ensureLeadPartnerActor();
-    const camp = this.getActiveCampfirePos();
+    const camp = origin ?? this.getActiveCampfirePos();
     this.vfx.spawnHealBurst(
       new THREE.Vector3(camp.x, terrainHeight(camp.x, camp.z), camp.z),
     );
@@ -8374,7 +8382,8 @@ export class MonsterGame {
         label: `[E] Activate ${nearSwitch.label}`,
         run: () => void this.activateSanctumSwitch(nearSwitch),
       };
-    } else if (nearNpc) {
+    } else if (nearNpc && !(nearCampfire?.id === "camp_town" &&
+      Math.hypot(this.tamerPos.x - nearCampfire.x, this.tamerPos.z - nearCampfire.z) < nearNpcDist)) {
       const npcRef = nearNpc;
       if (npcRef.kind === "friendly" && npcRef.friendly) {
         nextWorldInteract = {

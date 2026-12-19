@@ -1336,6 +1336,7 @@ export class OverlayManager {
     opts?: {
       mode?: "explore" | "battle";
       canManageRoster?: boolean;
+      onRest?: () => void;
       activeBattleId?: string;
       mustChoose?: boolean;
       freeSwitch?: boolean;
@@ -1366,6 +1367,15 @@ export class OverlayManager {
     `;
     head.appendChild(headLeft);
 
+    if (mode === "explore" && opts?.onRest) {
+      const rest = el("button", "iw-btn iw-btn-emerald iw-btn-sm", "Rest and Heal");
+      rest.type = "button";
+      rest.onclick = () => {
+        this.closePartyMenu();
+        opts.onRest?.();
+      };
+      head.appendChild(rest);
+    }
     if (!opts?.mustChoose) {
       const closeBtn = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Close");
       closeBtn.type = "button";

@@ -294,25 +294,55 @@ function skipListWords(step: number, count: number): string {
   return nums.join(", ");
 }
 
+type WorkshopOp = "add" | "sub" | "mul" | "div";
+
+export function detectProblemOp(draft: Pick<Problem, "prompt" | "hint">): WorkshopOp | null {
+  const prompt = draft.prompt;
+  const text = `${prompt} ${draft.hint ?? ""}`;
+  if (/[÷]/.test(prompt) || /\b(divided by|sharing equally|shared equally|equal boxes|per box|how many .* each)\b/i.test(text)) {
+    return "div";
+  }
+  if (/[×]/.test(prompt) || /\b(times|equal groups|each carry|in each)\b/i.test(text)) {
+    return "mul";
+  }
+  const hasPlus = /\+/.test(prompt);
+  const hasMinus = /[−]/.test(prompt) || /\s-\s/.test(prompt);
+  if (hasPlus && !hasMinus) return "add";
+  if (hasMinus && !hasPlus) return "sub";
+  if (/\b(take away|how many .* left|remain|ate \d+|gave \d+|were used|subtract)\b/i.test(text)) {
+    return "sub";
+  }
+  if (/\b(combine both|plus|in all|altogether|found \d+ more|earned \d+ more)\b/i.test(text)) {
+    return "add";
+  }
+  return null;
+}
+
 function stampWorkshopProblem(
   topic: Topic,
   difficulty: number,
   tag: string,
   taken: Set<string>,
+  expectedOp?: WorkshopOp,
 ): Problem {
-  for (let i = 0; i < 14; i++) {
+  let fallbackDraft = problemForTopic(topic, difficulty);
+  for (let i = 0; i < 32; i++) {
     const draft = problemForTopic(topic, difficulty);
-    if (!taken.has(draft.prompt) || i === 13) {
-      taken.add(draft.prompt);
-      return ProblemSchema.parse({
-        ...draft,
-        id: `ws_${topic.id}_${tag}_${i}_${Math.floor(Math.random() * 1e6).toString(36)}`,
-      });
+    const opMatches = !expectedOp || detectProblemOp(draft) === expectedOp;
+    if (opMatches) {
+      fallbackDraft = draft;
+      if (!taken.has(draft.prompt)) {
+        taken.add(draft.prompt);
+        return ProblemSchema.parse({
+          ...draft,
+          id: `ws_${topic.id}_${tag}_${i}_${Math.floor(Math.random() * 1e6).toString(36)}`,
+        });
+      }
     }
   }
-  const draft = problemForTopic(topic, difficulty);
+  taken.add(fallbackDraft.prompt);
   return ProblemSchema.parse({
-    ...draft,
+    ...fallbackDraft,
     id: `ws_${topic.id}_${tag}_fb`,
   });
 }
@@ -483,7 +513,7 @@ function sceneCueForYouDoProblem(
     }
   }
 
-  return chalkboardScene(spA, spB, "idle", "You have got this!");
+  return chalkboardScene(spA, spB, "idle", "You've got this!");
 }
 
 // ---- Core lesson builders by strategy family -------------------------------
@@ -494,6 +524,7 @@ type LessonDraft = {
   iDo: WorkshopIDoBeat[];
   weDo: WorkshopWeDoProblem[];
   usedPrompts: string[];
+  expectedOp?: WorkshopOp;
 };
 
 function makeCountLesson(
@@ -2612,12 +2643,12 @@ export function buildDeterministicWorkshopLesson(
         : makeTakeAwayLesson(topic, rng, spA, spB, spC, g.max);
       break;
     case "add_sub":
-      if (g.carry && g.max >= 20) {
-        draft = makeMakeTenLesson(topic, rng, spA, spB, spC);
+      if (g.carry && g.max >= 20 && round % 2 === 1) {
+        draft = { ...makeMakeTenLesson(topic, rng, spA, spB, spC), expectedOp: "add" };
       } else if (round % 2 === 0) {
-        draft = makeTakeAwayLesson(topic, rng, spA, spB, spC, g.max);
+        draft = { ...makeTakeAwayLesson(topic, rng, spA, spB, spC, g.max), expectedOp: "sub" };
       } else {
-        draft = makeAddJoinLesson(topic, rng, spA, spB, spC, g.max);
+        draft = { ...makeAddJoinLesson(topic, rng, spA, spB, spC, g.max), expectedOp: "add" };
       }
       break;
     case "add3":
@@ -2640,9 +2671,17 @@ export function buildDeterministicWorkshopLesson(
     case "group_count": {
       const tables = "tables" in g ? g.tables : "steps" in g ? g.steps : [2, 3, 4, 5];
       const small = tables.filter((t) => t >= 2 && t <= 6);
-      draft = small.length > 0 && (round % 2 === 1 || g.kind !== "mul_div")
-        ? makeEqualGroupsLesson(topic, rng, spA, spB, spC, small)
-        : makeAnchorMulLesson(topic, rng, spA, spB, tables);
+      if (g.kind === "mul_div" && round % 2 === 0) {
+        draft = {
+          ...(small.length > 0 ? makeFairShareLesson(topic, rng, spA, spB, spC, small) : makeLargeDivLesson(topic, rng, spA, spB)),
+          expectedOp: "div",
+        };
+      } else {
+        draft = {
+          ...(small.length > 0 ? makeEqualGroupsLesson(topic, rng, spA, spB, spC, small) : makeAnchorMulLesson(topic, rng, spA, spB, tables)),
+          expectedOp: g.kind === "mul_div" ? "mul" : undefined,
+        };
+      }
       break;
     }
     case "table":
@@ -2671,9 +2710,11 @@ export function buildDeterministicWorkshopLesson(
       break;
     case "two_digit_ones":
     case "add_within_100":
-    case "add_2d2d":
-      draft = makeTwoDigitAddSubLesson(topic, rng, spA, spB, round % 2 === 0 && g.kind === "add_2d2d" ? "sub" : "add");
+    case "add_2d2d": {
+      const op: WorkshopOp = round % 2 === 0 && g.kind === "add_2d2d" ? "sub" : "add";
+      draft = { ...makeTwoDigitAddSubLesson(topic, rng, spA, spB, op), expectedOp: g.kind === "add_2d2d" ? op : undefined };
       break;
+    }
     case "add_sub_3d":
       draft = makeTwoDigitAddSubLesson(topic, rng, spA, spB, g.op);
       break;
@@ -2701,10 +2742,12 @@ export function buildDeterministicWorkshopLesson(
     case "word_problem":
       if (g.tier === "add_20") {
         draft = round % 2 === 1
-          ? makeAddJoinLesson(topic, rng, spA, spB, spC, 16)
-          : makeTakeAwayLesson(topic, rng, spA, spB, spC, 16);
+          ? { ...makeAddJoinLesson(topic, rng, spA, spB, spC, 16), expectedOp: "add" }
+          : { ...makeTakeAwayLesson(topic, rng, spA, spB, spC, 16), expectedOp: "sub" };
       } else if (g.tier === "mul_div") {
-        draft = makeEqualGroupsLesson(topic, rng, spA, spB, spC, [2, 3, 4, 5]);
+        draft = round % 2 === 1
+          ? { ...makeEqualGroupsLesson(topic, rng, spA, spB, spC, [2, 3, 4, 5]), expectedOp: "mul" }
+          : { ...makeFairShareLesson(topic, rng, spA, spB, spC, [2, 3, 4, 5]), expectedOp: "div" };
       } else {
         draft = makeGeneralScaffoldLesson(topic, rng, spA, spB);
       }
@@ -2714,10 +2757,10 @@ export function buildDeterministicWorkshopLesson(
       break;
   }
 
-  // Generate 2 real independent You Do problems from problemForTopic
+  // Generate 2 real independent You Do problems matching the exact operation taught in I Do & We Do
   const taken = new Set<string>(draft.usedPrompts);
-  const p1 = stampWorkshopProblem(topic, 0.25, `r${round}a`, taken);
-  const p2 = stampWorkshopProblem(topic, 0.38, `r${round}b`, taken);
+  const p1 = stampWorkshopProblem(topic, 0.25, `r${round}a`, taken, draft.expectedOp);
+  const p2 = stampWorkshopProblem(topic, 0.38, `r${round}b`, taken, draft.expectedOp);
 
   const youDo: WorkshopYouDoProblem[] = [
     {

@@ -22,6 +22,7 @@ import {
   WORKSHOP_SPECIES,
   buildDeterministicWorkshopLesson,
   computeWorkshopStatus,
+  detectProblemOp,
   generateWorkshopLesson,
   type WorkshopAttemptInput,
   type WorkshopCooldownInput,
@@ -51,6 +52,24 @@ describe("buildDeterministicWorkshopLesson — full 122-topic coverage", () => {
       expect(def.name).toBe(sp.name);
       const glbPath = resolve(import.meta.dir, "../../web/public", def.modelPath.replace(/^\/+/, ""));
       expect(existsSync(glbPath), `Missing GLB file for "${sp.id}" at ${glbPath}`).toBe(true);
+    }
+  });
+
+  test("mixed add/sub topics keep You Do operation aligned with I Do & We Do on every round", () => {
+    const mixedIds = ["mt_VAWV_l7J0D", "mt__we2TDqnJx", "mt_m1W6nTQJ2b", "mt_UQnAFPs83F"];
+    for (const id of mixedIds) {
+      const topic = TOPICS.find((t) => t.id === id)!;
+      expect(topic).toBeDefined();
+      for (let trial = 0; trial < 5; trial++) {
+        const r1 = buildDeterministicWorkshopLesson(topic, { round: 1 });
+        for (const y of r1.youDo) {
+          expect(detectProblemOp(y.problem), `${id} round 1 You Do mismatch: ${y.problem.prompt}`).toBe("add");
+        }
+        const r2 = buildDeterministicWorkshopLesson(topic, { round: 2 });
+        for (const y of r2.youDo) {
+          expect(detectProblemOp(y.problem), `${id} round 2 You Do mismatch: ${y.problem.prompt}`).toBe("sub");
+        }
+      }
     }
   });
 

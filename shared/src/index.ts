@@ -346,7 +346,11 @@ export type TtsRequest = z.infer<typeof TtsRequestSchema>;
 
 // ---- Adaptive onboarding placement (Professor Ares Field Check) ------------
 
+export const PlacementStrandSchema = z.enum(["arithmetic", "muldiv", "fractions", "applied"]);
+export type PlacementStrand = z.infer<typeof PlacementStrandSchema>;
+
 export const PlacementAnswerRecordSchema = z.object({
+  strand: PlacementStrandSchema.optional(),
   rung: z.number().int().min(0).max(6),
   topicId: z.string(),
   correct: z.boolean(),
@@ -357,7 +361,7 @@ export type PlacementAnswerRecord = z.infer<typeof PlacementAnswerRecordSchema>;
 
 export const PlacementNextRequestSchema = z.object({
   profileId: z.string(),
-  history: z.array(PlacementAnswerRecordSchema).max(16),
+  history: z.array(PlacementAnswerRecordSchema).max(24),
 });
 export type PlacementNextRequest = z.infer<typeof PlacementNextRequestSchema>;
 
@@ -367,6 +371,7 @@ export const PlacementSummarySchema = z.object({
   rankTitle: z.string(),
   masteredTopicIds: z.array(z.string()),
   unlockedPreviewLabels: z.array(z.string()),
+  strandLevels: z.record(z.string(), z.number().int().min(0).max(6)).optional(),
 });
 export type PlacementSummary = z.infer<typeof PlacementSummarySchema>;
 
@@ -375,6 +380,8 @@ export const PlacementNextResponseSchema = z.discriminatedUnion("done", [
     done: z.literal(false),
     step: z.number().int().min(1),
     estimatedTotal: z.number().int().min(1),
+    strand: PlacementStrandSchema,
+    strandLabel: z.string(),
     rung: z.number().int().min(0).max(6),
     problem: ProblemSchema,
   }),
@@ -387,7 +394,7 @@ export type PlacementNextResponse = z.infer<typeof PlacementNextResponseSchema>;
 
 export const PlacementCompleteRequestSchema = z.object({
   profileId: z.string(),
-  history: z.array(PlacementAnswerRecordSchema).max(16),
+  history: z.array(PlacementAnswerRecordSchema).max(24),
   /** Optional explicit starting rung (e.g. 0 when choosing "Start from the beginning"). */
   forceRung: z.number().int().min(0).max(6).optional(),
 });

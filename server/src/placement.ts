@@ -1,136 +1,314 @@
-// server/src/placement.ts — adaptive onboarding placement ("Professor Ares's Field Check").
-// Stair-steps a brand-new Explorer across 7 calibrated rungs of the 122-topic graph
-// in ~5 to 9 quick questions so pre-readers land on gentle visual counting and older
-// kids jump straight into their real frontier without guessing a grade level.
+// server/src/placement.ts — granular multi-strand adaptive onboarding placement
+// ("Professor Ares's Field Check").
+//
+// Probes 4 independent strands so a learner with spiky skills (e.g. strong in
+// addition/subtraction, brand new to multiplication or clocks) gets placed
+// accurately in EACH domain instead of lumped into one coarse grade bucket:
+//   1. arithmetic  — Counting, Place Value, Addition & Subtraction (rungs 0..6)
+//   2. muldiv      — Multiplication & Division (rungs 1..5, probed if arithmetic >= 2)
+//   3. fractions   — Fractions & Decimals (rungs 1..4, probed if arithmetic >= 3)
+//   4. applied     — Shapes, Money, Clocks, Charts & Measurement (rungs 1..5)
+//
+// Question budget scales gently with level:
+//   - Pre-K / Early K (arithmetic 0..1): ~6 to 8 gentle visual questions
+//   - Grades 1..2     (arithmetic 2..3): ~11 to 14 questions
+//   - Grades 3..5     (arithmetic 4..6): ~14 to 18 questions
 import {
   TOPICS,
   topicById,
   type GradeBand,
   type PlacementAnswerRecord,
+  type PlacementStrand,
   type PlacementSummary,
 } from "@institute/shared";
 import { effectiveMastered, frontierTopics } from "./graph.ts";
 import { problemForTopic, type TopicProblemDraft } from "./topicgen.ts";
 
-export interface PlacementRung {
+export interface StrandRung {
   rung: number;
-  gradeBand: GradeBand;
-  rankTitle: string;
-  /** Ordered probe topics for this rung (1st is primary, 2nd confirms a second strand). */
   probes: readonly { topicId: string; difficulty: number }[];
-  /** Topics credited as mastered when this rung is cleared (transitive hard prereqs
-   *  are credited automatically via effectiveMastered!). */
+  /** Topics credited in THIS strand when this rung is cleared (hard prereqs are
+   *  transitively credited via effectiveMastered). */
   creditTopicIds: readonly string[];
 }
 
-export const PLACEMENT_RUNGS: readonly PlacementRung[] = [
-  {
-    rung: 0,
-    gradeBand: "prek",
-    rankTitle: "Seedling Explorer",
-    probes: [
-      { topicId: "mt_WcfaSfVT33", difficulty: 0.35 }, // Count Them (1-10 objects)
-      { topicId: "mt_t9BICauBSI", difficulty: 0.5 },  // Quick Dots (subitising 1-5)
-    ],
-    creditTopicIds: [],
-  },
-  {
-    rung: 1,
-    gradeBand: "k1",
-    rankTitle: "Sprout Explorer",
-    probes: [
-      { topicId: "mt_ghF3Vv6taM", difficulty: 0.55 }, // Add & Take to 5
-      { topicId: "mt_M5PPDJStGm", difficulty: 0.45 }, // Counting to 100
-    ],
-    creditTopicIds: [
-      "mt_t9BICauBSI", "mt_WcfaSfVT33", "mt__h7hvT4tEb", "mt_sYpKWbq5ra",
-      "mt_yqAL6O5i_v", "mt_OvyoRo47K-", "mt_zuKAX6lcYR", "mt_KJeEeTutJI",
-      "mt_WXW0hjNhph", "mt_ghF3Vv6taM", "mt_M5PPDJStGm",
-    ],
-  },
-  {
-    rung: 2,
-    gradeBand: "k1",
-    rankTitle: "Sprout Explorer",
-    probes: [
-      { topicId: "mt__we2TDqnJx", difficulty: 0.6 }, // Add & Take to 10
-      { topicId: "mt_THl9GLxwoL", difficulty: 0.55 }, // Tens & Ones
-    ],
-    creditTopicIds: [
-      "mt__we2TDqnJx", "mt_e8CZ7E5qW7", "mt_THl9GLxwoL", "mt__YRJ23GuIK",
-      "mt_dJOKkYMsCv", "mt_nvdpxAJTBG", "mt_kw7xmp68rU", "mt_cPZwlUk8Nd",
-    ],
-  },
-  {
-    rung: 3,
-    gradeBand: "g23",
-    rankTitle: "Trail Ranger",
-    probes: [
-      { topicId: "mt_m1W6nTQJ2b", difficulty: 0.65 }, // Add & Take to 20
-      { topicId: "mt_U0waNfD8PB", difficulty: 0.6 },  // Number Battles (to 99)
-    ],
-    creditTopicIds: [
-      "mt_m1W6nTQJ2b", "mt__t4afSyZRm", "mt_Zx1xZM-RbX", "mt_ezc2m_0dzN",
-      "mt_s2mfRBoTal", "mt_I5j1ZWo2cn", "mt_U0waNfD8PB", "mt_aHAM29nidj",
-      "mt_OkSJfrmFb_", "mt_PZ909yPrEC", "mt_0XxyaQLRhn", "mt_c29FaCTNsx",
-    ],
-  },
-  {
-    rung: 4,
-    gradeBand: "g23",
-    rankTitle: "Trail Ranger",
-    probes: [
-      { topicId: "mt_UQnAFPs83F", difficulty: 0.65 }, // Double Digits (2d ± 2d)
-      { topicId: "mt_HhuSDxwDNM", difficulty: 0.65 }, // Times Tables (2, 5, 10)
-    ],
-    creditTopicIds: [
-      "mt_AKAtWEwpcj", "mt_glPPG-kTQY", "mt_UQnAFPs83F", "mt_3JgrHY221M",
-      "mt_HhuSDxwDNM", "mt_LpSuPgL31x", "mt_0u4KLbvBa1", "mt_aPBzD28_mT",
-      "mt_izien3ZX51", "mt_AF2BeFQwfX", "mt_M2v1A9OEuM", "mt_IzQvs7k_sE",
-      "mt_sBcRdUfAzV", "mt_VAWV_l7J0D", "mt_-hTTat0mBR",
-    ],
-  },
-  {
-    rung: 5,
-    gradeBand: "g45",
-    rankTitle: "Frontier Champion",
-    probes: [
-      { topicId: "mt_ewmuMMPAzP", difficulty: 0.6 },  // Big Add to 1000
-      { topicId: "mt_wQ89AEXhz3", difficulty: 0.65 }, // Times Tables II (3, 4, 8)
-    ],
-    creditTopicIds: [
-      "mt_cChv2j_-Da", "mt_ewmuMMPAzP", "mt_QaYfeVL-0C", "mt_3XJkeIn6J6",
-      "mt_7rJM8eWUfw", "mt_wh3UqnWsa7", "mt_wQ89AEXhz3", "tt_3", "tt_4", "tt_8",
-      "mt_2XDGT5tei1", "mt_HNOPGJYiRK", "mt_wE7-Gs9ENL", "mt_Jvvh5P06NV",
-      "mt_1VSfm9yiLn", "mt_AQcVRBddko", "mt_gC-6JXAG5S",
-    ],
-  },
-  {
-    rung: 6,
-    gradeBand: "g45",
-    rankTitle: "Master Pathfinder",
-    probes: [
-      { topicId: "mt_DyGBW3ZHh3", difficulty: 0.6 }, // Written Times (2d × 1d)
-      { topicId: "mt_a1FdAsRKOF", difficulty: 0.6 }, // Fraction Sums
-    ],
-    creditTopicIds: [
-      "mt_HFRYjTb-Z5", "mt_XuHmIn2xje", "mt_xZvDCYA5Ae", "mt_DyGBW3ZHh3",
-      "mt_cFltwUQi-d", "mt_g3W0mdADVu", "mt_6_O6THdEDK", "mt_IfEgu0X449",
-      "mt_a1FdAsRKOF", "mt_oDU_8zMZjp", "mt_GRWwTDZ3wD",
-    ],
-  },
-];
+export interface StrandSpec {
+  id: PlacementStrand;
+  label: string;
+  startRung: number;
+  rungs: readonly StrandRung[];
+}
 
-const MAX_QUESTIONS = 8;
+export const STRAND_SPECS: Record<PlacementStrand, StrandSpec> = {
+  arithmetic: {
+    id: "arithmetic",
+    label: "Numbers & Sums",
+    startRung: 2,
+    rungs: [
+      {
+        rung: 0,
+        probes: [
+          { topicId: "mt_WcfaSfVT33", difficulty: 0.35 }, // Count Them (1-10)
+          { topicId: "mt_t9BICauBSI", difficulty: 0.5 },  // Quick Dots (subitising 1-5)
+        ],
+        creditTopicIds: [],
+      },
+      {
+        rung: 1,
+        probes: [
+          { topicId: "mt_ghF3Vv6taM", difficulty: 0.55 }, // Add & Take to 5
+          { topicId: "mt_M5PPDJStGm", difficulty: 0.45 }, // Counting to 100
+        ],
+        creditTopicIds: [
+          "mt_t9BICauBSI", "mt_WcfaSfVT33", "mt__h7hvT4tEb", "mt_sYpKWbq5ra",
+          "mt_yqAL6O5i_v", "mt_OvyoRo47K-", "mt_zuKAX6lcYR",
+          "mt_ghF3Vv6taM", "mt_M5PPDJStGm",
+        ],
+      },
+      {
+        rung: 2,
+        probes: [
+          { topicId: "mt__we2TDqnJx", difficulty: 0.6 }, // Add & Take to 10
+          { topicId: "mt_THl9GLxwoL", difficulty: 0.55 }, // Tens & Ones
+        ],
+        creditTopicIds: [
+          "mt__we2TDqnJx", "mt_e8CZ7E5qW7", "mt_THl9GLxwoL", "mt__YRJ23GuIK",
+          "mt_dJOKkYMsCv", "mt_nvdpxAJTBG", "mt_kw7xmp68rU",
+        ],
+      },
+      {
+        rung: 3,
+        probes: [
+          { topicId: "mt_m1W6nTQJ2b", difficulty: 0.65 }, // Add & Take to 20
+          { topicId: "mt_U0waNfD8PB", difficulty: 0.6 },  // Number Battles (to 99)
+        ],
+        creditTopicIds: [
+          "mt_m1W6nTQJ2b", "mt__t4afSyZRm", "mt_Zx1xZM-RbX", "mt_ezc2m_0dzN",
+          "mt_s2mfRBoTal", "mt_I5j1ZWo2cn", "mt_U0waNfD8PB", "mt_aHAM29nidj",
+          "mt_OkSJfrmFb_", "mt_VAWV_l7J0D",
+        ],
+      },
+      {
+        rung: 4,
+        probes: [
+          { topicId: "mt_UQnAFPs83F", difficulty: 0.65 }, // Double Digits (2d ± 2d)
+          { topicId: "mt_aPBzD28_mT", difficulty: 0.6 },  // Hundreds & More
+        ],
+        creditTopicIds: [
+          "mt_AKAtWEwpcj", "mt_glPPG-kTQY", "mt_UQnAFPs83F", "mt_3JgrHY221M",
+          "mt_aPBzD28_mT", "mt_izien3ZX51", "mt_M2v1A9OEuM", "mt_IzQvs7k_sE",
+          "mt_Bt-iORUzdO",
+        ],
+      },
+      {
+        rung: 5,
+        probes: [
+          { topicId: "mt_ewmuMMPAzP", difficulty: 0.6 },  // Big Add to 1000
+          { topicId: "mt_QaYfeVL-0C", difficulty: 0.6 },  // Rounding Ranger
+        ],
+        creditTopicIds: [
+          "mt_cChv2j_-Da", "mt_ewmuMMPAzP", "mt_HFRYjTb-Z5", "mt_QaYfeVL-0C",
+          "mt_3XJkeIn6J6", "mt_7rJM8eWUfw", "mt_AQcVRBddko", "mt_oDU_8zMZjp",
+          "mt_XuHmIn2xje",
+        ],
+      },
+      {
+        rung: 6,
+        probes: [
+          { topicId: "mt_mpS-JK_p_m", difficulty: 0.55 }, // 4 Digit Math
+          { topicId: "mt_vXRzMbiPff", difficulty: 0.55 }, // Below Zero (negatives)
+        ],
+        creditTopicIds: [
+          "mt_mpS-JK_p_m", "mt_9XVFje6Tyr", "mt_NLSfvB9vUl", "mt_vXRzMbiPff",
+          "mt_TiQbi027PE", "mt_SrrsLiJkr3",
+        ],
+      },
+    ],
+  },
+
+  muldiv: {
+    id: "muldiv",
+    label: "Times & Sharing",
+    startRung: 2,
+    rungs: [
+      {
+        rung: 1,
+        probes: [
+          { topicId: "mt_PZ909yPrEC", difficulty: 0.5 }, // Groups Of (2, 5, 10)
+          { topicId: "mt_LpSuPgL31x", difficulty: 0.5 }, // Fair Shares (division)
+        ],
+        creditTopicIds: ["mt_PZ909yPrEC", "mt_LpSuPgL31x", "mt_0u4KLbvBa1", "mt_GRWwTDZ3wD"],
+      },
+      {
+        rung: 2,
+        probes: [
+          { topicId: "mt_HhuSDxwDNM", difficulty: 0.6 }, // Times Tables (2, 5, 10)
+          { topicId: "mt_wh3UqnWsa7", difficulty: 0.6 }, // Groups Galore (2,3,4,5,10)
+        ],
+        creditTopicIds: ["mt_HhuSDxwDNM", "mt_wh3UqnWsa7", "mt_g3W0mdADVu"],
+      },
+      {
+        rung: 3,
+        probes: [
+          { topicId: "mt_wQ89AEXhz3", difficulty: 0.65 }, // Times Tables II (3, 4, 8)
+          { topicId: "mt_xZvDCYA5Ae", difficulty: 0.6 },  // Missing Factor
+        ],
+        creditTopicIds: ["tt_3", "tt_4", "tt_8", "mt_wQ89AEXhz3", "mt_xZvDCYA5Ae"],
+      },
+      {
+        rung: 4,
+        probes: [
+          { topicId: "mt_K5jM7vlVhA", difficulty: 0.6 }, // Times Tables Master (to 12×12)
+          { topicId: "mt_DyGBW3ZHh3", difficulty: 0.6 }, // Written Times (2d×1d)
+        ],
+        creditTopicIds: [
+          "tt_6", "tt_7", "tt_9", "tt_11", "tt_12",
+          "mt_K5jM7vlVhA", "mt_DyGBW3ZHh3", "mt_pjfmCMMPjO",
+        ],
+      },
+      {
+        rung: 5,
+        probes: [
+          { topicId: "mt_q9EaJc2FP8", difficulty: 0.5 }, // Long Multiply (2d×2d)
+          { topicId: "mt_MCu_SNg_OW", difficulty: 0.5 }, // Short Division
+        ],
+        creditTopicIds: ["mt_18fK9sQdIz", "mt_q9EaJc2FP8", "mt_MCu_SNg_OW", "mt_p-nbe0w_lf"],
+      },
+    ],
+  },
+
+  fractions: {
+    id: "fractions",
+    label: "Fractions & Decimals",
+    startRung: 2,
+    rungs: [
+      {
+        rung: 1,
+        probes: [
+          { topicId: "mt_-hTTat0mBR", difficulty: 0.5 }, // Fair Halves
+          { topicId: "mt_gC-6JXAG5S", difficulty: 0.5 }, // Halves & Eighths
+        ],
+        creditTopicIds: ["mt_-hTTat0mBR", "mt_gC-6JXAG5S"],
+      },
+      {
+        rung: 2,
+        probes: [
+          { topicId: "mt_cFltwUQi-d", difficulty: 0.6 }, // Fair Fractions (1/4 of 20)
+          { topicId: "mt_IfEgu0X449", difficulty: 0.6 }, // Fraction Battles
+        ],
+        creditTopicIds: ["mt_cFltwUQi-d", "mt_IfEgu0X449"],
+      },
+      {
+        rung: 3,
+        probes: [
+          { topicId: "mt_a1FdAsRKOF", difficulty: 0.6 }, // Fraction Sums
+          { topicId: "mt_Ep7TDFuYUa", difficulty: 0.6 }, // Twin Fractions
+        ],
+        creditTopicIds: ["mt_a1FdAsRKOF", "mt_Ep7TDFuYUa", "mt_3y7xKP9MjU"],
+      },
+      {
+        rung: 4,
+        probes: [
+          { topicId: "mt_TqDq6jyOmL", difficulty: 0.6 }, // Tenths Decimals
+          { topicId: "mt_DRlbMok2lT", difficulty: 0.6 }, // Quarter Decimals
+        ],
+        creditTopicIds: ["mt_TqDq6jyOmL", "mt_DRlbMok2lT", "mt_Fl7b8q9pI1"],
+      },
+    ],
+  },
+
+  applied: {
+    id: "applied",
+    label: "Clocks, Shapes & Charts",
+    startRung: 2,
+    rungs: [
+      {
+        rung: 1,
+        probes: [
+          { topicId: "mt_KJeEeTutJI", difficulty: 0.45 }, // 2D Shapes
+          { topicId: "mt_WXW0hjNhph", difficulty: 0.45 }, // Shape Patterns
+        ],
+        creditTopicIds: ["mt_KJeEeTutJI", "mt_WXW0hjNhph"],
+      },
+      {
+        rung: 2,
+        probes: [
+          { topicId: "mt_cPZwlUk8Nd", difficulty: 0.55 }, // Coin Counter
+          { topicId: "mt_0XxyaQLRhn", difficulty: 0.55 }, // Clock Hours
+        ],
+        creditTopicIds: ["mt_cPZwlUk8Nd", "mt_0XxyaQLRhn", "mt_c29FaCTNsx", "mt_sBcRdUfAzV"],
+      },
+      {
+        rung: 3,
+        probes: [
+          { topicId: "mt_HNOPGJYiRK", difficulty: 0.55 }, // Five Min Clock
+          { topicId: "mt_1VSfm9yiLn", difficulty: 0.55 }, // Bar Charts
+        ],
+        creditTopicIds: ["mt_AF2BeFQwfX", "mt_2XDGT5tei1", "mt_HNOPGJYiRK", "mt_1VSfm9yiLn", "mt_W3VOAuFwVw"],
+      },
+      {
+        rung: 4,
+        probes: [
+          { topicId: "mt_wE7-Gs9ENL", difficulty: 0.6 },  // Fence Fixer (perimeter)
+          { topicId: "mt_6_O6THdEDK", difficulty: 0.6 },  // Giving Change
+        ],
+        creditTopicIds: ["mt_wE7-Gs9ENL", "mt_Jvvh5P06NV", "mt_6_O6THdEDK", "mt_Mnodea7mG_", "mt_iFFKZd-Vgv"],
+      },
+      {
+        rung: 5,
+        probes: [
+          { topicId: "mt_UNzojLkNdm", difficulty: 0.55 }, // Exact Clock
+          { topicId: "mt_h0CVtqI2xo", difficulty: 0.55 }, // Angle Hunter
+        ],
+        creditTopicIds: ["mt_UNzojLkNdm", "mt_h0CVtqI2xo", "mt_r8XnXwRA6g", "mt_d8al9JcajP"],
+      },
+    ],
+  },
+};
+
+/** Legacy compatibility export (maps 0..6 overall ranks & arithmetic spine). */
+export const PLACEMENT_RUNGS = STRAND_SPECS.arithmetic.rungs;
+
+const MAX_TOTAL_QUESTIONS = 18;
+
+const RANK_BY_LEVEL: readonly { gradeBand: GradeBand; rankTitle: string }[] = [
+  { gradeBand: "prek", rankTitle: "Seedling Explorer" },
+  { gradeBand: "k1", rankTitle: "Sprout Explorer" },
+  { gradeBand: "k1", rankTitle: "Sprout Explorer" },
+  { gradeBand: "g23", rankTitle: "Trail Ranger" },
+  { gradeBand: "g23", rankTitle: "Trail Ranger" },
+  { gradeBand: "g45", rankTitle: "Frontier Champion" },
+  { gradeBand: "g45", rankTitle: "Master Pathfinder" },
+];
 
 type RungStats = { passed: number; failed: number; askedTopics: Set<string> };
 
-function statsByRung(history: readonly PlacementAnswerRecord[]): Map<number, RungStats> {
-  const map = new Map<number, RungStats>();
-  for (let r = 0; r < PLACEMENT_RUNGS.length; r++) {
-    map.set(r, { passed: 0, failed: 0, askedTopics: new Set() });
+function inferStrand(rec: PlacementAnswerRecord): PlacementStrand {
+  if (rec.strand) return rec.strand;
+  for (const spec of Object.values(STRAND_SPECS)) {
+    for (const r of spec.rungs) {
+      if (r.probes.some((p) => p.topicId === rec.topicId)) return spec.id;
+    }
   }
-  for (const h of history) {
+  return "arithmetic";
+}
+
+function strandHistory(
+  history: readonly PlacementAnswerRecord[],
+  strand: PlacementStrand,
+): PlacementAnswerRecord[] {
+  return history.filter((h) => inferStrand(h) === strand);
+}
+
+function statsForStrand(
+  spec: StrandSpec,
+  items: readonly PlacementAnswerRecord[],
+): Map<number, RungStats> {
+  const map = new Map<number, RungStats>();
+  for (const r of spec.rungs) {
+    map.set(r.rung, { passed: 0, failed: 0, askedTopics: new Set() });
+  }
+  for (const h of items) {
     const st = map.get(h.rung);
     if (!st) continue;
     if (h.correct && !h.skipped) st.passed += 1;
@@ -140,188 +318,289 @@ function statsByRung(history: readonly PlacementAnswerRecord[]): Map<number, Run
   return map;
 }
 
-/** Decide the next probe { rung, topicId, difficulty } or null when placement has converged. */
-export function nextPlacementProbe(
-  history: readonly PlacementAnswerRecord[],
-): { rung: number; topicId: string; difficulty: number; estimatedTotal: number } | null {
-  if (history.length >= MAX_QUESTIONS) return null;
+function nextProbeInStrand(
+  spec: StrandSpec,
+  items: readonly PlacementAnswerRecord[],
+  startRungOverride?: number,
+  maxForStrand = 6,
+): { rung: number; topicId: string; difficulty: number } | null {
+  if (items.length >= maxForStrand) return null;
 
-  const stats = statsByRung(history);
-  const pickForRung = (rung: number) => {
-    const def = PLACEMENT_RUNGS[rung];
-    const st = stats.get(rung)!;
+  const stats = statsForStrand(spec, items);
+  const minRung = spec.rungs[0]!.rung;
+  const maxRung = spec.rungs[spec.rungs.length - 1]!.rung;
+  const start = Math.max(minRung, Math.min(maxRung, startRungOverride ?? spec.startRung));
+
+  const pickAt = (rung: number) => {
+    const def = spec.rungs.find((r) => r.rung === rung);
+    const st = stats.get(rung);
+    if (!def || !st) return null;
     const probe = def.probes.find((p) => !st.askedTopics.has(p.topicId));
     return probe ? { rung, topicId: probe.topicId, difficulty: probe.difficulty } : null;
   };
 
-  // Step 1: Always start at Rung 2 (Add & Take to 10) — friendly middle probe.
-  if (history.length === 0) {
-    const p = pickForRung(2)!;
-    return { ...p, estimatedTotal: 6 };
-  }
-
-  // Compute current search bounds [lo, hi]:
-  //   lo = highest rung where learner has at least 1 pass and 0 fails (or >=1 pass if confirmed)
-  //   hi = lowest rung where learner has failed (cannot place at or above a failed rung unless confirmed)
-  const rungResult = (r: number): "pass" | "fail" | "mixed" | "none" => {
-    const st = stats.get(r)!;
-    if (st.passed === 0 && st.failed === 0) return "none";
+  const resultOf = (rung: number): "pass" | "fail" | "mixed" | "none" => {
+    const st = stats.get(rung);
+    if (!st || (st.passed === 0 && st.failed === 0)) return "none";
     if (st.passed > 0 && st.failed === 0) return "pass";
     if (st.failed > 0 && st.passed === 0) return "fail";
     return "mixed";
   };
 
-  // Track highest cleanly passed rung and lowest failed/mixed rung above it
-  const r2 = rungResult(2);
+  if (items.length === 0) return pickAt(start);
 
-  // Branch A: missed Rung 2 → explore downward (Rung 1 → Rung 0) gently, never push higher!
-  if (r2 === "fail") {
-    const r1 = rungResult(1);
-    if (r1 === "none") {
-      const p = pickForRung(1);
-      if (p) return { ...p, estimatedTotal: 5 };
+  // Determine current bracket [loPass, hiFail]:
+  //   loPass = highest rung with a clean pass (or -1 if none passed yet)
+  //   hiFail = lowest rung with any fail (or maxRung + 1 if none failed yet)
+  let loPass = -1;
+  let hiFail = maxRung + 1;
+  for (const r of spec.rungs) {
+    const res = resultOf(r.rung);
+    if (res === "pass" && r.rung > loPass) loPass = r.rung;
+    if ((res === "fail" || res === "mixed") && r.rung < hiFail) hiFail = r.rung;
+  }
+
+  // Case 1: Nothing passed yet — step downward gently toward minRung
+  if (loPass === -1) {
+    if (hiFail > minRung) {
+      const lower = Math.max(minRung, hiFail - 1);
+      const p = pickAt(lower);
+      if (p) return p;
     }
-    if (r1 === "fail") {
-      // Missed both Rung 2 and Rung 1 → check Rung 0 gently, then stop at 3–4 questions!
+    // At minRung (e.g. Rung 0 Pre-K): ask the 2nd visual probe once so we see both counting & dots, then stop!
+    if (minRung === 0 && resultOf(0) !== "none") {
       const st0 = stats.get(0)!;
       if (st0.passed + st0.failed < 2) {
-        const p = pickForRung(0);
-        if (p) return { ...p, estimatedTotal: 4 };
+        const p = pickAt(0);
+        if (p) return p;
       }
-      return null;
-    }
-    // Passed Rung 1 (or mixed) → confirm Rung 1 with its second probe, then finish cleanly!
-    const st1 = stats.get(1)!;
-    if (st1.passed + st1.failed < 2) {
-      const p = pickForRung(1);
-      if (p) return { ...p, estimatedTotal: 4 };
     }
     return null;
   }
 
-  // Branch B: passed Rung 2 → jump up to Rung 4!
-  const r4 = rungResult(4);
-  if (r4 === "none") {
-    const p = pickForRung(4);
-    if (p) return { ...p, estimatedTotal: 6 };
-  }
-
-  // Sub-branch B1: missed Rung 4 → test Rung 3 to pinpoint between 2 and 4!
-  if (r4 === "fail") {
-    const r3 = rungResult(3);
-    if (r3 === "none") {
-      const p = pickForRung(3);
-      if (p) return { ...p, estimatedTotal: 6 };
+  // Case 2: Nothing failed yet — climb up aggressively (+2 if room, else +1)
+  if (hiFail > maxRung) {
+    if (loPass < maxRung) {
+      const jump = loPass + 2 <= maxRung ? loPass + 2 : maxRung;
+      const p = pickAt(jump);
+      if (p) return p;
     }
-    if (r3 === "pass") {
-      // Passed Rung 3 → confirm with 2nd Rung 3 probe
-      const p = pickForRung(3);
-      if (p) return { ...p, estimatedTotal: 5 };
-      return null;
-    }
-    // Missed Rung 3 too → confirm Rung 2 with its 2nd probe (Tens & Ones)
-    const p = pickForRung(2);
-    if (p) return { ...p, estimatedTotal: 5 };
+    // Reached maxRung cleanly — confirm maxRung with its 2nd probe!
+    const p = pickAt(maxRung);
+    if (p) return p;
     return null;
   }
 
-  // Sub-branch B2: passed Rung 4 → jump up to Rung 5!
-  const r5 = rungResult(5);
-  if (r5 === "none") {
-    const p = pickForRung(5);
-    if (p) return { ...p, estimatedTotal: 7 };
+  // Case 3: We have a bracket loPass < hiFail — binary search the gap!
+  if (hiFail - loPass > 1) {
+    const mid = Math.floor((loPass + hiFail) / 2);
+    const p = pickAt(mid);
+    if (p) return p;
   }
 
-  if (r5 === "fail") {
-    // Confirm Rung 4 with its 2nd probe (Times Tables)
-    const p = pickForRung(4);
-    if (p) return { ...p, estimatedTotal: 6 };
-    return null;
-  }
-
-  // Sub-branch B3: passed Rung 5 → probe Rung 6!
-  const r6 = rungResult(6);
-  if (r6 === "none") {
-    const p = pickForRung(6);
-    if (p) return { ...p, estimatedTotal: 7 };
-  }
-  if (r6 === "pass") {
-    // Confirm Rung 6 with its 2nd probe (Fraction Sums)
-    const p = pickForRung(6);
-    if (p) return { ...p, estimatedTotal: 7 };
-    return null;
-  }
-  if (r6 === "fail" || r6 === "mixed") {
-    // Confirm Rung 5 with its 2nd probe (Times Tables II)
-    const p = pickForRung(5);
-    if (p) return { ...p, estimatedTotal: 7 };
-    return null;
-  }
-
-  // Fallback confirmation on highest passed rung if we still have room
-  for (let r = 6; r >= 1; r--) {
-    if (rungResult(r) === "pass") {
-      const p = pickForRung(r);
-      if (p) return { ...p, estimatedTotal: history.length + 1 };
-      break;
-    }
-  }
+  // Case 4: Tight bracket (hiFail === loPass + 1) — confirm loPass with its 2nd probe (different sub-skill)!
+  const confirm = pickAt(loPass);
+  if (confirm) return confirm;
   return null;
 }
 
-/** Determine the final placed rung (0..6) from the full answer history.
- *  Conservative: never over-places on a single lucky guess when a confirmation fails. */
-export function computePlacedRung(
-  history: readonly PlacementAnswerRecord[],
-  forceRung?: number,
+/** Compute the cleared rung within a single strand (0 = none cleared). */
+export function computeStrandRung(
+  spec: StrandSpec,
+  items: readonly PlacementAnswerRecord[],
 ): number {
-  if (forceRung !== undefined) {
-    return Math.max(0, Math.min(PLACEMENT_RUNGS.length - 1, Math.round(forceRung)));
-  }
-  if (history.length === 0) return 0;
+  if (items.length === 0) return 0;
+  const stats = statsForStrand(spec, items);
+  const rungsDesc = [...spec.rungs].sort((a, b) => b.rung - a.rung);
 
-  const stats = statsByRung(history);
-  // A rung is "cleared" if:
-  //  - 2 passes and 0 fails, OR
-  //  - 1 pass and 0 fails AND a higher rung was also passed (implied by stair-step), OR
-  //  - 1 pass and 0 fails as the only probe taken at that rung and no lower rung failed
-  for (let r = PLACEMENT_RUNGS.length - 1; r >= 1; r--) {
-    const st = stats.get(r)!;
-    if (st.passed >= 2 && st.failed === 0) return r;
+  for (const r of rungsDesc) {
+    if (r.rung === 0) continue;
+    const st = stats.get(r.rung)!;
+    if (st.passed >= 2 && st.failed === 0) return r.rung;
     if (st.passed >= 1 && st.failed === 0) {
-      // Check whether any lower rung was explicitly failed
+      // Only credit if no lower rung was completely failed
       let lowerFailed = false;
-      for (let low = 1; low < r; low++) {
-        if (stats.get(low)!.failed > 0 && stats.get(low)!.passed === 0) lowerFailed = true;
+      for (const low of spec.rungs) {
+        if (low.rung > 0 && low.rung < r.rung) {
+          const lst = stats.get(low.rung)!;
+          if (lst.failed > 0 && lst.passed === 0) lowerFailed = true;
+        }
       }
-      if (!lowerFailed) return r;
+      if (!lowerFailed) return r.rung;
     }
-    // If mixed (1 pass, 1 fail) at rung r, drop to r - 1 so they get solid practice here
     if (st.passed >= 1 && st.failed >= 1) {
-      return Math.max(0, r - 1);
+      return Math.max(0, r.rung - 1);
     }
   }
   return 0;
 }
 
-/** Build the complete placement summary: credited mastered topics, inferred gradeBand,
- *  rank title, and preview of the top newly-unlocked frontier topics. */
+/** Decide the next multi-strand probe or null when all relevant strands have converged. */
+export function nextPlacementProbe(
+  history: readonly PlacementAnswerRecord[],
+): {
+  strand: PlacementStrand;
+  strandLabel: string;
+  rung: number;
+  topicId: string;
+  difficulty: number;
+  estimatedTotal: number;
+} | null {
+  if (history.length >= MAX_TOTAL_QUESTIONS) return null;
+
+  // 1. Always finish the Arithmetic spine first (up to 6 questions).
+  const arithHist = strandHistory(history, "arithmetic");
+  const nextArith = nextProbeInStrand(STRAND_SPECS.arithmetic, arithHist, 2, 6);
+  if (nextArith) {
+    // Estimate total: young learners who miss Rung 2 will finish around ~6-8; older around ~14-16.
+    const missed2 = arithHist.some((h) => h.rung === 2 && (!h.correct || h.skipped));
+    const est = missed2 ? 7 : 14;
+    return {
+      strand: "arithmetic",
+      strandLabel: STRAND_SPECS.arithmetic.label,
+      ...nextArith,
+      estimatedTotal: Math.max(history.length + 1, est),
+    };
+  }
+
+  const arithLevel = computeStrandRung(STRAND_SPECS.arithmetic, arithHist);
+
+  // 2. Pre-K / Early K (arithLevel <= 1): ONLY run 1 gentle Shapes/Patterns check (max 2 qs) so
+  //    a 4-5 year old never sees multiplication, fractions, or hard clocks!
+  if (arithLevel <= 1) {
+    const appHist = strandHistory(history, "applied");
+    if (appHist.length < 2) {
+      const nextApp = nextProbeInStrand(STRAND_SPECS.applied, appHist, 1, 2);
+      if (nextApp && nextApp.rung === 1) {
+        return {
+          strand: "applied",
+          strandLabel: "Shapes & Patterns",
+          ...nextApp,
+          estimatedTotal: history.length + (2 - appHist.length),
+        };
+      }
+    }
+    return null;
+  }
+
+  // 3. Multiplication & Division (for arithLevel >= 2, up to 4 questions, seeded near arithLevel)
+  const mulHist = strandHistory(history, "muldiv");
+  const mulStart = arithLevel >= 5 ? 3 : arithLevel >= 4 ? 2 : 1;
+  const nextMul = nextProbeInStrand(STRAND_SPECS.muldiv, mulHist, mulStart, 4);
+  if (nextMul) {
+    const est = arithLevel >= 3 ? 15 : 12;
+    return {
+      strand: "muldiv",
+      strandLabel: STRAND_SPECS.muldiv.label,
+      ...nextMul,
+      estimatedTotal: Math.max(history.length + 1, est),
+    };
+  }
+
+  // 4. Fractions & Decimals (for arithLevel >= 3, up to 4 questions)
+  if (arithLevel >= 3) {
+    const fracHist = strandHistory(history, "fractions");
+    const fracStart = arithLevel >= 5 ? 3 : arithLevel >= 4 ? 2 : 1;
+    const nextFrac = nextProbeInStrand(STRAND_SPECS.fractions, fracHist, fracStart, 4);
+    if (nextFrac) {
+      return {
+        strand: "fractions",
+        strandLabel: STRAND_SPECS.fractions.label,
+        ...nextFrac,
+        estimatedTotal: Math.max(history.length + 1, 16),
+      };
+    }
+  }
+
+  // 5. Applied World: Clocks, Money, Charts & Geometry (up to 4 questions)
+  const appHist = strandHistory(history, "applied");
+  const appStart = arithLevel >= 5 ? 4 : arithLevel >= 4 ? 3 : 2;
+  const nextApp = nextProbeInStrand(STRAND_SPECS.applied, appHist, appStart, 4);
+  if (nextApp) {
+    return {
+      strand: "applied",
+      strandLabel: STRAND_SPECS.applied.label,
+      ...nextApp,
+      estimatedTotal: Math.max(history.length + 1, history.length + Math.max(1, 4 - appHist.length)),
+    };
+  }
+
+  return null;
+}
+
+/** Overall placed rung (0..6) combining arithmetic spine with multi-strand progress. */
+export function computePlacedRung(
+  history: readonly PlacementAnswerRecord[],
+  forceRung?: number,
+): number {
+  if (forceRung !== undefined) {
+    return Math.max(0, Math.min(6, Math.round(forceRung)));
+  }
+  if (history.length === 0) return 0;
+  return computeStrandRung(STRAND_SPECS.arithmetic, strandHistory(history, "arithmetic"));
+}
+
+/** Build the granular multi-strand placement summary: credits ONLY each strand's
+ *  verified topics (+ transitive hard prereqs), never over-crediting untested or
+ *  missed domains! */
 export function buildPlacementSummary(
   history: readonly PlacementAnswerRecord[],
   forceRung?: number,
 ): PlacementSummary {
-  const placedRung = computePlacedRung(history, forceRung);
-  const def = PLACEMENT_RUNGS[placedRung]!;
+  const strandLevels: Record<PlacementStrand, number> = {
+    arithmetic: 0,
+    muldiv: 0,
+    fractions: 0,
+    applied: 0,
+  };
 
-  const direct = new Set<string>();
-  for (let r = 1; r <= placedRung; r++) {
-    for (const id of PLACEMENT_RUNGS[r]!.creditTopicIds) {
-      if (topicById(id)) direct.add(id);
+  if (forceRung !== undefined) {
+    const r = Math.max(0, Math.min(6, Math.round(forceRung)));
+    strandLevels.arithmetic = r;
+    strandLevels.muldiv = r >= 2 ? Math.min(5, r - 1) : 0;
+    strandLevels.fractions = r >= 3 ? Math.min(4, r - 2) : 0;
+    strandLevels.applied = r >= 1 ? Math.min(5, r) : 0;
+  } else {
+    for (const id of Object.keys(STRAND_SPECS) as PlacementStrand[]) {
+      strandLevels[id] = computeStrandRung(STRAND_SPECS[id], strandHistory(history, id));
     }
   }
-  // Include transitive hard prereqs so DB and UI stay completely consistent
+
+  const direct = new Set<string>();
+  for (const id of Object.keys(STRAND_SPECS) as PlacementStrand[]) {
+    const cleared = strandLevels[id];
+    for (const r of STRAND_SPECS[id].rungs) {
+      if (r.rung > 0 && r.rung <= cleared) {
+        for (const tid of r.creditTopicIds) {
+          if (topicById(tid)) direct.add(tid);
+        }
+      }
+    }
+  }
+
+  // Transitive hard prereqs ensure every credited topic has a coherent mastered tree beneath it
   const allMastered = effectiveMastered(TOPICS, direct);
   const masteredTopicIds = [...allMastered];
+
+  // Overall Explorer Rank combines arithmetic + verified mastery breadth
+  const overallLevel =
+    forceRung !== undefined
+      ? Math.max(0, Math.min(6, Math.round(forceRung)))
+      : Math.max(
+          0,
+          Math.min(
+            6,
+            Math.round(
+              strandLevels.arithmetic * 0.55 +
+                Math.min(6, strandLevels.muldiv + 1) * 0.2 +
+                Math.min(6, strandLevels.fractions + 1) * 0.1 +
+                Math.min(6, strandLevels.applied) * 0.15,
+            ),
+          ),
+        );
+  // Never inflate a Pre-K child above 0 if arithmetic is 0
+  const placedRung = strandLevels.arithmetic === 0 && forceRung === undefined ? 0 : overallLevel;
+  const rankMeta = RANK_BY_LEVEL[placedRung] ?? RANK_BY_LEVEL[0]!;
 
   const frontier = frontierTopics(TOPICS, allMastered)
     .sort((a, b) => a.ageRange[0] - b.ageRange[0] || a.kidLabel.localeCompare(b.kidLabel));
@@ -329,10 +608,11 @@ export function buildPlacementSummary(
 
   return {
     placedRung,
-    gradeBand: def.gradeBand,
-    rankTitle: def.rankTitle,
+    gradeBand: rankMeta.gradeBand,
+    rankTitle: rankMeta.rankTitle,
     masteredTopicIds,
     unlockedPreviewLabels,
+    strandLevels,
   };
 }
 

@@ -1857,7 +1857,7 @@ export class MonsterGame {
 
         const result = await new Promise<MathGateResult>((resolve) => {
           this.ui.showMathGate({
-            actionLabel: `Field Check · ${res.step} of ~${res.estimatedTotal}`,
+            actionLabel: `${res.strandLabel} · ${res.step} of ~${res.estimatedTotal}`,
             problem: res.problem,
             streak: correctCount,
             placementMode: true,
@@ -1875,6 +1875,7 @@ export class MonsterGame {
         }
 
         history.push({
+          strand: res.strand,
           rung: res.rung,
           topicId: res.problem.topicId ?? "",
           correct: result.correct,

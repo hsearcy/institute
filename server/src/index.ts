@@ -976,6 +976,8 @@ app.post("/tutor/placement/next", async (c) => {
     done: false as const,
     step: history.length + 1,
     estimatedTotal: Math.max(history.length + 1, probe.estimatedTotal),
+    strand: probe.strand,
+    strandLabel: probe.strandLabel,
     rung: probe.rung,
     problem,
   });

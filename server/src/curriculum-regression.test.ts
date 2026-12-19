@@ -28,10 +28,12 @@ describe("122-topic curriculum expansion invariants", () => {
       "mt__h7hvT4tEb", // More or Fewer (comparing groups)
       "mt_t9BICauBSI", // Quick Dots (subitising to 5)
     ]);
-    // Every Day-1 root must render a visual manipulative so a 4-year-old never faces raw text
+    // Every Day-1 root must render a visual manipulative OR visual icon choices so a 4-year-old never faces raw text
     for (const root of roots) {
       const p = ProblemSchema.parse({ id: `test_${root.id}`, ...problemForTopic(root, 0.25) });
-      expect(p.visual).toBeDefined();
+      const hasVisualChoices =
+        p.input?.kind === "choice" && p.input.options.every((o) => Boolean(o.icon));
+      expect(Boolean(p.visual) || hasVisualChoices).toBe(true);
     }
   });
 

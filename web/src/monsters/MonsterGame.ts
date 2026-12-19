@@ -4998,7 +4998,7 @@ export class MonsterGame {
     this.renderBattleHud();
 
     return this.showBattleMath(this.battle, {
-      actionLabel: `Cast ${move.name}!`,
+      actionLabel: `Use ${move.name}!`,
       onResolve: (res) => {
         if (!this.battle) return;
         if (res.correct) {

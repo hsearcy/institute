@@ -226,7 +226,7 @@ export function problemForTopic(topic: Topic, difficulty: number): TopicProblemD
     case "div": {
       const b = g.divisors[ri(0, g.divisors.length - 1)];
       const q = ri(lerp(2, Math.max(2, g.quotientMax - 2), d), Math.max(2, lerp(2, g.quotientMax, d)));
-      return { ...base, prompt: `${b * q} ÷ ${b}`, spoken: `If you share ${b * q} gems between ${b} friends, how many does each get?`,
+      return { ...base, prompt: `${b * q} ÷ ${b}`, spoken: `If you share ${b * q} berries between ${b} friends, how many does each get?`,
         answer: q, hint: `Count by ${b}s up to ${b * q}: how many jumps did that take?` };
     }
 
@@ -1461,11 +1461,16 @@ export function problemForTopic(topic: Topic, difficulty: number): TopicProblemD
         choicePool = shuffle(pool.slice(0, 3));
       }
       if (!choicePool.includes(nextItem)) choicePool[0] = nextItem;
-      const options = shuffle(choicePool).map((s) => ({ value: s, label: capFirst(s) }));
+      const options = shuffle(choicePool).map((s) => ({
+        value: s,
+        label: capFirst(s),
+        icon: `shape:${s}`,
+        iconOnly: true,
+      }));
       return {
         ...base,
         prompt: `What shape comes next?`,
-        spoken: `Look at the pattern: ${patternItems.join(", ")}. What comes next?`,
+        spoken: `Look at the pattern: ${patternItems.join(", ")}. What shape comes next?`,
         answer: options.findIndex((o) => o.value === nextItem) + 1,
         answerText: capFirst(nextItem),
         input: { kind: "choice", options, correctValue: nextItem },
@@ -1484,23 +1489,22 @@ export function problemForTopic(topic: Topic, difficulty: number): TopicProblemD
       ] as const;
       const target = pick(shapes);
       const others = shuffle(shapes.filter((s) => s.name !== target.name)).slice(0, 3);
-      const options = shuffle([target, ...others]).map((s) => ({ value: s.name, label: s.name }));
+      const options = shuffle([target, ...others]).map((s) => ({
+        value: s.name,
+        label: s.name,
+        icon: `shape:${s.name.toLowerCase()}`,
+        iconOnly: true,
+      }));
       return {
         ...base,
-        prompt: `What shape is this?`,
-        spoken: `Look at this shape. What is its name?`,
+        prompt: `Tap the ${target.name.toLowerCase()}!`,
+        spoken: `Tap the ${target.name.toLowerCase()}!`,
         answer: target.sides ?? 0,
         answerText: target.name,
         input: { kind: "choice", options, correctValue: target.name },
-        visual: {
-          kind: "geometry_figure",
-          figure: "polygon",
-          shapeName: target.name,
-          ...(target.sides !== undefined ? { sides: target.sides } : {}),
-        },
         hint: target.sides !== undefined
-          ? `Count the straight sides and look at their lengths to name this shape.`
-          : `This shape is completely round with zero straight sides.`,
+          ? `A ${target.name.toLowerCase()} has ${target.sides} straight sides.`
+          : `A circle is completely round with zero straight sides.`,
       };
     }
     case "shape_sides": {
@@ -1699,7 +1703,7 @@ export function problemForTopic(topic: Topic, difficulty: number): TopicProblemD
         { text: "Rolling a number less than 7 on a standard 6 sided die", ans: "Certain" },
         { text: "Picking a berry from a basket full of only berries", ans: "Certain" },
         { text: "Tomorrow coming right after today", ans: "Certain" },
-        { text: "Pulling a blue gem from a bag with only red gems", ans: "Impossible" },
+        { text: "Pulling a blue marble from a bag with only red marbles", ans: "Impossible" },
         { text: "Rolling a 9 on a standard 6 sided die", ans: "Impossible" },
         { text: "Picking an apple from a jar holding only acorns", ans: "Impossible" },
         { text: "A standard coin landing on the number 5", ans: "Impossible" },

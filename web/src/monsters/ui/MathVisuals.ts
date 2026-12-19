@@ -425,6 +425,8 @@ function renderGroupOps(
   const leftTray = el("div", "iw-visual-tray");
   const rightTray = el("div", "iw-visual-tray");
   if (v.mode === "compare") {
+    leftTray.setAttribute("data-group-side", "left");
+    rightTray.setAttribute("data-group-side", "right");
     leftTray.appendChild(el("div", "iw-visual-tray-label", v.labels?.[0] ?? "Left"));
     rightTray.appendChild(el("div", "iw-visual-tray-label", v.labels?.[1] ?? "Right"));
   } else if (v.labels) {
@@ -1135,6 +1137,12 @@ function renderMiniPatternShape(name: string, size = 32): SVGSVGElement {
   } else if (key === "square") {
     const s = r * 1.68;
     inner = `<rect x="${(c - s / 2).toFixed(1)}" y="${(c - s / 2).toFixed(1)}" width="${s.toFixed(1)}" height="${s.toFixed(1)}" rx="3" fill="#46c4d4" stroke="#4b3b31" stroke-width="2.2"/>`;
+  } else if (key === "rectangle") {
+    const rw = r * 2.15;
+    const rh = r * 1.32;
+    inner = `<rect x="${(c - rw / 2).toFixed(1)}" y="${(c - rh / 2).toFixed(1)}" width="${rw.toFixed(1)}" height="${rh.toFixed(1)}" rx="3" fill="#5b9df0" stroke="#4b3b31" stroke-width="2.2"/>`;
+  } else if (key === "pentagon") {
+    inner = `<polygon points="${regularPolygonPoints(c, c + 1, r * 1.06, 5)}" fill="#f29b4b" stroke="#4b3b31" stroke-width="2.2" stroke-linejoin="round"/>`;
   } else if (key === "star") {
     inner = tokenSvgMarkup("star", c, c, r * 1.02);
   } else if (key === "diamond" || key === "rhombus") {
@@ -1149,6 +1157,15 @@ function renderMiniPatternShape(name: string, size = 32): SVGSVGElement {
   }
 
   return makeSvg(size, size, inner, "iw-pattern-shape", name);
+}
+
+/** Render a crisp SVG icon for a choice button (e.g. "shape:triangle"). */
+export function renderChoiceIcon(icon: string | undefined, size = 40): SVGSVGElement | null {
+  if (!icon) return null;
+  if (icon.startsWith("shape:")) {
+    return renderMiniPatternShape(icon.slice("shape:".length), size);
+  }
+  return null;
 }
 
 function renderPolygonMarkup(shapeName?: string, sides?: number): string {

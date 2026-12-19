@@ -1988,6 +1988,40 @@ body,
   min-width: 0;
 }
 
+.iw-choice-btn.is-icon-only {
+  justify-content: center;
+  min-height: 62px;
+  padding: 8px 14px;
+  position: relative;
+}
+
+.iw-choice-btn.is-icon-only .iw-choice-idx {
+  position: absolute;
+  left: 9px;
+  top: 9px;
+  width: 20px;
+  height: 20px;
+  font-size: 11px;
+}
+
+.iw-choice-icon-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.iw-visual-tray.is-clickable {
+  cursor: pointer;
+  transition: transform 0.1s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.iw-visual-tray.is-clickable:hover {
+  transform: translateY(-2px);
+  border-color: var(--iw-emerald);
+  box-shadow: 0 3px 0 rgba(46, 184, 79, 0.24);
+}
+
 .iw-choice-label {
   font-size: 15.5px;
   font-weight: 700;

@@ -149,6 +149,10 @@ export const ChoiceOptionSchema = z.object({
   value: z.string(),
   label: z.string(),
   sublabel: z.string().optional(),
+  /** Optional visual icon token rendered on the choice button (e.g. "shape:triangle"). */
+  icon: z.string().optional(),
+  /** When true, show the large visual icon instead of the text label (for non-readers). */
+  iconOnly: z.boolean().optional(),
 });
 export type ChoiceOption = z.infer<typeof ChoiceOptionSchema>;
 
@@ -320,6 +324,7 @@ export const DemoResponseSchema = z.object({
     spoken: z.string(),
     answer: z.number(),
     answerText: z.string().optional(),
+    input: ProblemInputSchema.optional(),
     hint: z.string().optional(),
     visual: ProblemVisualSchema.optional(),
   }),

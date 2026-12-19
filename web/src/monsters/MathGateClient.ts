@@ -30,6 +30,7 @@ import {
   type PlayerGender,
   type PlayableZoneId,
   type Problem,
+  type ProblemInput,
   type ProblemVisual,
   type State,
   type TopicTimeline,
@@ -301,6 +302,7 @@ export interface TutorDemo {
     spoken: string;
     answer: number;
     answerText?: string;
+    input?: ProblemInput;
     hint?: string;
     visual?: ProblemVisual;
   };

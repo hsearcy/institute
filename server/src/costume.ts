@@ -1,22 +1,22 @@
-// server/src/costume.ts — the gem-economy story pass. Sam computed 450−200 in
-// his head, unprompted, because he WANTED a shop item — while the same shape
-// as a drill ("2 + ? = 8") stalls him. So problems sometimes wear adventure
-// clothes: `spoken` tells the story, but the PROMPT, ANSWER, HINT, and NUMBERS
-// are untouched — the topic's envelope and the trust-math guard stay intact.
+// server/src/costume.ts — the Wildreach field-story pass. Problems sometimes wear
+// Wildreach adventure clothes: `spoken` tells a quick story from Sunmeadow Valley,
+// Beacon Town, or Pippa's Supply Cart, while PROMPT, ANSWER, HINT, and NUMBERS stay
+// untouched so the topic's envelope and trust-math guard remain intact.
 //
-// Rules (see the 2026-07-16 plan):
-// - Third-person characters only (Finn/Arlo the adventurers) — never "you have N";
-//   the kid compares any "you have" against his live gem counter.
-// - Real item names only with their REAL prices; otherwise generic props.
-// - Stable quantities only — no live balance (problems are pre-generated).
-import { RPG_ITEMS, RPG_WEAPON_GLOWS, rpgMerchantPrice, type GenSpec } from "@institute/shared";
+// Rules:
+// - Third-person characters only (Scout Milo / Ranger Maya) — never "you have N";
+//   the child compares any "you have" against their live coin counter.
+// - Real Pippa's Supply Cart item names only with their REAL coin prices;
+//   otherwise generic trail gear.
+// - Zero em/en dashes in spoken text (verified by nodashes.test.ts).
+import { PIPPA_SHOP_ITEMS, type GenSpec } from "@institute/shared";
 import type { ProblemDraft } from "./generate.ts";
 
-/** Everything the camp Merchant sells, for honest price references + the LLM catalog line. */
-export const SHOP_PRICES = [...RPG_ITEMS.flatMap((item) => {
-  const price = rpgMerchantPrice(item);
-  return price === null ? [] : [{ name: item.name, price }];
-}), ...RPG_WEAPON_GLOWS.map((glow) => ({ name: glow.name, price: glow.price }))];
+/** Real items Pippa sells at her Supply Cart, for honest price references + LLM catalog. */
+export const SHOP_PRICES = PIPPA_SHOP_ITEMS.map((item) => ({
+  name: item.name,
+  price: item.priceCoins,
+}));
 
 const pick = <T>(a: readonly T[]): T => a[Math.floor(Math.random() * a.length)];
 const priceItem = (n: number) => {
@@ -24,11 +24,11 @@ const priceItem = (n: number) => {
   return matches.length ? pick(matches) : undefined;
 };
 
-const HEROES = ["Finn the knight", "Arlo the wizard"];
-const TREATS = ["healing potion", "magic scroll", "lucky charm", "silver key"];
+const SCOUTS = ["Scout Milo", "Ranger Maya"];
+const GEAR = ["berry basket", "field lantern", "trail compass", "supply pack"];
 const norm = (s: string) => s.replace(/[−–—]/g, "-");
 
-/** An adventure-story `spoken` for this draft, or null when the kind/shape declines.
+/** A Wildreach trail-story `spoken` for this draft, or null when the kind/shape declines.
  *  NEVER mutates the draft; callers decide whether to use it. */
 export function costume(draft: ProblemDraft, kind: GenSpec["kind"]): { spoken: string } | null {
   const p = norm(draft.prompt);
@@ -41,16 +41,16 @@ export function costume(draft: ProblemDraft, kind: GenSpec["kind"]): { spoken: s
       if ((m = p.match(/^(\d+) \+ \? = (\d+)$/)) || (m = p.match(/^\? \+ (\d+) = (\d+)$/))) {
         const [have, want] = [Number(m[1]), Number(m[2])];
         const item = priceItem(want);
-        const who = pick(HEROES);
-        const treat = pick(TREATS);
+        const who = pick(SCOUTS);
+        const gear = pick(GEAR);
         return { spoken: item
           ? pick([
-            `${who} saved up ${have} gems and wants the ${item.name}. It costs ${want}. How many more gems does he need?`,
-            `The ${item.name} costs ${want} gems, and ${who} has ${have}. How many more to go?`,
+            `${who} saved up ${have} coins and wants a ${item.name} from Pippa's cart. It costs ${want}. How many more coins to go?`,
+            `A ${item.name} at Pippa's cart costs ${want} coins, and ${who} has ${have}. How many more to go?`,
           ])
           : pick([
-            `${who} saved up ${have} gems and wants a ${treat} that costs ${want}. How many more does he need?`,
-            `A ${treat} at the merchant costs ${want} gems, and ${who} has ${have}. How many more to go?`,
+            `${who} saved up ${have} coins for a ${gear} that costs ${want}. How many more coins to go?`,
+            `A ${gear} at Pippa's cart costs ${want} coins, and ${who} has ${have}. How many more to go?`,
           ]) };
       }
       return null;
@@ -60,19 +60,19 @@ export function costume(draft: ProblemDraft, kind: GenSpec["kind"]): { spoken: s
     case "add_2d2d":
     case "add_within_100": {
       if ((m = p.match(/^(\d+) \+ (\d+)$/))) {
-        const who = pick(HEROES);
+        const who = pick(SCOUTS);
         return { spoken: pick([
-          `${who} found ${m[1]} gems in the dungeon this morning and ${m[2]} more after lunch. How many gems altogether?`,
-          `${who} opened a treasure chest with ${m[1]} gems and another with ${m[2]}. How many gems in all?`,
+          `${who} picked ${m[1]} wild berries along the trail this morning and ${m[2]} more after lunch. How many berries altogether?`,
+          `${who} found ${m[1]} coins in one supply crate and ${m[2]} in another. How many coins in all?`,
         ]) };
       }
       if ((m = p.match(/^(\d+) - (\d+)$/))) {
         const spent = Number(m[2]);
         const item = priceItem(spent);
-        const who = pick(HEROES);
+        const who = pick(SCOUTS);
         return { spoken: pick([
-          `${who} had ${m[1]} gems and spent ${spent} at the merchant${item ? ` on the ${item.name}` : ""}. How many gems are left?`,
-          `${who} had ${m[1]} gems, then a sneaky goblin grabbed ${spent}! How many are left?`,
+          `${who} had ${m[1]} coins and spent ${spent} at Pippa's cart${item ? ` on a ${item.name}` : ""}. How many coins are left?`,
+          `${who} packed ${m[1]} berries, and a hungry Cheeknut snacked on ${spent}! How many berries are left?`,
         ]) };
       }
       return null;
@@ -83,23 +83,23 @@ export function costume(draft: ProblemDraft, kind: GenSpec["kind"]): { spoken: s
       const [x, y] = [Number(m[2]), Number(m[3])];
       const ix = priceItem(x), iy = priceItem(y);
       if (ix && iy && ix.name !== iy.name) {
-        return { spoken: `Which costs ${wantBig ? "more" : "less"}, the ${ix.name} at ${x} gems, or the ${iy.name} at ${y} gems? Type that price!` };
+        return { spoken: `Which costs ${wantBig ? "more" : "less"}, the ${ix.name} at ${x} coins, or the ${iy.name} at ${y} coins? Tap that price!` };
       }
-      return { spoken: `Two treasure chests hold ${x} and ${y} gems. Type the ${wantBig ? "bigger" : "smaller"} number!` };
+      return { spoken: `Two supply crates hold ${x} and ${y} coins. Tap the ${wantBig ? "bigger" : "smaller"} number!` };
     }
     case "mul": {
       if (!(m = p.match(/^(\d+) × (\d+)$/))) return null;
       return { spoken: pick([
-        `Each treasure chest holds ${m[1]} gems. How many gems in ${m[2]} chests?`,
-        `A potion bag holds ${m[1]} potions, and ${pick(HEROES)} buys ${m[2]} bags. How many potions is that?`,
+        `Each supply crate holds ${m[1]} berries. How many berries in ${m[2]} crates?`,
+        `A field satchel holds ${m[1]} Capture Orbs, and ${pick(SCOUTS)} packs ${m[2]} satchels. How many Capture Orbs is that?`,
       ]) };
     }
     case "mul_div": {
       if ((m = p.match(/^(\d+) × (\d+)$/))) {
-        return { spoken: `Each treasure chest holds ${m[1]} gems. How many gems in ${m[2]} chests?` };
+        return { spoken: `Each berry basket holds ${m[1]} berries. How many berries in ${m[2]} baskets?` };
       }
       if ((m = p.match(/^(\d+) ÷ (\d+)$/))) {
-        return { spoken: `${pick(HEROES)} packs ${m[1]} gems into bags of ${m[2]}. How many bags does he fill?` };
+        return { spoken: `${pick(SCOUTS)} packs ${m[1]} berries into baskets of ${m[2]}. How many baskets get filled?` };
       }
       return null;
     }
@@ -107,8 +107,8 @@ export function costume(draft: ProblemDraft, kind: GenSpec["kind"]): { spoken: s
       if (!(m = p.match(/^(\d+) ([+-]) (\d+)$/))) return null;
       const [base, op, step] = [Number(m[1]), m[2], Number(m[3])];
       return { spoken: op === "+"
-        ? `A magic scroll at the merchant costs ${base} gems. The golden one costs ${step} more. How much is the golden one?`
-        : `A magic scroll costs ${base} gems, but today it's on sale for ${step} less! What does it cost now?` };
+        ? `A field compass at Pippa's cart costs ${base} coins. The golden compass costs ${step} more. What does the golden one cost?`
+        : `A trail pack at Pippa's cart costs ${base} coins, and today it is on sale for ${step} less! What does it cost now?` };
     }
     default:
       return null;

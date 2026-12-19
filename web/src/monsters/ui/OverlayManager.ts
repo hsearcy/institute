@@ -49,6 +49,7 @@ import {
   type PlayableZoneId,
   type PlayerGender,
   type Problem,
+  type ProblemInput,
   type ProblemVisual,
   type QuestDef,
   type RegionId,
@@ -68,7 +69,7 @@ import {
   portraitUrl,
 } from "./icons";
 import { SuggestionPanel } from "../../rpg/SuggestionPanel";
-import { renderProblemVisual } from "./MathVisuals";
+import { renderChoiceIcon, renderProblemVisual } from "./MathVisuals";
 import {
   ZoneMinimap,
   renderZoneMapToCanvas,
@@ -136,6 +137,7 @@ export interface MathGateDemo {
     spoken: string;
     answer: number;
     answerText?: string;
+    input?: ProblemInput;
     hint?: string;
     visual?: ProblemVisual;
   };
@@ -359,6 +361,57 @@ function formatContextPromptHtml(prompt: string): string {
     /\[([A-Z0-9]+)\]/g,
     '<span class="iw-keycap">$1</span>',
   );
+}
+
+function renderTeachChoicePreview(
+  input: ProblemInput | undefined,
+): HTMLDivElement | null {
+  if (!input || input.kind !== "choice") return null;
+  const count = input.options.length;
+  const gridClass =
+    count === 2
+      ? "iw-choice-grid is-cols-2"
+      : count === 3
+        ? "iw-choice-grid is-cols-3"
+        : "iw-choice-grid";
+  const grid = el("div", gridClass);
+  for (const opt of input.options) {
+    const isCorrect =
+      opt.value.trim().toLowerCase() === input.correctValue.trim().toLowerCase();
+    const iconSvg = renderChoiceIcon(opt.icon, opt.iconOnly ? 44 : 26);
+    const btn = el(
+      "div",
+      `iw-choice-btn${iconSvg && opt.iconOnly ? " is-icon-only" : ""}${isCorrect ? " is-correct" : ""}`,
+    );
+    btn.style.cursor = "default";
+    btn.setAttribute("aria-label", opt.label);
+    if (iconSvg && opt.iconOnly) {
+      const iconWrap = el("span", "iw-choice-icon-wrap");
+      iconWrap.appendChild(iconSvg);
+      btn.appendChild(iconWrap);
+    } else {
+      if (iconSvg) {
+        const iconWrap = el("span", "iw-choice-icon-wrap");
+        iconWrap.appendChild(iconSvg);
+        btn.appendChild(iconWrap);
+      }
+      const textWrap = el("span", "iw-choice-text");
+      textWrap.appendChild(el("span", "iw-choice-label", opt.label));
+      if (opt.sublabel) {
+        textWrap.appendChild(el("span", "iw-choice-sub", opt.sublabel));
+      }
+      btn.appendChild(textWrap);
+    }
+    grid.appendChild(btn);
+  }
+  return grid;
+}
+
+function submitLabelForAction(actionLabel: string): string {
+  const lower = actionLabel.toLowerCase();
+  if (lower.includes("orb") || lower.includes("catch")) return "Throw!";
+  if (lower.includes("unlock") || lower.includes("chest")) return "Open!";
+  return "Go!";
 }
 
 function isRawArithmeticExpression(prompt: string, inputKind?: string): boolean {
@@ -2631,6 +2684,14 @@ export class OverlayManager {
             el("div", "iw-math-teach-question", opts.problem.prompt.trim()),
           );
         }
+        const walkVisual = renderProblemVisual(
+          opts.problem.helpVisual ?? opts.problem.visual,
+        );
+        if (walkVisual) wrap.appendChild(walkVisual);
+
+        const walkChoices = renderTeachChoicePreview(opts.problem.input);
+        if (walkChoices) wrap.appendChild(walkChoices);
+
         const eq = el(
           "div",
           "iw-math-teach-equation",
@@ -2639,11 +2700,6 @@ export class OverlayManager {
             : `Answer: ${correctDisplay}`,
         );
         wrap.appendChild(eq);
-
-        const walkVisual = renderProblemVisual(
-          opts.problem.helpVisual ?? opts.problem.visual,
-        );
-        if (walkVisual) wrap.appendChild(walkVisual);
 
         const scriptEl = el(
           "p",
@@ -2824,18 +2880,36 @@ export class OverlayManager {
         const choiceBtns: HTMLButtonElement[] = [];
 
         mode.options.forEach((opt, idx) => {
-          const btn = el("button", "iw-choice-btn");
+          const iconSvg = renderChoiceIcon(opt.icon, opt.iconOnly ? 44 : 26);
+          const btn = el(
+            "button",
+            iconSvg && opt.iconOnly ? "iw-choice-btn is-icon-only" : "iw-choice-btn",
+          );
           btn.type = "button";
           btn.setAttribute("data-choice-value", opt.value);
           btn.setAttribute("data-math-choice", String(idx + 1));
+          btn.setAttribute("aria-label", opt.label);
+          if (iconSvg && opt.iconOnly) btn.title = opt.label;
 
           const idxBadge = el("span", "iw-choice-idx", String(idx + 1));
-          const textWrap = el("span", "iw-choice-text");
-          textWrap.appendChild(el("span", "iw-choice-label", opt.label));
-          if (opt.sublabel) {
-            textWrap.appendChild(el("span", "iw-choice-sub", opt.sublabel));
+          if (iconSvg && opt.iconOnly) {
+            const iconWrap = el("span", "iw-choice-icon-wrap");
+            iconWrap.appendChild(iconSvg);
+            btn.append(idxBadge, iconWrap);
+          } else {
+            const textWrap = el("span", "iw-choice-text");
+            textWrap.appendChild(el("span", "iw-choice-label", opt.label));
+            if (opt.sublabel) {
+              textWrap.appendChild(el("span", "iw-choice-sub", opt.sublabel));
+            }
+            if (iconSvg) {
+              const iconWrap = el("span", "iw-choice-icon-wrap");
+              iconWrap.appendChild(iconSvg);
+              btn.append(idxBadge, iconWrap, textWrap);
+            } else {
+              btn.append(idxBadge, textWrap);
+            }
           }
-          btn.append(idxBadge, textWrap);
 
           btn.onclick = () => {
             if (settled || isStale()) return;
@@ -2851,6 +2925,24 @@ export class OverlayManager {
 
           choiceBtns.push(btn);
           grid.appendChild(btn);
+        });
+
+        // For visual group comparisons, let kids tap directly on either group tray too!
+        const trays = visualSlot.querySelectorAll<HTMLElement>("[data-group-side]");
+        trays.forEach((tray) => {
+          const side = tray.getAttribute("data-group-side");
+          const matchBtn = choiceBtns.find((b) => b.getAttribute("data-choice-value") === side);
+          if (!matchBtn) return;
+          tray.classList.add("is-clickable");
+          tray.setAttribute("role", "button");
+          tray.tabIndex = 0;
+          tray.onclick = () => matchBtn.click();
+          tray.onkeydown = (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              matchBtn.click();
+            }
+          };
         });
 
         disableControls = () => {
@@ -2911,7 +3003,7 @@ export class OverlayManager {
 
         fracBox.append(numInput, bar, denInput);
 
-        const goBtn = el("button", "iw-btn iw-btn-emerald", "Cast!");
+        const goBtn = el("button", "iw-btn iw-btn-emerald", submitLabelForAction(opts.actionLabel));
         goBtn.type = "button";
         goBtn.style.height = "46px";
         goBtn.style.padding = "0 20px";
@@ -3076,7 +3168,7 @@ export class OverlayManager {
 
         timeBox.append(hourInput, colon, minInput);
 
-        const goBtn = el("button", "iw-btn iw-btn-emerald", "Cast!");
+        const goBtn = el("button", "iw-btn iw-btn-emerald", submitLabelForAction(opts.actionLabel));
         goBtn.type = "button";
         goBtn.style.height = "46px";
         goBtn.style.padding = "0 20px";
@@ -3251,7 +3343,7 @@ export class OverlayManager {
       input.maxLength = maxLen;
       input.setAttribute("data-math-input", "true");
 
-      const goBtn = el("button", "iw-btn iw-btn-emerald", "Cast!");
+      const goBtn = el("button", "iw-btn iw-btn-emerald", submitLabelForAction(opts.actionLabel));
       goBtn.type = "button";
       goBtn.style.height = "46px";
       goBtn.style.padding = "0 20px";
@@ -3434,6 +3526,12 @@ export class OverlayManager {
               el("div", "iw-math-teach-question", demo.example.prompt.trim()),
             );
           }
+          const demoVisual = renderProblemVisual(demo.example.visual);
+          if (demoVisual) wrap.appendChild(demoVisual);
+
+          const demoChoices = renderTeachChoicePreview(demo.example.input);
+          if (demoChoices) wrap.appendChild(demoChoices);
+
           const eq = el(
             "div",
             "iw-math-teach-equation",
@@ -3442,9 +3540,6 @@ export class OverlayManager {
               : `Answer: ${demoAns}`,
           );
           wrap.appendChild(eq);
-
-          const demoVisual = renderProblemVisual(demo.example.visual);
-          if (demoVisual) wrap.appendChild(demoVisual);
 
           const scriptEl = el("p", "iw-math-teach-script", demo.script);
 

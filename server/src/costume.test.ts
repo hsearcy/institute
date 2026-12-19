@@ -11,9 +11,9 @@ const t = (gen: GenSpec): Topic => ({
   id: "x", name: "x", kidLabel: "x", domain: "d", ageRange: [6, 7], description: "",
   evidence: [], assessmentPrompt: "", legacySkill: "add_within_20", gen, fluentMs: null, prereqs: [], helpPrereqs: [],
 });
-const STORY = /gem|merchant|chest|potion|bag|scroll|sale|knight|wizard/i;
-// The mine is gone: no story may send him back into it.
-const MINING = /\bmin(e|ed|er|ing)\b|pickaxe|rockslide|\bdig/i;
+const STORY = /coin|berr|pippa|cart|orb|tonic|scout|ranger|trail|satchel|crate|basket|compass|pack|sale|cheeknut/i;
+// Old mine and dungeon RPG themes are retired: Wildreach stories only.
+const RETIRED_THEME = /\bmin(e|ed|er|ing)\b|pickaxe|rockslide|\bdig|dungeon|knight|wizard|goblin|scroll|potion/i;
 
 describe("costume", () => {
   test("compatible kinds get an adventure story; math untouched; spoken bounded", () => {
@@ -40,7 +40,7 @@ describe("costume", () => {
         costumed++;
         expect(c.spoken.length).toBeLessThanOrEqual(160);
         expect(c.spoken).toMatch(STORY);
-        expect(c.spoken).not.toMatch(MINING);
+        expect(c.spoken).not.toMatch(RETIRED_THEME);
         expect(c.spoken).not.toMatch(/you have/i); // the kid compares against his LIVE counter
       }
     }

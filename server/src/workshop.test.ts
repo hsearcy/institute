@@ -7,8 +7,11 @@ process.env.TUTOR_MAX_RETRIES = "0";
 process.env.TUTOR_TIMEOUT_MS = "250";
 
 const { default: server } = await import("./index.ts");
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, spyOn, test } from "bun:test";
 import {
+  MONSTER_SPECIES,
   TOPICS,
   WorkshopCheckResponseSchema,
   WorkshopCompleteResponseSchema,
@@ -41,6 +44,16 @@ const totalWildlings = (scene: WorkshopSceneCue): number =>
 const ANY_DASH = /[-–—]/;
 
 describe("buildDeterministicWorkshopLesson — full 122-topic coverage", () => {
+  test("every species in WORKSHOP_SPECIES is a real MONSTER_SPECIES entry with a verified GLB on disk", () => {
+    for (const sp of WORKSHOP_SPECIES) {
+      const def = MONSTER_SPECIES[sp.id as keyof typeof MONSTER_SPECIES];
+      expect(def, `Missing MONSTER_SPECIES entry for "${sp.id}"`).toBeDefined();
+      expect(def.name).toBe(sp.name);
+      const glbPath = resolve(import.meta.dir, "../../web/public", def.modelPath.replace(/^\/+/, ""));
+      expect(existsSync(glbPath), `Missing GLB file for "${sp.id}" at ${glbPath}`).toBe(true);
+    }
+  });
+
   test("all 122 topics build schema-valid, dash-free lessons across rounds 1 and 2", () => {
     expect(TOPICS.length).toBe(122);
     for (const round of [1, 2]) {

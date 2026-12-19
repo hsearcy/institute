@@ -48,10 +48,12 @@ export const WORKSHOP_SPECIES: readonly WorkshopSpecies[] = [
   { id: "briarstag", name: "Briarstag", plural: "Briarstags" },
   { id: "dewshell", name: "Dewshell", plural: "Dewshells" },
   { id: "puffowl", name: "Puffowl", plural: "Puffowls" },
-  { id: "sproutling", name: "Sproutling", plural: "Sproutlings" },
-  { id: "pebblekin", name: "Pebblekin", plural: "Pebblekins" },
-  { id: "voltkit", name: "Voltkit", plural: "Voltkits" },
   { id: "twigkin", name: "Twigkin", plural: "Twigkins" },
+  { id: "pebblit", name: "Pebblit", plural: "Pebblits" },
+  { id: "voltkit", name: "Voltkit", plural: "Voltkits" },
+  { id: "cheeknut", name: "Cheeknut", plural: "Cheeknuts" },
+  { id: "pipwool", name: "Pipwool", plural: "Pipwools" },
+  { id: "mallowbun", name: "Mallowbun", plural: "Mallowbuns" },
 ] as const;
 
 function countWildlings(n: number, sp: WorkshopSpecies): string {

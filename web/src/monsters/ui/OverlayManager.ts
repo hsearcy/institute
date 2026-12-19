@@ -257,6 +257,7 @@ export interface WorkshopLessonRunOpts {
   round: number;
   onSceneCue: (cue: WorkshopSceneCue) => void | Promise<void>;
   onChalkboard?: (title: string, equation?: string, subline?: string) => void;
+  onVisual?: (visual?: ProblemVisual) => void;
   onStepMiss?: (req: WorkshopCoachRequest) => Promise<WorkshopCoachResponse>;
   onCheer: () => void;
   onSpeak: (text: string) => void;
@@ -6811,7 +6812,7 @@ export class OverlayManager {
 
       topbar.append(topLeft, stepper, leaveBtn);
 
-      // ---- Floating Chalkboard / Scene Callout Pill ----
+      // ---- Floating Chalkboard / Scene Callout Pill + Large Stage Visual Easel ----
       const calloutChip = el("div", "iw-ws-scene-callout iw-hidden");
       const setCallout = (text?: string) => {
         if (text && text.trim()) {
@@ -6821,6 +6822,26 @@ export class OverlayManager {
           calloutChip.textContent = "";
           calloutChip.classList.add("iw-hidden");
         }
+      };
+
+      const stageVisualWrap = el("div", "iw-ws-stage-visual iw-hidden");
+      const setStageVisual = (visual?: ProblemVisual) => {
+        opts.onVisual?.(visual);
+        stageVisualWrap.innerHTML = "";
+        // Clock faces are rendered directly as a giant 3D standing clock on the Workshop rug!
+        if (!visual || visual.kind === "clock_face") {
+          stageVisualWrap.classList.add("iw-hidden");
+          return;
+        }
+        const rendered = renderProblemVisual(visual);
+        if (!rendered) {
+          stageVisualWrap.classList.add("iw-hidden");
+          return;
+        }
+        const easel = el("div", "iw-ws-stage-easel");
+        easel.appendChild(rendered);
+        stageVisualWrap.appendChild(easel);
+        stageVisualWrap.classList.remove("iw-hidden");
       };
 
       // ---- Bottom Docked Field Atlas Dialogue Box (exact Wildreach dialogue frame!) ----
@@ -6877,7 +6898,7 @@ export class OverlayManager {
       atlasFrame.append(banner, portrait);
       atlasStage.appendChild(atlasFrame);
 
-      this.workshopLayer.append(topbar, calloutChip, atlasStage);
+      this.workshopLayer.append(topbar, calloutChip, stageVisualWrap, atlasStage);
 
       const applyCue = (cue: WorkshopSceneCue) => {
         setCallout(cue.callout);
@@ -6913,6 +6934,7 @@ export class OverlayManager {
         new Promise<void>((nextBeat) => {
           clearStepKeys();
           setBannerMeta(cfg.roleText, cfg.spoken, false);
+          setStageVisual(cfg.visual);
           opts.onSpeak(cfg.spoken);
 
           const body = el("div", "iw-ws-atlas-narrative");
@@ -6925,15 +6947,6 @@ export class OverlayManager {
           const lineEl = el("p", "iw-atlas-line", cfg.spoken);
           textCol.appendChild(lineEl);
           body.appendChild(textCol);
-
-          if (cfg.visual) {
-            const vis = renderProblemVisual(cfg.visual);
-            if (vis) {
-              const visWrap = el("div", "iw-ws-visual-wrap");
-              visWrap.appendChild(vis);
-              body.appendChild(visWrap);
-            }
-          }
           copyHost.appendChild(body);
 
           let advanced = false;
@@ -6994,6 +7007,7 @@ export class OverlayManager {
           await renderDialogueBeat({
             roleText: "Field Workshop",
             spoken: opts.lesson.welcomeLine.trim(),
+            visual: iDoBeats[0]?.visual,
             nextLabel: "Continue",
           });
           if (isStale() || finished) return;
@@ -7043,6 +7057,7 @@ export class OverlayManager {
                 introSpeak,
                 true,
               );
+              setStageVisual(step.visual);
 
               // Micro-step progress dots + target problem badge
               const dotsRow = el("div", "iw-ws-micro-dots");
@@ -7074,15 +7089,6 @@ export class OverlayManager {
 
               const feedbackEl = el("div", "iw-ws-feedback iw-hidden");
               leftCol.appendChild(feedbackEl);
-
-              if (step.visual) {
-                const vis = renderProblemVisual(step.visual);
-                if (vis) {
-                  const visWrap = el("div", "iw-ws-visual-wrap");
-                  visWrap.appendChild(vis);
-                  leftCol.appendChild(visWrap);
-                }
-              }
 
               const inputCol = el("div", "iw-ws-input-col");
               body.append(leftCol, inputCol);
@@ -7226,6 +7232,7 @@ export class OverlayManager {
               speakStr,
               true,
             );
+            setStageVisual(prob.visual);
 
             const body = el("div", "iw-ws-body is-interactive-body");
             const leftCol = el("div", "iw-ws-text-col");
@@ -7236,15 +7243,6 @@ export class OverlayManager {
 
             const feedbackEl = el("div", "iw-ws-feedback iw-hidden");
             leftCol.appendChild(feedbackEl);
-
-            if (prob.visual) {
-              const vis = renderProblemVisual(prob.visual);
-              if (vis) {
-                const visWrap = el("div", "iw-ws-visual-wrap");
-                visWrap.appendChild(vis);
-                leftCol.appendChild(visWrap);
-              }
-            }
 
             const inputCol = el("div", "iw-ws-input-col");
             body.append(leftCol, inputCol);
@@ -7359,8 +7357,9 @@ export class OverlayManager {
         }
 
         if (!isStale() && !finished) {
-          // Clear bottom dialogue banner so Professor Ares's closing dialogue shines cleanly
+          // Clear bottom dialogue banner and stage visual so Professor Ares's closing dialogue shines cleanly
           atlasStage.classList.add("iw-hidden");
+          setStageVisual(undefined);
           setCallout("");
           finish("completed");
         }

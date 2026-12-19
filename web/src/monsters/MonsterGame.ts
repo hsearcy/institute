@@ -7308,6 +7308,7 @@ export class MonsterGame {
         round,
         onSceneCue: (cue) => room.applySceneCue(cue, partnerSpeciesId),
         onChalkboard: (title, eq, sub) => room.setChalkboard(title, eq, sub),
+        onVisual: (visual) => room.setVisual(visual),
         onStepMiss: (req) => this.client.fetchWorkshopCoach(req),
         onCheer: () => room.playCheer(),
         onSpeak: (text) => void this.client.speakText(text),

@@ -2186,26 +2186,33 @@ function makeClockLesson(
   };
   const c0 = mkTime(), c1 = mkTime(), c2 = mkTime();
 
+  const clockScene = (action: WorkshopSceneCue["action"] = "idle", callout?: string): WorkshopSceneCue => ({
+    mode: "chalkboard",
+    groups: [],
+    action,
+    callout,
+  });
+
   const iDo: WorkshopIDoBeat[] = [
     {
-      title: "Check the short hour hand",
-      spoken: `Look at the clock face! The short hand tells us the hour. Here it points ${c0.minute === 0 ? `right at ${c0.hour}` : `just past ${c0.hour}`}.`,
+      title: "Check the short red hour hand",
+      spoken: `Look at our big Workshop clock! The short red hand tells us the hour. Here it points ${c0.minute === 0 ? `right at ${c0.hour}` : `just past ${c0.hour}`}.`,
       equation: `Hour: ${c0.hour}`,
-      scene: chalkboardScene(spA, spB, "idle"),
+      scene: clockScene("idle"),
       visual: { kind: "clock_face", hour: c0.hour, minute: c0.minute, roman, showMinuteTicks: showTicks },
     },
     {
-      title: "Count minutes with the long hand",
-      spoken: `Now follow the long minute hand around by fives! It lands on ${c0.minute} minutes.`,
+      title: "Count minutes with the long teal hand",
+      spoken: `Now follow the long teal minute hand around by fives! It lands on ${c0.minute} minutes.`,
       equation: `Minutes: ${String(c0.minute).padStart(2, "0")}`,
-      scene: chalkboardScene(spA, spB, "split_groups"),
+      scene: clockScene("split_groups"),
       visual: { kind: "clock_face", hour: c0.hour, minute: c0.minute, roman, showMinuteTicks: showTicks },
     },
     {
       title: "Read the full time",
-      spoken: `Put the hour and minutes together and the clock shows ${c0.text}!`,
+      spoken: `Put the hour and minutes together and the big clock shows ${c0.text}!`,
       equation: c0.text,
-      scene: chalkboardScene(spA, spB, "cheer", c0.text),
+      scene: clockScene("cheer", c0.text),
       visual: { kind: "clock_face", hour: c0.hour, minute: c0.minute, roman, showMinuteTicks: showTicks },
     },
   ];
@@ -2213,28 +2220,28 @@ function makeClockLesson(
   const buildWeDo = (c: { hour: number; minute: number; text: string }): WorkshopWeDoProblem => {
     const vis: ProblemVisual = { kind: "clock_face", hour: c.hour, minute: c.minute, roman, showMinuteTicks: showTicks };
     return {
-      intro: `Let's read this clock together, one hand at a time!`,
+      intro: `Let's read the big Workshop clock together, one hand at a time!`,
       problemPrompt: `What time does the clock show?`,
       steps: [
         {
-          prompt: `What hour does the short hand show?`,
-          spoken: `First, look at the short hour hand. Which hour number is it pointing at or just past?`,
+          prompt: `What hour does the short red hand show?`,
+          spoken: `First, look at the short red hour hand. Which hour number is it pointing at or just past?`,
           answer: c.hour,
-          hint: `Follow the shorter hand to the number it just passed.`,
+          hint: `Follow the shorter red hand to the number it just passed.`,
           praise: `Nice! The hour is ${c.hour}.`,
-          scene: chalkboardScene(spA, spB, "idle"),
+          scene: clockScene("idle"),
           visual: vis,
         },
         {
           prompt: `Enter the full time shown on the clock`,
-          spoken: `Now read the long minute hand around the clock and enter the full time!`,
+          spoken: `Now read the long teal minute hand around the clock and enter the full time!`,
           answer: c.hour * 100 + c.minute,
           answerText: c.text,
           input: { kind: "time", hour: c.hour, minute: c.minute },
-          hint: `Count by fives from the 12 around to the long minute hand.`,
-          praise: `Right on time! The clock says ${c.text}!`,
-          scene: chalkboardScene(spA, spB, "join_together"),
-          afterScene: chalkboardScene(spA, spB, "cheer", c.text),
+          hint: `Count by fives from the 12 around to the long teal minute hand.`,
+          praise: `Right on time! The big clock says ${c.text}!`,
+          scene: clockScene("join_together"),
+          afterScene: clockScene("cheer", c.text),
           visual: vis,
         },
       ],
@@ -2858,7 +2865,9 @@ type EnrichPayload = {
 };
 
 function describeSceneForLlm(scene: WorkshopSceneCue): string {
-  const roster = scene.groups.map((g) => `${g.count} ${g.speciesName}${g.count === 1 ? "" : "s"}`).join(" and ");
+  const roster = scene.groups.length
+    ? scene.groups.map((g) => `${g.count} ${g.speciesName}${g.count === 1 ? "" : "s"}`).join(" and ")
+    : "none (giant Workshop display prop on stage, do not mention Wildlings)";
   const extra = scene.shiftCount ? `, shiftCount=${scene.shiftCount}` : scene.groupCount ? `, groupCount=${scene.groupCount}` : "";
   return `scene(${scene.mode}, action=${scene.action}, Wildlings: ${roster}${extra})`;
 }

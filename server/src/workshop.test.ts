@@ -167,7 +167,8 @@ describe("buildDeterministicWorkshopLesson — full 122-topic coverage", () => {
       const topic = TOPICS.find(chk.find)!;
       const lesson = buildDeterministicWorkshopLesson(topic, { round: 1 });
       expect(lesson.iDo[0].scene.mode).toBe("chalkboard");
-      expect(totalWildlings(lesson.iDo[0].scene)).toBe(2);
+      // Clock lessons showcase the giant 3D standing Workshop clock instead of Wildlings
+      expect(totalWildlings(lesson.iDo[0].scene)).toBe(chk.visualKind === "clock_face" ? 0 : 2);
       expect(lesson.iDo[0].visual?.kind).toBe(chk.visualKind as any);
       expect(lesson.weDo[0].steps[0].visual?.kind).toBe(chk.visualKind as any);
     }

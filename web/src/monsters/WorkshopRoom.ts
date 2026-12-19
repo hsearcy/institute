@@ -3,6 +3,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import {
   MONSTER_SPECIES,
   type MonsterSpeciesId,
+  type ProblemVisual,
   type WorkshopSceneCue,
 } from "@institute/shared";
 import {
@@ -134,6 +135,20 @@ export class WorkshopRoom {
   private chalkTexture: THREE.CanvasTexture;
   private chalkMesh: THREE.Mesh;
 
+  // Giant 3D Standing Teaching Clock on the Workshop rug for clock lessons
+  private clockGroup = new THREE.Group();
+  private clockHourPivot = new THREE.Group();
+  private clockMinutePivot = new THREE.Group();
+  private clockFaceCanvas: HTMLCanvasElement | null = null;
+  private clockFaceCtx: CanvasRenderingContext2D | null = null;
+  private clockFaceTexture: THREE.CanvasTexture | null = null;
+  private clockFaceRoman = false;
+  private clockTargetHourAngle = 0;
+  private clockTargetMinuteAngle = 0;
+  private clockCurrentHourAngle = 0;
+  private clockCurrentMinuteAngle = 0;
+  private clockVisible = false;
+
   private staged: StagedWildling[] = [];
   private pool = new Map<MonsterSpeciesId, CreatureActor[]>();
   private disposableGeos: THREE.BufferGeometry[] = [];
@@ -161,6 +176,7 @@ export class WorkshopRoom {
 
     this.buildFallbackRoom();
     this.buildLights();
+    this.buildTeachingClock();
 
     // Dynamic 3D Chalkboard slate overlay aligned precisely with workshop-interior.glb
     this.chalkCanvas = document.createElement("canvas");
@@ -187,10 +203,257 @@ export class WorkshopRoom {
     this.group.add(
       this.fallbackRoom,
       this.chalkMesh,
+      this.clockGroup,
       this.lightsGroup,
       this.ringsGroup,
       this.actorsGroup,
     );
+  }
+
+  private buildTeachingClock(): void {
+    this.clockGroup.name = "workshop_giant_clock";
+    this.clockGroup.visible = false;
+    this.clockGroup.position.set(0.15, FLOOR_Y, -0.35);
+
+    const oakMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x5c3721,
+        roughness: 0.72,
+        metalness: 0.08,
+      }),
+    );
+    const brassMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xd9a241,
+        roughness: 0.32,
+        metalness: 0.72,
+      }),
+    );
+    const hourHandMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xc9382b,
+        emissive: 0x45110d,
+        emissiveIntensity: 0.25,
+        roughness: 0.35,
+        metalness: 0.18,
+      }),
+    );
+    const minuteHandMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x1b6276,
+        emissive: 0x0b2c36,
+        emissiveIntensity: 0.25,
+        roughness: 0.35,
+        metalness: 0.18,
+      }),
+    );
+
+    // Carved wooden easel base resting cleanly on the rug
+    const baseBar = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(2.2, 0.14, 0.42)),
+      oakMat,
+    );
+    baseBar.position.set(0, 0.07, 0.06);
+    baseBar.castShadow = true;
+    baseBar.receiveShadow = true;
+    this.clockGroup.add(baseBar);
+
+    const legGeo = this.trackGeo(new THREE.BoxGeometry(0.14, 1.55, 0.14));
+    for (const side of [-1, 1]) {
+      const leg = new THREE.Mesh(legGeo, oakMat);
+      leg.position.set(side * 0.88, 0.72, 0.0);
+      leg.rotation.z = side * 0.22;
+      leg.rotation.x = -0.18;
+      leg.castShadow = true;
+      this.clockGroup.add(leg);
+    }
+    const backProp = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.14, 1.85, 0.14)),
+      oakMat,
+    );
+    backProp.position.set(0, 0.88, -0.58);
+    backProp.rotation.x = 0.42;
+    this.clockGroup.add(backProp);
+
+    // Tilted dial assembly facing squarely up toward the elevated Workshop camera
+    const dialRig = new THREE.Group();
+    dialRig.position.set(0, 1.62, -0.04);
+    dialRig.rotation.x = -0.36;
+    this.clockGroup.add(dialRig);
+
+    const R = 1.38;
+
+    // Warm oak drum casing behind the dial
+    const casing = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(R + 0.12, R + 0.14, 0.22, 48)),
+      oakMat,
+    );
+    casing.rotation.x = Math.PI / 2;
+    casing.position.z = -0.12;
+    casing.castShadow = true;
+    dialRig.add(casing);
+
+    // Brushed brass outer bezel ring
+    const bezel = new THREE.Mesh(
+      this.trackGeo(new THREE.TorusGeometry(R + 0.04, 0.075, 16, 56)),
+      brassMat,
+    );
+    bezel.position.z = 0.01;
+    dialRig.add(bezel);
+
+    // High-DPI 1024x1024 ivory clock dial with crisp numbers 1..12 (or Roman numerals) and 60 minute ticks
+    const canvas = document.createElement("canvas");
+    canvas.width = 1024;
+    canvas.height = 1024;
+    this.clockFaceCanvas = canvas;
+    this.clockFaceCtx = canvas.getContext("2d")!;
+    this.clockFaceTexture = new THREE.CanvasTexture(canvas);
+    this.clockFaceTexture.colorSpace = THREE.SRGBColorSpace;
+    this.clockFaceTexture.anisotropy = 4;
+    this.redrawClockDial(false);
+
+    const faceMesh = new THREE.Mesh(
+      this.trackGeo(new THREE.CircleGeometry(R, 48)),
+      this.trackMat(
+        new THREE.MeshStandardMaterial({
+          map: this.clockFaceTexture,
+          roughness: 0.72,
+          metalness: 0.0,
+        }),
+      ),
+    );
+    faceMesh.position.z = 0.005;
+    dialRig.add(faceMesh);
+
+    // 3D Short Hour Hand (crimson-red, unmistakable!)
+    this.clockHourPivot.position.set(0, 0, 0.048);
+    const hourBar = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.115, 0.76, 0.03)),
+      hourHandMat,
+    );
+    hourBar.position.set(0, 0.27, 0);
+    const hourTip = new THREE.Mesh(
+      this.trackGeo(new THREE.ConeGeometry(0.095, 0.2, 4)),
+      hourHandMat,
+    );
+    hourTip.position.set(0, 0.72, 0);
+    hourTip.rotation.y = Math.PI / 4;
+    this.clockHourPivot.add(hourBar, hourTip);
+    dialRig.add(this.clockHourPivot);
+
+    // 3D Long Minute Hand (deep frontier teal)
+    this.clockMinutePivot.position.set(0, 0, 0.082);
+    const minBar = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.072, 1.12, 0.026)),
+      minuteHandMat,
+    );
+    minBar.position.set(0, 0.42, 0);
+    const minTip = new THREE.Mesh(
+      this.trackGeo(new THREE.ConeGeometry(0.068, 0.18, 4)),
+      minuteHandMat,
+    );
+    minTip.position.set(0, 1.04, 0);
+    minTip.rotation.y = Math.PI / 4;
+    this.clockMinutePivot.add(minBar, minTip);
+    dialRig.add(this.clockMinutePivot);
+
+    // Center brass cap pin
+    const centerCap = new THREE.Mesh(
+      this.trackGeo(new THREE.CylinderGeometry(0.105, 0.115, 0.09, 24)),
+      brassMat,
+    );
+    centerCap.rotation.x = Math.PI / 2;
+    centerCap.position.set(0, 0, 0.095);
+    dialRig.add(centerCap);
+  }
+
+  private redrawClockDial(roman: boolean): void {
+    const ctx = this.clockFaceCtx;
+    const canvas = this.clockFaceCanvas;
+    if (!ctx || !canvas || !this.clockFaceTexture) return;
+    this.clockFaceRoman = roman;
+    const cx = 512;
+    const cy = 512;
+    const rad = 486;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const grad = ctx.createRadialGradient(cx, cy - 60, 40, cx, cy, rad);
+    grad.addColorStop(0, "#fffef8");
+    grad.addColorStop(0.82, "#fbf3dc");
+    grad.addColorStop(1, "#eadab4");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle inner decorative compass ring
+    ctx.strokeStyle = "rgba(42, 114, 108, 0.22)";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad * 0.56, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 60 minute ticks + 12 bold hour ticks
+    for (let m = 0; m < 60; m++) {
+      const a = (m / 60) * Math.PI * 2 - Math.PI / 2;
+      const isHour = m % 5 === 0;
+      const rIn = isHour ? rad * 0.855 : rad * 0.905;
+      const rOut = rad * 0.955;
+      ctx.strokeStyle = isHour ? "#3b2618" : "rgba(59, 38, 24, 0.45)";
+      ctx.lineWidth = isHour ? 11 : 4.5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * rIn, cy + Math.sin(a) * rIn);
+      ctx.lineTo(cx + Math.cos(a) * rOut, cy + Math.sin(a) * rOut);
+      ctx.stroke();
+    }
+
+    const romans = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
+    ctx.fillStyle = "#2b1c12";
+    ctx.font = roman
+      ? "800 66px 'Georgia', serif"
+      : "800 84px 'Fredoka', 'Nunito', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (let h = 1; h <= 12; h++) {
+      const a = (h / 12) * Math.PI * 2 - Math.PI / 2;
+      const rNum = rad * 0.725;
+      ctx.fillText(roman ? romans[h - 1] : String(h), cx + Math.cos(a) * rNum, cy + Math.sin(a) * rNum + 3);
+    }
+    this.clockFaceTexture.needsUpdate = true;
+  }
+
+  /** Show or hide the giant 3D standing teaching clock on the Workshop rug. */
+  setVisual(visual?: ProblemVisual): void {
+    if (this.disposed) return;
+    if (visual && visual.kind === "clock_face") {
+      if (Boolean(visual.roman) !== this.clockFaceRoman) {
+        this.redrawClockDial(Boolean(visual.roman));
+      }
+      const wasHidden = !this.clockVisible;
+      this.clockVisible = true;
+      this.clockGroup.visible = true;
+      // Hide staged Wildlings & rings while the giant 3D clock owns the stage
+      this.actorsGroup.visible = false;
+      this.ringsGroup.visible = false;
+
+      const minNorm = ((visual.minute % 60) + 60) % 60;
+      const hrNorm = ((visual.hour % 12) + 12) % 12;
+      this.clockTargetMinuteAngle = -(minNorm / 60) * Math.PI * 2;
+      this.clockTargetHourAngle = -((hrNorm + minNorm / 60) / 12) * Math.PI * 2;
+
+      if (wasHidden) {
+        this.clockCurrentHourAngle = this.clockTargetHourAngle;
+        this.clockCurrentMinuteAngle = this.clockTargetMinuteAngle;
+        this.clockHourPivot.rotation.z = this.clockCurrentHourAngle;
+        this.clockMinutePivot.rotation.z = this.clockCurrentMinuteAngle;
+      }
+    } else {
+      this.clockVisible = false;
+      this.clockGroup.visible = false;
+      this.actorsGroup.visible = true;
+      this.ringsGroup.visible = true;
+    }
   }
 
   setChalkboard(title: string, equation?: string, subline?: string): void {
@@ -1304,6 +1567,23 @@ export class WorkshopRoom {
         Math.sin(this.elapsed * 10.7 + 1.1) * 0.06;
     }
 
+    // Smoothly sweep the 3D teaching clock hands when visible
+    if (this.clockVisible) {
+      const t = 1 - Math.exp(-9 * dt);
+      this.clockCurrentHourAngle = lerpAngle(
+        this.clockCurrentHourAngle,
+        this.clockTargetHourAngle,
+        t,
+      );
+      this.clockCurrentMinuteAngle = lerpAngle(
+        this.clockCurrentMinuteAngle,
+        this.clockTargetMinuteAngle,
+        t,
+      );
+      this.clockHourPivot.rotation.z = this.clockCurrentHourAngle;
+      this.clockMinutePivot.rotation.z = this.clockCurrentMinuteAngle;
+    }
+
     // Update Professor Ares looking warmly toward the rug / camera
     if (this.ares) {
       this.ares.update(dt, this.elapsed, camera.position);
@@ -1390,6 +1670,8 @@ export class WorkshopRoom {
     for (const g of this.disposableGeos) g.dispose();
     for (const m of this.disposableMats) m.dispose();
     this.chalkTexture.dispose();
+    this.clockFaceTexture?.dispose();
+    this.clockFaceTexture = null;
     this.disposableGeos = [];
     this.disposableMats = [];
   }

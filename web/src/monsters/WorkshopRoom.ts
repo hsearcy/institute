@@ -235,7 +235,7 @@ export class WorkshopRoom {
     );
     const minuteHandMat = this.trackMat(
       new THREE.MeshBasicMaterial({
-        color: 0x124e62,
+        color: 0x1d5bbf,
       }),
     );
 

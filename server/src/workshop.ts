@@ -2202,8 +2202,8 @@ function makeClockLesson(
       visual: { kind: "clock_face", hour: c0.hour, minute: c0.minute, roman, showMinuteTicks: showTicks },
     },
     {
-      title: "Count minutes with the long teal hand",
-      spoken: `Now follow the long teal minute hand around by fives! It lands on ${c0.minute} minutes.`,
+      title: "Count minutes with the long blue hand",
+      spoken: `Now follow the long blue minute hand! Remember, only the minutes count by fives from the 12, landing on ${c0.minute} minutes.`,
       equation: `Minutes: ${String(c0.minute).padStart(2, "0")}`,
       scene: clockScene("split_groups"),
       visual: { kind: "clock_face", hour: c0.hour, minute: c0.minute, roman, showMinuteTicks: showTicks },
@@ -2234,11 +2234,11 @@ function makeClockLesson(
         },
         {
           prompt: `Enter the full time shown on the clock`,
-          spoken: `Now read the long teal minute hand around the clock and enter the full time!`,
+          spoken: `Now follow the long blue hand for the minutes, counting only the minutes by fives, and enter the full time!`,
           answer: c.hour * 100 + c.minute,
           answerText: c.text,
           input: { kind: "time", hour: c.hour, minute: c.minute },
-          hint: `Count by fives from the 12 around to the long teal minute hand.`,
+          hint: `Remember, only the minutes count by fives! Keep the hour from the short red hand, and count by fives from the 12 to the long blue hand for the minutes.`,
           praise: `Right on time! The big clock says ${c.text}!`,
           scene: clockScene("join_together"),
           afterScene: clockScene("cheer", c.text),
@@ -2817,6 +2817,7 @@ Strict rules:
 - Money is ALWAYS American (penny, nickel, dime, quarter, dollars, cents).
 - For division, always coach skip counting by the divisor, never dealing out one by one.
 - For missing addends crossing ten, always coach adding a whole ten first, then adjusting the ones.
+- For clocks, call the short hand "red" and the long minute hand "blue", and always make clear that ONLY the minutes count by fives (read the hour straight from the short red hand).
 - Write any number sequence in words ("three, six, nine", never "3, 6, 9") for clear voice playback.
 - NEVER reveal or spell out a step's answer inside its "hint" field.
 - Keep each line short, natural, and speakable (1 to 2 plain sentences, no markdown, no emoji).
@@ -2999,6 +3000,7 @@ Rules:
 - Sound warm, natural, and encouraging with everyday contractions ("that's", "let's", "you're", "it's", "here's"). Never sound robotic (never say "let us").
 - ZERO dashes of any kind (no hyphen, no en dash, no em dash). Use commas or periods instead.
 - Never repeat the previous hint verbatim — give a fresh angle!
+- For clocks, call the short hand "red" and the long minute hand "blue", and make clear that ONLY the minutes count by fives (never the hour).
 - If "revealAnswer" is false: DO NOT say or spell out the correct answer! Explain gently why their guess is off (too high, too low, wrong hand/choice, etc.) and nudge them one concrete step closer.
 - If "revealAnswer" is true: calmly walk them to the exact correct answer in one short sentence, say the answer clearly, and invite them to enter it so we can keep going!
 - Keep it short and speakable: 1 to 2 plain sentences (max 45 words), no markdown, no emoji.
@@ -3031,7 +3033,7 @@ function deterministicStepCoach(req: WorkshopCoachRequest): WorkshopCoachRespons
   if (req.input?.kind === "time") {
     return {
       revealed: false,
-      text: `Nice try! Look at the short hour hand first, then count by fives around the clock for the long minute hand.`,
+      text: `Nice try! Read the short red hand straight as the hour, and remember only the minutes count by fives around the clock to the long blue hand.`,
     };
   }
 

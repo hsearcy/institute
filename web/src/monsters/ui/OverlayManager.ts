@@ -63,6 +63,7 @@ import {
   type WorkshopLesson,
   type WorkshopSceneCue,
   type WorkshopTopicOption,
+  type WorkshopWeDoProblem,
 } from "@institute/shared";
 import {
   ELEMENT_THEMES,
@@ -259,6 +260,7 @@ export interface WorkshopLessonRunOpts {
   onChalkboard?: (title: string, equation?: string, subline?: string) => void;
   onVisual?: (visual?: ProblemVisual) => void;
   onStepMiss?: (req: WorkshopCoachRequest) => Promise<WorkshopCoachResponse>;
+  onFetchExtraWeDo?: (usedPrompts: string[]) => Promise<WorkshopWeDoProblem | null>;
   onCheer: () => void;
   onSpeak: (text: string) => void | Promise<void>;
   onStopSpeech: () => void;
@@ -6734,7 +6736,9 @@ export class OverlayManager {
     };
   }
 
-  runWorkshopLesson(opts: WorkshopLessonRunOpts): Promise<"completed" | "exited"> {
+  runWorkshopLesson(
+    opts: WorkshopLessonRunOpts,
+  ): Promise<"completed" | "exited" | "needs_reteach"> {
     const seq = ++this.workshopRunSeq;
     const isStale = () => seq !== this.workshopRunSeq;
 
@@ -6747,9 +6751,9 @@ export class OverlayManager {
     this.workshopLayer.innerHTML = "";
     this.workshopLayer.classList.remove("iw-hidden");
 
-    return new Promise<"completed" | "exited">((resolve) => {
+    return new Promise<"completed" | "exited" | "needs_reteach">((resolve) => {
       let finished = false;
-      const finish = (result: "completed" | "exited") => {
+      const finish = (result: "completed" | "exited" | "needs_reteach") => {
         if (finished) return;
         finished = true;
         this.workshopAbort = null;
@@ -7033,10 +7037,15 @@ export class OverlayManager {
         }
 
         // 2. WE DO ("Build Together")
+        // If a problem required revealing an answer (Miss 3+), add 1 extra guided We Do.
+        // If a 2nd We Do also needs a reveal, pause cleanly to offer a fresh full reteach
+        // from I Do OR an escape hatch back to Beacon Town so nobody gets stuck!
         setPhase("wedo");
-        const weDoList = opts.lesson.weDo;
+        const weDoList: WorkshopWeDoProblem[] = [...opts.lesson.weDo];
+        let revealedWeDoCount = 0;
         for (let pIdx = 0; pIdx < weDoList.length; pIdx++) {
           const item = weDoList[pIdx];
+          let problemNeededReveal = false;
           for (let sIdx = 0; sIdx < item.steps.length; sIdx++) {
             if (isStale() || finished) return;
             const step = item.steps[sIdx];
@@ -7208,6 +7217,7 @@ export class OverlayManager {
                         })
                         .then((res) => {
                           if (solved || isStale() || finished || myCoachSeq !== coachSeq) return;
+                          if (res.revealed) problemNeededReveal = true;
                           lastHintText = res.text;
                           feedbackEl.className = res.revealed
                             ? "iw-ws-feedback is-right"
@@ -7229,6 +7239,34 @@ export class OverlayManager {
                 }
               };
             });
+          }
+
+          if (isStale() || finished) return;
+          if (problemNeededReveal) {
+            revealedWeDoCount += 1;
+            if (revealedWeDoCount >= 2) {
+              // Two We Do problems needed answer reveals -> offer fresh I Do reteach or break!
+              atlasStage.classList.add("iw-hidden");
+              setStageVisual(undefined);
+              setCallout("");
+              finish("needs_reteach");
+              return;
+            }
+            if (opts.onFetchExtraWeDo) {
+              const extra = await opts
+                .onFetchExtraWeDo(weDoList.map((w) => w.problemPrompt))
+                .catch(() => null);
+              if (isStale() || finished) return;
+              if (extra) {
+                weDoList.push(extra);
+                await renderDialogueBeat({
+                  roleText: "Bonus Practice",
+                  spoken: "You're getting closer! Let's practice one more together so this trick really clicks.",
+                  nextLabel: "Let's go!",
+                });
+                if (isStale() || finished) return;
+              }
+            }
           }
         }
 

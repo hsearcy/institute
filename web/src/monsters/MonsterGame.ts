@@ -7303,6 +7303,7 @@ export class MonsterGame {
       room.playWave();
       this.sound.playUiPop(1.1);
 
+      let extraWeDoStep = 0;
       const outcome = await this.ui.runWorkshopLesson({
         lesson,
         round,
@@ -7310,6 +7311,19 @@ export class MonsterGame {
         onChalkboard: (title, eq, sub) => room.setChalkboard(title, eq, sub),
         onVisual: (visual) => room.setVisual(visual),
         onStepMiss: (req) => this.client.fetchWorkshopCoach(req),
+        onFetchExtraWeDo: async (usedPrompts) => {
+          // Advance by +2 so mixed add/sub topics stay on the exact same operation parity!
+          extraWeDoStep += 1;
+          const extraRound = ((round - 1 + extraWeDoStep * 2) % 18) + 1;
+          const fresh = await this.client.fetchWorkshopLesson({
+            profileId,
+            topicId,
+            round: extraRound,
+            partnerSpeciesId,
+          });
+          const used = new Set(usedPrompts);
+          return fresh.weDo.find((w) => !used.has(w.problemPrompt)) ?? fresh.weDo[0] ?? null;
+        },
         onCheer: () => room.playCheer(),
         onSpeak: (text) => this.client.speakText(text),
         onStopSpeech: () => this.client.stopSpeech(),
@@ -7320,6 +7334,48 @@ export class MonsterGame {
 
       if (this.disposed || seq !== this.workshopSessionSeq) return;
       if (outcome === "exited") {
+        await this.exitWorkshop();
+        return;
+      }
+
+      if (outcome === "needs_reteach") {
+        room.setChalkboard(lesson.topicLabel, "Let's Take It Slow!", lesson.strategyName);
+        room.playWave();
+        const reteachLine =
+          "This one can feel a little tricky at first, and that's totally okay! Want me to show you the trick again from the start, or take a break for now?";
+        void this.client.speakText(reteachLine);
+        const reteachDecision = await new Promise<"restart" | "break">((resolve) => {
+          this.ui.showDialogue({
+            speaker: "Professor Ares",
+            role: "Field Workshop",
+            portraitId: "prof_ares",
+            lines: [reteachLine],
+            actions: [
+              {
+                label: "Show me the trick again!",
+                variant: "emerald",
+                onClick: () => resolve("restart"),
+              },
+              {
+                label: "Take a break for now",
+                variant: "teal",
+                onClick: () => resolve("break"),
+              },
+            ],
+          });
+        });
+
+        if (this.disposed || seq !== this.workshopSessionSeq) return;
+        if (reteachDecision === "restart") {
+          // +2 keeps the exact same operation parity so she re-teaches the trick they struggled with!
+          round = ((round - 1 + 2) % 18) + 1;
+          this.sound.playUiPop(1.1);
+          continue;
+        }
+        this.ui.toast(
+          "Good call taking a breather! Come back to Survey Hall anytime.",
+          3600,
+        );
         await this.exitWorkshop();
         return;
       }

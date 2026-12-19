@@ -436,8 +436,7 @@ export class MonsterGame {
     aresNpc: WorldNpcInstance | null;
     aresStart: THREE.Vector3;
     aresTarget: THREE.Vector3;
-    tamerStart: THREE.Vector3;
-    tamerTarget: THREE.Vector3;
+    tamerPath: THREE.CatmullRomCurve3;
     camStartYaw: number;
     camStartPitch: number;
     camStartDist: number;
@@ -1574,9 +1573,25 @@ export class MonsterGame {
       this.camYaw = 0;
       this.camPitch = 0.28;
       this.camDist = 9.0;
-      await this.enterExploreMode();
-    } else {
-      await this.enterExploreMode();
+    }
+    await this.enterExploreMode();
+    const flagId = "beacon_welcome_seen";
+    if (!hasStarter && !st.storyFlags.includes(flagId)) {
+      this.ui.showDialogue({
+        speaker: "Beacon Town",
+        role: "Explorer Guide",
+        lines: [
+          "Welcome to Beacon Town! Use W, A, S and D to walk. Use the arrow keys to look around.",
+          "See a yellow ? above someone’s head? They have something important to tell you. Walk up and press E to talk.",
+          "Look to the left of the big round map. Go talk to Professor Ares there to choose your first Wildling!",
+        ],
+        onClose: () => {
+          if (!this.state || this.state.profileId !== st.profileId) return;
+          this.state = { ...this.state, storyFlags: [...this.state.storyFlags, flagId] };
+          // A late reply must not replace newer progress or a different explorer.
+          void this.client.sendAction(this.state, { type: "set_flag", flagId }).catch(() => {});
+        },
+      });
     }
   }
 
@@ -1610,8 +1625,16 @@ export class MonsterGame {
       sh.z + 3.2,
     );
 
-    const walkDist = Math.max(aresStart.distanceTo(aresTarget), tamerStart.distanceTo(tamerTarget));
-    const walkDur = THREE.MathUtils.clamp(walkDist / 4.2, 0.85, 2.35);
+    // Pass between the west lamp and the Atlas model, then follow the south rim.
+    const tamerPath = new THREE.CatmullRomCurve3([
+      tamerStart,
+      new THREE.Vector3(sh.x - 7.6, sh.y, sh.z + 0.5),
+      new THREE.Vector3(sh.x - 4.7, sh.y, sh.z + 2.9),
+      new THREE.Vector3(sh.x - 3.2, sh.y, sh.z + 3.5),
+      tamerTarget,
+    ]);
+    const walkDist = Math.max(aresStart.distanceTo(aresTarget), tamerPath.getLength());
+    const walkDur = THREE.MathUtils.clamp(walkDist / 4.2, 0.85, 3.8);
 
     this.starterCeremony = {
       phase: "walking",
@@ -1620,8 +1643,7 @@ export class MonsterGame {
       aresNpc,
       aresStart,
       aresTarget,
-      tamerStart,
-      tamerTarget,
+      tamerPath,
       camStartYaw: this.camYaw,
       camStartPitch: this.camPitch,
       camStartDist: this.camDist,
@@ -1837,13 +1859,13 @@ export class MonsterGame {
       return;
     }
 
-    // Start Flint/Briar tucked completely around the outer east corner of the South Gatehouse wall
-    // so they sprint into view around the corner instead of appearing out of thin air!
+    // Start behind the east pine. Both open doors reach z = -18, so turn
+    // north only once the rival is in the clear center of the road.
     const startX = 9.4;
-    const startZ = -18.8;
-    const cornerX = 2.8;
-    const cornerZ = -18.8;
-    const stopX = THREE.MathUtils.clamp(this.tamerPos.x + 0.45, -2.0, 2.0);
+    const startZ = -13.8;
+    const cornerX = 0.8;
+    const cornerZ = -16.6;
+    const stopX = THREE.MathUtils.clamp(this.tamerPos.x + 0.45, -1, 1);
     const stopZ = Math.max(this.tamerPos.z + 3.2, -21.2);
     rivalNpc.actor.anchor.position.set(startX, terrainHeight(startX, startZ), startZ);
     rivalNpc.actor.setFacing(Math.atan2(cornerX - startX, cornerZ - startZ));
@@ -8666,7 +8688,7 @@ export class MonsterGame {
 
         // Smoothly walk the player explorer right alongside Professor Ares to Welcome Plaza!
         const prevT = this.tamerPos.clone();
-        this.tamerPos.copy(cer.tamerStart).lerp(cer.tamerTarget, s);
+        cer.tamerPath.getPointAt(s, this.tamerPos);
         this.tamerPos.y = terrainHeight(this.tamerPos.x, this.tamerPos.z);
         const tdx = this.tamerPos.x - prevT.x;
         const tdz = this.tamerPos.z - prevT.z;

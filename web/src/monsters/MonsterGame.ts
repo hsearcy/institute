@@ -4981,6 +4981,8 @@ export class MonsterGame {
         if (this.battle !== battle) return;
         battle.pendingMath = undefined;
         this.recordMathGateResult(problem, res);
+        // Asking for help keeps the chosen action. Exhausting all tries still costs a turn.
+        if (res.skipped) return this.showBattleMath(battle, action);
         action.onResolve(res);
       },
     });
@@ -5004,7 +5006,7 @@ export class MonsterGame {
           this.sound.playMathCorrect(this.battle.streak);
           this.executePlayerAttack(player, move);
         } else {
-          // Wrong after all tries or walkthrough: move fizzles & opponent strikes back!
+          // Wrong after all tries: move fizzles & opponent strikes back!
           this.battle.streak = 0;
           this.sound.playMathWrong();
           const foeLabel = this.battle.trainer

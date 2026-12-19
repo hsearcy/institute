@@ -93,6 +93,41 @@ test("an unconfirmed tonic never restores old HP or costs a battle turn", async 
 });
 
 describe("party action paths", () => {
+  test("I don't know replaces the question without spending the move or orb", async () => {
+    const { game } = fixture();
+    game.battle = { busy: false, streak: 2, wild: { spec: { speciesId: "puffowl" } } };
+    game.state.orbs = 1;
+    game.getBattlePlayer = () => game.state.monsters[1];
+    game.renderBattleHud = () => {};
+    let gate: any, served = 0, attacks = 0;
+    const recorded: number[] = [];
+    game.client.nextProblem = async () => ({ id: ++served });
+    game.client.recordAttempt = game.client.recordSkip = (p: any) => recorded.push(p.id);
+    game.ui.showMathGate = (opts: any) => { gate = opts; };
+    game.sound = { playMathCorrect() {} };
+    game.executePlayerAttack = () => { attacks++; };
+    await game.triggerBattleOrb();
+    const orb = gate.actionLabel;
+    gate.onRecordSkip(gate.problem);
+    await gate.onResolve({ usedWalkthrough: true, skipped: true, answer: -1 });
+    expect(gate.actionLabel).toBe(orb);
+    expect(gate.problem.id).toBe(2);
+    expect(game.state.orbs).toBe(1);
+    gate.onCancel({ wrongCount: 1, lastWrongNum: 7, aided: true, elapsedMs: 600 });
+    await game.triggerBattleMove({ name: "Peck" });
+    expect(gate.problem.id).toBe(2);
+    await gate.onResolve({ usedWalkthrough: true, skipped: true, answer: 7 });
+    expect(gate.problem.id).toBe(3);
+    expect(gate.progress).toBeUndefined();
+    expect(game.battle.streak).toBe(2);
+    expect(game.battle.busy).toBe(true);
+    expect(attacks).toBe(0);
+    expect(recorded).toEqual([1, 2]);
+    gate.onResolve({ correct: true });
+    expect(attacks).toBe(1);
+    expect(recorded).toEqual([1, 2, 3]);
+  });
+
   test("Back keeps the battle question across moves and orbs until resolved", async () => {
     const { game } = fixture();
     const battle = () => ({ busy: false, streak: 0, wild: { spec: { speciesId: "puffowl" } } });

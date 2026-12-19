@@ -137,6 +137,7 @@ export interface MathGateResult {
   firstTry: boolean;
   aided: boolean;
   usedWalkthrough: boolean;
+  skipped?: boolean;
   solveMs: number;
   answer: number;
 }
@@ -2614,12 +2615,15 @@ export class OverlayManager {
         contBtn.type = "button";
         contBtn.setAttribute("data-math-walkthrough-continue", "true");
         contBtn.onclick = () => {
+          if (isStale() || contBtn.disabled) return;
+          contBtn.disabled = true;
           closeDock();
           opts.onResolve({
             correct: false,
             firstTry: false,
             aided: true,
             usedWalkthrough: true,
+            skipped: fromSkipButton,
             solveMs,
             answer: wrongCount > 0 ? lastWrongNum : -1,
           });

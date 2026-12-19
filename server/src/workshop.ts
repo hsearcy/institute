@@ -2202,15 +2202,21 @@ function makeClockLesson(
       visual: { kind: "clock_face", hour: c0.hour, minute: c0.minute, roman, showMinuteTicks: showTicks },
     },
     {
-      title: "Count minutes with the long blue hand",
-      spoken: `Now follow the long blue minute hand! Remember, only the minutes count by fives from the 12, landing on ${c0.minute} minutes.`,
-      equation: `Minutes: ${String(c0.minute).padStart(2, "0")}`,
+      title: c0.minute === 0 ? "Straight up at 12 means 00" : "Count minutes with the long blue hand",
+      spoken:
+        c0.minute === 0
+          ? `Look at the long blue minute hand! When it points straight up at the 12, a brand new hour just started, so the minutes are 00, o'clock.`
+          : `Now follow the long blue minute hand! Remember, 12 is zero and ONLY the minutes count by fives at each number, landing on ${c0.minute} minutes.`,
+      equation: c0.minute === 0 ? `Minutes: 00 (o'clock)` : `Minutes: ${String(c0.minute).padStart(2, "0")}`,
       scene: clockScene("split_groups"),
       visual: { kind: "clock_face", hour: c0.hour, minute: c0.minute, roman, showMinuteTicks: showTicks },
     },
     {
       title: "Read the full time",
-      spoken: `Put the hour and minutes together and the big clock shows ${c0.text}!`,
+      spoken:
+        c0.minute === 0
+          ? `Put the hour and 00 together and the big clock shows ${c0.text}, ${c0.hour} o'clock!`
+          : `Put the hour and minutes together and the big clock shows ${c0.text}!`,
       equation: c0.text,
       scene: clockScene("cheer", c0.text),
       visual: { kind: "clock_face", hour: c0.hour, minute: c0.minute, roman, showMinuteTicks: showTicks },
@@ -2219,6 +2225,7 @@ function makeClockLesson(
 
   const buildWeDo = (c: { hour: number; minute: number; text: string }): WorkshopWeDoProblem => {
     const vis: ProblemVisual = { kind: "clock_face", hour: c.hour, minute: c.minute, roman, showMinuteTicks: showTicks };
+    const isOClock = c.minute === 0;
     return {
       intro: `Let's read the big Workshop clock together, one hand at a time!`,
       problemPrompt: `What time does the clock show?`,
@@ -2227,19 +2234,25 @@ function makeClockLesson(
           prompt: `What hour does the short red hand show?`,
           spoken: `First, look at the short red hour hand. Which hour number is it pointing at or just past?`,
           answer: c.hour,
-          hint: `Follow the shorter red hand to the number it just passed.`,
+          hint: `Follow the shorter red hand straight to the number it's pointing at or just passed.`,
           praise: `Nice! The hour is ${c.hour}.`,
           scene: clockScene("idle"),
           visual: vis,
         },
         {
           prompt: `Enter the full time shown on the clock`,
-          spoken: `Now follow the long blue hand for the minutes, counting only the minutes by fives, and enter the full time!`,
+          spoken: isOClock
+            ? `Now check the long blue minute hand! It points straight up at the 12, which means 00, o'clock. Enter the full time!`
+            : `Now follow the long blue hand for the minutes. Remember, 12 is zero and only the minutes count by fives! Enter the full time!`,
           answer: c.hour * 100 + c.minute,
           answerText: c.text,
           input: { kind: "time", hour: c.hour, minute: c.minute },
-          hint: `Remember, only the minutes count by fives! Keep the hour from the short red hand, and count by fives from the 12 to the long blue hand for the minutes.`,
-          praise: `Right on time! The big clock says ${c.text}!`,
+          hint: isOClock
+            ? `When the long blue hand points straight up at the 12, it's o'clock, so the minutes are 00! Put the hour from the short red hand, then 00.`
+            : `Remember, only the minutes count by fives! Keep the hour from the short red hand, start at 12 as zero, and count by fives to the long blue hand.`,
+          praise: isOClock
+            ? `Right on time! The big clock says ${c.text}, ${c.hour} o'clock!`
+            : `Right on time! The big clock says ${c.text}!`,
           scene: clockScene("join_together"),
           afterScene: clockScene("cheer", c.text),
           visual: vis,
@@ -2817,7 +2830,7 @@ Strict rules:
 - Money is ALWAYS American (penny, nickel, dime, quarter, dollars, cents).
 - For division, always coach skip counting by the divisor, never dealing out one by one.
 - For missing addends crossing ten, always coach adding a whole ten first, then adjusting the ones.
-- For clocks, call the short hand "red" and the long minute hand "blue", and always make clear that ONLY the minutes count by fives (read the hour straight from the short red hand).
+- For clocks, call the short hand "red" and the long minute hand "blue". If the minutes are 0 (long blue hand straight up at 12), NEVER tell them to count by fives; explain that straight up at 12 means a fresh hour, 00 (o'clock). When minutes are greater than 0, make clear that 12 is zero and ONLY the minutes count by fives (read the hour straight from the short red hand).
 - Write any number sequence in words ("three, six, nine", never "3, 6, 9") for clear voice playback.
 - NEVER reveal or spell out a step's answer inside its "hint" field.
 - Keep each line short, natural, and speakable (1 to 2 plain sentences, no markdown, no emoji).
@@ -3000,7 +3013,7 @@ Rules:
 - Sound warm, natural, and encouraging with everyday contractions ("that's", "let's", "you're", "it's", "here's"). Never sound robotic (never say "let us").
 - ZERO dashes of any kind (no hyphen, no en dash, no em dash). Use commas or periods instead.
 - Never repeat the previous hint verbatim — give a fresh angle!
-- For clocks, call the short hand "red" and the long minute hand "blue", and make clear that ONLY the minutes count by fives (never the hour).
+- For clocks, call the short hand "red" and the long minute hand "blue". If the answer has 00 minutes (long blue hand straight up at 12), NEVER say "count by fives"; explain that straight up at 12 means 00 (o'clock). Otherwise make clear that 12 is zero and ONLY the minutes count by fives (never the hour).
 - If "revealAnswer" is false: DO NOT say or spell out the correct answer! Explain gently why their guess is off (too high, too low, wrong hand/choice, etc.) and nudge them one concrete step closer.
 - If "revealAnswer" is true: calmly walk them to the exact correct answer in one short sentence, say the answer clearly, and invite them to enter it so we can keep going!
 - Keep it short and speakable: 1 to 2 plain sentences (max 45 words), no markdown, no emoji.
@@ -3031,9 +3044,15 @@ function deterministicStepCoach(req: WorkshopCoachRequest): WorkshopCoachRespons
   }
 
   if (req.input?.kind === "time") {
+    if (req.input.minute === 0) {
+      return {
+        revealed: false,
+        text: `Nice try! Read the short red hand straight as the hour, and when the long blue hand points straight up at the 12, the minutes are 00!`,
+      };
+    }
     return {
       revealed: false,
-      text: `Nice try! Read the short red hand straight as the hour, and remember only the minutes count by fives around the clock to the long blue hand.`,
+      text: `Nice try! Read the short red hand straight as the hour, and remember 12 is zero and only the minutes count by fives to the long blue hand.`,
     };
   }
 

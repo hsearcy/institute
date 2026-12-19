@@ -260,7 +260,7 @@ export interface WorkshopLessonRunOpts {
   onVisual?: (visual?: ProblemVisual) => void;
   onStepMiss?: (req: WorkshopCoachRequest) => Promise<WorkshopCoachResponse>;
   onCheer: () => void;
-  onSpeak: (text: string) => void;
+  onSpeak: (text: string) => void | Promise<void>;
   onStopSpeech: () => void;
   onCorrectSfx: () => void;
   onWrongSfx: () => void;
@@ -7095,11 +7095,14 @@ export class OverlayManager {
               copyHost.appendChild(body);
 
               let solved = false;
+              let advanced = false;
               let misses = 0;
               let coachSeq = 0;
               let lastHintText = "";
               let autoTimer: number | null = null;
               const proceed = () => {
+                if (advanced) return;
+                advanced = true;
                 if (autoTimer !== null) {
                   window.clearTimeout(autoTimer);
                   autoTimer = null;
@@ -7133,7 +7136,6 @@ export class OverlayManager {
                     feedbackEl.className = "iw-ws-feedback is-right";
                     feedbackEl.textContent = praiseText;
                     currentSpokenLine = praiseText;
-                    opts.onSpeak(praiseText);
 
                     const contBtn = el(
                       "button",
@@ -7145,9 +7147,33 @@ export class OverlayManager {
                     inputCol.innerHTML = "";
                     inputCol.appendChild(contBtn);
 
-                    autoTimer = window.setTimeout(() => {
-                      if (!isStale() && !finished) proceed();
-                    }, 1550);
+                    const onNextKey = (e: KeyboardEvent) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        proceed();
+                      }
+                    };
+                    window.addEventListener("keydown", onNextKey);
+                    this.workshopKeyCleanup = () => {
+                      window.removeEventListener("keydown", onNextKey);
+                      if (autoTimer !== null) {
+                        window.clearTimeout(autoTimer);
+                        autoTimer = null;
+                      }
+                    };
+
+                    // Wait until Professor Ares actually finishes speaking her praise (+ calm 450ms beat)
+                    // before auto-advancing, so her voice is never cut off mid-sentence!
+                    const minRead = new Promise<void>((r) => window.setTimeout(r, 1500));
+                    void Promise.all([
+                      Promise.resolve(opts.onSpeak(praiseText)).catch(() => {}),
+                      minRead,
+                    ]).then(() => {
+                      if (advanced || isStale() || finished) return;
+                      autoTimer = window.setTimeout(() => {
+                        if (!advanced && !isStale() && !finished) proceed();
+                      }, 450);
+                    });
                   } else {
                     misses += 1;
                     opts.onWrongSfx();
@@ -7249,12 +7275,15 @@ export class OverlayManager {
             copyHost.appendChild(body);
 
             let solved = false;
+            let advanced = false;
             let misses = 0;
             let coachSeq = 0;
             let lastHintText = "";
             let autoTimer: number | null = null;
 
             const proceed = () => {
+              if (advanced) return;
+              advanced = true;
               if (autoTimer !== null) {
                 window.clearTimeout(autoTimer);
                 autoTimer = null;
@@ -7284,7 +7313,6 @@ export class OverlayManager {
                   feedbackEl.className = "iw-ws-feedback is-right";
                   feedbackEl.textContent = praise;
                   currentSpokenLine = praise;
-                  opts.onSpeak(praise);
 
                   const contBtn = el(
                     "button",
@@ -7296,9 +7324,31 @@ export class OverlayManager {
                   inputCol.innerHTML = "";
                   inputCol.appendChild(contBtn);
 
-                  autoTimer = window.setTimeout(() => {
-                    if (!isStale() && !finished) proceed();
-                  }, 1450);
+                  const onNextKey = (e: KeyboardEvent) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      proceed();
+                    }
+                  };
+                  window.addEventListener("keydown", onNextKey);
+                  this.workshopKeyCleanup = () => {
+                    window.removeEventListener("keydown", onNextKey);
+                    if (autoTimer !== null) {
+                      window.clearTimeout(autoTimer);
+                      autoTimer = null;
+                    }
+                  };
+
+                  const minRead = new Promise<void>((r) => window.setTimeout(r, 1450));
+                  void Promise.all([
+                    Promise.resolve(opts.onSpeak(praise)).catch(() => {}),
+                    minRead,
+                  ]).then(() => {
+                    if (advanced || isStale() || finished) return;
+                    autoTimer = window.setTimeout(() => {
+                      if (!advanced && !isStale() && !finished) proceed();
+                    }, 450);
+                  });
                 } else {
                   misses += 1;
                   opts.onWrongSfx();

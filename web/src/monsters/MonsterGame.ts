@@ -7311,7 +7311,7 @@ export class MonsterGame {
         onVisual: (visual) => room.setVisual(visual),
         onStepMiss: (req) => this.client.fetchWorkshopCoach(req),
         onCheer: () => room.playCheer(),
-        onSpeak: (text) => void this.client.speakText(text),
+        onSpeak: (text) => this.client.speakText(text),
         onStopSpeech: () => this.client.stopSpeech(),
         onCorrectSfx: () => this.sound.playMathCorrect(2),
         onWrongSfx: () => this.sound.playMathWrong(),

@@ -1493,15 +1493,28 @@ export class MathGateClient {
       const audio = new Audio(url);
       this.currentAudio = audio;
       this.currentAudioUrl = url;
-      audio.onended = () => {
-        URL.revokeObjectURL(url);
-        if (this.currentAudio === audio) {
-          this.currentAudio = null;
-        }
-        if (this.currentAudioUrl === url) {
-          this.currentAudioUrl = null;
-        }
-      };
+      const donePromise = new Promise<void>((resolveDone) => {
+        let settled = false;
+        const settle = () => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(guard);
+          URL.revokeObjectURL(url);
+          if (this.currentAudio === audio) {
+            this.currentAudio = null;
+          }
+          if (this.currentAudioUrl === url) {
+            this.currentAudioUrl = null;
+          }
+          resolveDone();
+        };
+        const guard = window.setTimeout(settle, 12000);
+        audio.onended = settle;
+        audio.onerror = settle;
+        audio.onpause = () => {
+          if (seq !== this.speechSeq) settle();
+        };
+      });
       await audio.play();
       if (seq !== this.speechSeq) {
         try {
@@ -1510,7 +1523,9 @@ export class MathGateClient {
         } catch {
           /* ignore */
         }
+        return;
       }
+      await donePromise;
     } catch {
       if (this.speechAbort === controller) {
         this.speechAbort = null;
@@ -1534,10 +1549,22 @@ export class MathGateClient {
       }
       // Fallback to browser SpeechSynthesis if available
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(text);
-        u.rate = 0.92;
-        window.speechSynthesis.speak(u);
+        await new Promise<void>((resolveSynth) => {
+          let settled = false;
+          const done = () => {
+            if (settled) return;
+            settled = true;
+            window.clearTimeout(guard);
+            resolveSynth();
+          };
+          const guard = window.setTimeout(done, 8000);
+          window.speechSynthesis.cancel();
+          const u = new SpeechSynthesisUtterance(text);
+          u.rate = 0.92;
+          u.onend = done;
+          u.onerror = done;
+          window.speechSynthesis.speak(u);
+        });
       }
     }
   }

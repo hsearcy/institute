@@ -4943,6 +4943,22 @@ body,
   width: min(620px, 94vw);
 }
 
+.iw-craft .iw-title { font-size: 25px; margin: 0; }
+.iw-craft-bag, .iw-craft-cost { display: flex; gap: 5px 14px; flex-wrap: wrap; font-weight: 800; }
+.iw-craft-bag { justify-content: center; padding: 8px; border-radius: 14px; background: #ffedbd; color: #513d28; }
+.iw-craft-details { flex: 1; color: var(--iw-ink); }
+.iw-craft-cost { margin-top: 3px; color: #23684d; font-size: 14px; }
+.iw-craft-cost .short { color: #a33f23; }
+.iw-craft-tip { margin: 8px 0 0; font-weight: 700; font-size: 14px; }
+.iw-craft .iw-shop-item { padding: 9px; gap: 8px; }
+@media (max-height: 480px), (max-width: 480px) {
+  .iw-craft.iw-modal { padding: 12px; max-height: 94dvh; overflow-y: auto; }
+  .iw-craft .iw-party-head { margin-bottom: 6px; }
+  .iw-craft .iw-shop-grid { gap: 6px; margin-top: 6px; }
+  .iw-craft .iw-shop-item { padding: 5px; font-size: 14px; }
+  .iw-craft .iw-btn { padding: 7px 10px; }
+}
+
 .iw-shop-grid {
   display: flex;
   flex-direction: column;

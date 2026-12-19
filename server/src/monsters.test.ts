@@ -36,6 +36,34 @@ test("KO awards scale each conscious participant independently and persist", () 
   db.close();
 });
 
+test("Craft Bench preserves quest finds, spends once and survives reloading", () => {
+  const db = makeTestDb();
+  const { profile: { profileId } } = createMonsterProfile(db, {
+    name: "Smith", cloakColor: "sage", gradeBand: "g23",
+  });
+  const craft = (recipe: string, revision: number) => applyMonsterAction(db,
+    ActionSchema.parse({ profileId, type: "craft", recipe, revision }));
+  const finds = ["col_sunberry_1", "col_sunberry_2", "col_sunstone_1", "col_shard_3"];
+  for (const itemId of finds) applyMonsterAction(db, { type: "collect_item", profileId, itemId });
+  const before = getMonsterState(db, profileId);
+  expect(craft("tonic", 0).meta?.crafted).toBe(false);
+  const unlock = { ...before, badges: ["badge_sunleaf"], storyFlags: ["compass_sunleaf_lit"] };
+  db.query("UPDATE monster_saves SET state_json = ? WHERE profile_id = ?").run(JSON.stringify(unlock), profileId);
+  expect(craft("tonic", 0).meta?.crafted).toBe(true);
+  expect(craft("tonic", 0).meta?.crafted).toBe(false);
+  expect(craft("tonic", 1).meta?.crafted).toBe(false);
+  expect(craft("orbs", 1).meta?.crafted).toBe(true);
+  const after = getMonsterState(db, profileId);
+  expect(after.tonics).toBe(before.tonics + 1);
+  expect(after.orbs).toBe(before.orbs + 3);
+  expect(after.coins).toBe(before.coins);
+  expect(after.collectedItems).toEqual(finds);
+  expect(after.claimedQuests).toEqual(before.claimedQuests);
+  expect(after.crafting).toEqual({ seeds: 2, dust: 2, revision: 2 });
+  expect(() => craft("free", 2)).toThrow();
+  db.close();
+});
+
 function makeTestDb(): Database {
   const db = new Database(":memory:");
   db.exec(`

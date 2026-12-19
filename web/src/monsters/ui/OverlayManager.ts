@@ -12,6 +12,11 @@ import {
   MONSTER_SPECIES,
   MONSTER_SPECIES_IDS,
   PIPPA_SHOP_ITEMS,
+  RECIPES,
+  RECIPE_IDS,
+  WINS_PER_BUNDLE,
+  craftStock,
+  type RecipeId,
   REGION_PODS,
   STARTER_SPECIES_IDS,
   TRAINERS,
@@ -4909,6 +4914,53 @@ export class OverlayManager {
     if (wasOpen && prevScrollTop > 0) {
       scrollBody.scrollTop = prevScrollTop;
     }
+  }
+
+  isCraftBenchOpen() {
+    return !!this.shopLayer.querySelector("[data-craft-bench]");
+  }
+
+  showCraftBench(state: MonsterSaveState, make: (id: RecipeId, revision: number) => void) {
+    const stock = craftStock(state);
+    const wins = WINS_PER_BUNDLE - state.battlesWon % WINS_PER_BUNDLE;
+    const modal = el("div", "iw-modal iw-shop-modal iw-craft");
+    modal.setAttribute("data-craft-bench", "true");
+    const head = el("div", "iw-party-head");
+    const close = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Close");
+    close.type = "button";
+    close.onclick = () => this.closeShopModal();
+    head.append(el("h2", "iw-title", "Craft Bench"), close);
+    const bag = el("div", "iw-craft-bag");
+    bag.append(el("span", "", `🌱 Sun Seeds: ${stock.seeds}`), el("span", "", `✨ Spark Dust: ${stock.dust}`));
+    const grid = el("div", "iw-shop-grid");
+    for (const id of RECIPE_IDS) {
+      const recipe = RECIPES[id];
+      const ready = stock.seeds >= recipe.seeds && stock.dust >= recipe.dust;
+      const row = el("div", "iw-shop-item");
+      const icon = el("span");
+      icon.innerHTML = id === "orbs" ? UI_ICONS.orb(32) : id === "berry" ? UI_ICONS.berry(32) : UI_ICONS.tonic(32);
+      const details = el("div", "iw-craft-details");
+      details.appendChild(el("strong", "", `${recipe.label} · Have ${state[recipe.item]}`));
+      const cost = el("div", "iw-craft-cost");
+      if (recipe.seeds) cost.appendChild(el("span", stock.seeds < recipe.seeds ? "short" : "", `🌱 ${recipe.seeds} Sun Seeds`));
+      if (recipe.dust) cost.appendChild(el("span", stock.dust < recipe.dust ? "short" : "", `✨ ${recipe.dust} Spark Dust`));
+      details.appendChild(cost);
+      const button = el("button", `iw-btn iw-btn-sm ${ready ? "iw-btn-emerald" : "iw-btn-secondary"}`, ready ? "Make" : "Need more");
+      button.type = "button";
+      button.disabled = !ready;
+      button.dataset.recipe = id;
+      button.onclick = () => {
+        grid.querySelectorAll("button").forEach(b => b.disabled = true);
+        make(id, stock.revision);
+      };
+      row.append(icon, details, button);
+      grid.appendChild(row);
+    }
+    modal.append(head, bag, grid,
+      el("p", "iw-craft-tip", "Pick Sunberries for seeds. Find Sunstone or Driftglass Shards for dust."),
+      el("p", "iw-craft-tip", `Win ${wins} more ${wins === 1 ? "battle" : "battles"} for one of each!`));
+    this.shopLayer.replaceChildren(modal);
+    this.shopLayer.classList.remove("iw-hidden");
   }
 
   showShopModal(state: MonsterSaveState) {

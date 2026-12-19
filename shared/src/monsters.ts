@@ -7216,6 +7216,12 @@ export const MonsterSaveStateSchema = z.object({
   defeatedTrainers: z.array(z.string()).default([]),
   storyFlags: z.array(z.string()).default([]),
   collectedItems: z.array(z.string()).default([]),
+  // Cumulative costs only. Old explorers earn credit for past finds without a migration.
+  crafting: z.object({
+    seeds: z.number().int().nonnegative(),
+    dust: z.number().int().nonnegative(),
+    revision: z.number().int().nonnegative(),
+  }).optional(),
   claimedQuests: z.array(z.string()).default([]),
   currentZoneId: z
     .enum(["r1_sunmeadow", "r2_driftglass", "r3_canopy"])
@@ -7286,6 +7292,7 @@ export function normalizeMonsterSave(
     defeatedTrainers: Array.isArray(raw.defeatedTrainers) ? raw.defeatedTrainers : [],
     storyFlags: Array.isArray(raw.storyFlags) ? raw.storyFlags : [],
     collectedItems: Array.isArray(raw.collectedItems) ? raw.collectedItems : [],
+    ...(raw.crafting ? { crafting: raw.crafting } : {}),
     claimedQuests: Array.isArray(raw.claimedQuests) ? raw.claimedQuests : [],
     currentZoneId:
       raw.currentZoneId === "r3_canopy"

@@ -3,6 +3,8 @@ import {
   MAX_PARTY_SIZE,
   MONSTER_SPECIES,
   PIPPA_SHOP_ITEMS,
+  craftItem,
+  type RecipeId,
   WILDREACH_QUESTS,
   applyMonsterXp,
   createOwnedMonster,
@@ -320,6 +322,7 @@ export type MonsterAction =
     }
   | { type: "set_flag"; flagId: string }
   | { type: "collect_item"; itemId: string }
+  | { type: "craft"; recipe: RecipeId; revision: number }
   | { type: "claim_quest"; questId: string }
   | { type: "buy_item"; itemId: "orb_pack" | "tonic" | "xp_berry" }
   | { type: "set_zone"; zoneId: PlayableZoneId }
@@ -577,7 +580,10 @@ export class MathGateClient {
       this.online = true;
       writeLocalSave(res.state);
       return res;
-    } catch {
+    } catch (error) {
+      // A lost reply may already have spent the materials. Retry online with
+      // the same revision instead of showing an unconfirmed local purchase.
+      if (action.type === "craft" && (this.online || (error instanceof Error && error.message.startsWith("HTTP ")))) throw error;
       this.online = false;
       const next = this.applyOfflineAction(current, payload);
       writeLocalSave(next.state);
@@ -916,6 +922,9 @@ export class MathGateClient {
       };
     }
 
+    if (type === "craft") {
+      return craftItem(state, action.recipe as RecipeId, Number(action.revision));
+    }
     if (type === "collect_item") {
       const itemId = String(action.itemId);
       if (state.collectedItems.includes(itemId)) return { state, meta: { alreadyCollected: true } };

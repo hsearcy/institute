@@ -20,6 +20,12 @@ import {
   WAY_ARCHES,
   WILDREACH_QUESTS,
   WORLD_COLLECTIBLES,
+  CRAFT_BENCH,
+  RECIPES,
+  WINS_PER_BUNDLE,
+  canUseBench,
+  craftMaterial,
+  type RecipeId,
   calculateCatchChance,
   calculateMoveDamage,
   findNextStoryDiscoveryBeat,
@@ -516,7 +522,7 @@ export class MonsterGame {
   private pointerNdc = new THREE.Vector2();
 
   private worldInteractAction: {
-    kind: "chest" | "campfire" | "shrine" | "compass" | "npc" | "collectible" | "switch" | "wayarch";
+    kind: "craft" | "chest" | "campfire" | "shrine" | "compass" | "npc" | "collectible" | "switch" | "wayarch";
     label: string;
     run: () => void;
   } | null = null;
@@ -3394,6 +3400,8 @@ export class MonsterGame {
     this.vfx.spawnHealBurst(new THREE.Vector3(col.x, terrainHeight(col.x, col.z), col.z));
     this.tamer?.playAction("cheer");
     this.syncWorldStory();
+    const material = craftMaterial(col.itemId);
+    if (material && !res.meta?.alreadyCollected) this.ui.toast(`Craft Bench: +1 ${material}`);
     const matchingQuest = WILDREACH_QUESTS.find(
       (q) => q.objective.kind === "collect_item" && q.objective.itemId === col.itemId,
     );
@@ -3542,6 +3550,43 @@ export class MonsterGame {
           "The Institute Frontier Survey is charting this next chapter of The Wildreach for future expeditions!",
         ],
       });
+    }
+  }
+
+  private nearCraftBench() {
+    return this.mode === "explore" && this.activeZoneId === "r1_sunmeadow" &&
+      !!this.state && canUseBench(this.state) &&
+      Math.hypot(this.tamerPos.x - CRAFT_BENCH.x, this.tamerPos.z - CRAFT_BENCH.z) < 3;
+  }
+
+  private craftingBusy = false;
+
+  private openCraftBench() {
+    if (!this.state || !this.nearCraftBench() || this.craftingBusy) return;
+    this.keys.clear();
+    this.ui.showCraftBench(this.state, (id, revision) => void this.makeSupplies(id, revision));
+  }
+
+  private async makeSupplies(recipe: RecipeId, revision: number) {
+    if (!this.state || this.craftingBusy || !this.nearCraftBench()) return;
+    const before = this.state;
+    this.craftingBusy = true;
+    try {
+      const result = await this.client.sendAction(before, { type: "craft", recipe, revision });
+      if (this.state !== before) return;
+      this.state = result.state;
+      if (result.meta?.crafted) {
+        this.sound.playUiPop(1.3);
+        this.ui.toast(`Made ${RECIPES[recipe].label}!`);
+      } else {
+        this.ui.toast("Check your supplies and try again.");
+      }
+      this.syncExploreHud();
+    } catch {
+      this.ui.toast("Could not check the bench. Please try again.");
+    } finally {
+      this.craftingBusy = false;
+      if (this.state?.profileId === before.profileId && this.ui.isCraftBenchOpen()) this.openCraftBench();
     }
   }
 
@@ -6411,7 +6456,9 @@ export class MonsterGame {
               ? `You defeated ${trainerName}! Won +${coinsWon} Frontier Coins!`
               : `You defeated ${trainerName}!`
           : `${partnerName} won the battle!`;
-        return { title: victoryHeadline, subtitle: rewardNote };
+        const bundle = this.state && this.state.battlesWon % WINS_PER_BUNDLE === 0
+          ? " Found a Sun Seed and Spark Dust!" : "";
+        return { title: victoryHeadline, subtitle: rewardNote + bundle };
       },
       openingBeatMs: 950,
       waitForContinue: true,
@@ -8381,6 +8428,12 @@ export class MonsterGame {
         kind: "switch",
         label: `[E] Activate ${nearSwitch.label}`,
         run: () => void this.activateSanctumSwitch(nearSwitch),
+      };
+    } else if (this.nearCraftBench()) {
+      nextWorldInteract = {
+        kind: "craft",
+        label: "[E] Make supplies at the Craft Bench",
+        run: () => this.openCraftBench(),
       };
     } else if (nearNpc && !(nearCampfire?.id === "camp_town" &&
       Math.hypot(this.tamerPos.x - nearCampfire.x, this.tamerPos.z - nearCampfire.z) < nearNpcDist)) {

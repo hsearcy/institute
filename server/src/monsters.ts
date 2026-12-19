@@ -9,6 +9,8 @@ import {
   MAX_PARTY_SIZE,
   MONSTER_SPECIES_IDS,
   PIPPA_SHOP_ITEMS,
+  RECIPE_IDS,
+  craftItem,
   STARTER_SPECIES_IDS,
   TOPICS,
   WILDREACH_QUESTS,
@@ -522,6 +524,12 @@ export const ActionSchema = z.discriminatedUnion("type", [
     questId: z.string().min(1),
   }),
   z.object({
+    type: z.literal("craft"),
+    profileId: z.string().min(1),
+    recipe: z.enum(RECIPE_IDS),
+    revision: z.number().int().nonnegative(),
+  }),
+  z.object({
     type: z.literal("buy_item"),
     profileId: z.string().min(1),
     itemId: z.enum(["orb_pack", "tonic", "xp_berry"]),
@@ -563,6 +571,13 @@ export function applyMonsterAction(
   db: Database,
   action: MonsterAction,
 ): { state: MonsterSaveState; meta?: Record<string, unknown> } {
+  if (action.type === "craft") {
+    return db.transaction(() => {
+      const result = craftItem(getMonsterState(db, action.profileId), action.recipe, action.revision);
+      if (result.meta.crafted) result.state = saveMonsterState(db, result.state);
+      return result;
+    }).immediate();
+  }
   const state = getMonsterState(db, action.profileId);
 
   switch (action.type) {

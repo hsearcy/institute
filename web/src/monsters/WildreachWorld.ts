@@ -10,6 +10,7 @@ import { fieldDetails, springs } from "./FieldDetails";
 import {
   type BadgeId,
   BADGE_ORDER,
+  CRAFT_BENCH,
   FRIENDLY_NPCS,
   GATE_BARRIERS,
   REGION_PODS,
@@ -2001,12 +2002,38 @@ function beaconTown(zone: Zone) {
   for (const x of [-27.65, -26.35]) box(timber, x, 0.96, -35, 0.12, 1.32, 1.68);
   box(timber, -17, 0.72, -32, 1, 0.76, 3);
   box(0x6cdedd, -17, 1.12, -32, 0.86, 0.04, 2.8, art.paint);
-  const craft = moving("Craft Bench", -10, 0.35, -35, () => {
-    box(teal, 0, 0.94, 0, 3, 0.24, 1.4, art.paint);
-    for (const s of [-1, 1]) box(timber, s * 1.18, 0.45, 0, 0.22, 0.9, 1.21);
-    box(ruby, 0, 1.73, -0.55, 2.8, 1.27, 0.18, art.paint);
-    for (let i = -1; i <= 1; i++) ring(gold, i * 0.82, 1.8, -0.41, 0.26, art.paint, true);
-    crate(zone, 1.94, 0, 0);
+  const craft = moving("Craft Bench", CRAFT_BENCH.x, 0.35, CRAFT_BENCH.z, () => {
+    const oak = 0xc78042, walnut = 0x643525, iron = 0x536585;
+    for (const side of [-1, 1]) {
+      const x = side * 1.38;
+      for (const z of [-0.55, 0.55]) {
+        box(walnut, x, 0.45, z, 0.22, 1, 0.22);
+        box(gold, x, 0.15, z, 0.24, 0.09, 0.24, art.paint);
+      }
+      box(walnut, x, 1.68, -0.56, 0.18, 1.46, 0.2);
+      box(gold, x, 2.4, -0.56, 0.22, 0.1, 0.24, art.paint);
+      box(teal, side * 0.62, 0.72, 0, 1.19, 0.32, 1.22, art.paint);
+      box(gold, side * 0.62, 0.72, 0.65, 0.29, 0.08, 0.1, art.paint);
+    }
+    box(walnut, 0, 0.5, 0, 2.8, 0.1, 1.25);
+    for (const z of [-0.5, 0, 0.5]) box(oak, 0, 0.98, z, 3.3, 0.2, 0.48);
+    for (const y of [1.46, 1.8, 2.14]) box(0x925033, 0, y, -0.57, 2.7, 0.32, 0.12);
+    ring(gold, 0, 1.82, -0.45, 0.4, art.paint, true);
+    part("gem", art.jewel, 0x59ffcc, 0, 1.82, -0.36, 0.24, 0.34, 0.18);
+    halo(0x79ffe8, 0, 1.82, -0.3, 0.87);
+    // Hanging mallet and tongs above the recipe book.
+    line(oak, [-1.04, 1.45, -0.39], [-0.86, 2.1, -0.39], 0.064);
+    box(iron, -0.86, 2.04, -0.38, 0.58, 0.23, 0.22, art.paint, -0.27);
+    for (const s of [-1, 1]) {
+      line(iron, [0.9 + s * 0.17, 1.46, -0.4], [0.9 - s * 0.1, 2.11, -0.4], 0.047);
+      box(ruby, s * 0.26, 1.11, 0.23, 0.53, 0.05, 0.69, art.paint);
+      box(ivory, s * 0.24, 1.16, 0.23, 0.48, 0.07, 0.62, art.paint, s * 0.09);
+    }
+    for (const [x, color] of [[-1.23, ruby], [-0.84, gold], [1.18, teal]]) {
+      part("rock", art.jewel, color, x, 1.26, 0.16, 0.19, 0.2, 0.19);
+      round(color, x, 1.45, 0.16, 0.085, 0.16, art.jewel);
+      round(oak, x, 1.55, 0.16, 0.09, 0.08, art.wood);
+    }
     for (const z of [-9, -1, 6])
       for (let i = 0; i < 18; i++) {
         const y = (t: number) => 3.38 - 0.79 * sin((PI * t) / 18);
@@ -2036,6 +2063,7 @@ function beaconTown(zone: Zone) {
   });
   story.push((p) => {
     craft.visible = isCompassBadgeActivated("badge_sunleaf", p);
+    if (craft.visible) for (const dx of [-1, 0, 1]) block(CRAFT_BENCH.x + dx, CRAFT_BENCH.z, 0.72);
     pier.visible = isCompassBadgeActivated("badge_tidecrest", p);
   });
 }

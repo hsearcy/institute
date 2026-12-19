@@ -155,6 +155,7 @@ export class WorkshopRoom {
   private disposableMats: THREE.Material[] = [];
   private ringGeos: THREE.BufferGeometry[] = [];
   private ringMats: THREE.Material[] = [];
+  private highlightBeacons: Array<{ obj: THREE.Object3D; baseY: number }> = [];
 
   private elapsed = 0;
   private cueSeq = 0;
@@ -789,6 +790,7 @@ export class WorkshopRoom {
     for (const m of this.ringMats) m.dispose();
     this.ringGeos = [];
     this.ringMats = [];
+    this.highlightBeacons = [];
   }
 
   private addFloorRing(
@@ -797,24 +799,23 @@ export class WorkshopRoom {
     radius: number,
     colorHex: number,
     opacity = 0.72,
+    highlighted = false,
   ): void {
-    const ringGeo = new THREE.RingGeometry(
-      Math.max(0.15, radius - 0.08),
-      radius,
-      40,
-    );
+    const thickness = highlighted ? 0.17 : 0.08;
+    const inner = Math.max(0.15, radius - thickness);
+    const ringGeo = new THREE.RingGeometry(inner, radius, 44);
     const ringMat = new THREE.MeshBasicMaterial({
-      color: colorHex,
+      color: highlighted ? 0xffc422 : colorHex,
       transparent: true,
-      opacity,
+      opacity: highlighted ? 0.96 : opacity,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
-    const fillGeo = new THREE.CircleGeometry(Math.max(0.15, radius - 0.08), 36);
+    const fillGeo = new THREE.CircleGeometry(inner, 40);
     const fillMat = new THREE.MeshBasicMaterial({
-      color: colorHex,
+      color: highlighted ? 0xffd24a : colorHex,
       transparent: true,
-      opacity: opacity * 0.16,
+      opacity: highlighted ? 0.34 : opacity * 0.14,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -823,13 +824,64 @@ export class WorkshopRoom {
 
     const ring = new THREE.Mesh(ringGeo, ringMat);
     ring.rotation.x = -Math.PI / 2;
-    ring.position.set(x, FLOOR_Y + 0.004, z);
+    ring.position.set(x, FLOOR_Y + (highlighted ? 0.008 : 0.004), z);
 
     const fill = new THREE.Mesh(fillGeo, fillMat);
     fill.rotation.x = -Math.PI / 2;
-    fill.position.set(x, FLOOR_Y + 0.002, z);
+    fill.position.set(x, FLOOR_Y + (highlighted ? 0.005 : 0.002), z);
 
     this.ringsGroup.add(fill, ring);
+
+    if (highlighted) {
+      // Dark rim halo around the gold ring so it pops crisply against the sage & gold rug
+      const rimGeo = new THREE.RingGeometry(radius, radius + 0.055, 44);
+      const rimMat = new THREE.MeshBasicMaterial({
+        color: 0x3b2618,
+        transparent: true,
+        opacity: 0.72,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      this.ringGeos.push(rimGeo);
+      this.ringMats.push(rimMat);
+      const rim = new THREE.Mesh(rimGeo, rimMat);
+      rim.rotation.x = -Math.PI / 2;
+      rim.position.set(x, FLOOR_Y + 0.007, z);
+      this.ringsGroup.add(rim);
+
+      // Bouncing 3D downward gold arrow beacon hovering above the highlighted group
+      const beacon = new THREE.Group();
+      const arrowFillMat = new THREE.MeshBasicMaterial({ color: 0xf5b924 });
+      const arrowRimMat = new THREE.MeshBasicMaterial({ color: 0x3b2618 });
+      const headGeo = new THREE.ConeGeometry(0.28, 0.36, 4);
+      const headRimGeo = new THREE.ConeGeometry(0.32, 0.4, 4);
+      const shaftGeo = new THREE.BoxGeometry(0.16, 0.32, 0.16);
+      const shaftRimGeo = new THREE.BoxGeometry(0.21, 0.36, 0.21);
+      this.ringGeos.push(headGeo, headRimGeo, shaftGeo, shaftRimGeo);
+      this.ringMats.push(arrowFillMat, arrowRimMat);
+
+      const headRim = new THREE.Mesh(headRimGeo, arrowRimMat);
+      headRim.rotation.x = Math.PI;
+      headRim.rotation.y = Math.PI / 4;
+      headRim.position.set(0, -0.01, -0.02);
+
+      const head = new THREE.Mesh(headGeo, arrowFillMat);
+      head.rotation.x = Math.PI;
+      head.rotation.y = Math.PI / 4;
+      head.position.set(0, 0, 0.01);
+
+      const shaftRim = new THREE.Mesh(shaftRimGeo, arrowRimMat);
+      shaftRim.position.set(0, 0.31, -0.02);
+
+      const shaft = new THREE.Mesh(shaftGeo, arrowFillMat);
+      shaft.position.set(0, 0.31, 0.01);
+
+      beacon.add(headRim, shaftRim, head, shaft);
+      const baseY = 1.95;
+      beacon.position.set(x, baseY, z);
+      this.ringsGroup.add(beacon);
+      this.highlightBeacons.push({ obj: beacon, baseY });
+    }
   }
 
   private addTenFrameMarkers(
@@ -1063,19 +1115,23 @@ export class WorkshopRoom {
           });
         }
       } else {
+        const hiLeft = action === "highlight_left";
+        const hiRight = action === "highlight_right";
         this.addFloorRing(
           -1.95,
           0.15,
-          1.55,
-          action === "highlight_left" ? 0xf6c343 : 0x35b3a6,
-          action === "highlight_left" ? 0.9 : 0.65,
+          1.65,
+          hiRight ? 0x3b6360 : 0x35b3a6,
+          hiRight ? 0.28 : 0.65,
+          hiLeft,
         );
         this.addFloorRing(
           1.95,
           0.15,
-          1.55,
-          action === "highlight_right" ? 0xf6c343 : 0xe89b3c,
-          action === "highlight_right" ? 0.9 : 0.65,
+          1.65,
+          hiLeft ? 0x3b6360 : 0xe89b3c,
+          hiLeft ? 0.28 : 0.65,
+          hiRight,
         );
         const leftPts = this.computeGridPositions(
           c1,
@@ -1355,19 +1411,23 @@ export class WorkshopRoom {
       const r1 = Math.min(1.9, Math.max(0.95, 0.72 + Math.sqrt(c1) * 0.44));
       const r2 = Math.min(1.9, Math.max(0.95, 0.72 + Math.sqrt(c2) * 0.44));
 
+      const hiLeft = action === "highlight_left";
+      const hiRight = action === "highlight_right";
       this.addFloorRing(
         -2.15,
         0.05,
         r1,
-        action === "highlight_left" ? 0xf6c343 : 0x35b3a6,
-        action === "highlight_left" ? 0.92 : 0.72,
+        hiRight ? 0x3b6360 : 0x35b3a6,
+        hiRight ? 0.28 : 0.72,
+        hiLeft,
       );
       this.addFloorRing(
         2.15,
         0.05,
         r2,
-        action === "highlight_right" ? 0xf6c343 : 0xe89b3c,
-        action === "highlight_right" ? 0.92 : 0.72,
+        hiLeft ? 0x3b6360 : 0xe89b3c,
+        hiLeft ? 0.28 : 0.72,
+        hiRight,
       );
 
       const leftPts = this.computeGridPositions(
@@ -1626,6 +1686,11 @@ export class WorkshopRoom {
         2.15 +
         Math.cos(this.elapsed * 4.7) * 0.14 +
         Math.sin(this.elapsed * 10.7 + 1.1) * 0.06;
+    }
+
+    // Gently bob any active cluster highlight arrow beacon
+    for (const b of this.highlightBeacons) {
+      b.obj.position.y = b.baseY + Math.sin(this.elapsed * 4.6) * 0.14;
     }
 
     // Smoothly sweep the 3D teaching clock hands when visible

@@ -6940,9 +6940,9 @@ export class MonsterGame {
 
     if (this.mode === "battle") {
       if (this.battleVictoryContinue) {
-        if (code === "Space" || code === "Enter") {
+        if (code === "Space" || code === "Enter" || code === "NumpadEnter" || e.key === "Enter") {
           e.preventDefault();
-          this.battleVictoryContinue();
+          if (!e.repeat && !e.isComposing) this.battleVictoryContinue();
         }
         return;
       }

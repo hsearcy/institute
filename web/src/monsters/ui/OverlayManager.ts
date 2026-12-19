@@ -2391,6 +2391,10 @@ export class OverlayManager {
       contBtn.setAttribute("data-battle-continue", "true");
       contBtn.onclick = () => banner.onContinue?.();
       actionSlot.appendChild(contBtn);
+      // The box may still be detached while it is being built.
+      queueMicrotask(() => {
+        if (contBtn.isConnected) contBtn.focus({ preventScroll: true });
+      });
     }
   }
 

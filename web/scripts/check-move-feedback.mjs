@@ -81,7 +81,9 @@ try {
     await page.evaluate(() => window.reward());
     const reward = page.locator('.is-new-move');
     assert.match(await reward.innerText(), /NEW: Gale Cut/i);
-    await reward.getByText('Continue').click();
+    if (width === 1280) await reward.getByText('Continue').click();
+    else await page.keyboard.press(width === 720 ? 'Enter' : 'NumpadEnter');
+    await reward.waitFor({state: 'detached', timeout: 1500});
     await page.evaluate(() => window.celebrate());
     const dialog = page.getByRole('dialog');
     assert.match(await dialog.innerText(), /Galeblade learned Gale Cut!/);

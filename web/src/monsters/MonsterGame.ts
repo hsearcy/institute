@@ -71,6 +71,8 @@ import {
   type TrainerTeamMember,
   type WayArchDef,
   type WorldCollectibleDef,
+  tonicCount,
+  type ShopItemDef,
 } from "@institute/shared";
 import { compassOffset } from "./GrandCompassVfx";
 import { createStylizedEnvMap } from "./PainterlyTextures";
@@ -671,6 +673,7 @@ export class MonsterGame {
       },
       onBattleMove: (mv) => void this.triggerBattleMove(mv),
       onBattleOrb: () => void this.triggerBattleOrb(),
+      onBattleTonic: () => void this.useBattleTonic(),
       onBattleSwap: (mid) => void this.triggerBattleSwap(mid),
       onBattleOpenParty: () => this.openBattlePartyPicker(false),
       onBattleRun: () => void this.fleeBattle(),
@@ -2748,25 +2751,66 @@ export class MonsterGame {
     }
   }
 
-  private async useTonicFromParty(monsterId: string) {
-    if (!this.state || this.state.tonics <= 0) return;
-    const res = await this.client.sendAction(this.state, {
-      type: "use_tonic",
-      monsterId,
-    });
-    this.state = res.state;
-    if (res.meta?.healed) {
-      await this.ensureLeadPartnerActor();
-      const mon = this.state.monsters.find((m) => m.id === monsterId);
+  private tonicBusy = false;
+
+  private async useBattleTonic() {
+    const battle = this.battle;
+    const player = this.getBattlePlayer();
+    if (this.mode !== "battle" || !battle || battle.busy || battle.tutorialLock ||
+        !player || player.hp <= 0 || player.hp >= player.maxHp || !this.state || !tonicCount(this.state)) return;
+    battle.busy = true;
+    this.renderBattleHud();
+    const healed = await this.pickAndUseTonic(player, battle);
+    if (this.battle !== battle || this.mode !== "battle") return;
+    if (healed) {
+      battle.statusText = `${monsterDisplayName(player)} got ${healed} HP back!`;
+      battle.pendingCounterTimer = 1.25;
       this.sound.playHeal();
-      this.ui.toast(
-        `${mon ? monsterDisplayName(mon) : "Wildling"} drank a Meadow Tonic and feels brand new!`,
-      );
+      this.vfx.spawnHealBurst(this.partnerPos);
+    } else {
+      battle.busy = false;
     }
+    this.renderBattleHud();
+  }
+
+  private async pickAndUseTonic(mon: OwnedMonster, battle: BattleState | null) {
+    const state = this.state;
+    if (!state || this.tonicBusy) return 0;
+    this.tonicBusy = true;
+    try {
+      const tonic = await this.ui.chooseTonic(state, mon, !!battle);
+      if (!tonic || this.state !== state || (this.battle ?? null) !== battle) return 0;
+      const res = await this.client.sendAction(state, {
+        type: "use_tonic", monsterId: mon.id, tonic, revision: state.tonicRevision ?? 0,
+        // The last saved HP can predate several hits and switches.
+        partyHp: battle ? Object.fromEntries(getPartyMonsters(state).map(m => [m.id, m.hp])) : undefined,
+      });
+      if (this.state !== state || (this.battle ?? null) !== battle) return 0;
+      const healed = Number(res.meta?.healed ?? 0);
+      if (!healed) {
+        this.ui.toast("Check your tonics and try again.");
+        return 0;
+      }
+      this.state = res.state;
+      return healed;
+    } catch {
+      this.ui.toast("Could not check your tonics. Try again soon.");
+      return 0;
+    } finally {
+      this.tonicBusy = false;
+    }
+  }
+
+  private async useTonicFromParty(monsterId: string) {
+    const mon = this.state?.monsters.find(m => m.id === monsterId);
+    if (this.mode !== "explore" || !mon || mon.hp >= mon.maxHp) return;
+    const healed = await this.pickAndUseTonic(mon, null);
+    if (!healed) return;
+    await this.ensureLeadPartnerActor();
+    this.sound.playHeal();
+    this.ui.toast(`${monsterDisplayName(mon)} got ${healed} HP back!`);
     this.syncExploreHud();
-    if (this.ui.isPartyOpen()) {
-      this.showExplorePartyMenu();
-    }
+    if (this.ui.isPartyOpen()) this.showExplorePartyMenu();
   }
 
   private buildMinimapFrame(): ZoneMinimapFrame {
@@ -2977,12 +3021,19 @@ export class MonsterGame {
     }
   }
 
-  private async buyShopItem(itemId: "orb_pack" | "tonic" | "xp_berry") {
-    if (!this.state) return;
-    const res = await this.client.sendAction(this.state, {
-      type: "buy_item",
-      itemId,
-    });
+  private purchaseBusy = false;
+
+  private async buyShopItem(itemId: ShopItemDef["id"]) {
+    if (!this.state || this.purchaseBusy) return;
+    const before = this.state;
+    this.purchaseBusy = true;
+    const res = await this.client.sendAction(before, { type: "buy_item", itemId })
+      .catch(() => null).finally(() => { this.purchaseBusy = false; });
+    if (this.state !== before) return;
+    if (!res) {
+      this.ui.toast("Could not confirm your purchase. Check your bag first.");
+      return;
+    }
     this.state = res.state;
     if (res.meta?.purchased) {
       this.sound.playUiPop(1.24);
@@ -4887,6 +4938,7 @@ export class MonsterGame {
       wildHp: this.battle.wildHp,
       wildMaxHp: this.battle.wildMaxHp,
       orbs: this.state.orbs,
+      tonicStock: tonicCount(this.state),
       streak: this.battle.streak,
       catchPercent: Math.round(catchOdds * 100),
       busy: this.battle.busy,
@@ -5996,6 +6048,7 @@ export class MonsterGame {
       wildHp: 0,
       wildMaxHp: this.battle.wildMaxHp,
       orbs: this.state.orbs,
+      tonicStock: tonicCount(this.state),
       streak: this.battle.streak,
       catchPercent: 0,
       busy: true,
@@ -6917,6 +6970,10 @@ export class MonsterGame {
               void this.triggerBattleMove(mv);
             }
           }
+          return;
+        }
+        if (code === "KeyT") {
+          if (!e.repeat) void this.useBattleTonic();
           return;
         }
         if (code === "KeyQ" || code === "KeyC") {

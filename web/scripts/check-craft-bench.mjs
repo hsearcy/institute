@@ -62,12 +62,18 @@ try {
     }
   }
   for (const id of ['orbs', 'tonic', 'berry']) await page.locator(`[data-recipe=${id}]`).click({timeout: 3000});
-  assert.equal(await page.locator('[data-recipe]:disabled').count(), 3);
+  assert.equal(await page.locator('[data-recipe]:disabled').count(), 5);
   const state = await page.evaluate(() => window.game.state);
   assert.deepEqual([state.orbs, state.tonics, state.xpBerries, state.crafting.revision], [3, 1, 1, 3]);
+  await page.evaluate(() => {
+    window.game.state.battlesWon = 100;
+    window.game.openCraftBench();
+  });
+  for (const id of ['sunleaf', 'driftglass']) await page.locator(`[data-recipe=${id}]`).click({timeout: 3000});
+  assert.deepEqual(await page.evaluate(() => [window.game.state.sunleafTonics, window.game.state.driftglassTonics]), [1, 1]);
   await page.getByText('Close', {exact:true}).click();
   assert.equal(await page.locator('[data-craft-bench]').count(), 0);
-  console.log('Bench unlock, approach, both layouts, three offline recipes and close passed');
+  console.log('Bench unlock, approach, both layouts, five offline recipes and close passed');
 } finally {
   await browser.close();
 }

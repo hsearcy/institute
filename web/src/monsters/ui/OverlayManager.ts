@@ -50,6 +50,11 @@ import {
   type ProblemVisual,
   type QuestDef,
   type RegionId,
+  TONIC_IDS,
+  TONICS,
+  tonicCount,
+  type ShopItemDef,
+  type TonicId,
 } from "@institute/shared";
 import {
   ELEMENT_THEMES,
@@ -188,6 +193,7 @@ export interface BattleHudState {
   wildHp: number;
   wildMaxHp: number;
   orbs: number;
+  tonicStock: number;
   streak: number;
   catchPercent: number;
   busy: boolean;
@@ -265,7 +271,7 @@ export interface OverlayCallbacks {
   onOpenIdea?: () => void;
   onFastTravel: (zoneId: PlayableZoneId) => void;
   onClaimQuest: (questId: string) => void;
-  onBuyShopItem: (itemId: "orb_pack" | "tonic" | "xp_berry") => void;
+  onBuyShopItem: (itemId: ShopItemDef["id"]) => void;
   onSelectBestiaryMonster: (monster: OwnedMonster) => void;
   onBestiaryAction: (
     kind: "cast" | "cheer" | "rename" | "makeLead" | "feedBerry",
@@ -277,6 +283,7 @@ export interface OverlayCallbacks {
   onToggleMusic: () => boolean;
   onBattleMove: (move: MonsterMove) => void;
   onBattleOrb: () => void;
+  onBattleTonic: () => void;
   onBattleSwap: (monsterId: string) => void;
   onBattleOpenParty: () => void;
   onBattleRun: () => void;
@@ -1480,10 +1487,10 @@ export class OverlayManager {
             el("span", "iw-pill-subtag", "Lead Wildling"),
           );
         }
-        if (state.tonics > 0 && mon.hp < mon.maxHp) {
+        if (tonicCount(state) > 0 && mon.hp < mon.maxHp) {
           const tonicBtn = el("button", "iw-btn iw-btn-emerald iw-btn-sm");
           tonicBtn.type = "button";
-          tonicBtn.innerHTML = `${UI_ICONS.tonic(14)}<span>Heal (${state.tonics})</span>`;
+          tonicBtn.innerHTML = `${UI_ICONS.tonic(14)}<span>Heal (${tonicCount(state)})</span>`;
           tonicBtn.onclick = () => this.cb.onUseTonicFromParty(mon.id);
           actRow.appendChild(tonicBtn);
         }
@@ -2127,6 +2134,15 @@ export class OverlayManager {
         utilRow.appendChild(orbBtn);
       }
 
+      const heal = el("button", "iw-run-btn iw-tonic-btn");
+      heal.type = "button";
+      heal.dataset.battleTonic = "true";
+      heal.disabled = b.busy || !!b.tutorialLock || !b.tonicStock || b.player.hp <= 0 || b.player.hp >= b.player.maxHp;
+      heal.title = b.player.hp >= b.player.maxHp ? "HP is full!" : "Use a tonic instead of attacking [T]";
+      heal.innerHTML = `${UI_ICONS.tonic(19)}<span>Tonics (${b.tonicStock})</span>`;
+      heal.onclick = () => this.cb.onBattleTonic();
+      utilRow.appendChild(heal);
+
       const aliveAlternates = b.party.filter(
         (m) => m.id !== b.player.id && m.hp > 0,
       );
@@ -2166,6 +2182,40 @@ export class OverlayManager {
       bottomCol.appendChild(actions);
     }
     this.battleLayer.append(topRow, bottomCol);
+  }
+
+  chooseTonic(state: MonsterSaveState, mon: OwnedMonster, battle: boolean): Promise<TonicId | null> {
+    return new Promise(resolve => {
+      const dialog = el("dialog", "iw-modal iw-tonic-picker iw-interactive");
+      const title = `${monsterDisplayName(mon)} · ${mon.hp} / ${mon.maxHp} HP`;
+      dialog.setAttribute("aria-label", title);
+      dialog.onkeydown = event => event.stopPropagation();
+      dialog.onclose = () => {
+        dialog.remove();
+        resolve(TONIC_IDS.find(id => id === dialog.returnValue) ?? null);
+      };
+      dialog.append(el("h2", "iw-title", title), el("div", "iw-tonic-tip",
+        battle ? "Healing uses your turn." : "Pick a tonic."));
+      for (const id of TONIC_IDS) {
+        const { name, item, hp } = TONICS[id];
+        const count = state[item] ?? 0;
+        const gain = Math.min(hp, mon.maxHp - mon.hp);
+        const button = el("button", "iw-btn iw-btn-emerald iw-tonic-option");
+        button.type = "button";
+        button.dataset.tonic = id;
+        button.disabled = !count || gain <= 0;
+        button.innerHTML = UI_ICONS.tonic(22);
+        button.append(el("span", "", `${name} ×${count}`), el("strong", "", `+${gain} HP`));
+        button.onclick = () => dialog.close(id);
+        dialog.appendChild(button);
+      }
+      const back = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Back");
+      back.type = "button";
+      back.onclick = () => dialog.close();
+      dialog.appendChild(back);
+      this.root.appendChild(dialog);
+      dialog.showModal();
+    });
   }
 
   showLearnedMoves(monster: OwnedMonster, moves: MonsterMove[]): Promise<void> {
@@ -3579,8 +3629,8 @@ export class OverlayManager {
       <div class="iw-satchel-item">
         ${UI_ICONS.tonic(21)}
         <div>
-          <div class="iw-satchel-val">×${state.tonics}</div>
-          <div class="iw-satchel-lbl">Meadow Tonics</div>
+          <div class="iw-satchel-val">×${tonicCount(state)}</div>
+          <div class="iw-satchel-lbl">Tonics</div>
         </div>
       </div>
       <div class="iw-satchel-item">
@@ -4963,7 +5013,7 @@ export class OverlayManager {
       const icon = el("span");
       icon.innerHTML = id === "orbs" ? UI_ICONS.orb(32) : id === "berry" ? UI_ICONS.berry(32) : UI_ICONS.tonic(32);
       const details = el("div", "iw-craft-details");
-      details.appendChild(el("strong", "", `${recipe.label} · Have ${state[recipe.item]}`));
+      details.appendChild(el("strong", "", `${recipe.label} · Have ${state[recipe.item] ?? 0}`));
       const cost = el("div", "iw-craft-cost");
       if (recipe.seeds) cost.appendChild(el("span", stock.seeds < recipe.seeds ? "short" : "", `🌱 ${recipe.seeds} Sun Seeds`));
       if (recipe.dust) cost.appendChild(el("span", stock.dust < recipe.dust ? "short" : "", `✨ ${recipe.dust} Spark Dust`));
@@ -5011,18 +5061,11 @@ export class OverlayManager {
     const grid = el("div", "iw-shop-grid");
     for (const item of PIPPA_SHOP_ITEMS) {
       const canAfford = state.coins >= item.priceCoins;
-      const icon =
-        item.id === "orb_pack"
-          ? UI_ICONS.orb(32)
-          : item.id === "tonic"
-            ? UI_ICONS.tonic(32)
-            : UI_ICONS.berry(32);
-      const owned =
-        item.id === "orb_pack"
-          ? `Owned: ${state.orbs}`
-          : item.id === "tonic"
-            ? `Owned: ${state.tonics}`
-            : `Owned: ${state.xpBerries}`;
+      const icon = item.id === "orb_pack" ? UI_ICONS.orb(32)
+        : item.id === "xp_berry" ? UI_ICONS.berry(32) : UI_ICONS.tonic(32);
+      const stock = item.id === "orb_pack" ? state.orbs
+        : item.id === "xp_berry" ? state.xpBerries : state[TONICS[item.id].item] ?? 0;
+      const owned = `Owned: ${stock}`;
 
       const row = el("div", "iw-shop-item");
       row.innerHTML = `

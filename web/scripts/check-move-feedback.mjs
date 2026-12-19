@@ -21,10 +21,20 @@ try {
     const { MonsterGame } = await import('/src/monsters/MonsterGame.ts');
     const { createOwnedMonster, applyMonsterXp, monsterXpForNextLevel } = await import(shared + 'monsters.ts');
     const game = Object.create(MonsterGame.prototype);
-    game.ui = new OverlayManager(document.body, {});
+    const { MathGateClient } = await import('/src/monsters/MathGateClient.ts');
+    window.game = game;
+    game.mode = 'battle';
+    game.client = Object.assign(Object.create(MathGateClient.prototype), { online: false });
+    game.sound = { playHeal() {}, playUiPop() {} };
+    game.vfx = { spawnHealBurst() {} };
+    game.syncExploreHud = () => {};
+    game.ui = new OverlayManager(document.body, {
+      onBattleTonic: () => game.useBattleTonic(),
+      onBuyShopItem: id => game.buyShopItem(id),
+    });
     const player = createOwnedMonster('galeblade', 12, 'one', { inParty: true, partySlot: 0 });
     const reserve = createOwnedMonster('burrpup', 3, 'two', { inParty: true, partySlot: 1 });
-    game.getBattlePlayer = () => player;
+    player.hp = 10;
     const prior = createOwnedMonster('galeblade', 11, 'one', { inParty: true, partySlot: 0 });
     const {monster, learnedMoves} = applyMonsterXp(prior, monsterXpForNextLevel(11));
     window.celebrate = () => { void game.ui.showLearnedMoves(monster, learnedMoves); };
@@ -34,8 +44,8 @@ try {
         canContinue: true, onContinue: () => window.encounter('new')});
     };
     window.encounter = () => {
-      game.state = { gender: 'boy', orbs: 4, monsters: [player, reserve], discoveredSpecies: ['galeblade'] };
-      game.battle = { wild: { spec: { speciesId: 'burrpup', level: 3 } }, wildHp: 20, wildMaxHp: 21,
+      game.state = { profileId: 'fixture', gender: 'boy', coins: 500, tonics: 2, orbs: 4, monsters: [player, reserve], discoveredSpecies: ['galeblade'] };
+      game.battle = { playerMonsterId: player.id, wild: { spec: { speciesId: 'burrpup', level: 3 } }, wildHp: 20, wildMaxHp: 21,
         streak: 0, busy: false, statusText: 'Galeblade used Focus Edge! Attack is already at max!' };
       game.renderBattleHud();
     };
@@ -54,6 +64,20 @@ try {
       const box = b.getBoundingClientRect();
       return box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth;
     })));
+    const tonic = page.locator('[data-battle-tonic]');
+    await tonic.click({timeout: 2000});
+    const picker = page.locator('.iw-tonic-picker');
+    assert.match(await picker.innerText(), /Healing uses your turn/);
+    assert.equal(await picker.locator('[data-tonic]:disabled').count(), 2);
+    assert(await picker.locator('button').evaluateAll(bs => bs.every(b => b.getBoundingClientRect().bottom <= innerHeight)));
+    if (process.env.PREVIEW) await page.screenshot({path: `${process.env.PREVIEW}-tonic-${width}.png`});
+    await picker.getByText('Back').click();
+    await page.waitForFunction(() => !window.game.battle.busy);
+    assert.equal(await page.evaluate(() => window.game.state.tonics), 2);
+    await tonic.click();
+    await picker.locator('[data-tonic=tonic]').click();
+    await page.waitForFunction(() => window.game.battle.pendingCounterTimer > 0, null, {timeout: 3000});
+    assert.deepEqual(await page.evaluate(() => [window.game.state.tonics, window.game.getBattlePlayer().hp]), [1, 50]);
     await page.evaluate(() => window.reward());
     const reward = page.locator('.is-new-move');
     assert.match(await reward.innerText(), /NEW: Gale Cut/i);
@@ -65,6 +89,12 @@ try {
     if (process.env.PREVIEW) await page.screenshot({path: `${process.env.PREVIEW}-reward-${width}.png`});
     await dialog.getByText('Continue').click();
     await dialog.waitFor({state: 'detached'});
+    await page.evaluate(() => window.game.ui.showShopModal(window.game.state));
+    for (const id of ['sunleaf', 'driftglass']) {
+      await page.locator(`[data-buy-item=${id}]`).click({timeout: 3000});
+      await page.waitForFunction(id => window.game.state[id + 'Tonics'] === 1, id, {timeout: 3000});
+    }
+    await page.locator('[data-close-shop]').click();
     console.log(width, sizes);
     assert.equal(sizes.length,4);
     for (const size of sizes) assert.deepEqual(size,[...sizes[0].slice(0,2),true,true]);

@@ -372,4 +372,5 @@ export * from "./rpgWard";
 export * from "./monsters";
 export * from "./wildreach";
 export * from "./crafting";
+export * from "./tonics";
 export * from "./wildreachStory";

@@ -1,13 +1,22 @@
 import type { MonsterSaveState } from "./monsters";
+import { TONICS, TONIC_IDS, type TonicId } from "./tonics";
 import { isCompassBadgeActivated, WORLD_COLLECTIBLES } from "./wildreach";
 
 export const CRAFT_BENCH = { x: -10, z: -35 };
 export const WINS_PER_BUNDLE = 5;
-export const RECIPE_IDS = ["orbs", "tonic", "berry"] as const;
+export const RECIPE_IDS = ["orbs", ...TONIC_IDS, "berry"] as const;
 export type RecipeId = typeof RECIPE_IDS[number];
+
+function tonicRecipe(id: TonicId, seeds: number, dust: number) {
+  const { name, hp, item } = TONICS[id];
+  return { label: `1 ${name} (${hp} HP)`, seeds, dust, item, count: 1 } as const;
+}
+
 export const RECIPES = {
   orbs: { label: "3 Capture Orbs", seeds: 0, dust: 2, item: "orbs", count: 3 },
-  tonic: { label: "1 Healing Tonic", seeds: 2, dust: 0, item: "tonics", count: 1 },
+  tonic: tonicRecipe("tonic", 2, 0),
+  sunleaf: tonicRecipe("sunleaf", 3, 1),
+  driftglass: tonicRecipe("driftglass", 4, 3),
   berry: { label: "1 XP Berry", seeds: 2, dust: 2, item: "xpBerries", count: 1 },
 } as const;
 
@@ -47,7 +56,7 @@ export function craftItem(state: MonsterSaveState, id: RecipeId, revision: numbe
   }
   const next: MonsterSaveState = {
     ...state,
-    [recipe.item]: state[recipe.item] + recipe.count,
+    [recipe.item]: (state[recipe.item] ?? 0) + recipe.count,
     crafting: {
       seeds: (state.crafting?.seeds ?? 0) + recipe.seeds,
       dust: (state.crafting?.dust ?? 0) + recipe.dust,

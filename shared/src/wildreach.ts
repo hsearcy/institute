@@ -1,4 +1,5 @@
-import type { MonsterSpeciesId } from "./monsters";
+import type { MonsterSaveState, MonsterSpeciesId } from "./monsters";
+import { TONICS, type TonicId } from "./tonics";
 
 export type PlayerGender = "boy" | "girl";
 
@@ -2393,13 +2394,20 @@ export function dailyQuestClaimId(day: string, questKey: string): string {
 }
 
 export interface ShopItemDef {
-  id: "orb_pack" | "tonic" | "xp_berry";
+  id: "orb_pack" | TonicId | "xp_berry";
   name: string;
   description: string;
   priceCoins: number;
   orbs?: number;
   tonics?: number;
+  sunleafTonics?: number;
+  driftglassTonics?: number;
   berries?: number;
+}
+
+function shopTonic(id: TonicId, priceCoins: number): ShopItemDef {
+  const { name, hp, item } = TONICS[id];
+  return { id, name, description: `Restores up to ${hp} HP to one Wildling.`, priceCoins, [item]: 1 };
 }
 
 export const PIPPA_SHOP_ITEMS: ShopItemDef[] = [
@@ -2410,13 +2418,9 @@ export const PIPPA_SHOP_ITEMS: ShopItemDef[] = [
     priceCoins: 35,
     orbs: 1,
   },
-  {
-    id: "tonic",
-    name: "Meadow Tonic",
-    description: "Restores full HP to any Wildling in your party.",
-    priceCoins: 30,
-    tonics: 1,
-  },
+  shopTonic("tonic", 30),
+  shopTonic("sunleaf", 60),
+  shopTonic("driftglass", 110),
   {
     id: "xp_berry",
     name: "XP Berry",
@@ -2425,6 +2429,25 @@ export const PIPPA_SHOP_ITEMS: ShopItemDef[] = [
     berries: 1,
   },
 ];
+
+export function buyShopItem(state: MonsterSaveState, itemId: ShopItemDef["id"]) {
+  const item = PIPPA_SHOP_ITEMS.find(i => i.id === itemId);
+  if (!item) return { state, meta: { notFound: true } };
+  if (state.coins < item.priceCoins) return { state, meta: { insufficientCoins: true } };
+  return {
+    state: {
+      ...state,
+      coins: state.coins - item.priceCoins,
+      orbs: state.orbs + (item.orbs ?? 0),
+      tonics: state.tonics + (item.tonics ?? 0),
+      sunleafTonics: (state.sunleafTonics ?? 0) + (item.sunleafTonics ?? 0),
+      driftglassTonics: (state.driftglassTonics ?? 0) + (item.driftglassTonics ?? 0),
+      xpBerries: state.xpBerries + (item.berries ?? 0),
+      updatedAt: Date.now(),
+    },
+    meta: { purchased: item.id },
+  };
+}
 
 export function compassFlagForBadge(badgeId: BadgeId): string {
   return `compass_${badgeId.replace("badge_", "")}_lit`;

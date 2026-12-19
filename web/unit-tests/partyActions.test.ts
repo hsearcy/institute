@@ -39,6 +39,59 @@ function fixture() {
   return { game, actions, messages };
 }
 
+test("battle tonic locks one turn, keeps the pending question and uses the switched partner", async () => {
+  const { game, actions } = fixture();
+  const ally = createOwnedMonster("burrpup", 12, "one", { inParty: true, partySlot: 0 });
+  const active = createOwnedMonster("galeblade", 12, "two", { inParty: true, partySlot: 1 });
+  ally.hp = 7;
+  game.state = { monsters: [ally, active], tonics: 1 };
+  game.mode = "battle";
+  const pendingMath = { problem: { id: 3 } };
+  game.battle = { busy: false, playerMonsterId: active.id, pendingMath };
+  game.renderBattleHud = () => {};
+  game.sound = { playHeal() {} };
+  game.vfx = { spawnHealBurst() {} };
+  let picks = 0;
+  game.ui.chooseTonic = async () => ++picks === 1 ? null : "tonic";
+  await game.useBattleTonic();
+  expect(picks).toBe(0);
+  active.hp = 10;
+  await game.useBattleTonic();
+  expect(game.battle.busy).toBe(false);
+  expect(actions).toHaveLength(0);
+  game.client.sendAction = async (state: any, action: any) => {
+    actions.push(action);
+    return { state: { ...state, tonics: 0, monsters: [ally, { ...active, hp: 50 }] }, meta: { healed: 40 } };
+  };
+  await Promise.all([game.useBattleTonic(), game.useBattleTonic()]);
+  expect(actions).toHaveLength(1);
+  expect(actions[0]).toMatchObject({ type: "use_tonic", monsterId: active.id, tonic: "tonic", partyHp: { [ally.id]: 7, [active.id]: 10 } });
+  expect(game.battle.pendingMath).toBe(pendingMath);
+  expect(game.battle.busy).toBe(true);
+  expect(game.battle.pendingCounterTimer).toBeGreaterThan(0);
+  expect(game.battle.statusText).toContain("40 HP");
+});
+
+test("an unconfirmed tonic never restores old HP or costs a battle turn", async () => {
+  const { game } = fixture();
+  const mon = createOwnedMonster("burrpup", 12, "one", { inParty: true, partySlot: 0 });
+  mon.hp = 7;
+  game.state = { monsters: [mon], tonics: 1 };
+  game.mode = "battle";
+  game.battle = { busy: false, playerMonsterId: mon.id };
+  game.renderBattleHud = () => {};
+  game.ui.chooseTonic = async () => "tonic";
+  game.client.sendAction = async () => ({ state: { monsters: [{ ...mon, hp: mon.maxHp }] }, meta: { healed: 0 } });
+  await game.useBattleTonic();
+  expect(game.getBattlePlayer().hp).toBe(7);
+  expect(game.battle.busy).toBe(false);
+  game.client.sendAction = async () => { throw new Error("offline"); };
+  await game.useBattleTonic();
+  expect(game.state.tonics).toBe(1);
+  expect(game.battle.pendingCounterTimer).toBeUndefined();
+  expect(game.battle.busy).toBe(false);
+});
+
 describe("party action paths", () => {
   test("Back keeps the battle question across moves and orbs until resolved", async () => {
     const { game } = fixture();

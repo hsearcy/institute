@@ -64,6 +64,61 @@ test("Craft Bench preserves quest finds, spends once and survives reloading", ()
   db.close();
 });
 
+test("battle tonics commit the party snapshot and spend one dose per revision", () => {
+  const db = makeTestDb();
+  const { profile: { profileId } } = createMonsterProfile(db, {
+    name: "Healer", cloakColor: "sage", gradeBand: "g23",
+  });
+  const picked = applyMonsterAction(db, { type: "pick_starter", profileId, speciesId: "emberfox" });
+  const partner = picked.state.monsters[0].id;
+  const caught = applyMonsterAction(db, {
+    type: "catch", profileId, speciesId: "twigkin", level: 30, usedOrb: false,
+  });
+  const monsterId = caught.state.monsters[1].id;
+  const action = { type: "use_tonic", profileId, monsterId, tonic: "tonic", revision: 0,
+    partyHp: { [partner]: 0, [monsterId]: 7 } };
+  const use = (fields = {}) => applyMonsterAction(db, ActionSchema.parse({ ...action, ...fields }));
+  expect(use().meta?.healed).toBe(40);
+  const saved = getMonsterState(db, profileId);
+  expect(saved.monsters.map(m => m.hp)).toEqual([0, 47]);
+  expect(saved.tonics).toBe(1);
+  expect(saved.tonicRevision).toBe(1);
+  expect(use().meta?.healed).toBe(0);
+  expect(use({ revision: 1, monsterId: partner, partyHp: { [partner]: 1 } }).meta?.healed).toBe(0);
+  expect(getMonsterState(db, profileId)).toEqual(saved);
+  const revived = use({ revision: 1, monsterId: partner, partyHp: undefined });
+  expect(revived.meta?.healed).toBe(40);
+  expect(getMonsterState(db, profileId).monsters.map(m => m.hp)).toEqual([40, 47]);
+  for (const bad of [{ tonic: "free" }, { partyHp: { [monsterId]: -1 } }, { revision: 0.5 }]) {
+    expect(() => use(bad)).toThrow();
+  }
+  db.close();
+});
+
+test("stronger tonics can be bought, crafted, used and reloaded independently", () => {
+  const db = makeTestDb();
+  const { state } = createMonsterProfile(db, { name: "Pippa", cloakColor: "sage", gradeBand: "g23" });
+  const { profileId } = state;
+  const act = (action: object) => applyMonsterAction(db, ActionSchema.parse({ profileId, ...action }));
+  expect(act({ type: "buy_item", itemId: "sunleaf" }).meta?.insufficientCoins).toBe(true);
+  const stock = { ...state, badges: ["badge_sunleaf"], storyFlags: ["compass_sunleaf_lit"],
+    coins: 300, battlesWon: 80 };
+  db.query("UPDATE monster_saves SET state_json = ? WHERE profile_id = ?").run(JSON.stringify(stock), profileId);
+  const caught = act({ type: "catch", speciesId: "twigkin", level: 40, usedOrb: false });
+  const monsterId = caught.state.monsters[0].id;
+  for (const [revision, tonic] of ["sunleaf", "driftglass"].entries()) {
+    expect(act({ type: "buy_item", itemId: tonic }).meta?.purchased).toBe(tonic);
+    expect(act({ type: "craft", recipe: tonic, revision }).meta?.crafted).toBe(true);
+    const result = act({ type: "use_tonic", tonic, monsterId, revision, partyHp: { [monsterId]: 10 } });
+    expect(result.meta?.healed).toBe(tonic === "sunleaf" ? 80 : 150);
+  }
+  const saved = getMonsterState(db, profileId);
+  expect(saved).toMatchObject({ tonics: 2, sunleafTonics: 1, driftglassTonics: 1, tonicRevision: 2 });
+  expect(saved.monsters[0].hp).toBe(160);
+  expect(saved.coins).toBe(130);
+  db.close();
+});
+
 function makeTestDb(): Database {
   const db = new Database(":memory:");
   db.exec(`
@@ -497,14 +552,16 @@ describe("server monsters persistence & multi-kid profiles", () => {
     expect(winRowan.state.storyFlags).toContain("r1_sanctum_cleared");
     expect(winRowan.state.coins).toBe(170);
 
-    // Use Meadow Tonic to heal full
+    // A legacy action still selects the Meadow Tonic.
     const tonicHeal = applyMonsterAction(db, {
       type: "use_tonic",
       profileId: profile.profileId,
       monsterId: leadId,
     });
     expect(tonicHeal.state.tonics).toBe(1);
-    expect(tonicHeal.state.monsters[0].hp).toBe(tonicHeal.state.monsters[0].maxHp);
+    const lead = winRowan.state.monsters[0];
+    expect(tonicHeal.meta?.healed).toBe(Math.min(40, lead.maxHp - lead.hp));
+    expect(tonicHeal.state.monsters[0].hp).toBe(Math.min(lead.maxHp, lead.hp + 40));
 
     // Collect Pippa's Satchel + Claim Quest + Buy Capture Orb
     applyMonsterAction(db, {

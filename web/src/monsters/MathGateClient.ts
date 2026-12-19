@@ -2,7 +2,12 @@ import {
   DAILY_VILLAGER_QUESTS,
   MAX_PARTY_SIZE,
   MONSTER_SPECIES,
-  PIPPA_SHOP_ITEMS,
+  TONIC_IDS,
+  UseTonicActionSchema,
+  type UseTonicAction,
+  type ShopItemDef,
+  buyShopItem,
+  useTonic,
   craftItem,
   type RecipeId,
   WILDREACH_QUESTS,
@@ -307,7 +312,7 @@ export type MonsterAction =
       coinReward?: number;
     }
   | { type: "use_berry"; monsterId: string }
-  | { type: "use_tonic"; monsterId: string }
+  | UseTonicAction
   | {
       type: "defeat_trainer";
       opponent?: BattleOpponent;
@@ -324,7 +329,7 @@ export type MonsterAction =
   | { type: "collect_item"; itemId: string }
   | { type: "craft"; recipe: RecipeId; revision: number }
   | { type: "claim_quest"; questId: string }
-  | { type: "buy_item"; itemId: "orb_pack" | "tonic" | "xp_berry" }
+  | { type: "buy_item"; itemId: ShopItemDef["id"] }
   | { type: "set_zone"; zoneId: PlayableZoneId }
   | { type: "learn_move"; monsterId: string; newMoveId: string; replaceMoveId?: string }
   | { type: "evolve_monster"; monsterId: string }
@@ -571,16 +576,39 @@ export class MathGateClient {
     current: MonsterSaveState,
     action: MonsterAction | Record<string, unknown>,
   ): Promise<{ state: MonsterSaveState; meta?: Record<string, unknown> }> {
-    const payload = { ...action, profileId: current.profileId };
+    const payload = {
+      ...action,
+      ...(action.type === "use_tonic" && action.revision === undefined
+        ? { revision: current.tonicRevision ?? 0 } : {}),
+      profileId: current.profileId,
+    };
+    // Decide before posting. A network failure cannot tell us whether a dose,
+    // coins or materials have already been spent on the server.
+    const tonicAction = action.type === "use_tonic" ||
+      (action.type === "buy_item" && TONIC_IDS.some(id => id === action.itemId)) ||
+      (action.type === "craft" && TONIC_IDS.some(id => id === action.recipe));
+    if (tonicAction && this.online === false) {
+      const next = this.applyOfflineAction(current, payload);
+      writeLocalSave(next.state);
+      return next;
+    }
     try {
       const res = await fetchJson<{ state: MonsterSaveState; meta?: Record<string, unknown> }>(
         "/monsters/action",
         { method: "POST", body: JSON.stringify(payload) },
       );
+      if (action.type === "use_tonic") {
+        const healed = res.meta?.healed;
+        if (res.state?.profileId !== current.profileId || typeof healed !== "number" ||
+            !Number.isSafeInteger(healed) || healed < 0) {
+          throw new Error("Could not confirm the tonic");
+        }
+      }
       this.online = true;
       writeLocalSave(res.state);
       return res;
     } catch (error) {
+      if (tonicAction) throw error;
       // A lost reply may already have spent the materials. Retry online with
       // the same revision instead of showing an unconfirmed local purchase.
       if (action.type === "craft" && (this.online || (error instanceof Error && error.message.startsWith("HTTP ")))) throw error;
@@ -855,18 +883,8 @@ export class MathGateClient {
       };
     }
 
-    if (type === "use_tonic" && state.tonics > 0) {
-      let healed = false;
-      const monsters = state.monsters.map((m) => {
-        if (m.id !== action.monsterId || m.hp >= m.maxHp) return m;
-        healed = true;
-        return { ...m, hp: m.maxHp };
-      });
-      if (!healed) return { state, meta: { alreadyFull: true } };
-      return {
-        state: { ...state, tonics: state.tonics - 1, monsters, updatedAt: Date.now() },
-        meta: { healed: true },
-      };
+    if (type === "use_tonic") {
+      return useTonic(state, UseTonicActionSchema.parse(action));
     }
 
     if (type === "defeat_trainer") {
@@ -984,21 +1002,7 @@ export class MathGateClient {
     }
 
     if (type === "buy_item") {
-      const item = PIPPA_SHOP_ITEMS.find((i) => i.id === action.itemId);
-      if (!item || state.coins < item.priceCoins) {
-        return { state, meta: { insufficientCoins: true } };
-      }
-      return {
-        state: {
-          ...state,
-          coins: state.coins - item.priceCoins,
-          orbs: state.orbs + (item.orbs ?? 0),
-          tonics: state.tonics + (item.tonics ?? 0),
-          xpBerries: state.xpBerries + (item.berries ?? 0),
-          updatedAt: Date.now(),
-        },
-        meta: { purchased: item.id },
-      };
+      return buyShopItem(state, action.itemId as ShopItemDef["id"]);
     }
 
     if (type === "learn_move") {

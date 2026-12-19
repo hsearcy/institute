@@ -8,7 +8,10 @@ import {
   GRADE_BAND_META,
   MAX_PARTY_SIZE,
   MONSTER_SPECIES_IDS,
-  PIPPA_SHOP_ITEMS,
+  TONIC_IDS,
+  UseTonicActionSchema,
+  buyShopItem,
+  useTonic,
   RECIPE_IDS,
   craftItem,
   STARTER_SPECIES_IDS,
@@ -490,11 +493,7 @@ export const ActionSchema = z.discriminatedUnion("type", [
     profileId: z.string().min(1),
     monsterId: z.string().min(1),
   }),
-  z.object({
-    type: z.literal("use_tonic"),
-    profileId: z.string().min(1),
-    monsterId: z.string().min(1),
-  }),
+  UseTonicActionSchema.extend({ profileId: z.string().min(1) }),
   z.object({
     type: z.literal("defeat_trainer"),
     opponent: OpponentSchema.optional(),
@@ -532,7 +531,7 @@ export const ActionSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("buy_item"),
     profileId: z.string().min(1),
-    itemId: z.enum(["orb_pack", "tonic", "xp_berry"]),
+    itemId: z.enum(["orb_pack", ...TONIC_IDS, "xp_berry"]),
   }),
   z.object({
     type: z.literal("set_zone"),
@@ -571,10 +570,13 @@ export function applyMonsterAction(
   db: Database,
   action: MonsterAction,
 ): { state: MonsterSaveState; meta?: Record<string, unknown> } {
-  if (action.type === "craft") {
+  if (action.type === "craft" || action.type === "use_tonic" || action.type === "buy_item") {
     return db.transaction(() => {
-      const result = craftItem(getMonsterState(db, action.profileId), action.recipe, action.revision);
-      if (result.meta.crafted) result.state = saveMonsterState(db, result.state);
+      const state = getMonsterState(db, action.profileId);
+      const result = action.type === "craft" ? craftItem(state, action.recipe, action.revision)
+        : action.type === "use_tonic" ? useTonic(state, action)
+        : buyShopItem(state, action.itemId);
+      if (result.state !== state) result.state = saveMonsterState(db, result.state);
       return result;
     }).immediate();
   }
@@ -842,26 +844,6 @@ export function applyMonsterAction(
       };
     }
 
-    case "use_tonic": {
-      if (state.tonics <= 0) return { state, meta: { empty: true } };
-      let healed = false;
-      const monsters = state.monsters.map((m) => {
-        if (m.id !== action.monsterId) return m;
-        if (m.hp >= m.maxHp) return m;
-        healed = true;
-        return { ...m, hp: m.maxHp };
-      });
-      if (!healed) return { state, meta: { alreadyFull: true } };
-      return {
-        state: saveMonsterState(db, {
-          ...state,
-          tonics: state.tonics - 1,
-          monsters,
-        }),
-        meta: { healed: true },
-      };
-    }
-
     case "defeat_trainer": {
       const trainer = TRAINERS.find(t => t.id === action.trainerId);
       if ((action.badgeId && action.badgeId !== trainer?.rewardBadgeId) ||
@@ -991,22 +973,6 @@ export function applyMonsterAction(
           rewardTonics,
         },
       };
-    }
-
-    case "buy_item": {
-      const item = PIPPA_SHOP_ITEMS.find((i) => i.id === action.itemId);
-      if (!item) return { state, meta: { notFound: true } };
-      if (state.coins < item.priceCoins) {
-        return { state, meta: { insufficientCoins: true } };
-      }
-      const next = saveMonsterState(db, {
-        ...state,
-        coins: state.coins - item.priceCoins,
-        orbs: state.orbs + (item.orbs ?? 0),
-        tonics: state.tonics + (item.tonics ?? 0),
-        xpBerries: state.xpBerries + (item.berries ?? 0),
-      });
-      return { state: next, meta: { purchased: item.id } };
     }
 
     case "set_zone": {

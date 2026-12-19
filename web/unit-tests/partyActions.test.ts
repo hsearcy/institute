@@ -671,7 +671,12 @@ describe("party action paths", () => {
     expect(victoryBanners.some((b: any) => b.canContinue && b.title.includes("Emberfox learned") && b.learnedMoves?.length)).toBe(true);
     expect([...game.battle.participants]).toEqual([ally.id]);
     expect(
-      victoryBanners.some((b) => b.title === "Emberfox & Dewshell each gained 110 XP!"),
+      victoryBanners.some((b) => b.title === "Dewshell gained 110 XP!" &&
+        b.subtitle === "Emberfox also got 110 XP!"),
+    ).toBe(true);
+    expect(
+      victoryBanners.some((b) => b.title.includes("Emberfox learned") &&
+        b.subtitle?.includes("Dewshell gained 110 XP! Emberfox also got 110 XP!")),
     ).toBe(true);
     expect(
       victoryBanners.some((b) => (b.subtitle ?? "").includes("Emberfox grew to Lv.")),

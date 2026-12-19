@@ -5940,11 +5940,7 @@ export class MonsterGame {
 
     this.queueDeferredBattleRewards(xpAwards);
 
-    const activeAward =
-      xpAwards.find((a) => a.monsterId === opts.leadId) ?? xpAwards[0];
-    const perMonsterXp = Number(
-      res.meta?.perMonsterXp ?? activeAward?.xpGain ?? 0,
-    );
+    const activeAward = xpAwards.find((a) => a.monsterId === opts.leadId);
     const leveledUp = Boolean(activeAward?.leveledUp ?? res.meta?.leveledUp);
     const oldLevel = Number(activeAward?.oldLevel ?? opts.preSnapshot.level);
     const newLevel = Number(activeAward?.newLevel ?? postPlayer.level);
@@ -5961,12 +5957,10 @@ export class MonsterGame {
       const mon = this.state?.monsters.find((m) => m.id === a.monsterId);
       return mon ? monsterDisplayName(mon) : partnerName;
     });
-    let xpHeadline = `${partnerName} gained ${perMonsterXp} XP!`;
-    if (isSplit) {
-      xpHeadline = xpAwards.every(a => a.xpGain === perMonsterXp)
-        ? `${this.formatParticipantNames(participantNames)} each gained ${perMonsterXp} XP!`
-        : xpAwards.map((a, i) => `${participantNames[i]} +${a.xpGain} XP`).join(" • ");
-    }
+    const xpHeadline = `${partnerName} gained ${activeAward?.xpGain ?? 0} XP!`;
+    const teammateXp = xpAwards.flatMap((award, i) => award.monsterId === opts.leadId
+      ? []
+      : [`${participantNames[i]} also got ${award.xpGain} XP!`]).join(" ");
 
     const moveCheers = xpAwards.flatMap((award, i) => award.learnedMoves.length
       ? [`${participantNames[i]} learned ${this.formatParticipantNames(award.learnedMoves.map(m => m.name))}!`]
@@ -5975,7 +5969,8 @@ export class MonsterGame {
       award.monsterId !== opts.leadId && award.leveledUp
         ? [`${participantNames[i]} grew to Lv. ${award.newLevel}!`]
         : []);
-    const offFieldSummary = offFieldNotes.join(" ");
+    const offFieldSummary = [teammateXp, ...offFieldNotes].filter(Boolean).join(" ");
+    const splitSummary = `${xpHeadline} ${offFieldSummary}`.trim();
 
     opts.onActionResolved?.(res.meta);
 
@@ -6025,7 +6020,7 @@ export class MonsterGame {
     // Classic slow real-time XP bar fill beat!
     this.ui.setBattleVictoryBanner({
       title: xpHeadline,
-      subtitle: isSplit ? "Sharing battle EXP..." : "Watching EXP grow...",
+      subtitle: isSplit ? teammateXp : "Watching EXP grow...",
     });
 
     let displayLevel = oldLevel;
@@ -6075,7 +6070,7 @@ export class MonsterGame {
       });
       this.ui.setBattleVictoryBanner({
         title: `${partnerName} grew to Lv. ${displayLevel}!`,
-        subtitle: `${partnerName} is getting stronger!`,
+        subtitle: isSplit ? splitSummary : `${partnerName} is getting stronger!`,
         statGains,
       });
 
@@ -6117,11 +6112,9 @@ export class MonsterGame {
     const buildSummaryBanner = (onContinue?: () => void): BattleVictoryBanner => {
       const canContinue = Boolean(onContinue);
       if (learnedMoves.length > 0) {
-        const sub = offFieldSummary
-          ? `Lv. ${postPlayer.level} · ${offFieldSummary}`
-          : isSplit
-            ? `${xpHeadline} Lv. ${postPlayer.level} · ${postPlayer.xp}/${finalNextXp} XP`
-            : `Lv. ${postPlayer.level} · ${postPlayer.xp}/${finalNextXp} XP`;
+        const sub = isSplit
+          ? splitSummary
+          : `Lv. ${postPlayer.level} · ${postPlayer.xp}/${finalNextXp} XP`;
         return {
           title: moveCheers.join(" "),
           subtitle: sub,
@@ -6132,11 +6125,9 @@ export class MonsterGame {
         };
       }
       if (leveledUp) {
-        const sub = offFieldSummary
-          ? offFieldSummary
-          : isSplit
-            ? xpHeadline
-            : `${postPlayer.xp}/${finalNextXp} XP to Lv. ${postPlayer.level + 1}`;
+        const sub = isSplit
+          ? splitSummary
+          : `${postPlayer.xp}/${finalNextXp} XP to Lv. ${postPlayer.level + 1}`;
         return {
           title: `${partnerName} grew to Lv. ${postPlayer.level}!`,
           subtitle: sub,
@@ -6162,7 +6153,7 @@ export class MonsterGame {
       this.sound.playLevelUp();
     }
 
-    if (opts.waitForContinue || learnedMoves.length > 0) {
+    if (opts.waitForContinue || isSplit || learnedMoves.length > 0) {
       await new Promise<void>((resolve) => {
         let done = false;
         const finish = () => {

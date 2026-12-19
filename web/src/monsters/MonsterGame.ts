@@ -770,7 +770,14 @@ export class MonsterGame {
     this.scene.add(this.tamer.anchor);
   }
 
+  // A trainer win spans both the battle HUD and dialogue back on the map.
+  private victoryMusic = false;
+
   private syncMusicZone() {
+    if (this.victoryMusic) {
+      this.sound.setMusicZone("victory");
+      return;
+    }
     if (this.mode === "battle") {
       this.sound.setMusicZone("battle");
       return;
@@ -1476,6 +1483,7 @@ export class MonsterGame {
   }
 
   private async openProfilePicker() {
+    this.victoryMusic = false;
     this.mode = "profile";
     this.firstHuntTutorial = null;
     this.activeRivalIntro = null;
@@ -4544,6 +4552,7 @@ export class MonsterGame {
     this.lastActualSpeed = 0;
     this.prevTamerSpeed = 0;
     this.sound.unlock();
+    this.victoryMusic = false;
     this.sound.setBattleDuck(true);
     this.sound.setMusicZone("battle");
     this.sound.playBattleStart();
@@ -6751,16 +6760,23 @@ export class MonsterGame {
       onActionResolved: () => {
         this.tamer?.playAction("cheer");
         this.partner?.playAction("cheer");
-        this.sound.playVictory();
+        this.sound.setBattleDuck(false);
+        this.victoryMusic = true;
+        this.syncMusicZone();
+        if (this.sound.isMusicMuted()) this.sound.playVictory();
       },
     });
-    if (!finalResult.completed) return;
+    if (!finalResult.completed) {
+      this.victoryMusic = false;
+      return;
+    }
 
     const earnedBadgeId =
       (finalResult.meta?.earnedBadge as string | null | undefined) ?? null;
     const queuedPendingMoves = [...(this.battle?.deferredPendingMoves ?? [])];
     const queuedEvolutions = [...(this.battle?.deferredEvolutions ?? [])];
     const defeatedTrainer = trainerCtx;
+    if (!defeatedTrainer) this.victoryMusic = false;
 
     await this.enterExploreMode();
 
@@ -6778,6 +6794,11 @@ export class MonsterGame {
       await this.promptPendingEvolution(evo);
     }
 
+    const finishCelebration = () => {
+      this.victoryMusic = false;
+      this.syncMusicZone();
+    };
+    if (!this.state) return finishCelebration();
     // Show post-battle dialogue & celebrate unlocked gates / Badges right after returning to the world!
     if (defeatedTrainer && this.state) {
       const tName = resolveTrainerName(defeatedTrainer.def, this.state.gender);
@@ -6816,9 +6837,10 @@ export class MonsterGame {
                 role: milestone.role ?? "Frontier Field Note",
                 portraitId: milestone.portraitId,
                 lines: milestone.lines,
+                onClose: finishCelebration,
               });
             }
-          : undefined,
+          : finishCelebration,
       });
     }
   }

@@ -131,14 +131,22 @@ export interface MathGateResult {
   answer: number;
 }
 
+export interface MathGateProgress {
+  wrongCount: number;
+  lastWrongNum: number;
+  aided: boolean;
+  elapsedMs: number;
+}
+
 export interface MathGatePromptOpts {
+  progress?: MathGateProgress;
   actionLabel: string;
   problem: Problem;
   streak: number;
   onSpeak: (text: string) => void;
   onStopSpeech?: () => void;
   onResolve: (result: MathGateResult) => void;
-  onCancel?: () => void;
+  onCancel?: (progress?: MathGateProgress) => void;
   onFetchDemo?: (topicId: string) => Promise<MathGateDemo | null>;
   onFetchExplain?: (problem: Problem) => Promise<string | null>;
   onFetchWalkthrough?: (problem: Problem) => Promise<string | null>;
@@ -2373,10 +2381,10 @@ export class OverlayManager {
       if (isStale() || settled) return;
       card.innerHTML = "";
 
-      const startedAt = performance.now();
-      let wrongCount = 0;
-      let aided = false;
-      let lastWrongNum = -1;
+      const startedAt = performance.now() - (opts.progress?.elapsedMs ?? 0);
+      let wrongCount = opts.progress?.wrongCount ?? 0;
+      let aided = opts.progress?.aided ?? false;
+      let lastWrongNum = opts.progress?.lastWrongNum ?? -1;
       let hintFetchedText: string | null = null;
       let hintLoading = false;
 
@@ -2569,7 +2577,7 @@ export class OverlayManager {
           if (settled) return;
           settled = true;
           closeDock();
-          opts.onCancel?.();
+          opts.onCancel?.({ wrongCount, lastWrongNum, aided, elapsedMs: performance.now() - startedAt });
         };
         rightMeta.appendChild(cancelBtn);
       }
@@ -2702,6 +2710,11 @@ export class OverlayManager {
         enterWalkthrough(false);
       };
 
+      if (wrongCount > 0) {
+        feedback.className = "iw-math-feedback is-retry";
+        feedback.textContent = wrongCount === 1 ? "2 tries left." : "One more try!";
+        if (wrongCount === 2) expandHelpVisual();
+      }
       goBtn.onclick = submit;
       input.onkeydown = (e) => {
         e.stopPropagation();

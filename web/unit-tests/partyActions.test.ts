@@ -21,6 +21,45 @@ function fixture() {
 }
 
 describe("party action paths", () => {
+  test("Back keeps the battle question across moves and orbs until resolved", async () => {
+    const { game } = fixture();
+    const battle = () => ({ busy: false, streak: 0, wild: { spec: { speciesId: "puffowl" } } });
+    game.battle = battle();
+    game.state.orbs = 1;
+    game.getBattlePlayer = () => game.state.monsters[1];
+    game.renderBattleHud = () => {};
+    game.sound = { playMathCorrect() {} };
+    let served = 0;
+    let gate: any;
+    const attempts: number[] = [];
+    game.client.nextProblem = async () => ({ id: ++served });
+    game.client.recordAttempt = (problem: any) => attempts.push(problem.id);
+    game.ui.showMathGate = (opts: any) => { gate = opts; };
+    game.executePlayerAttack = (_player: any, move: any) => {
+      expect(move.name).toBe("Gust Wing");
+      game.battle.busy = false;
+    };
+    await game.triggerBattleMove({ name: "Peck" });
+    const original = gate.problem;
+    const progress = { wrongCount: 1, aided: true, lastWrongNum: 7, elapsedMs: 400 };
+    gate.onCancel(progress);
+    await game.triggerBattleOrb();
+    expect(gate.problem).toBe(original);
+    expect(gate.progress).toEqual(progress);
+    gate.onCancel(progress);
+    await game.triggerBattleMove({ name: "Gust Wing" });
+    expect(gate.problem).toBe(original);
+    expect(served).toBe(1);
+    expect(attempts).toEqual([]);
+    gate.onResolve({ correct: true });
+    expect(attempts).toEqual([1]);
+    await game.triggerBattleOrb();
+    expect(gate.problem.id).toBe(2);
+    gate.onCancel();
+    game.battle = battle();
+    await game.triggerBattleMove({ name: "Peck" });
+    expect(gate.problem.id).toBe(3);
+  });
   test("blocks roster swaps and reserve lead shortcuts in the field", async () => {
     const { game, actions, messages } = fixture();
     await game.swapPartySlot("reserve", 1);

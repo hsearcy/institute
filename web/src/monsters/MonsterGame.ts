@@ -109,6 +109,7 @@ import {
   type BattleVictoryBanner,
   type DialogueAction,
   type MathGateResult,
+  type MathGateProgress,
   type MinimapMarker,
   type ZoneMinimapFrame,
 } from "./ui/OverlayManager";
@@ -235,6 +236,7 @@ interface TrainerBattleContext {
 }
 
 interface BattleState {
+  pendingMath?: { problem: Problem; progress?: MathGateProgress };
   wild: WildInstance;
   playerMonsterId: string;
   wildHp: number;
@@ -4815,6 +4817,34 @@ export class MonsterGame {
     });
   }
 
+  private async showBattleMath(
+    battle: BattleState,
+    action: { actionLabel: string; onResolve: (res: MathGateResult) => void },
+  ) {
+    // Back changes the action, not the question or the tries already used.
+    const problem = battle.pendingMath?.problem ?? await this.client.nextProblem();
+    if (this.battle !== battle) return;
+    this.ui.showMathGate({
+      actionLabel: action.actionLabel,
+      problem,
+      progress: battle.pendingMath?.progress,
+      streak: battle.streak,
+      ...this.mathGateTutorHooks(),
+      onCancel: battle.tutorialLock === "orb_only" ? undefined : (progress) => {
+        if (this.battle !== battle) return;
+        battle.pendingMath = { problem, progress: progress ?? battle.pendingMath?.progress };
+        battle.busy = false;
+        this.renderBattleHud();
+      },
+      onResolve: (res) => {
+        if (this.battle !== battle) return;
+        battle.pendingMath = undefined;
+        this.recordMathGateResult(problem, res);
+        action.onResolve(res);
+      },
+    });
+  }
+
   private async triggerBattleMove(move: MonsterMove) {
     if (!this.battle || this.battle.busy) return;
     if (this.battle.tutorialLock === "orb_only") return;
@@ -4824,20 +4854,9 @@ export class MonsterGame {
     this.battle.busy = true;
     this.renderBattleHud();
 
-    const problem = await this.client.nextProblem();
-    this.ui.showMathGate({
+    return this.showBattleMath(this.battle, {
       actionLabel: `Cast ${move.name}!`,
-      problem,
-      streak: this.battle.streak,
-      ...this.mathGateTutorHooks(),
-      onCancel: () => {
-        if (this.battle) {
-          this.battle.busy = false;
-          this.renderBattleHud();
-        }
-      },
       onResolve: (res) => {
-        this.recordMathGateResult(problem, res);
         if (!this.battle) return;
         if (res.correct) {
           this.battle.streak += 1;
@@ -5563,24 +5582,10 @@ export class MonsterGame {
 
     const wild = this.battle.wild;
     const sp = MONSTER_SPECIES[wild.spec.speciesId];
-    const problem = await this.client.nextProblem();
     const isTutorialCatch = this.battle.tutorialLock === "orb_only";
-
-    this.ui.showMathGate({
+    return this.showBattleMath(this.battle, {
       actionLabel: `Throw Capture Orb at ${sp.name}!`,
-      problem,
-      streak: this.battle.streak,
-      ...this.mathGateTutorHooks(),
-      onCancel: isTutorialCatch
-        ? undefined
-        : () => {
-            if (this.battle) {
-              this.battle.busy = false;
-              this.renderBattleHud();
-            }
-          },
       onResolve: (res) => {
-        this.recordMathGateResult(problem, res);
         if (!this.battle || !this.state) return;
         if (!res.correct) {
           this.battle.streak = 0;

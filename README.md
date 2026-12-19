@@ -14,10 +14,14 @@ Copy `.env.example` to `.env` for optional services. The game works without API 
 
 | Key | Enables |
 | --- | --- |
-| `ANTHROPIC_API_KEY` | Generated problems, hints, and walkthroughs; otherwise built-in content is used |
+| `GEMINI_API_KEY` | Tutor LLM via Gemini Helium (`gemini-helium` by default) for generated problems, hints, demos, and walkthroughs |
+| `ANTHROPIC_API_KEY` | Optional Claude fallback (`claude-sonnet-5-5`) if `GEMINI_API_KEY` is unset or `TUTOR_MODEL` is set to a `claude-*` model |
+| `TUTOR_MODEL` | Optional model override (e.g. `gemini-helium`, `claude-sonnet-5-5`); provider is inferred from the model prefix |
 | `ELEVENLABS_API_KEY` | Spoken hints; `ELEVENLABS_VOICE_ID` selects the voice |
 | `DEEPGRAM_API_KEY` | Tutor audio checks |
 | `TRIPO_API_KEY` | Optional 3D asset tooling |
+
+When `GEMINI_API_KEY` is set in `.env`, the server uses Gemini Helium (`gemini-helium`) against the Google Gemini API (`generativelanguage.googleapis.com`) with `MINIMAL` thinking for problem branches, demos, and walkthroughs, and `LOW` thinking for hints (`/tutor/explain`). Check `GET http://localhost:8787/health` to confirm the active `provider` and `model`. Without either LLM key, built-in local problems and hints are used automatically.
 
 `PLAYER_TZ` controls daily records and defaults to `America/New_York`.
 

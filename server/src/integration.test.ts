@@ -1,7 +1,9 @@
 // server/src/integration.test.ts — end-to-end over app.fetch with :memory: sqlite.
 process.env.DB_PATH = ":memory:";
+process.env.GEMINI_API_KEY = "test-key-no-network";
+process.env.GEMINI_BASE_URL = "http://127.0.0.1:9"; // refused connection → LLM fails → local fallback (no network dependency)
 process.env.ANTHROPIC_API_KEY = "test-key-no-network";
-process.env.ANTHROPIC_BASE_URL = "http://127.0.0.1:9"; // refused connection → LLM fails → local fallback (no network dependency)
+process.env.ANTHROPIC_BASE_URL = "http://127.0.0.1:9";
 process.env.TUTOR_MAX_RETRIES = "0"; // no retry backoff — fall back immediately
 process.env.TUTOR_TIMEOUT_MS = "300"; // the dead endpoint hangs (WSL2); time out fast instead
 process.env.PLAYER_TZ = "America/New_York"; // daily-record days are HIS days, never the machine's

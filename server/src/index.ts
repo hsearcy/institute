@@ -14,14 +14,17 @@ import { createSuggestionRoutes, startSuggestionDelivery } from "./suggestions.t
 import { createSuggestionLiveRoutes, suggestionWebsocket } from "./suggestions-live.ts";
 import { cors } from "hono/cors";
 import { Database } from "bun:sqlite";
-import Anthropic from "@anthropic-ai/sdk";
 import {
-  SKILLS, SKILL_LABELS, ProblemSchema, type Problem,
+  SKILLS, SKILL_LABELS, ProblemSchema, formatCorrectAnswer, type Problem,
   StartRequestSchema, BranchesRequestSchema, TtsRequestSchema, ExplainRequestSchema, DemoRequestSchema,
   PlacementNextRequestSchema, PlacementCompleteRequestSchema,
   DailyRecordAckSchema,
   TOPICS, topicById, type Topic,
 } from "@institute/shared";
+import {
+  describeInputChoices, describeVisual, generateTutorText,
+  leaksNumericAnswer, leaksProblemAnswer, resolveTutorConfig,
+} from "./tutorLlm.ts";
 import { localProblem, type ProblemDraft, type SkillStat } from "./generate.ts";
 import { effectiveMastered, unlockedTopics, frontierTopics, hardDescendants } from "./graph.ts";
 import { problemForTopic, serveProblem, maybeCostume } from "./topicgen.ts";
@@ -64,7 +67,8 @@ import {
 import { ensureTopicTimelineSchema, topicTimelineState } from "./topicTimeline.ts";
 
 const PORT = Number(process.env.PORT ?? 8787);
-const TUTOR_MODEL = process.env.TUTOR_MODEL ?? "claude-sonnet-5-5";
+const TUTOR_CONFIG = resolveTutorConfig();
+const TUTOR_MODEL = TUTOR_CONFIG.model;
 const ELEVEN_VOICE = process.env.ELEVENLABS_VOICE_ID ?? "WtA85syCrJwasGeHGH2p";
 const ELEVEN_MODEL = process.env.ELEVENLABS_MODEL_ID ?? "eleven_v4_turbo";
 
@@ -625,14 +629,6 @@ let idCounter = 0;
 const stampId = (d: ProblemDraft): Problem => ({ ...d, id: `p${Date.now().toString(36)}_${idCounter++}` });
 
 // ---- LLM tutor -------------------------------------------------------------
-const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY,
-  // Tests point at a dead endpoint and need instant local fallback (retries 0).
-  maxRetries: Number(process.env.TUTOR_MAX_RETRIES ?? 2),
-  // Branches are speculative pre-generation: past ~15s the answer has already
-  // happened and the local fallback is strictly better than waiting.
-  timeout: Number(process.env.TUTOR_TIMEOUT_MS ?? 15_000),
-});
 
 const PROBLEM_DRAFT_SCHEMA = {
   type: "object",
@@ -860,16 +856,14 @@ async function llmBranches(profileId: string, current: Problem): Promise<{ right
     wrongTopic ? topicBlock(wrongTopic, wrongTarget) : "",
     `Vary the numbers; do not reuse "${current.prompt}".`,
   ].filter(Boolean).join("\n");
-  const resp = await anthropic.messages.create({
-    model: TUTOR_MODEL,
-    max_tokens: 1024,
+  const rawText = await generateTutorText({
     system: SYSTEM,
-    output_config: { format: { type: "json_schema", schema: BRANCHES_SCHEMA } },
-    messages: [{ role: "user", content: userContent }],
-  });
-  const block = resp.content.find((c) => c.type === "text");
-  if (!block || block.type !== "text") throw new Error("no problems in response");
-  const raw = JSON.parse(block.text) as { right: unknown; wrong: unknown };
+    user: userContent,
+    maxTokens: 1024,
+    schema: BRANCHES_SCHEMA,
+    thinking: "none",
+  }, TUTOR_CONFIG);
+  const raw = JSON.parse(rawText) as { right: unknown; wrong: unknown };
   // The model narrates; the code decides identity: stamp topic + skill authoritatively.
   const stampTopic = (p: Problem, t: Topic | undefined): Problem =>
     t ? { ...p, topicId: t.id, topicLabel: t.kidLabel, skill: t.legacySkill as Problem["skill"] } : p;
@@ -963,7 +957,7 @@ if (process.env.NODE_ENV !== "test" && process.env.INSTITUTE_SUGGESTIONS_WEBHOOK
   startSuggestionDelivery(db);
 }
 
-app.get("/health", (c) => c.json({ ok: true, model: TUTOR_MODEL, voice: ELEVEN_VOICE, ttsModel: ELEVEN_MODEL }));
+app.get("/health", (c) => c.json({ ok: true, provider: TUTOR_CONFIG.provider, model: TUTOR_MODEL, voice: ELEVEN_VOICE, ttsModel: ELEVEN_MODEL }));
 
 // ---- Adaptive onboarding placement (Professor Ares Field Check) ------------
 function isPlacementNeeded(profileId: string): boolean {
@@ -1288,7 +1282,7 @@ app.get("/mastery/timeline", (c) => {
 /** True when the explanation states the answer as a standalone number token.
  *  Numbers FROM the prompt are fine; only the answer itself is forbidden. */
 export function leaksAnswer(text: string, answer: number): boolean {
-  return new RegExp(`(?<!\\d)${answer}(?!\\d)`).test(text);
+  return leaksNumericAnswer(text, answer);
 }
 
 /** Words a hint uses when it turns around mid-explanation ("well actually",
@@ -1310,6 +1304,8 @@ Reply with two fields. "solution" is the answer key for their grown up: the one 
 - At most 60 spoken words. Plain sentences a child can follow by ear. No emoji, no markdown, no lists.
 - No dashes of any kind. Use a comma or start a new sentence: the voice engine mangles dashes and can even switch language on them.
 - Walk the strategy with their actual numbers (make a ten, count on, count back, think in tens, skip count, count the shapes or dots on screen).
+- Write any sequence of numbers as words ("five, ten, fifteen", never "5, 10, 15") so the voice engine reads it cleanly.
+- For reading a clock, stop skip counting after two or three numbers so the child finishes counting to the minute hand themselves. For elapsed time, end by asking for the total minutes passed, not just the last hop.
 - Money is ALWAYS American: dollars and cents, penny, nickel, dime, quarter. Never pounds, pence, or notes.
 - NEVER say the final answer, and never spell it out in words either. Stop one step short.
 - End with one small, encouraging leading question that points at the last step.`;
@@ -1329,29 +1325,27 @@ app.post("/tutor/explain", async (c) => {
   if (cached) return c.json({ text: cached });
   const fallback = problem.hint ?? "Read it again slowly. What is it asking you to find?";
   const topic = problem.topicId ? topicById(problem.topicId) : undefined;
+  const ansDisplay = formatCorrectAnswer(problem);
   const userContent = [
     `The problem on screen: "${problem.prompt}" (read aloud as: "${problem.spoken}").`,
+    describeVisual(problem.visual),
+    describeInputChoices(problem.input),
     topic ? `It practices the topic "${topic.name}": ${topic.description}` : "",
     topic?.evidence.length ? `Mastery of this topic looks like: ${topic.evidence.join("; ")}` : "",
-    `Explain how to work it out. Do NOT reveal that the answer is ${problem.answer}, never say that number.`,
+    `Explain how to work it out. Do NOT reveal that the answer is "${ansDisplay}", never say or spell out that answer.`,
   ].filter(Boolean).join("\n");
   try {
     let text = "";
     for (let attempt = 0; attempt < 3; attempt++) {
-      const resp = await anthropic.messages.create({
-        model: TUTOR_MODEL, max_tokens: 2000, // no temperature — rejected by the Claude 5 models
-        thinking: { type: "adaptive" },
-        // Adaptive thinking at low effort often skips planning on short prompts, so
-        // the worked answer key ("solution") is written before the spoken hint.
-        // Never call that field private working: Sonnet 5.5 refuses such a request
-        // as reasoning extraction.
-        output_config: { effort: "low", format: { type: "json_schema", schema: EXPLAIN_SCHEMA } },
+      const rawText = await generateTutorText({
         system: EXPLAIN_SYSTEM,
-        messages: [{ role: "user", content: userContent }],
-      });
-      const block = resp.content.find((b) => b.type === "text");
-      try { text = String(JSON.parse(block && block.type === "text" ? block.text : "{}").say ?? "").trim(); } catch { text = ""; }
-      if (text && !leaksAnswer(text, problem.answer) && !changesCourse(text)) break;
+        user: userContent,
+        maxTokens: 2000,
+        schema: EXPLAIN_SCHEMA,
+        thinking: "low",
+      }, TUTOR_CONFIG);
+      try { text = String(JSON.parse(rawText).say ?? "").trim(); } catch { text = ""; }
+      if (text && !leaksProblemAnswer(text, problem) && !changesCourse(text)) break;
       if (text) console.warn(`[tutor] explain rejected (${changesCourse(text) ? "changes course" : "says the answer"}): ${text}`);
       text = ""; // leaked, turned around or empty → retry, then fall back
     }
@@ -1441,19 +1435,19 @@ app.post("/tutor/demo", async (c) => {
   };
   if (cached) return reply(cached);
   try {
-    const resp = await anthropic.messages.create({
-      model: TUTOR_MODEL, max_tokens: 1400, // no temperature — rejected by the Claude 5 models
-      thinking: { type: "adaptive" },
-      output_config: { effort: "low" },
+    const rawText = await generateTutorText({
       system: DEMO_SYSTEM,
-      messages: [{ role: "user", content: [
+      user: [
         `New topic: "${topic.name}" (${topic.kidLabel}), ${topic.description}`,
         `Worked example to demonstrate: "${example.prompt}" (read aloud: "${example.spoken}"). The answer is ${ansDisplay}.`,
+        describeVisual(example.visual),
+        describeInputChoices(example.input),
         example.hint ? `A strategy that works: ${example.hint}` : "",
-      ].filter(Boolean).join("\n") }],
-    });
-    const block = resp.content.find((b) => b.type === "text");
-    let text = (block && block.type === "text" ? block.text : "").trim();
+      ].filter(Boolean).join("\n"),
+      maxTokens: 1400,
+      thinking: "minimal",
+    }, TUTOR_CONFIG);
+    let text = rawText.trim();
     if (text.length > 550) {
       const cut = text.slice(0, 550);
       text = cut.slice(0, Math.max(cut.lastIndexOf("."), cut.lastIndexOf("!"), cut.lastIndexOf("?")) + 1) || cut;
@@ -1518,19 +1512,19 @@ app.post("/tutor/walkthrough", async (c) => {
   const topic = problem.topicId ? topicById(problem.topicId) : undefined;
   const userContent = [
     `The problem on screen: "${problem.prompt}" (read aloud as: "${problem.spoken}").`,
+    describeVisual(problem.visual),
+    describeInputChoices(problem.input),
     topic ? `It practices the topic "${topic.name}": ${topic.description}` : "",
     `The answer is ${ansDisplay}. Show him how to get there, and say the answer.`,
   ].filter(Boolean).join("\n");
   try {
-    const resp = await anthropic.messages.create({
-      model: TUTOR_MODEL, max_tokens: 1400, // no temperature — rejected by the Claude 5 models
-      thinking: { type: "adaptive" },
-      output_config: { effort: "low" },
+    const rawText = await generateTutorText({
       system: WALKTHROUGH_SYSTEM,
-      messages: [{ role: "user", content: userContent }],
-    });
-    const block = resp.content.find((b) => b.type === "text");
-    let text = (block && block.type === "text" ? block.text : "").trim();
+      user: userContent,
+      maxTokens: 1400,
+      thinking: "minimal",
+    }, TUTOR_CONFIG);
+    let text = rawText.trim();
     if (text.length > 550) {
       const cut = text.slice(0, 550);
       text = cut.slice(0, Math.max(cut.lastIndexOf("."), cut.lastIndexOf("!"), cut.lastIndexOf("?")) + 1) || cut;
@@ -1582,6 +1576,6 @@ app.post("/tts", async (c) => {
   return new Response(r.body, { headers: { "Content-Type": "audio/mpeg" } });
 });
 
-console.log(`[institute] tutor server on :${PORT} (model ${TUTOR_MODEL})`);
+console.log(`[institute] tutor server on :${PORT} (provider ${TUTOR_CONFIG.provider}, model ${TUTOR_MODEL})`);
 export { suggestionWebsocket };
 export default { port: PORT, fetch: app.fetch, websocket: suggestionWebsocket };

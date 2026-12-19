@@ -1,5 +1,7 @@
 // Exercise RPG routes through the real tutor app using isolated in-memory data.
 process.env.DB_PATH = ':memory:';
+process.env.GEMINI_API_KEY = 'test-key-no-network';
+process.env.GEMINI_BASE_URL = 'http://127.0.0.1:9';
 process.env.ANTHROPIC_API_KEY = 'test-key-no-network';
 process.env.ANTHROPIC_BASE_URL = 'http://127.0.0.1:9';
 process.env.TUTOR_MAX_RETRIES = '0';

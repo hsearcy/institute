@@ -27,6 +27,9 @@ import {
   applyBattleXpSplit,
   type BattleOpponent,
   type PendingEvolution,
+  type PlacementAnswerRecord,
+  type PlacementNextResponse,
+  type PlacementSummary,
   type PlayerGender,
   type PlayableZoneId,
   type Problem,
@@ -1241,6 +1244,65 @@ export class MathGateClient {
       });
     } catch {
       /* non-fatal */
+    }
+  }
+
+  async fetchPlacementStatus(profileId: string): Promise<{ needed: boolean }> {
+    try {
+      const res = await fetchJson<{ needed: boolean }>(
+        `/tutor/placement/status?profileId=${encodeURIComponent(profileId)}`,
+      );
+      this.online = true;
+      return { needed: Boolean(res.needed) };
+    } catch {
+      return { needed: false };
+    }
+  }
+
+  async nextPlacementQuestion(
+    profileId: string,
+    history: PlacementAnswerRecord[],
+  ): Promise<PlacementNextResponse | null> {
+    try {
+      const res = await fetchJson<PlacementNextResponse>(
+        "/tutor/placement/next",
+        {
+          method: "POST",
+          body: JSON.stringify({ profileId, history }),
+        },
+        8000,
+      );
+      this.online = true;
+      return res;
+    } catch {
+      return null;
+    }
+  }
+
+  async completePlacement(
+    profileId: string,
+    history: PlacementAnswerRecord[],
+    forceRung?: number,
+  ): Promise<{ applied: boolean; summary: PlacementSummary } | null> {
+    try {
+      const payload: {
+        profileId: string;
+        history: PlacementAnswerRecord[];
+        forceRung?: number;
+      } = { profileId, history };
+      if (forceRung !== undefined) payload.forceRung = forceRung;
+      const res = await fetchJson<{ applied: boolean; summary: PlacementSummary }>(
+        "/tutor/placement/complete",
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        },
+        8000,
+      );
+      this.online = true;
+      return res;
+    } catch {
+      return null;
     }
   }
 

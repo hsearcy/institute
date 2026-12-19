@@ -41,6 +41,8 @@ import {
   getPartyMonsters,
   getPendingCompassBadges,
   getPendingEvolution,
+  getPlacementIntroDialogue,
+  getPlacementResultDialogue,
   getStarterCeremonyDialogue,
   getTownRivalIntroDialogue,
   getTrainerStoryScript,
@@ -63,6 +65,7 @@ import {
   type MonsterStatusKind,
   type OwnedMonster,
   type PendingEvolution,
+  type PlacementAnswerRecord,
   type PlayableZoneId,
   type PlayerGender,
   type Problem,
@@ -429,6 +432,7 @@ export class MonsterGame {
   private pastureActors: PastureCreature[] = [];
   private trainerBattleActor: CreatureActor | null = null;
   private starterShowcase: { speciesId: MonsterSpeciesId; actor: CreatureActor }[] = [];
+  private placementActive = false;
   private starterCeremony: {
     phase: "walking" | "picking";
     elapsed: number;
@@ -1721,21 +1725,185 @@ export class MonsterGame {
     aresNpc?.actor.playEmote("cheer");
 
     const pName = nickname || MONSTER_SPECIES[speciesId].name;
-    const afterPick = getStarterCeremonyDialogue(this.state, "after_pick", pName, speciesId);
+    const placementNeeded =
+      !this.state.storyFlags.includes("placement_complete") &&
+      (await this.client.fetchPlacementStatus(this.state.profileId)).needed;
+    if (!this.state) return;
+
+    if (!placementNeeded) {
+      this.showStarterAfterPickDialogue(aresNpc, pName, speciesId);
+      return;
+    }
+
+    const intro = getPlacementIntroDialogue(this.state, pName, speciesId);
+    this.faceNpcInDialogue(aresNpc);
+    this.ui.showDialogue({
+      speaker: intro.speaker,
+      role: intro.role ?? "Lead Field Researcher",
+      portraitId: intro.portraitId ?? "prof_ares",
+      lines: intro.lines,
+      actions: [
+        {
+          label: "Start Field Check!",
+          variant: "emerald",
+          onClick: () => {
+            void this.runOnboardingPlacement(aresNpc, pName, speciesId);
+          },
+        },
+        {
+          label: "Start From Beginning",
+          variant: "secondary",
+          onClick: () => {
+            void this.finishOnboardingPlacement(aresNpc, [], 0, pName, speciesId);
+          },
+        },
+      ],
+    });
+  }
+
+  private walkAresBackToSurveyHall(aresNpc: WorldNpcInstance | null) {
+    // Prof. Ares walks smoothly back to Survey Hall (no teleporting!)
+    if (aresNpc) {
+      this.queueNpcWalk(aresNpc, [aresNpc.pos.clone()], 4.6, () => {
+        aresNpc.actor.setFacing(aresNpc.baseYaw);
+      });
+    }
+  }
+
+  private showStarterAfterPickDialogue(
+    aresNpc: WorldNpcInstance | null,
+    partnerName?: string,
+    speciesId?: MonsterSpeciesId,
+  ) {
+    if (!this.state) return;
+    const lead = getPartyMonsters(this.state)[0] ?? this.state.monsters[0];
+    const resolvedSpecies: MonsterSpeciesId = speciesId ?? lead?.speciesId ?? "emberfox";
+    const resolvedName =
+      partnerName || lead?.nickname || MONSTER_SPECIES[resolvedSpecies].name;
+    const afterPick = getStarterCeremonyDialogue(
+      this.state,
+      "after_pick",
+      resolvedName,
+      resolvedSpecies,
+    );
     this.faceNpcInDialogue(aresNpc);
     this.ui.showDialogue({
       speaker: afterPick.speaker,
       role: afterPick.role ?? "Head of the Institute Frontier Survey",
       portraitId: afterPick.portraitId ?? "prof_ares",
       lines: afterPick.lines,
-      onClose: () => {
-        // Prof. Ares walks smoothly back to Survey Hall (no teleporting!)
-        if (aresNpc) {
-          this.queueNpcWalk(aresNpc, [aresNpc.pos.clone()], 4.6, () => {
-            aresNpc.actor.setFacing(aresNpc.baseYaw);
-          });
+      onClose: () => this.walkAresBackToSurveyHall(aresNpc),
+    });
+  }
+
+  private async runOnboardingPlacement(
+    aresNpc: WorldNpcInstance | null,
+    partnerName?: string,
+    speciesId?: MonsterSpeciesId,
+  ) {
+    if (!this.state) return;
+    const profileId = this.state.profileId;
+    const history: PlacementAnswerRecord[] = [];
+    let correctCount = 0;
+    this.placementActive = true;
+    this.keys.clear();
+
+    try {
+      while (true) {
+        if (!this.state || this.state.profileId !== profileId) return;
+        const res = await this.client.nextPlacementQuestion(profileId, history);
+        if (!this.state || this.state.profileId !== profileId) return;
+        if (!res) {
+          this.placementActive = false;
+          this.showStarterAfterPickDialogue(aresNpc, partnerName, speciesId);
+          return;
         }
-      },
+        if (res.done) {
+          break;
+        }
+
+        const result = await new Promise<MathGateResult>((resolve) => {
+          this.ui.showMathGate({
+            actionLabel: `Field Check · ${res.step} of ~${res.estimatedTotal}`,
+            problem: res.problem,
+            streak: correctCount,
+            placementMode: true,
+            onSpeak: (t) => this.client.speakText(t),
+            onStopSpeech: () => this.client.stopSpeech(),
+            onResolve: (r) => resolve(r),
+          });
+        });
+
+        if (!this.state || this.state.profileId !== profileId) return;
+        if (result.correct) {
+          correctCount += 1;
+          this.sound.playMathCorrect(correctCount);
+          this.partner?.playAction("cheer");
+        }
+
+        history.push({
+          rung: res.rung,
+          topicId: res.problem.topicId ?? "",
+          correct: result.correct,
+          skipped: result.usedWalkthrough,
+          solveMs: result.solveMs,
+        });
+      }
+    } finally {
+      this.placementActive = false;
+    }
+
+    await this.finishOnboardingPlacement(aresNpc, history, undefined, partnerName, speciesId);
+  }
+
+  private async finishOnboardingPlacement(
+    aresNpc: WorldNpcInstance | null,
+    history: PlacementAnswerRecord[],
+    forceRung: number | undefined,
+    partnerName?: string,
+    speciesId?: MonsterSpeciesId,
+  ) {
+    if (!this.state) return;
+    const profileId = this.state.profileId;
+    this.placementActive = true;
+    this.keys.clear();
+
+    let completed: Awaited<ReturnType<MathGateClient["completePlacement"]>> = null;
+    try {
+      completed = await this.client.completePlacement(profileId, history, forceRung);
+      if (!this.state || this.state.profileId !== profileId) return;
+      if (!completed) {
+        this.showStarterAfterPickDialogue(aresNpc, partnerName, speciesId);
+        return;
+      }
+      this.state = await this.client.loadState(profileId);
+      if (!this.state || this.state.profileId !== profileId) return;
+      this.client.setProfile(this.state.profileId, this.state.gradeBand);
+      this.syncExploreHud();
+    } finally {
+      this.placementActive = false;
+    }
+
+    if (!this.state || !completed) return;
+    this.sound.playVictory();
+    this.partner?.playAction("cheer");
+    this.tamer?.playAction("cheer");
+    aresNpc?.actor.playEmote("cheer");
+
+    const { summary } = completed;
+    const resultDlg = getPlacementResultDialogue(
+      this.state,
+      summary.rankTitle,
+      summary.placedRung,
+      summary.unlockedPreviewLabels,
+    );
+    this.faceNpcInDialogue(aresNpc);
+    this.ui.showDialogue({
+      speaker: resultDlg.speaker,
+      role: resultDlg.role ?? "Lead Field Researcher",
+      portraitId: resultDlg.portraitId ?? "prof_ares",
+      lines: resultDlg.lines,
+      onClose: () => this.walkAresBackToSurveyHall(aresNpc),
     });
   }
 
@@ -7170,7 +7338,12 @@ export class MonsterGame {
       return;
     }
 
-    if (this.mode === "explore" && !this.ui.isAnyOverlayOpen()) {
+    if (
+      this.mode === "explore" &&
+      !this.placementActive &&
+      !this.ui.isMathGateOpen() &&
+      !this.ui.isAnyOverlayOpen()
+    ) {
       // Click nearby NPC or Trainer to talk / challenge
       for (const n of this.npcs) {
         if (!n.actor.anchor.visible) continue;
@@ -7400,6 +7573,8 @@ export class MonsterGame {
     let inZ = 0;
     const overlayBlocking =
       Boolean(this.compassActivating) ||
+      this.placementActive ||
+      this.ui.isMathGateOpen() ||
       this.ui.isAnyOverlayOpen() ||
       Boolean(this.activeRivalIntro) ||
       Boolean(this.activeRivalAmbush) ||

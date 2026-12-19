@@ -344,6 +344,55 @@ export type ExplainResponse = z.infer<typeof ExplainResponseSchema>;
 export const TtsRequestSchema = z.object({ text: z.string().min(1).max(600) });
 export type TtsRequest = z.infer<typeof TtsRequestSchema>;
 
+// ---- Adaptive onboarding placement (Professor Ares Field Check) ------------
+
+export const PlacementAnswerRecordSchema = z.object({
+  rung: z.number().int().min(0).max(6),
+  topicId: z.string(),
+  correct: z.boolean(),
+  skipped: z.boolean().optional(),
+  solveMs: z.number().int().min(0).optional(),
+});
+export type PlacementAnswerRecord = z.infer<typeof PlacementAnswerRecordSchema>;
+
+export const PlacementNextRequestSchema = z.object({
+  profileId: z.string(),
+  history: z.array(PlacementAnswerRecordSchema).max(16),
+});
+export type PlacementNextRequest = z.infer<typeof PlacementNextRequestSchema>;
+
+export const PlacementSummarySchema = z.object({
+  placedRung: z.number().int().min(0).max(6),
+  gradeBand: z.enum(["prek", "k1", "g23", "g45"]),
+  rankTitle: z.string(),
+  masteredTopicIds: z.array(z.string()),
+  unlockedPreviewLabels: z.array(z.string()),
+});
+export type PlacementSummary = z.infer<typeof PlacementSummarySchema>;
+
+export const PlacementNextResponseSchema = z.discriminatedUnion("done", [
+  z.object({
+    done: z.literal(false),
+    step: z.number().int().min(1),
+    estimatedTotal: z.number().int().min(1),
+    rung: z.number().int().min(0).max(6),
+    problem: ProblemSchema,
+  }),
+  z.object({
+    done: z.literal(true),
+    summary: PlacementSummarySchema,
+  }),
+]);
+export type PlacementNextResponse = z.infer<typeof PlacementNextResponseSchema>;
+
+export const PlacementCompleteRequestSchema = z.object({
+  profileId: z.string(),
+  history: z.array(PlacementAnswerRecordSchema).max(16),
+  /** Optional explicit starting rung (e.g. 0 when choosing "Start from the beginning"). */
+  forceRung: z.number().int().min(0).max(6).optional(),
+});
+export type PlacementCompleteRequest = z.infer<typeof PlacementCompleteRequestSchema>;
+
 // ---- Rewards (gems / streaks / daily quests / shield) ----------------------
 
 /** A daily quest the kid can complete for bonus gems (refreshes each UTC day). */

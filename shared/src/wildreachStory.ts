@@ -165,6 +165,69 @@ export function getStarterCeremonyDialogue(
   };
 }
 
+export function getPlacementIntroDialogue(
+  state: MonsterSaveState,
+  partnerName: string,
+  speciesId: MonsterSpeciesId,
+): StoryDialoguePayload {
+  const player = getPlayerName(state);
+  const resolvedName = partnerName.trim() || MONSTER_SPECIES[speciesId].name;
+  let bondLine = `${resolvedName}! Strong pick! Look how locked in your new partner already is.`;
+  if (speciesId === "emberfox") {
+    bondLine = `${resolvedName}! Look at that ember tail flaring up already! Fast, fierce, and eager for the trail.`;
+  } else if (speciesId === "twigkin") {
+    bondLine = `${resolvedName}! Sharp stance and iron roots! That partner will stand tall in any meadow.`;
+  } else if (speciesId === "dewshell") {
+    bondLine = `${resolvedName}! Calm under pressure and built like a fortress! Ready for every river crossing.`;
+  }
+
+  return {
+    speaker: "Professor Ares",
+    role: "Lead Field Researcher",
+    portraitId: "prof_ares",
+    lines: [
+      bondLine,
+      `Before I open the South Gate, let's calibrate your Field Comms together, ${player}!`,
+      "We will run a quick Field Check with a handful of trail puzzles so your Field Atlas matches what you already know.",
+      "There is zero pressure here. Answer the ones you know, and tap I don't know anytime you see something new so I know right where to start your training!",
+    ],
+  };
+}
+
+export function getPlacementResultDialogue(
+  state: MonsterSaveState,
+  rankTitle: string,
+  placedRung: number,
+  unlockedPreviewLabels: string[],
+): StoryDialoguePayload {
+  const player = getPlayerName(state);
+  const rival = getRivalTokens(state.gender);
+  const sample = unlockedPreviewLabels.slice(0, 3).join(", ");
+
+  let calibrationLine = `Field Comms calibrated, ${player}! You are starting out as a ${rankTitle}.`;
+  if (placedRung === 0) {
+    calibrationLine = `Field Comms calibrated, ${player}! You are starting out as a ${rankTitle}, with bright visual counting, patterns, and shape trails ready to explore!`;
+  } else if (placedRung <= 2) {
+    calibrationLine = `Nice work, ${player}! Your Field Comms are tuned as a ${rankTitle}. Your Field Atlas is set up for ${sample || "number bonds, tens and ones, and trail sums"}!`;
+  } else if (placedRung <= 4) {
+    calibrationLine = `Sharp instincts, ${player}! You calibrated right in as a ${rankTitle}. We marked the early basics complete and opened trails like ${sample || "two digit math, clocks, and times tables"}!`;
+  } else {
+    calibrationLine = `Whoa, impressive field work, ${player}! You calibrated as a ${rankTitle}. We cleared the foundational trails and opened advanced paths like ${sample || "multi digit math, fractions, decimals, and geometry"}!`;
+  }
+
+  return {
+    speaker: "Professor Ares",
+    role: "Lead Field Researcher",
+    portraitId: "prof_ares",
+    lines: [
+      calibrationLine,
+      "Quick field briefing before you step out. Stalk roaming Wildlings in the tall grass to strike first, weaken them in battle, and lock them in with a Capture Orb.",
+      "Head south through the Beacon Town gate into Sunmeadow Valley when you are ready. Catch uncharted Wildlings, map every landmark, and tell me whatever you uncover beyond the hills!",
+      `One warning before you go. Another rookie named ${rival.name} grabbed a partner five minutes ago and bolted out bragging that ${rival.subj} would chart the whole valley first. Do not let ${rival.obj} beat you to whatever is hiding out there!`,
+    ],
+  };
+}
+
 export function getGateNoStarterDialogue(state: MonsterSaveState): StoryDialoguePayload {
   const player = getPlayerName(state);
   return {

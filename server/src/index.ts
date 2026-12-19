@@ -18,12 +18,14 @@ import Anthropic from "@anthropic-ai/sdk";
 import {
   SKILLS, SKILL_LABELS, ProblemSchema, type Problem,
   StartRequestSchema, BranchesRequestSchema, TtsRequestSchema, ExplainRequestSchema, DemoRequestSchema,
+  PlacementNextRequestSchema, PlacementCompleteRequestSchema,
   DailyRecordAckSchema,
   TOPICS, topicById, type Topic,
 } from "@institute/shared";
 import { localProblem, type ProblemDraft, type SkillStat } from "./generate.ts";
 import { effectiveMastered, unlockedTopics, frontierTopics } from "./graph.ts";
 import { problemForTopic, serveProblem, maybeCostume } from "./topicgen.ts";
+import { buildPlacementSummary, generatePlacementProblem, nextPlacementProbe } from "./placement.ts";
 import { rememberServed } from "./servedProblems.ts";
 import { topicState } from "./mastery.ts";
 import { TABLE_STEP_UP, UNAIDED_FROM } from "./visuals.ts";
@@ -941,6 +943,83 @@ if (process.env.NODE_ENV !== "test" && process.env.INSTITUTE_SUGGESTIONS_WEBHOOK
 }
 
 app.get("/health", (c) => c.json({ ok: true, model: TUTOR_MODEL, voice: ELEVEN_VOICE, ttsModel: ELEVEN_MODEL }));
+
+// ---- Adaptive onboarding placement (Professor Ares Field Check) ------------
+function isPlacementNeeded(profileId: string): boolean {
+  const hasAttempts = db.query(`SELECT 1 FROM attempts WHERE profile_id = ? LIMIT 1`).get(profileId);
+  if (hasAttempts) return false;
+  const hasMastery = db.query(`SELECT 1 FROM topic_mastery WHERE profile_id = ? LIMIT 1`).get(profileId);
+  if (hasMastery) return false;
+  try {
+    const row = db.query(`SELECT state_json FROM monster_saves WHERE profile_id = ?`).get(profileId) as { state_json: string } | null;
+    if (row?.state_json) {
+      const parsed = JSON.parse(row.state_json) as { storyFlags?: string[] };
+      if (Array.isArray(parsed.storyFlags) && parsed.storyFlags.includes("placement_complete")) return false;
+    }
+  } catch { /* ignore */ }
+  return true;
+}
+
+app.get("/tutor/placement/status", (c) => {
+  const profileId = c.req.query("profileId") ?? "default";
+  return c.json({ needed: isPlacementNeeded(profileId) });
+});
+
+app.post("/tutor/placement/next", async (c) => {
+  const { history } = PlacementNextRequestSchema.parse(await c.req.json());
+  const probe = nextPlacementProbe(history);
+  if (!probe) {
+    return c.json({ done: true as const, summary: buildPlacementSummary(history) });
+  }
+  const problem = ProblemSchema.parse(stampId(generatePlacementProblem(probe.topicId, probe.difficulty)));
+  return c.json({
+    done: false as const,
+    step: history.length + 1,
+    estimatedTotal: Math.max(history.length + 1, probe.estimatedTotal),
+    rung: probe.rung,
+    problem,
+  });
+});
+
+app.post("/tutor/placement/complete", async (c) => {
+  const { profileId, history, forceRung } = PlacementCompleteRequestSchema.parse(await c.req.json());
+  const summary = buildPlacementSummary(history, forceRung);
+  // Safety guard: never overwrite an existing learner who already has attempts or mastery.
+  const canSeed = isPlacementNeeded(profileId);
+  const now = Date.now();
+  if (canSeed) {
+    const masteryStmt = db.query(
+      `INSERT OR IGNORE INTO topic_mastery
+       (profile_id, topic_id, attempts, correct, last_difficulty, state, updated_at, review_interval_days, review_due_at, mastery_difficulty)
+       VALUES (?, ?, 8, 8, 0.75, 'mastered', ?, 4, ?, 0.75)`,
+    );
+    const demoStmt = db.query(
+      `INSERT OR IGNORE INTO topic_demos (profile_id, topic_id, seen_at) VALUES (?, ?, ?)`,
+    );
+    summary.masteredTopicIds.forEach((topicId, idx) => {
+      // Stagger initial review due dates 3..7 days out so Day 1 is fresh frontier learning.
+      const dueAt = now + (3 + (idx % 5)) * 86_400_000;
+      masteryStmt.run(profileId, topicId, now, dueAt);
+      demoStmt.run(profileId, topicId, now);
+    });
+    // Persist calibrated gradeBand + placement_complete flag on the Wildreach profile/save.
+    try {
+      db.query(`UPDATE monster_profiles SET grade_band = ? WHERE profile_id = ?`).run(summary.gradeBand, profileId);
+      const row = db.query(`SELECT state_json FROM monster_saves WHERE profile_id = ?`).get(profileId) as { state_json: string } | null;
+      if (row?.state_json) {
+        const parsed = JSON.parse(row.state_json) as { gradeBand?: string; storyFlags?: string[]; updatedAt?: number };
+        parsed.gradeBand = summary.gradeBand;
+        const flags = Array.isArray(parsed.storyFlags) ? parsed.storyFlags : [];
+        if (!flags.includes("placement_complete")) flags.push("placement_complete");
+        parsed.storyFlags = flags;
+        parsed.updatedAt = now;
+        db.query(`UPDATE monster_saves SET state_json = ?, updated_at = ? WHERE profile_id = ?`)
+          .run(JSON.stringify(parsed), now, profileId);
+      }
+    } catch { /* ignore if monster tables absent */ }
+  }
+  return c.json({ applied: canSeed, summary });
+});
 
 app.post("/tutor/first", async (c) => {
   const { profileId } = StartRequestSchema.parse(await c.req.json());

@@ -7,7 +7,6 @@ import {
   dailyQuestClaimId,
   ELEMENT_LABELS,
   elementMultiplier,
-  GRADE_BANDS,
   GRADE_BAND_META,
   MAX_PARTY_SIZE,
   MONSTER_SPECIES,
@@ -167,6 +166,7 @@ export interface MathGatePromptOpts {
   actionLabel: string;
   problem: Problem;
   streak: number;
+  placementMode?: boolean;
   onSpeak: (text: string) => void;
   onStopSpeech?: () => void;
   onResolve: (result: MathGateResult) => void;
@@ -448,7 +448,8 @@ function renderTeachChoicePreview(
   return grid;
 }
 
-function submitLabelForAction(actionLabel: string): string {
+function submitLabelForAction(actionLabel: string, placementMode?: boolean): string {
+  if (placementMode) return "Check!";
   const lower = actionLabel.toLowerCase();
   if (lower.includes("orb") || lower.includes("catch")) return "Throw!";
   if (lower.includes("unlock") || lower.includes("chest")) return "Open!";
@@ -814,7 +815,9 @@ export class OverlayManager {
       const heroSubtitleHtml =
         heroProfile.monsterCount > 0
           ? `${heroProfile.monsterCount} Wildling${heroProfile.monsterCount === 1 ? "" : "s"} · ${escapeHtml(heroLeadName)}${heroBadgesStr}`
-          : `New Adventure · ${escapeHtml(GRADE_BAND_META[heroProfile.gradeBand].label)}`;
+          : heroProfile.starterChosen
+            ? `New Adventure · ${escapeHtml(GRADE_BAND_META[heroProfile.gradeBand].label)}`
+            : "New Explorer";
 
       const heroBtn = el("button", "iw-continue-hero") as HTMLButtonElement;
       heroBtn.type = "button";
@@ -901,7 +904,7 @@ export class OverlayManager {
               <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(p.name)}</span>
             </div>
             <div class="iw-profile-meta-row">
-              <span>${escapeHtml(GRADE_BAND_META[p.gradeBand].label)}</span>
+              <span>${escapeHtml(p.starterChosen ? GRADE_BAND_META[p.gradeBand].label : "New Explorer")}</span>
               ${lastPlayedPillHtml}
             </div>
             <div style="font-size:11.5px;color:#c95218;margin-top:2px;font-weight:800;">
@@ -1024,29 +1027,13 @@ export class OverlayManager {
     colorField.appendChild(swatchRow);
     formBox.appendChild(colorField);
 
-    let chosenGrade: GradeBand = "k1";
-    const gradeField = el("div", "iw-field");
-    gradeField.appendChild(el("label", "", "Starting Math Level"));
-    const gradeGrid = el("div", "iw-grade-grid");
-    for (const gb of GRADE_BANDS) {
-      const meta = GRADE_BAND_META[gb];
-      const gbtn = el(
-        "button",
-        `iw-grade-btn ${gb === chosenGrade ? "is-selected" : ""}`,
-      );
-      gbtn.type = "button";
-      gbtn.innerHTML = `<div style="font-family:var(--iw-font-display);font-weight:700;font-size:13.5px;color:var(--iw-ink);">${escapeHtml(meta.label)}</div><div style="font-size:11.5px;font-weight:700;color:var(--iw-ink-soft);margin-top:3px;line-height:1.3;">${escapeHtml(meta.subtitle)}</div>`;
-      gbtn.onclick = () => {
-        chosenGrade = gb;
-        gradeGrid
-          .querySelectorAll(".iw-grade-btn")
-          .forEach((b) => b.classList.remove("is-selected"));
-        gbtn.classList.add("is-selected");
-      };
-      gradeGrid.appendChild(gbtn);
-    }
-    gradeField.appendChild(gradeGrid);
-    formBox.appendChild(gradeField);
+    const chosenGrade: GradeBand = "k1";
+    const placementNote = el(
+      "div",
+      "iw-placement-note",
+      "Professor Ares will run a quick Field Check at Survey Hall to match your Wildreach trail.",
+    );
+    formBox.appendChild(placementNote);
 
     const setCreateFormOpen = (open: boolean) => {
       formBox.classList.toggle("iw-hidden", !open);
@@ -2592,6 +2579,8 @@ export class OverlayManager {
     const card = el("div", "iw-math-card");
     this.mathLayer.appendChild(card);
 
+    const isPlacement = Boolean(opts.placementMode);
+
     const renderProblemPhase = () => {
       if (isStale() || settled) return;
       clearKeyListener();
@@ -2703,7 +2692,9 @@ export class OverlayManager {
             opts.onSpeak(text);
           });
       };
-      rightMeta.appendChild(hintBtn);
+      if (!isPlacement) {
+        rightMeta.appendChild(hintBtn);
+      }
 
       const enterWalkthrough = (fromSkipButton: boolean) => {
         if (settled || isStale()) return;
@@ -2808,7 +2799,32 @@ export class OverlayManager {
       const skipBtn = el("button", "iw-math-mini-btn", "I don't know");
       skipBtn.type = "button";
       skipBtn.setAttribute("data-math-skip", "true");
-      skipBtn.onclick = () => enterWalkthrough(true);
+      skipBtn.onclick = () => {
+        if (isPlacement) {
+          if (settled || isStale()) return;
+          settled = true;
+          clearKeyListener();
+          disableControls();
+          skipBtn.disabled = true;
+          const solveMs = Math.round(performance.now() - startedAt);
+          feedback.className = "iw-math-feedback is-placement-note";
+          feedback.textContent = "Noted! Moving on...";
+          window.setTimeout(() => {
+            if (isStale()) return;
+            closeDock();
+            opts.onResolve({
+              correct: false,
+              firstTry: false,
+              aided: false,
+              usedWalkthrough: true,
+              solveMs,
+              answer: -1,
+            });
+          }, 350);
+          return;
+        }
+        enterWalkthrough(true);
+      };
       rightMeta.appendChild(skipBtn);
 
       if (opts.onCancel) {
@@ -2860,9 +2876,11 @@ export class OverlayManager {
           skipBtn.disabled = true;
 
           feedback.className = "iw-math-feedback is-right";
-          feedback.textContent = isShortArith
-            ? `Spot on! ${opts.problem.prompt.trim()} = ${correctDisplay}!`
-            : `Spot on! The answer is ${correctDisplay}!`;
+          feedback.textContent = isPlacement
+            ? "Nice! Field Comms locked in!"
+            : isShortArith
+              ? `Spot on! ${opts.problem.prompt.trim()} = ${correctDisplay}!`
+              : `Spot on! The answer is ${correctDisplay}!`;
 
           const resolvedAnswer = hasFiniteNum
             ? cleanedNum
@@ -2873,13 +2891,38 @@ export class OverlayManager {
             closeDock();
             opts.onResolve({
               correct: true,
-              firstTry: wrongCount === 0,
-              aided,
+              firstTry: isPlacement ? true : wrongCount === 0,
+              aided: isPlacement ? false : aided,
               usedWalkthrough: false,
               solveMs,
               answer: resolvedAnswer,
             });
-          }, 560);
+          }, isPlacement ? 450 : 560);
+          return;
+        }
+
+        if (isPlacement) {
+          settled = true;
+          clearKeyListener();
+          disableControls();
+          hintBtn.disabled = true;
+          skipBtn.disabled = true;
+          onWrongVisual();
+          feedback.className = "iw-math-feedback is-retry";
+          feedback.textContent = "Good try! Moving on...";
+          const resolvedWrong = hasFiniteNum ? cleanedNum : 0;
+          window.setTimeout(() => {
+            if (isStale()) return;
+            closeDock();
+            opts.onResolve({
+              correct: false,
+              firstTry: false,
+              aided: false,
+              usedWalkthrough: false,
+              solveMs,
+              answer: resolvedWrong,
+            });
+          }, 450);
           return;
         }
 
@@ -2965,8 +3008,12 @@ export class OverlayManager {
               btn.classList.add("is-correct");
             }
             gradeSubmission(opt.value, () => {
-              btn.classList.add("is-wrong");
-              shakeEl(btn);
+              if (isPlacement) {
+                btn.classList.add("is-placement-noted");
+              } else {
+                btn.classList.add("is-wrong");
+                shakeEl(btn);
+              }
             });
           };
 
@@ -3050,7 +3097,7 @@ export class OverlayManager {
 
         fracBox.append(numInput, bar, denInput);
 
-        const goBtn = el("button", "iw-btn iw-btn-emerald", submitLabelForAction(opts.actionLabel));
+        const goBtn = el("button", "iw-btn iw-btn-emerald", submitLabelForAction(opts.actionLabel, opts.placementMode));
         goBtn.type = "button";
         goBtn.style.height = "46px";
         goBtn.style.padding = "0 20px";
@@ -3090,6 +3137,7 @@ export class OverlayManager {
           }
           const assembled = `${nRaw}/${dRaw}`;
           gradeSubmission(assembled, () => {
+            if (isPlacement) return;
             shakeEl(fracBox);
             numInput.value = "";
             denInput.value = "";
@@ -3215,7 +3263,7 @@ export class OverlayManager {
 
         timeBox.append(hourInput, colon, minInput);
 
-        const goBtn = el("button", "iw-btn iw-btn-emerald", submitLabelForAction(opts.actionLabel));
+        const goBtn = el("button", "iw-btn iw-btn-emerald", submitLabelForAction(opts.actionLabel, opts.placementMode));
         goBtn.type = "button";
         goBtn.style.height = "46px";
         goBtn.style.padding = "0 20px";
@@ -3262,6 +3310,7 @@ export class OverlayManager {
           }
           const assembled = `${hRaw}:${mRaw.padStart(2, "0")}`;
           gradeSubmission(assembled, () => {
+            if (isPlacement) return;
             shakeEl(timeBox);
             hourInput.value = "";
             minInput.value = "";
@@ -3390,7 +3439,7 @@ export class OverlayManager {
       input.maxLength = maxLen;
       input.setAttribute("data-math-input", "true");
 
-      const goBtn = el("button", "iw-btn iw-btn-emerald", submitLabelForAction(opts.actionLabel));
+      const goBtn = el("button", "iw-btn iw-btn-emerald", submitLabelForAction(opts.actionLabel, opts.placementMode));
       goBtn.type = "button";
       goBtn.style.height = "46px";
       goBtn.style.padding = "0 20px";
@@ -3472,6 +3521,7 @@ export class OverlayManager {
           return;
         }
         gradeSubmission(raw, () => {
+          if (isPlacement) return;
           shakeEl(input);
           input.value = "";
           input.focus();
@@ -3509,6 +3559,7 @@ export class OverlayManager {
 
     const topicId = opts.problem.topicId;
     const shouldShowDemo =
+      !isPlacement &&
       Boolean(opts.problem.newTopic) &&
       Boolean(topicId) &&
       !this.seenDemoTopics.has(topicId!) &&

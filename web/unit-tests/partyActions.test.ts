@@ -3,6 +3,25 @@ import { createOwnedMonster, getActiveMonsterMoves, getPartyMonsters, monsterXpF
 import { MathGateClient } from "../src/monsters/MathGateClient";
 import { MonsterGame } from "../src/monsters/MonsterGame";
 
+test("buff text and effects reflect only the stages actually gained", () => {
+  const { game } = fixture();
+  const player = createOwnedMonster("galeblade", 12, "blade");
+  const sounds: string[] = [];
+  game.battle = { playerAtkStage: 4, playerDefStage: 3, wild: { actor: { getWorldCenter: () => null } } };
+  game.partner = { anchor: {}, playAction: (_: string, opts: any) => opts.onTrigger() };
+  game.vfx = { spawnChargeAura() {}, spawnHealBurst() {} };
+  game.sound = { playSpellCharge() {}, playBuff: (stat: string) => sounds.push(stat) };
+  game.renderBattleHud = () => {};
+  const cast = () => game.executePlayerAttack(player, { name: "Focus", power: 0, effect: { atkStageDelta: 1, defStageDelta: 2 } });
+  cast();
+  expect(game.battle.statusText).toContain("Attack is already at max! Defense rose!");
+  expect(game.battle.playerDefStage).toBe(4);
+  cast();
+  expect(game.battle.statusText).toContain("Defense is already at max!");
+  expect(sounds).toEqual(["def"]);
+  expect(game.battle.pendingCounterTimer).toBeGreaterThan(0);
+});
+
 function fixture() {
   const game = Object.create(MonsterGame.prototype) as any;
   const actions: any[] = [];
@@ -613,6 +632,7 @@ describe("party action paths", () => {
           entry.monsterId === lead.id
             ? {
                 ...entry,
+                learnedMoves: [getActiveMonsterMoves(lead)[0]],
                 pendingMovesToLearn: [fakePendingMove],
                 pendingEvolution: fakePendingEvo,
               }
@@ -648,6 +668,7 @@ describe("party action paths", () => {
       opponent: team[0],
     });
     expect(nextMembersSent).toBe(1);
+    expect(victoryBanners.some((b: any) => b.canContinue && b.title.includes("Emberfox learned") && b.learnedMoves?.length)).toBe(true);
     expect([...game.battle.participants]).toEqual([ally.id]);
     expect(
       victoryBanners.some((b) => b.title === "Emberfox & Dewshell each gained 110 XP!"),

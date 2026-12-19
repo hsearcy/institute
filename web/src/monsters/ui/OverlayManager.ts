@@ -2068,10 +2068,7 @@ export class OverlayManager {
 
       const actions = el("div", "iw-battle-actions iw-interactive");
       const knownMoves = getActiveMonsterMoves(b.player);
-      const moveGrid = el(
-        "div",
-        `iw-move-grid${knownMoves.length >= 3 ? " is-quad" : ""}`,
-      );
+      const moveGrid = el("div", "iw-move-grid");
       knownMoves.forEach((mv, idx) => {
         const th = ELEMENT_THEMES[mv.element];
         const isPower = mv.slot === "power";
@@ -2171,9 +2168,32 @@ export class OverlayManager {
     this.battleLayer.append(topRow, bottomCol);
   }
 
-  private buildVictoryBox(banner: BattleVictoryBanner): HTMLDivElement {
+  showLearnedMoves(monster: OwnedMonster, moves: MonsterMove[]): Promise<void> {
+    return new Promise((resolve) => {
+      const dialog = el("dialog", "iw-move-celebration iw-interactive");
+      const title = `${monsterDisplayName(monster)} learned ${moves.map(m => m.name).join(" & ")}!`;
+      dialog.setAttribute("aria-label", title);
+      dialog.onkeydown = (event) => event.stopPropagation();
+      dialog.onclose = () => {
+        dialog.remove();
+        resolve();
+      };
+      dialog.appendChild(this.buildVictoryBox({
+        title,
+        subtitle: `Lv. ${monster.level} · ${moves.map(m => m.description).join(" ")}`,
+        partnerSpeciesId: monster.speciesId,
+        learnedMoves: moves,
+        canContinue: true,
+        onContinue: () => dialog.close(),
+      }, null));
+      this.root.appendChild(dialog);
+      dialog.showModal();
+    });
+  }
+
+  private buildVictoryBox(banner: BattleVictoryBanner, xpState = this.victoryXpState): HTMLDivElement {
     const box = el("div", "iw-victory-box iw-interactive");
-    const xpState = this.victoryXpState;
+    box.classList.toggle("is-new-move", Boolean(banner.learnedMoves?.length));
     const row = el("div", "iw-victory-row");
 
     const lead = el("div", "iw-victory-lead");
@@ -2333,6 +2353,7 @@ export class OverlayManager {
       bottom.appendChild(this.buildVictoryBox(banner));
       return;
     }
+    existing.classList.toggle("is-new-move", Boolean(banner.learnedMoves?.length));
     const titleEl = existing.querySelector<HTMLElement>(".iw-victory-text");
     if (titleEl) titleEl.textContent = banner.title;
     const subEl = existing.querySelector<HTMLElement>(".iw-victory-sub");
@@ -3813,6 +3834,7 @@ export class OverlayManager {
   isAnyOverlayOpen(): boolean {
     return (
       this.blackoutActive ||
+      Boolean(this.root.querySelector(".iw-move-celebration[open]")) ||
       this.isPartyOpen() ||
       this.isExplorerMenuOpen() ||
       this.isDialogueOpen() ||

@@ -241,6 +241,29 @@ interface TrainerBattleContext {
   teamIndex: number;
 }
 
+function applyBoosts(
+  battle: BattleState, effect: MonsterMove["effect"], notes: string[],
+  foeName?: string, onGain?: (stat: "atk" | "def") => void,
+) {
+  for (const stat of ["atk", "def"] as const) {
+    const delta = stat === "atk" ? effect?.atkStageDelta : effect?.defStageDelta;
+    if (!delta) continue;
+    const key = stat === "atk"
+      ? (foeName ? "wildAtkStage" : "playerAtkStage")
+      : (foeName ? "wildDefStage" : "playerDefStage");
+    const before = battle[key];
+    const after = Math.min(4, Math.max(-2, before + delta));
+    const label = (foeName ? `${foeName}'s ` : "") + (stat === "atk" ? "Attack" : "Defense");
+    if (after === before) {
+      notes.push(`${label} is already at max!`);
+      continue;
+    }
+    battle[key] = after;
+    notes.push(after - before >= 2 ? `${label} rose sharply!` : `${label} rose!`);
+    onGain?.(stat);
+  }
+}
+
 interface BattleState {
   pendingMath?: { problem: Problem; progress?: MathGateProgress };
   wild: WildInstance;
@@ -2226,12 +2249,11 @@ export class MonsterGame {
       (res.meta?.pendingEvolution as PendingEvolution | null | undefined) ?? null;
     if (res.meta?.leveledUp) {
       this.sound.playLevelUp();
-      const moveNote =
-        learned.length > 0 ? ` Learned ${learned.map((m) => m.name).join(", ")}!` : "";
-      this.ui.toast(
-        `${updated ? monsterDisplayName(updated) : "Wildling"} grew to Lv. ${res.meta.newLevel}!${moveNote}`,
-        3200,
-      );
+      if (updated && learned.length) {
+        await this.ui.showLearnedMoves(updated, learned);
+      } else {
+        this.ui.toast(`${updated ? monsterDisplayName(updated) : "Wildling"} grew to Lv. ${res.meta.newLevel}!`, 3200);
+      }
     } else {
       this.sound.playMathCorrect(2);
       this.ui.toast(`Yum! +35 XP!`);
@@ -2716,7 +2738,10 @@ export class MonsterGame {
         });
         this.state = res.state;
         this.sound.playMathCorrect(4);
-        this.ui.toast(`${monsterDisplayName(mon)} learned ${newMove.name}!`, 3000);
+        const updated = this.state.monsters.find(m => m.id === monsterId);
+        if (updated && getActiveMonsterMoves(updated).some(m => m.id === newMove.id)) {
+          await this.ui.showLearnedMoves(updated, [newMove]);
+        }
       } else {
         this.ui.toast(`${monsterDisplayName(mon)} kept its current moves.`, 2400);
       }
@@ -3757,6 +3782,8 @@ export class MonsterGame {
     target.actor.anchor.visible = false;
     target.actor.setCaptured(false);
 
+    // Catch XP goes to the original lead, even if the new catch takes its slot.
+    const beforeCatch = getPartyMonsters(this.state).find(m => m.partySlot === 0);
     const res = await this.client.sendAction(this.state, {
       type: "catch",
       speciesId: target.spec.speciesId,
@@ -3821,6 +3848,15 @@ export class MonsterGame {
               : `${caughtName} is resting at camp!`,
           3000,
         );
+        const lead = this.state?.monsters.find(m => m.id === beforeCatch?.id);
+        if (beforeCatch && lead && lead.level > beforeCatch.level) {
+          const known = new Set(getActiveMonsterMoves(beforeCatch).map(m => m.id));
+          const learned = getActiveMonsterMoves(lead).filter(m => !known.has(m.id));
+          if (learned.length) {
+            this.sound.playLevelUp();
+            await this.ui.showLearnedMoves(lead, learned);
+          }
+        }
         if (catchPendingEvo && this.state) {
           await this.promptPendingEvolution(catchPendingEvo);
         }
@@ -5061,18 +5097,10 @@ export class MonsterGame {
           onTrigger: () => {
             if (!this.battle || !this.state) return;
             const notes: string[] = [];
-            if (eff?.atkStageDelta) {
-              this.battle.playerAtkStage = Math.min(4, Math.max(-2, this.battle.playerAtkStage + eff.atkStageDelta));
-              notes.push(eff.atkStageDelta >= 2 ? "Attack rose sharply!" : "Attack rose!");
-              this.sound.playBuff("atk");
+            applyBoosts(this.battle, eff, notes, undefined, (stat) => {
+              this.sound.playBuff(stat);
               this.vfx.spawnHealBurst(this.partnerPos);
-            }
-            if (eff?.defStageDelta) {
-              this.battle.playerDefStage = Math.min(4, Math.max(-2, this.battle.playerDefStage + eff.defStageDelta));
-              notes.push(eff.defStageDelta >= 2 ? "Defense rose sharply!" : "Defense rose!");
-              this.sound.playBuff("def");
-              this.vfx.spawnHealBurst(this.partnerPos);
-            }
+            });
             if (eff?.healRatio) {
               const curP = this.getBattlePlayer() ?? player;
               const healAmt = Math.max(6, Math.round(curP.maxHp * eff.healRatio));
@@ -5189,14 +5217,7 @@ export class MonsterGame {
           extraNotes.push(`Drained +${nextHp - curP.hp} HP!`);
         }
       }
-      if (eff?.atkStageDelta && eff.target === "self") {
-        this.battle.playerAtkStage = Math.min(4, this.battle.playerAtkStage + eff.atkStageDelta);
-        extraNotes.push("Attack rose!");
-      }
-      if (eff?.defStageDelta && eff.target === "self") {
-        this.battle.playerDefStage = Math.min(4, this.battle.playerDefStage + eff.defStageDelta);
-        extraNotes.push("Defense rose!");
-      }
+      if (eff?.target === "self") applyBoosts(this.battle, eff, extraNotes);
       if (
         eff?.status &&
         this.battle.wildHp > 0 &&
@@ -5389,14 +5410,7 @@ export class MonsterGame {
         onTrigger: () => {
           if (this.battle !== activeBattle) return;
           const notes: string[] = [];
-          if (wildEff?.atkStageDelta) {
-            activeBattle.wildAtkStage = Math.min(4, activeBattle.wildAtkStage + wildEff.atkStageDelta);
-            notes.push(`${wildSp.name}'s Attack rose!`);
-          }
-          if (wildEff?.defStageDelta) {
-            activeBattle.wildDefStage = Math.min(4, activeBattle.wildDefStage + wildEff.defStageDelta);
-            notes.push(`${wildSp.name}'s Defense rose!`);
-          }
+          applyBoosts(activeBattle, wildEff, notes, wildSp.name);
           if (wildEff?.healRatio) {
             const healAmt = Math.max(5, Math.round(activeBattle.wildMaxHp * wildEff.healRatio));
             activeBattle.wildHp = Math.min(activeBattle.wildMaxHp, activeBattle.wildHp + healAmt);
@@ -5940,7 +5954,7 @@ export class MonsterGame {
       defense: 0,
       speed: 0,
     };
-    const learnedMoves = activeAward?.learnedMoves ?? [];
+    const learnedMoves = xpAwards.flatMap((award) => award.learnedMoves);
 
     const isSplit = xpAwards.length >= 2;
     const participantNames = xpAwards.map((a) => {
@@ -5954,25 +5968,13 @@ export class MonsterGame {
         : xpAwards.map((a, i) => `${participantNames[i]} +${a.xpGain} XP`).join(" • ");
     }
 
-    const offFieldNotes: string[] = [];
-    let offFieldLeveledUp = false;
-    for (const award of xpAwards) {
-      if (award.monsterId === opts.leadId) continue;
-      const mon = this.state.monsters.find((m) => m.id === award.monsterId);
-      const name = mon ? monsterDisplayName(mon) : "Partner";
-      if (award.leveledUp) offFieldLeveledUp = true;
-      if (award.leveledUp && award.learnedMoves.length > 0) {
-        offFieldNotes.push(
-          `${name} grew to Lv. ${award.newLevel} and learned ${this.formatParticipantNames(award.learnedMoves.map((m) => m.name))}!`,
-        );
-      } else if (award.leveledUp) {
-        offFieldNotes.push(`${name} grew to Lv. ${award.newLevel}!`);
-      } else if (award.learnedMoves.length > 0) {
-        offFieldNotes.push(
-          `${name} learned ${this.formatParticipantNames(award.learnedMoves.map((m) => m.name))}!`,
-        );
-      }
-    }
+    const moveCheers = xpAwards.flatMap((award, i) => award.learnedMoves.length
+      ? [`${participantNames[i]} learned ${this.formatParticipantNames(award.learnedMoves.map(m => m.name))}!`]
+      : []);
+    const offFieldNotes = xpAwards.flatMap((award, i) =>
+      award.monsterId !== opts.leadId && award.leveledUp
+        ? [`${participantNames[i]} grew to Lv. ${award.newLevel}!`]
+        : []);
     const offFieldSummary = offFieldNotes.join(" ");
 
     opts.onActionResolved?.(res.meta);
@@ -6121,7 +6123,7 @@ export class MonsterGame {
             ? `${xpHeadline} Lv. ${postPlayer.level} · ${postPlayer.xp}/${finalNextXp} XP`
             : `Lv. ${postPlayer.level} · ${postPlayer.xp}/${finalNextXp} XP`;
         return {
-          title: `${partnerName} learned ${learnedMoves.map((m) => m.name).join(" & ")}!`,
+          title: moveCheers.join(" "),
           subtitle: sub,
           statGains: leveledUp ? statGains : undefined,
           learnedMoves,
@@ -6154,12 +6156,13 @@ export class MonsterGame {
     };
 
     if (learnedMoves.length > 0) {
+      this.partner?.playAction("cheer");
       this.sound.playMathCorrect(4);
-    } else if (!leveledUp && offFieldLeveledUp) {
+    } else if (!leveledUp && offFieldNotes.length) {
       this.sound.playLevelUp();
     }
 
-    if (opts.waitForContinue) {
+    if (opts.waitForContinue || learnedMoves.length > 0) {
       await new Promise<void>((resolve) => {
         let done = false;
         const finish = () => {
@@ -6771,11 +6774,15 @@ export class MonsterGame {
       const pendingEvo =
         (res.meta?.pendingEvolution as PendingEvolution | null | undefined) ?? null;
       this.ui.showBestiary(this.state, updated);
-      this.ui.toast(
-        res.meta?.leveledUp
+      const learned = (res.meta?.learnedMoves as MonsterMove[] | undefined) ?? [];
+      if (learned.length) {
+        this.sound.playLevelUp();
+        await this.ui.showLearnedMoves(updated, learned);
+      } else {
+        this.ui.toast(res.meta?.leveledUp
           ? `${monsterDisplayName(updated)} leveled up to Lv ${updated.level}!`
-          : `Yum! ${monsterDisplayName(updated)} gained +35 XP!`,
-      );
+          : `Yum! ${monsterDisplayName(updated)} gained +35 XP!`);
+      }
       if (pendingMoves.length > 0 && this.state) {
         await this.promptPendingMovesToLearn(updated.id, pendingMoves);
       }

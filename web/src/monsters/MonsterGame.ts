@@ -1605,6 +1605,7 @@ export class MonsterGame {
     if (!this.state || this.placementActive) return;
     if (!this.state.starterChosen || this.state.monsters.length === 0) return;
     if (this.state.storyFlags.includes("placement_complete")) return;
+    if (typeof this.client?.fetchPlacementStatus !== "function") return;
     const profileId = this.state.profileId;
     const status = await this.client.fetchPlacementStatus(profileId);
     if (!this.state || this.state.profileId !== profileId || this.placementActive) return;

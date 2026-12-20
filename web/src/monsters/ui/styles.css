@@ -8443,8 +8443,26 @@ body,
   border: 1.4px solid #e4b542;
 }
 
+.iw-ws-topic-domain {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #6b5a46;
+  opacity: 0.85;
+}
+
+.iw-ws-topic-desc {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #4f4134;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 .iw-ws-topic-meta {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--iw-ink-soft);
 }

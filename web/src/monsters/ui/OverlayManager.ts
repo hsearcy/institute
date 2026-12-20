@@ -56,6 +56,7 @@ import {
   TONIC_IDS,
   TONICS,
   tonicCount,
+  topicById,
   type ShopItemDef,
   type TonicId,
   type WorkshopCoachRequest,
@@ -6201,10 +6202,12 @@ export class OverlayManager {
       const filtered = opts.topics.filter((t) => {
         if (activeFilter !== "all" && t.state !== activeFilter) return false;
         if (!q) return true;
+        const desc = topicById(t.topicId)?.description ?? "";
         return (
           t.kidLabel.toLowerCase().includes(q) ||
           t.name.toLowerCase().includes(q) ||
-          t.domain.toLowerCase().includes(q)
+          t.domain.toLowerCase().includes(q) ||
+          desc.toLowerCase().includes(q)
         );
       });
 
@@ -6230,22 +6233,23 @@ export class OverlayManager {
         topLine.append(
           el("span", "iw-ws-topic-label", topic.kidLabel),
           el("span", `iw-ws-topic-badge is-${topic.state}`, stateLabel(topic.state)),
+          el("span", "iw-ws-topic-domain", topic.domain),
         );
 
-        const metaParts: string[] = [];
+        const def = topicById(topic.topicId);
+        const rawDesc = def?.description?.trim() || topic.name;
+        // Keep picker copy crisp and clean
+        const cleanDesc = rawDesc.replace(/\s*[—–]\s*/g, ", ");
+        const descEl = el("div", "iw-ws-topic-desc", cleanDesc);
+        left.append(topLine, descEl);
+
         if (topic.attempts > 0 && topic.accuracyPct !== null) {
-          metaParts.push(`${topic.accuracyPct}% right`);
-          metaParts.push(
+          const statsParts = [
+            `${topic.accuracyPct}% right`,
             `${topic.attempts} ${topic.attempts === 1 ? "try" : "tries"}`,
-          );
+          ];
+          left.appendChild(el("div", "iw-ws-topic-meta", statsParts.join(" · ")));
         }
-        if (topic.reason && topic.reason.trim()) {
-          metaParts.push(topic.reason.trim());
-        } else if (metaParts.length === 0) {
-          metaParts.push(topic.domain);
-        }
-        const meta = el("div", "iw-ws-topic-meta", metaParts.join(" · "));
-        left.append(topLine, meta);
 
         const goTag = el("span", "iw-ws-topic-go", "Practice");
         row.append(left, goTag);

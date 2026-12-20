@@ -16,18 +16,17 @@ import type {
   TimelineSort,
   TimelineWindow,
 } from "../../rpg/topicTimelineModel";
-import { buildVoyage } from "../../rpg/masteryMapModel";
-import {
-  renderVoyageDetail,
-  renderVoyageIslandSkills,
-  renderVoyagePanel,
-} from "../../rpg/masteryMapView";
+import { buildVoyage, type Voyage } from "../../rpg/masteryMapModel";
 import type { Mastery } from "../../rpg/tutor";
-import type { MasteryMapScene } from "../../rpg/masteryMap";
 import type { MathGateClient } from "../MathGateClient";
+import {
+  pickInitialWatershedTopic,
+  renderWatershedPanel,
+  syncWatershedLensConnectors,
+} from "./WatershedMapView";
 import "../../rpg/parent-journal.css";
 import "../../rpg/topic-timeline.css";
-import "../../rpg/mastery-map.css";
+import "./watershed-map.css";
 
 type ParentPanel = "parent" | "topic-timeline" | "mastery-map";
 
@@ -37,7 +36,7 @@ type ParentPanel = "parent" | "topic-timeline" | "mastery-map";
  * - Math Records (14-day bar chart + 6 stat tiles + encouragement banner)
  * - Daily Quests & Parent Reward Redemptions (Crazy Coins & Dimes)
  * - Chronological Topic Timeline (interactive Gantt + day-by-day practice log)
- * - Interactive 3D Voyage Map (MasteryMapScene + prerequisite chain lighting)
+ * - Interactive Wildreach Skill Watershed + Focus Lens (topic rivers + 3 column causal inspector)
  */
 export class ParentDashboardHost {
   private shell: HTMLDivElement;
@@ -49,7 +48,10 @@ export class ParentDashboardHost {
 
   private panel: ParentPanel = "parent";
   private disposed = false;
-  private voyageMap: MasteryMapScene | null = null;
+  private watershedVoyage: Voyage | null = null;
+  private watershedSelectedId: string | null = null;
+  private watershedTrayOpen = false;
+  private watershedResizeObserver: ResizeObserver | null = null;
   private deletedProfiles: DeletedMonsterProfile[] = [];
   private restoreNotice: string | null = null;
   private restoringProfileId: string | null = null;
@@ -95,10 +97,12 @@ export class ParentDashboardHost {
   }
 
   private adaptCopy(html: string): string {
-    let out = html.replaceAll(
-      "Days you mined at least one gem",
-      "Days you solved at least one problem",
-    );
+    let out = html
+      .replaceAll(
+        "Days you mined at least one gem",
+        "Days you solved at least one problem",
+      )
+      .replaceAll("Open the voyage map", "Open skill map");
     if (this.state.gender === "girl") {
       out = out
         .replaceAll("See what he knows, what he is practicing, and what comes next.", "See what she knows, what she is practicing, and what comes next.")
@@ -112,13 +116,13 @@ export class ParentDashboardHost {
     return out;
   }
 
-  private disposeVoyage() {
-    this.voyageMap?.dispose();
-    this.voyageMap = null;
+  private disposeWatershed() {
+    this.watershedResizeObserver?.disconnect();
+    this.watershedResizeObserver = null;
   }
 
   private async showParent() {
-    this.disposeVoyage();
+    this.disposeWatershed();
     this.panel = "parent";
     this.shell.dataset.panel = "parent";
     this.root.dataset.parentView = "parent";
@@ -287,7 +291,7 @@ export class ParentDashboardHost {
   }
 
   private async showTopicTimeline() {
-    this.disposeVoyage();
+    this.disposeWatershed();
     this.panel = "topic-timeline";
     this.shell.dataset.panel = "topic-timeline";
     this.root.dataset.parentView = "topic-timeline";
@@ -338,115 +342,85 @@ export class ParentDashboardHost {
   }
 
   private async showMasteryMap() {
-    this.disposeVoyage();
+    this.disposeWatershed();
     this.panel = "mastery-map";
     this.shell.dataset.panel = "mastery-map";
     this.root.dataset.parentView = "mastery-map";
     this.root.scrollTop = 0;
-    this.content.innerHTML = `<div class="rpg-voyage"><header class="rpg-voyage-heading"><p class="rpg-eyebrow">PARENT JOURNAL · ${this.state.name}</p><h2 id="rpg-dialog-title">The voyage map</h2><p>Charting the islands...</p></header></div>`;
+    this.content.innerHTML = `<div class="iw-ws-panel"><header class="iw-ws-header"><p class="rpg-eyebrow">PARENT JOURNAL · ${this.state.name}</p><h2 id="rpg-dialog-title">Wildreach Skill Watershed</h2><p>Charting the habitats...</p></header></div>`;
 
-    const [{ mastery }, { MasteryMapScene }] = await Promise.all([
-      this.client.fetchLegacyParentBundle(this.state.profileId, this.state.name),
-      import("../../rpg/masteryMap"),
-    ]);
+    const { mastery } = await this.client.fetchLegacyParentBundle(
+      this.state.profileId,
+      this.state.name,
+    );
     if (this.disposed || this.panel !== "mastery-map") return;
 
-    const voyage = mastery ? buildVoyage(mastery.topics) : null;
-    const closeHtml = `<button type="button" class="iw-btn iw-btn-secondary iw-btn-sm iw-parent-top-close" data-action="close">Close</button>`;
+    this.watershedVoyage = mastery ? buildVoyage(mastery.topics) : null;
+    if (
+      !this.watershedSelectedId ||
+      !this.watershedVoyage?.topics.some((t) => t.id === this.watershedSelectedId)
+    ) {
+      this.watershedSelectedId = this.watershedVoyage
+        ? (pickInitialWatershedTopic(this.watershedVoyage)?.id ?? null)
+        : null;
+    }
+    this.watershedTrayOpen = false;
+    this.renderWatershed();
+  }
+
+  private renderWatershed() {
+    if (this.disposed || this.panel !== "mastery-map") return;
+    this.disposeWatershed();
+
     this.content.innerHTML = this.adaptCopy(
-      renderVoyagePanel(this.state.name, voyage),
-    ).replace('<header class="rpg-voyage-heading">', `<header class="rpg-voyage-heading">${closeHtml}`);
-
-    const stage = this.content.querySelector<HTMLElement>("[data-voyage-stage]");
-    if (!voyage || !stage) return;
-
-    const detail = this.content.querySelector<HTMLElement>("[data-voyage-detail]")!;
-    const skillsHost = this.content.querySelector<HTMLElement>(
-      "[data-voyage-island-skills]",
-    )!;
-    const clearButton = this.content.querySelector<HTMLButtonElement>(
-      '[data-voyage-action="clear"]',
+      renderWatershedPanel({
+        profileName: this.state.name,
+        gender: this.state.gender,
+        voyage: this.watershedVoyage,
+        selectedTopicId: this.watershedSelectedId,
+        trayOpen: this.watershedTrayOpen,
+      }),
     );
 
-    let focusedIslandIndex: number | null = voyage.frontier;
-    let selectedTopicId: string | null = null;
-    const syncIslandSkills = () => {
-      const island =
-        focusedIslandIndex !== null
-          ? voyage.islands[focusedIslandIndex] ?? null
-          : voyage.islands[voyage.frontier] ?? null;
-      skillsHost.innerHTML = renderVoyageIslandSkills(island, selectedTopicId);
-      this.content
-        .querySelectorAll<HTMLButtonElement>("[data-voyage-island]")
-        .forEach((btn) => {
-          btn.classList.toggle(
-            "focused",
-            Number(btn.dataset.voyageIsland) === focusedIslandIndex,
-          );
-        });
-    };
+    const lensStage = this.content.querySelector<HTMLElement>("[data-ws-lens-stage]");
+    if (!lensStage) return;
 
-    this.voyageMap = new MasteryMapScene(stage, voyage, {
-      onSelect: (topic) => {
-        selectedTopicId = topic?.id ?? null;
-        detail.innerHTML = this.adaptCopy(renderVoyageDetail(topic, voyage));
-        if (clearButton) clearButton.hidden = !topic;
-        if (topic) focusedIslandIndex = topic.island;
-        syncIslandSkills();
-      },
-      onFocusIsland: (index) => {
-        focusedIslandIndex = index;
-        syncIslandSkills();
-      },
-    });
-    syncIslandSkills();
-
-    this.content
-      .querySelectorAll<HTMLButtonElement>("[data-voyage-island]")
-      .forEach((button) =>
-        button.addEventListener("click", () =>
-          this.voyageMap?.focusIsland(Number(button.dataset.voyageIsland)),
-        ),
-      );
-    skillsHost.addEventListener("click", (event) => {
-      const btn = (event.target as Element).closest<HTMLButtonElement>(
-        "[data-voyage-topic]",
-      );
-      if (!btn?.dataset.voyageTopic) return;
-      if (selectedTopicId === btn.dataset.voyageTopic) {
-        this.voyageMap?.clearSelection();
-      } else {
-        this.voyageMap?.focusTopic(btn.dataset.voyageTopic);
+    const redraw = () => {
+      if (!this.disposed && this.panel === "mastery-map") {
+        syncWatershedLensConnectors(this.content);
       }
-    });
+    };
+    requestAnimationFrame(() => requestAnimationFrame(redraw));
+
+    if (typeof ResizeObserver !== "undefined") {
+      this.watershedResizeObserver = new ResizeObserver(redraw);
+      this.watershedResizeObserver.observe(lensStage);
+    }
     this.content
-      .querySelectorAll<HTMLButtonElement>("[data-voyage-action]")
-      .forEach((button) =>
-        button.addEventListener("click", () => {
-          switch (button.dataset.voyageAction) {
-            case "overview":
-              this.voyageMap?.resetView();
-              break;
-            case "ship":
-              this.voyageMap?.focusShip();
-              break;
-            case "zoom-in":
-              this.voyageMap?.zoomBy(0.76);
-              break;
-            case "zoom-out":
-              this.voyageMap?.zoomBy(1.32);
-              break;
-            case "clear":
-              this.voyageMap?.clearSelection();
-              break;
-          }
-        }),
-      );
+      .querySelectorAll<HTMLElement>(".iw-ws-card-list")
+      .forEach((list) => list.addEventListener("scroll", redraw, { passive: true }));
   }
 
   private handleClick = (event: MouseEvent) => {
-    const target = event.target as HTMLElement | null;
+    const target = event.target as Element | null;
     if (!target) return;
+
+    // Watershed interactive SVG lakes/stones, focus cards, and skill tray
+    if (this.panel === "mastery-map") {
+      const toggleTray = target.closest<HTMLElement>("[data-ws-toggle-tray]");
+      if (toggleTray) {
+        this.watershedTrayOpen = !this.watershedTrayOpen;
+        this.renderWatershed();
+        return;
+      }
+      const topicEl = target.closest<Element>("[data-ws-topic]");
+      const topicId = topicEl?.getAttribute("data-ws-topic");
+      if (topicId) {
+        this.watershedSelectedId = topicId;
+        this.renderWatershed();
+        return;
+      }
+    }
 
     // Smooth in-modal anchor scrolling for domain jump links
     const anchor = target.closest<HTMLAnchorElement>('.rpg-journal-domains a[href^="#"]');
@@ -516,7 +490,7 @@ export class ParentDashboardHost {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
-    this.disposeVoyage();
+    this.disposeWatershed();
     this.root.removeEventListener("click", this.handleClick);
     this.shell.remove();
   }

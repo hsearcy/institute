@@ -1,6 +1,53 @@
-# Institute
+# Institute: The Wildreach
 
-An adaptive math tutor for kids, played as a browser dungeon RPG. Solve problems to cast spells, collect equipment, and unlock three skill trees. A mastery map of 58 math topics guides practice, spaced review, and prerequisite help. Hints appear on screen, with optional spoken audio; parents can review learning progress in the journal.
+An open-source **3D creature-collector math adventure and adaptive tutor** for kids, built in the browser with Three.js, Bun, Hono, and SQLite.
+
+Explore an uncharted 3D frontier with your Wildling team, sneak-capture roaming creatures or lock into math-powered battles, learn new concepts step-by-step inside **Professor Ares's 3D Field Workshop**, and track progress across **122 math topics** in the Parent Journal's **Skill Watershed**.
+
+<p align="center">
+  <img src="docs/media/wildreach-preview.gif" alt="Institute: The Wildreach gameplay highlight reel" width="100%" />
+  <br />
+  <a href="docs/media/wildreach-showcase.mp4"><strong>Watch the full 35-second HD feature showcase (MP4)</strong></a>
+</p>
+
+> *All screenshots and footage below are captured from an isolated local build using a fictional sample profile (`Scout`).*
+
+## Screenshots
+
+| **3D Open-World Exploration** | **Multi-Biome World Atlas** |
+| :---: | :---: |
+| ![Sunmeadow Valley overworld with roaming Wildlings](docs/media/overworld-sunmeadow.png) | ![Hand-painted Field Atlas world map with receding Veil](docs/media/world-atlas-map.png) |
+| Roam Beacon Town, Sunmeadow Valley, Driftglass Coast, and Whispering Canopy with your partner following beside you. | Unlock new regions through ancient Way Arches as you earn Frontier Badges and push back the Veil. |
+
+| **Professor Ares's 3D Field Workshop (Guided Teaching)** | **Live 3D Wildling Visual Lessons** |
+| :---: | :---: |
+| ![Professor Ares teaching time on a giant 3D standing clock](docs/media/field-workshop-clock.png) | ![Live Briarstags staged in clusters with gold spotlight ring](docs/media/field-workshop-wildlings.png) |
+| Step-by-step instruction (**See the Trick → Build Together → Your Turn**) with interactive 3D props like a standing clock and chalkboard. | Visual counting and grouping scenes stage real 3D Wildlings on the rug with spotlight cues and adaptive coaching. |
+
+| **Math-Powered Wildling Battles** | **3D Field Bestiary (55 Wildlings)** |
+| :---: | :---: |
+| ![Emberfox battling Wild Puffowl with visual shape math gate](docs/media/battle-math-gate.png) | ![3D Field Bestiary turntable featuring Glaivewing](docs/media/bestiary-3d.png) |
+| Free-roam exploration and sneak captures stay math-free; locked-in battles charge moves through adaptive visual problems across 4 input modes. | Collect, rename, and evolve 55 rigged 3D Wildlings with full type matchups, move learnsets, and an interactive turntable viewer. |
+
+### Parent Journal · Wildreach Skill Watershed
+
+![Parent Journal Wildreach Skill Watershed and Focus Lens](docs/media/skill-watershed.png)
+
+Track mastery across **122 math topics** (powered by an adaptive prerequisite graph and spaced review), inspect prerequisite chains and unlocks in the 3-column Focus Lens, and review daily practice history.
+
+<details>
+<summary>More biome views (Driftglass Coast)</summary>
+
+![Driftglass Coast boardwalk and lantern-lit Saltpray Post](docs/media/driftglass-coast.png)
+
+</details>
+
+## Highlights
+
+- **Teaches instead of just drilling:** **Professor Ares's 3D Field Workshop** walks kids through new or tricky concepts (`1. See the Trick → 2. Build Together → 3. Your Turn`) using live 3D Wildlings, a giant 3D teaching clock, chalkboard visuals, and progressive coaching.
+- **Adaptive 122-topic curriculum:** Starts with a story-driven 4-strand **Field Check** placement diagnostic, then adapts practice, spaced review, and prerequisite support across 12 visual renderers and 4 input modes.
+- **Pokémon-style 3D exploration & combat:** 55 3D Wildlings with multi-stage evolutions, standard Pokémon-compatible elemental types and interactive type chart, trainer battles, Sanctum Badges, Beacon Town Craft Bench, and multi-profile saves so siblings can play independently at their own math levels.
+- **Works offline with zero API keys:** Built-in local problem generators, visuals, and hints work out of the box; optional LLM and voice keys enhance generated hints and spoken audio.
 
 ## Quick start
 
@@ -25,21 +72,11 @@ When `GEMINI_API_KEY` is set in `.env`, the server uses Gemini Helium (`gemini-h
 
 `PLAYER_TZ` controls daily records and defaults to `America/New_York`.
 
-For a disposable preview with sample learning progress:
-
-```sh
-bun --no-env-file scripts/rpg-local-server.ts
-# In another terminal:
-TUTOR_PROXY_TARGET=http://127.0.0.1:8799 VITE_PROFILE_ID=rpg-playtest bun --no-env-file run --cwd web dev
-```
-
-Use `rpg-archmage` instead to preview all spells and upgrades. Neither preview changes an existing learner's records.
-
 ## Playing
 
-Answer and press Enter or **Unleash**. Use Q/W/E for favorites, B for the spellbook, K for skills, I for equipment, and Escape to pause. Touch controls are available. **Help me** provides a hint or worked example; progress is saved at checkpoints.
-
-After defeating a guardian, walk into the glowing well to go one floor deeper in a randomly chosen unlocked dungeon, at the same tier. The well never picks the dungeon you just cleared.
+- **Move & camera:** `WASD` to move, `Arrow` keys to orbit/tilt the camera, `Space` to jump.
+- **Interact & catch:** `E` to talk to NPCs (like Professor Ares, Pippa, and Wardens), `F` or click to start a Wildling battle, hold `Q` to throw a sneak capture orb.
+- **Menus:** `M` for the Field Atlas Map & Fast Travel, `Tab` for Menu (Field Bestiary, Party, Quests, Workshop, Parent Journal). Touch controls are supported.
 
 ## Suggestions
 
@@ -51,7 +88,7 @@ Optional [Hermes/Herald parent review](scripts/institute_bridge/README.md) requi
 
 - `web/`: Vite, TypeScript, Three.js client
 - `server/`: Bun, Hono, SQLite backend
-- `shared/`: Shared Zod schemas
+- `shared/`: Shared Zod schemas, Wildling roster, and 122-topic taxonomy
 - `speech/`: Optional local speech worker
 - `scripts/`: Curriculum and asset tooling
 

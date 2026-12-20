@@ -5,11 +5,17 @@ import {
   ActionSchema,
   applyMonsterAction,
   createMonsterProfile,
+  createMonsterRoutes,
+  deleteMonsterProfile,
   ensureMonsterSchema,
   getMonsterState,
+  listDeletedMonsterProfiles,
   listMonsterProfiles,
+  purgeExpiredDeletedProfiles,
+  restoreMonsterProfile,
   type BattleXpAwardEntry,
 } from "./monsters";
+import { PROFILE_SOFT_DELETE_RETENTION_MS } from "@institute/shared";
 
 test("KO awards scale each conscious participant independently and persist", () => {
   const db = makeTestDb();
@@ -834,5 +840,212 @@ describe("server monsters persistence & multi-kid profiles", () => {
       { id: leadId, xp: 50 },
       { id: allyId, xp: 50 },
     ]);
+  });
+
+  test("DELETE /profiles/:profileId soft-deletes for 30 days, supports Parent restore, and auto-purges expired profiles while preserving siblings", async () => {
+    const db = makeTestDb();
+    db.exec(`
+      CREATE TABLE institute_suggestions (
+        id TEXT PRIMARY KEY,
+        profile_id TEXT NOT NULL,
+        text TEXT NOT NULL
+      );
+    `);
+
+    const keep = createMonsterProfile(db, {
+      name: "KeepExplorer",
+      cloakColor: "sage",
+      gradeBand: "g23",
+    });
+    const doomed = createMonsterProfile(db, {
+      name: "TempTester",
+      cloakColor: "crimson",
+      gradeBand: "g23",
+    });
+
+    applyMonsterAction(db, {
+      type: "pick_starter",
+      profileId: keep.profile.profileId,
+      speciesId: "twigkin",
+    });
+    applyMonsterAction(db, {
+      type: "pick_starter",
+      profileId: doomed.profile.profileId,
+      speciesId: "emberfox",
+    });
+
+    db.query(
+      `INSERT INTO attempts (profile_id, problem_id, skill, correct, solve_ms, created_at) VALUES (?, 'p1', 'add_within_20', 1, 1200, 1000)`,
+    ).run(keep.profile.profileId);
+    db.query(
+      `INSERT INTO attempts (profile_id, problem_id, skill, correct, solve_ms, created_at) VALUES (?, 'p2', 'add_within_20', 1, 1400, 1001)`,
+    ).run(doomed.profile.profileId);
+    db.query(`INSERT INTO profile_state (profile_id) VALUES (?)`).run(
+      keep.profile.profileId,
+    );
+    db.query(`INSERT INTO profile_state (profile_id) VALUES (?)`).run(
+      doomed.profile.profileId,
+    );
+    db.query(
+      `INSERT INTO institute_suggestions (id, profile_id, text) VALUES ('s1', ?, 'More dragons!')`,
+    ).run(doomed.profile.profileId);
+
+    const routes = createMonsterRoutes(db);
+
+    // 1. Missing or mismatched confirmName returns 400 and leaves everything intact
+    const badEmpty = await routes.request(
+      `/profiles/${encodeURIComponent(doomed.profile.profileId)}`,
+      {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmName: "   " }),
+      },
+    );
+    expect(badEmpty.status).toBe(400);
+
+    const badMismatch = await routes.request(
+      `/profiles/${encodeURIComponent(doomed.profile.profileId)}`,
+      {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmName: "WrongName" }),
+      },
+    );
+    expect(badMismatch.status).toBe(400);
+    expect(listMonsterProfiles(db).map((p) => p.profileId)).toContain(
+      doomed.profile.profileId,
+    );
+
+    // 2. Nonexistent profile returns 404
+    const missing = await routes.request(`/profiles/no-such-profile`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirmName: "Ghost" }),
+    });
+    expect(missing.status).toBe(404);
+
+    // 3. Matching name (case-insensitive & trimmed) soft-deletes & hides from active list
+    const ok = await routes.request(
+      `/profiles/${encodeURIComponent(doomed.profile.profileId)}`,
+      {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmName: "  temptester  " }),
+      },
+    );
+    expect(ok.status).toBe(200);
+    const body = (await ok.json()) as {
+      deletedProfileId: string;
+      deletedName: string;
+      deletedAt: number;
+      purgeAt: number;
+      profiles: { profileId: string }[];
+    };
+    expect(body.deletedProfileId).toBe(doomed.profile.profileId);
+    expect(body.deletedName).toBe("TempTester");
+    expect(body.purgeAt - body.deletedAt).toBe(PROFILE_SOFT_DELETE_RETENTION_MS);
+    expect(body.profiles.map((p) => p.profileId)).toEqual([
+      keep.profile.profileId,
+    ]);
+
+    // 4. Subsequent GET /profiles never resurrects via syncLegacyProfiles
+    const listedRes = await routes.request("/profiles");
+    const listedBody = (await listedRes.json()) as {
+      profiles: { profileId: string }[];
+    };
+    expect(listedBody.profiles.map((p) => p.profileId)).toEqual([
+      keep.profile.profileId,
+    ]);
+
+    // 5. Appears in GET /profiles/deleted with 30-day countdown and data still intact
+    const deletedRes = await routes.request("/profiles/deleted");
+    const deletedBody = (await deletedRes.json()) as {
+      profiles: { profileId: string; name: string; daysRemaining: number; monsterCount: number }[];
+    };
+    expect(deletedBody.profiles.length).toBe(1);
+    expect(deletedBody.profiles[0]).toMatchObject({
+      profileId: doomed.profile.profileId,
+      name: "TempTester",
+      daysRemaining: 30,
+      monsterCount: 1,
+    });
+
+    // Creating a new profile with the same name never overwrites the soft-deleted save
+    const sameName = createMonsterProfile(db, {
+      name: "TempTester",
+      cloakColor: "cobalt",
+      gradeBand: "k1",
+    });
+    expect(sameName.profile.profileId).not.toBe(doomed.profile.profileId);
+
+    // 6. Parent restore brings it back completely intact!
+    const restoreRes = await routes.request(
+      `/profiles/${encodeURIComponent(doomed.profile.profileId)}/restore`,
+      { method: "POST" },
+    );
+    expect(restoreRes.status).toBe(200);
+    const restoreBody = (await restoreRes.json()) as {
+      restoredProfileId: string;
+      restoredName: string;
+      profiles: { profileId: string }[];
+      deletedProfiles: { profileId: string }[];
+    };
+    expect(restoreBody.restoredProfileId).toBe(doomed.profile.profileId);
+    expect(restoreBody.restoredName).toBe("TempTester");
+    expect(restoreBody.profiles.map((p) => p.profileId)).toContain(
+      doomed.profile.profileId,
+    );
+    expect(restoreBody.deletedProfiles).toEqual([]);
+    expect(getMonsterState(db, doomed.profile.profileId).monsters[0]?.speciesId).toBe(
+      "emberfox",
+    );
+
+    // 7. Re-delete and advance clock past 30 days -> auto-purged permanently across all tables
+    const t0 = Date.now();
+    const reDeleted = deleteMonsterProfile(db, doomed.profile.profileId, "TempTester", t0);
+    expect(reDeleted.ok).toBe(true);
+    expect(listDeletedMonsterProfiles(db, t0 + PROFILE_SOFT_DELETE_RETENTION_MS - 1000).length).toBe(1);
+
+    const purged = purgeExpiredDeletedProfiles(db, t0 + PROFILE_SOFT_DELETE_RETENTION_MS + 1);
+    expect(purged).toEqual([doomed.profile.profileId]);
+    expect(listDeletedMonsterProfiles(db, t0 + PROFILE_SOFT_DELETE_RETENTION_MS + 1)).toEqual([]);
+
+    for (const table of [
+      "monster_profiles",
+      "monster_saves",
+      "attempts",
+      "profile_state",
+      "topic_mastery",
+      "topic_demos",
+    ]) {
+      const doomedCount = (
+        db
+          .query(`SELECT COUNT(*) AS c FROM ${table} WHERE profile_id = ?`)
+          .get(doomed.profile.profileId) as { c: number }
+      ).c;
+      expect(doomedCount).toBe(0);
+    }
+    expect(
+      (
+        db
+          .query(`SELECT COUNT(*) AS c FROM attempts WHERE profile_id = ?`)
+          .get(keep.profile.profileId) as { c: number }
+      ).c,
+    ).toBe(1);
+    expect(getMonsterState(db, keep.profile.profileId).monsters.length).toBe(1);
+
+    // 8. Submitted player suggestions are retained
+    expect(
+      (
+        db
+          .query(`SELECT COUNT(*) AS c FROM institute_suggestions WHERE id = 's1'`)
+          .get() as { c: number }
+      ).c,
+    ).toBe(1);
+
+    // Restoring an already purged profile returns 404
+    const lateRestore = restoreMonsterProfile(db, doomed.profile.profileId);
+    expect(lateRestore.ok).toBe(false);
+    if (!lateRestore.ok) expect(lateRestore.status).toBe(404);
   });
 });

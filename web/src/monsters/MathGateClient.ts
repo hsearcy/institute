@@ -2,6 +2,7 @@ import {
   DAILY_VILLAGER_QUESTS,
   MAX_PARTY_SIZE,
   MONSTER_SPECIES,
+  PROFILE_SOFT_DELETE_RETENTION_MS,
   TONIC_IDS,
   UseTonicActionSchema,
   type UseTonicAction,
@@ -19,6 +20,7 @@ import {
   normalizeMonsterSave,
   replaceMonsterMove,
   type CloakColorId,
+  type DeletedMonsterProfile,
   type GradeBand,
   type MonsterMove,
   type MonsterProfile,
@@ -48,7 +50,17 @@ import {
 import type { Mastery } from "../rpg/tutor";
 
 const LOCAL_PROFILES_KEY = "institute_wilds_profiles_v1";
+const LOCAL_DELETED_PROFILES_KEY = "institute_wilds_deleted_profiles_v1";
 const LOCAL_SAVE_PREFIX = "institute_wilds_save_v1_";
+const LAST_PROFILE_KEY = "institute_wilds_last_profile_v1";
+
+class HttpStatusError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
 
 export function resolveApiBase(): string {
   const env = (import.meta as unknown as { env?: Record<string, string> }).env;
@@ -87,7 +99,16 @@ async function fetchJson<T>(
       },
       signal: ctrl.signal,
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try {
+        const errBody = (await res.json()) as { error?: string };
+        if (errBody?.error) msg = errBody.error;
+      } catch {
+        /* ignore non-JSON error body */
+      }
+      throw new HttpStatusError(res.status, msg);
+    }
     return (await res.json()) as T;
   } finally {
     clearTimeout(timer);
@@ -239,6 +260,106 @@ function readLocalSave(profileId: string): MonsterSaveState | null {
   } catch {
     return null;
   }
+}
+
+function readLocalDeletedProfiles(now = Date.now()): DeletedMonsterProfile[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_DELETED_PROFILES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as DeletedMonsterProfile[];
+    const dayMs = 24 * 60 * 60 * 1000;
+    const active: DeletedMonsterProfile[] = [];
+    for (const item of parsed) {
+      if (item.purgeAt <= now) {
+        localStorage.removeItem(`${LOCAL_SAVE_PREFIX}${item.profileId}`);
+        continue;
+      }
+      active.push({
+        ...item,
+        daysRemaining: Math.max(1, Math.ceil((item.purgeAt - now) / dayMs)),
+      });
+    }
+    if (active.length !== parsed.length) {
+      localStorage.setItem(LOCAL_DELETED_PROFILES_KEY, JSON.stringify(active));
+    }
+    return active;
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalDeletedProfiles(list: DeletedMonsterProfile[]) {
+  try {
+    localStorage.setItem(LOCAL_DELETED_PROFILES_KEY, JSON.stringify(list));
+  } catch {
+    /* ignore storage quota */
+  }
+}
+
+function hideLocalProfile(profileId: string): MonsterProfile[] {
+  try {
+    const next = readLocalProfiles().filter((p) => p.profileId !== profileId);
+    writeLocalProfiles(next);
+    if (localStorage.getItem(LAST_PROFILE_KEY) === profileId) {
+      localStorage.removeItem(LAST_PROFILE_KEY);
+    }
+    return next;
+  } catch {
+    return [];
+  }
+}
+
+function softDeleteLocalProfile(
+  profile: MonsterProfile,
+  now = Date.now(),
+): {
+  deletedProfileId: string;
+  deletedName: string;
+  deletedAt: number;
+  purgeAt: number;
+  profiles: MonsterProfile[];
+} {
+  const purgeAt = now + PROFILE_SOFT_DELETE_RETENTION_MS;
+  const existingDeleted = readLocalDeletedProfiles(now).filter(
+    (p) => p.profileId !== profile.profileId,
+  );
+  writeLocalDeletedProfiles([
+    { ...profile, deletedAt: now, purgeAt, daysRemaining: 30 },
+    ...existingDeleted,
+  ]);
+  const profiles = hideLocalProfile(profile.profileId);
+  return {
+    deletedProfileId: profile.profileId,
+    deletedName: profile.name,
+    deletedAt: now,
+    purgeAt,
+    profiles,
+  };
+}
+
+function restoreLocalProfile(profileId: string): {
+  restoredProfileId: string;
+  restoredName: string;
+  profiles: MonsterProfile[];
+  deletedProfiles: DeletedMonsterProfile[];
+} {
+  const deleted = readLocalDeletedProfiles();
+  const target = deleted.find((p) => p.profileId === profileId);
+  if (!target) {
+    throw new Error("Deleted profile not found.");
+  }
+  const remainingDeleted = deleted.filter((p) => p.profileId !== profileId);
+  writeLocalDeletedProfiles(remainingDeleted);
+  const { deletedAt: _d, purgeAt: _p, daysRemaining: _r, ...restored } = target;
+  const active = readLocalProfiles().filter((p) => p.profileId !== profileId);
+  const nextActive = [...active, restored];
+  writeLocalProfiles(nextActive);
+  return {
+    restoredProfileId: target.profileId,
+    restoredName: target.name,
+    profiles: nextActive,
+    deletedProfiles: remainingDeleted,
+  };
 }
 
 function writeLocalSave(state: MonsterSaveState) {
@@ -583,6 +704,91 @@ export class MathGateClient {
         badgesCount: 0,
       };
       return { profile, state };
+    }
+  }
+
+  async deleteProfile(
+    profileId: string,
+    confirmName: string,
+  ): Promise<{
+    deletedProfileId: string;
+    deletedName: string;
+    deletedAt: number;
+    purgeAt: number;
+    profiles: MonsterProfile[];
+  }> {
+    try {
+      const res = await fetchJson<{
+        deletedProfileId: string;
+        deletedName: string;
+        deletedAt: number;
+        purgeAt: number;
+        profiles: MonsterProfile[];
+      }>(`/monsters/profiles/${encodeURIComponent(profileId)}`, {
+        method: "DELETE",
+        body: JSON.stringify({ confirmName }),
+      });
+      this.online = true;
+      hideLocalProfile(profileId);
+      return res;
+    } catch (err) {
+      if (err instanceof HttpStatusError) {
+        this.online = true;
+        throw err;
+      }
+      this.online = false;
+      const localList = readLocalProfiles();
+      const target = localList.find((p) => p.profileId === profileId);
+      if (!target) {
+        throw new Error("Profile not found.");
+      }
+      if (
+        confirmName.trim().toLowerCase() !== target.name.trim().toLowerCase()
+      ) {
+        throw new Error("Typed name does not match this profile.");
+      }
+      return softDeleteLocalProfile(target);
+    }
+  }
+
+  async listDeletedProfiles(): Promise<DeletedMonsterProfile[]> {
+    try {
+      const res = await fetchJson<{ profiles: DeletedMonsterProfile[] }>(
+        "/monsters/profiles/deleted",
+      );
+      this.online = true;
+      return res.profiles;
+    } catch {
+      this.online = false;
+      return readLocalDeletedProfiles();
+    }
+  }
+
+  async restoreProfile(profileId: string): Promise<{
+    restoredProfileId: string;
+    restoredName: string;
+    profiles: MonsterProfile[];
+    deletedProfiles: DeletedMonsterProfile[];
+  }> {
+    try {
+      const res = await fetchJson<{
+        restoredProfileId: string;
+        restoredName: string;
+        profiles: MonsterProfile[];
+        deletedProfiles: DeletedMonsterProfile[];
+      }>(`/monsters/profiles/${encodeURIComponent(profileId)}/restore`, {
+        method: "POST",
+      });
+      this.online = true;
+      writeLocalDeletedProfiles(res.deletedProfiles);
+      return res;
+    } catch (err) {
+      if (err instanceof HttpStatusError) {
+        this.online = true;
+        throw err;
+      }
+      this.online = false;
+      return restoreLocalProfile(profileId);
     }
   }
 

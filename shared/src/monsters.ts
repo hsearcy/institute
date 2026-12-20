@@ -7186,6 +7186,10 @@ export const OwnedMonsterSchema = z.object({
 });
 export type OwnedMonster = z.infer<typeof OwnedMonsterSchema>;
 
+export const PROFILE_SOFT_DELETE_DAYS = 30;
+export const PROFILE_SOFT_DELETE_RETENTION_MS =
+  PROFILE_SOFT_DELETE_DAYS * 24 * 60 * 60 * 1000;
+
 export const MonsterProfileSchema = z.object({
   profileId: z.string(),
   name: z.string().min(1).max(24),
@@ -7201,6 +7205,13 @@ export const MonsterProfileSchema = z.object({
   legacyAttemptCount: z.number().int().min(0).optional(),
 });
 export type MonsterProfile = z.infer<typeof MonsterProfileSchema>;
+
+export const DeletedMonsterProfileSchema = MonsterProfileSchema.extend({
+  deletedAt: z.number().int(),
+  purgeAt: z.number().int(),
+  daysRemaining: z.number().int().min(1),
+});
+export type DeletedMonsterProfile = z.infer<typeof DeletedMonsterProfileSchema>;
 
 export const MonsterSaveStateSchema = z.object({
   profileId: z.string(),

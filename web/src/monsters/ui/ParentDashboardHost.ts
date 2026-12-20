@@ -1,4 +1,10 @@
-import type { MonsterSaveState, State, TopicTimeline } from "@institute/shared";
+import {
+  CLOAK_COLORS,
+  type DeletedMonsterProfile,
+  type MonsterSaveState,
+  type State,
+  type TopicTimeline,
+} from "@institute/shared";
 import { renderParentJournal } from "../../rpg/parentJournalView";
 import {
   renderTopicTimelineDetail,
@@ -44,6 +50,9 @@ export class ParentDashboardHost {
   private panel: ParentPanel = "parent";
   private disposed = false;
   private voyageMap: MasteryMapScene | null = null;
+  private deletedProfiles: DeletedMonsterProfile[] = [];
+  private restoreNotice: string | null = null;
+  private restoringProfileId: string | null = null;
   private timelineData: TopicTimeline | null = null;
   private timelineOptions: TimelineOptions = {
     filter: "all",
@@ -116,11 +125,15 @@ export class ParentDashboardHost {
     this.root.scrollTop = 0;
     this.content.innerHTML = `<div class="rpg-parent-journal"><header class="rpg-journal-heading"><p class="rpg-eyebrow">PARENT JOURNAL · ${this.state.name}</p><h2 id="rpg-dialog-title">The learning journey</h2><p>Loading learning progress...</p></header></div>`;
 
-    const { mastery, legacy } = await this.client.fetchLegacyParentBundle(
-      this.state.profileId,
-      this.state.name,
-    );
+    const [{ mastery, legacy }, deletedProfiles] = await Promise.all([
+      this.client.fetchLegacyParentBundle(
+        this.state.profileId,
+        this.state.name,
+      ),
+      this.client.listDeletedProfiles(),
+    ]);
     if (this.disposed || this.panel !== "parent") return;
+    this.deletedProfiles = deletedProfiles;
 
     const rawHtml = renderParentJournal(
       this.state.name,
@@ -143,6 +156,7 @@ export class ParentDashboardHost {
     const cleanStatsHtml = `<div class="rpg-journal-stats"><span><b>${mastery ? masteredCount : "..."}</b>topics mastered</span><span><b>${mastery ? practicingCount : "..."}</b>practicing</span><span><b>${mastery ? readyCount : "..."}</b>ready next</span><span><b>${legacy ? solvedToday : "..."}</b>solved today</span><span><b>${legacy ? dayStreak : "..."}</b>day streak</span></div>`;
 
     const closeHtml = `<button type="button" class="iw-btn iw-btn-secondary iw-btn-sm iw-parent-top-close" data-action="close">Close</button>`;
+    const deletedSectionHtml = this.renderDeletedProfilesSection(false);
     const html = this.adaptCopy(rawHtml)
       .replace('<header class="rpg-journal-heading">', `<header class="rpg-journal-heading">${closeHtml}`)
       .replace(/<div class="rpg-journal-stats">[\s\S]*?<\/div>/, cleanStatsHtml)
@@ -150,8 +164,126 @@ export class ParentDashboardHost {
       .replace(
         '<details class="rpg-journal-rewards rpg-journal-records">',
         '<details class="rpg-journal-rewards rpg-journal-records" open>',
+      )
+      .replace(
+        '<footer class="rpg-button-row">',
+        `${deletedSectionHtml}<footer class="rpg-button-row">`,
       );
     this.content.innerHTML = html;
+  }
+
+  private escapeText(value: string): string {
+    return value
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;");
+  }
+
+  private renderDeletedProfilesSection(openByDefault: boolean): string {
+    const count = this.deletedProfiles.length;
+    const countBadge =
+      count > 0
+        ? ` <span class="iw-parent-deleted-count">${count}</span>`
+        : "";
+    const noticeHtml = this.restoreNotice
+      ? `<div class="iw-parent-restore-banner" data-parent-restore-banner="true">${this.escapeText(this.restoreNotice)}</div>`
+      : "";
+    const listHtml =
+      count === 0
+        ? `<p class="iw-parent-deleted-empty">No deleted profiles right now. Any deleted explorer stays tucked safely here for 30 days before permanent removal.</p>`
+        : `<div class="iw-parent-deleted-list">${this.deletedProfiles
+            .map((p) => {
+              const swatch =
+                CLOAK_COLORS.find((c) => c.id === p.cloakColor)?.hex ??
+                "#4d7c5d";
+              const stats: string[] = [];
+              if (p.monsterCount > 0) {
+                stats.push(
+                  `${p.monsterCount} Wildling${p.monsterCount === 1 ? "" : "s"}`,
+                );
+              }
+              if ((p.badgesCount ?? 0) > 0) {
+                stats.push(
+                  `${p.badgesCount} Badge${p.badgesCount === 1 ? "" : "s"}`,
+                );
+              }
+              const daysLabel =
+                p.daysRemaining === 1
+                  ? "1 day left before permanent removal"
+                  : `${p.daysRemaining} days left before permanent removal`;
+              const metaLine =
+                stats.length > 0
+                  ? `${stats.join(" · ")} · ${daysLabel}`
+                  : daysLabel;
+              const isBusy = this.restoringProfileId === p.profileId;
+              return `
+                <div class="iw-parent-deleted-row" data-deleted-profile-row="${this.escapeText(p.profileId)}">
+                  <div class="iw-parent-deleted-info">
+                    <div class="iw-parent-deleted-name">
+                      <span class="iw-swatch" style="background:${swatch}"></span>
+                      <span>${this.escapeText(p.name)}</span>
+                    </div>
+                    <div class="iw-parent-deleted-meta">${this.escapeText(metaLine)}</div>
+                  </div>
+                  <button
+                    type="button"
+                    class="iw-btn iw-btn-emerald iw-btn-sm"
+                    data-restore-profile="${this.escapeText(p.profileId)}"
+                    ${isBusy ? "disabled" : ""}
+                  >${isBusy ? "Restoring..." : "Restore Profile"}</button>
+                </div>
+              `;
+            })
+            .join("")}</div>`;
+
+    return `
+      <details class="rpg-journal-rewards iw-parent-deleted-drawer" data-parent-deleted-drawer="true"${openByDefault ? " open" : ""}>
+        <summary>Recently Deleted Profiles${countBadge}</summary>
+        <div class="iw-parent-deleted-body">
+          <p class="iw-parent-deleted-hint">Deleted profiles are hidden from the explorer screen and kept here for 30 days in case they need to be rescued.</p>
+          ${noticeHtml}
+          ${listHtml}
+        </div>
+      </details>
+    `;
+  }
+
+  private refreshDeletedProfilesDrawer(keepOpen = true) {
+    const existing = this.content.querySelector<HTMLElement>(
+      "[data-parent-deleted-drawer]",
+    );
+    if (!existing) return;
+    const temp = document.createElement("div");
+    temp.innerHTML = this.renderDeletedProfilesSection(keepOpen);
+    const next = temp.firstElementChild;
+    if (next) {
+      existing.replaceWith(next);
+    }
+  }
+
+  private async handleRestoreProfile(profileId: string) {
+    if (this.restoringProfileId) return;
+    this.restoringProfileId = profileId;
+    this.restoreNotice = null;
+    this.refreshDeletedProfilesDrawer(true);
+    try {
+      const res = await this.client.restoreProfile(profileId);
+      if (this.disposed) return;
+      this.deletedProfiles = res.deletedProfiles;
+      this.restoreNotice = `Restored ${res.restoredName}! They are back on the explorer screen.`;
+    } catch (err) {
+      if (this.disposed) return;
+      this.restoreNotice =
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not restore this profile right now.";
+    } finally {
+      this.restoringProfileId = null;
+      if (!this.disposed) {
+        this.refreshDeletedProfilesDrawer(true);
+      }
+    }
   }
 
   private async showTopicTimeline() {
@@ -330,6 +462,11 @@ export class ParentDashboardHost {
 
     const button = target.closest<HTMLButtonElement>("button");
     if (!button) return;
+
+    if (button.dataset.restoreProfile) {
+      void this.handleRestoreProfile(button.dataset.restoreProfile);
+      return;
+    }
 
     if (button.dataset.timelineFilter) {
       this.timelineOptions = {

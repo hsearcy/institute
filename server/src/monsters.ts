@@ -8,6 +8,7 @@ import {
   GRADE_BAND_META,
   MAX_PARTY_SIZE,
   MONSTER_SPECIES_IDS,
+  PROFILE_SOFT_DELETE_RETENTION_MS,
   TONIC_IDS,
   UseTonicActionSchema,
   buyShopItem,
@@ -28,6 +29,7 @@ import {
   replaceMonsterMove,
   topicById,
   type CloakColorId,
+  type DeletedMonsterProfile,
   type GradeBand,
   type MonsterMove,
   type MonsterProfile,
@@ -47,7 +49,8 @@ export function ensureMonsterSchema(db: Database): void {
       cloak_color TEXT NOT NULL DEFAULT 'sage',
       grade_band TEXT NOT NULL DEFAULT 'k1',
       gender TEXT NOT NULL DEFAULT 'boy',
-      created_at INTEGER NOT NULL
+      created_at INTEGER NOT NULL,
+      deleted_at INTEGER DEFAULT NULL
     );
     CREATE TABLE IF NOT EXISTS monster_saves (
       profile_id TEXT PRIMARY KEY,
@@ -60,6 +63,12 @@ export function ensureMonsterSchema(db: Database): void {
   } catch {
     /* column already exists on upgraded databases */
   }
+  try {
+    db.exec(`ALTER TABLE monster_profiles ADD COLUMN deleted_at INTEGER DEFAULT NULL`);
+  } catch {
+    /* column already exists on upgraded databases */
+  }
+  purgeExpiredDeletedProfiles(db);
 }
 
 function makeDefaultSave(
@@ -210,25 +219,18 @@ function syncLegacyProfiles(db: Database): void {
   }
 }
 
-export function listMonsterProfiles(db: Database): MonsterProfile[] {
-  syncLegacyProfiles(db);
-  const rows = db
-    .query(
-      `SELECT p.profile_id, p.name, p.cloak_color, p.grade_band, p.gender, p.created_at, s.state_json
-       FROM monster_profiles p
-       LEFT JOIN monster_saves s ON s.profile_id = p.profile_id
-       ORDER BY p.created_at ASC`,
-    )
-    .all() as {
-    profile_id: string;
-    name: string;
-    cloak_color: string;
-    grade_band: string;
-    gender: string | null;
-    created_at: number;
-    state_json: string | null;
-  }[];
+interface ProfileRow {
+  profile_id: string;
+  name: string;
+  cloak_color: string;
+  grade_band: string;
+  gender: string | null;
+  created_at: number;
+  deleted_at: number | null;
+  state_json: string | null;
+}
 
+function hydrateProfileRows(db: Database, rows: ProfileRow[]): MonsterProfile[] {
   const masteredStmt = hasTable(db, "topic_mastery")
     ? db.query(
         `SELECT COUNT(*) AS c FROM topic_mastery WHERE profile_id = ? AND state = 'mastered'`,
@@ -272,6 +274,55 @@ export function listMonsterProfiles(db: Database): MonsterProfile[] {
       badgesCount: save?.badges.length ?? 0,
       legacyMasteredCount,
       legacyAttemptCount,
+    };
+  });
+}
+
+export function listMonsterProfiles(
+  db: Database,
+  now = Date.now(),
+): MonsterProfile[] {
+  purgeExpiredDeletedProfiles(db, now);
+  syncLegacyProfiles(db);
+  const rows = db
+    .query(
+      `SELECT p.profile_id, p.name, p.cloak_color, p.grade_band, p.gender, p.created_at, p.deleted_at, s.state_json
+       FROM monster_profiles p
+       LEFT JOIN monster_saves s ON s.profile_id = p.profile_id
+       WHERE p.deleted_at IS NULL
+       ORDER BY p.created_at ASC`,
+    )
+    .all() as ProfileRow[];
+
+  return hydrateProfileRows(db, rows);
+}
+
+export function listDeletedMonsterProfiles(
+  db: Database,
+  now = Date.now(),
+): DeletedMonsterProfile[] {
+  purgeExpiredDeletedProfiles(db, now);
+  const rows = db
+    .query(
+      `SELECT p.profile_id, p.name, p.cloak_color, p.grade_band, p.gender, p.created_at, p.deleted_at, s.state_json
+       FROM monster_profiles p
+       LEFT JOIN monster_saves s ON s.profile_id = p.profile_id
+       WHERE p.deleted_at IS NOT NULL
+       ORDER BY p.deleted_at DESC`,
+    )
+    .all() as ProfileRow[];
+
+  const dayMs = 24 * 60 * 60 * 1000;
+  const base = hydrateProfileRows(db, rows);
+  return base.map((profile, idx) => {
+    const deletedAt = rows[idx]!.deleted_at ?? now;
+    const purgeAt = deletedAt + PROFILE_SOFT_DELETE_RETENTION_MS;
+    const daysRemaining = Math.max(1, Math.ceil((purgeAt - now) / dayMs));
+    return {
+      ...profile,
+      deletedAt,
+      purgeAt,
+      daysRemaining,
     };
   });
 }
@@ -413,11 +464,176 @@ const OpponentSchema = z.object({
   level: z.number().int().min(1).max(99),
 });
 
+const KEEP_ON_PROFILE_DELETE = new Set([
+  "institute_suggestions",
+  "institute_suggestion_audit",
+  "institute_suggestion_outbox",
+  "institute_suggestion_delivery_receipts",
+]);
+
+function hardDeleteProfileRows(db: Database, profileIds: string[]): void {
+  if (profileIds.length === 0) return;
+  const tables = db
+    .query(
+      `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`,
+    )
+    .all() as { name: string }[];
+
+  const profileTables: string[] = [];
+  for (const { name } of tables) {
+    if (KEEP_ON_PROFILE_DELETE.has(name)) continue;
+    const escaped = name.replace(/"/g, '""');
+    const cols = db.query(`PRAGMA table_info("${escaped}")`).all() as {
+      name: string;
+    }[];
+    if (cols.some((col) => col.name === "profile_id")) {
+      profileTables.push(escaped);
+    }
+  }
+
+  const runDelete = db.transaction((ids: string[]) => {
+    for (const targetId of ids) {
+      for (const escaped of profileTables) {
+        db.query(`DELETE FROM "${escaped}" WHERE profile_id = ?`).run(targetId);
+      }
+    }
+  });
+  runDelete(profileIds);
+}
+
+/** Permanently purge any soft-deleted profiles past the 30-day recovery window. */
+export function purgeExpiredDeletedProfiles(
+  db: Database,
+  now = Date.now(),
+): string[] {
+  if (!hasTable(db, "monster_profiles")) return [];
+  const cutoff = now - PROFILE_SOFT_DELETE_RETENTION_MS;
+  const expired = db
+    .query(
+      `SELECT profile_id FROM monster_profiles
+       WHERE deleted_at IS NOT NULL AND deleted_at <= ?`,
+    )
+    .all(cutoff) as { profile_id: string }[];
+  if (expired.length === 0) return [];
+  const ids = expired.map((r) => r.profile_id);
+  hardDeleteProfileRows(db, ids);
+  return ids;
+}
+
+export type DeleteMonsterProfileResult =
+  | {
+      ok: true;
+      deletedProfileId: string;
+      deletedName: string;
+      deletedAt: number;
+      purgeAt: number;
+      profiles: MonsterProfile[];
+    }
+  | { ok: false; status: 400 | 404; error: string };
+
+export function deleteMonsterProfile(
+  db: Database,
+  profileIdRaw: string,
+  confirmName: string,
+  now = Date.now(),
+): DeleteMonsterProfileResult {
+  const profileId = profileIdRaw.trim();
+  if (!profileId) {
+    return { ok: false, status: 400, error: "Invalid profile ID." };
+  }
+
+  purgeExpiredDeletedProfiles(db, now);
+  syncLegacyProfiles(db);
+  const existing = db
+    .query(
+      `SELECT profile_id, name FROM monster_profiles WHERE profile_id = ? AND deleted_at IS NULL`,
+    )
+    .get(profileId) as { profile_id: string; name: string } | null;
+  if (!existing) {
+    return { ok: false, status: 404, error: "Profile not found." };
+  }
+
+  const expected = existing.name.trim().toLowerCase();
+  const provided = confirmName.trim().toLowerCase();
+  if (!provided || provided !== expected) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Typed name does not match this profile.",
+    };
+  }
+
+  db.query(
+    `UPDATE monster_profiles SET deleted_at = ? WHERE profile_id = ?`,
+  ).run(now, profileId);
+
+  return {
+    ok: true,
+    deletedProfileId: profileId,
+    deletedName: existing.name,
+    deletedAt: now,
+    purgeAt: now + PROFILE_SOFT_DELETE_RETENTION_MS,
+    profiles: listMonsterProfiles(db, now),
+  };
+}
+
+export type RestoreMonsterProfileResult =
+  | {
+      ok: true;
+      restoredProfileId: string;
+      restoredName: string;
+      profiles: MonsterProfile[];
+      deletedProfiles: DeletedMonsterProfile[];
+    }
+  | { ok: false; status: 400 | 404; error: string };
+
+export function restoreMonsterProfile(
+  db: Database,
+  profileIdRaw: string,
+  now = Date.now(),
+): RestoreMonsterProfileResult {
+  const profileId = profileIdRaw.trim();
+  if (!profileId) {
+    return { ok: false, status: 400, error: "Invalid profile ID." };
+  }
+
+  purgeExpiredDeletedProfiles(db, now);
+  const existing = db
+    .query(
+      `SELECT profile_id, name, deleted_at FROM monster_profiles WHERE profile_id = ?`,
+    )
+    .get(profileId) as {
+    profile_id: string;
+    name: string;
+    deleted_at: number | null;
+  } | null;
+
+  if (!existing || existing.deleted_at === null) {
+    return { ok: false, status: 404, error: "Deleted profile not found." };
+  }
+
+  db.query(
+    `UPDATE monster_profiles SET deleted_at = NULL WHERE profile_id = ?`,
+  ).run(profileId);
+
+  return {
+    ok: true,
+    restoredProfileId: profileId,
+    restoredName: existing.name,
+    profiles: listMonsterProfiles(db, now),
+    deletedProfiles: listDeletedMonsterProfiles(db, now),
+  };
+}
+
 const CreateProfileSchema = z.object({
   name: z.string().min(1).max(24),
   cloakColor: z.enum(CLOAK_COLOR_IDS).default("sage"),
   gradeBand: z.enum(GRADE_BANDS).default("k1"),
   gender: z.enum(["boy", "girl"]).default("boy"),
+});
+
+const DeleteProfileSchema = z.object({
+  confirmName: z.string().trim().min(1).max(64),
 });
 
 export const ActionSchema = z.discriminatedUnion("type", [
@@ -1053,10 +1269,63 @@ export function createMonsterRoutes(db: Database): Hono {
     return c.json({ profiles: listMonsterProfiles(db) });
   });
 
+  routes.get("/profiles/deleted", (c) => {
+    return c.json({ profiles: listDeletedMonsterProfiles(db) });
+  });
+
   routes.post("/profiles", async (c) => {
     const body = CreateProfileSchema.parse(await c.req.json());
     const created = createMonsterProfile(db, body);
     return c.json(created, 201);
+  });
+
+  routes.post("/profiles/:profileId/restore", (c) => {
+    let profileId = c.req.param("profileId");
+    try {
+      profileId = decodeURIComponent(profileId);
+    } catch {
+      return c.json({ error: "Invalid profile ID." }, 400);
+    }
+    const result = restoreMonsterProfile(db, profileId);
+    if (!result.ok) {
+      return c.json({ error: result.error }, result.status);
+    }
+    return c.json({
+      restoredProfileId: result.restoredProfileId,
+      restoredName: result.restoredName,
+      profiles: result.profiles,
+      deletedProfiles: result.deletedProfiles,
+    });
+  });
+
+  routes.delete("/profiles/:profileId", async (c) => {
+    let rawBody: unknown;
+    try {
+      rawBody = await c.req.json();
+    } catch {
+      return c.json({ error: "Please type the profile name to confirm." }, 400);
+    }
+    const parsed = DeleteProfileSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return c.json({ error: "Please type the profile name to confirm." }, 400);
+    }
+    let profileId = c.req.param("profileId");
+    try {
+      profileId = decodeURIComponent(profileId);
+    } catch {
+      return c.json({ error: "Invalid profile ID." }, 400);
+    }
+    const result = deleteMonsterProfile(db, profileId, parsed.data.confirmName);
+    if (!result.ok) {
+      return c.json({ error: result.error }, result.status);
+    }
+    return c.json({
+      deletedProfileId: result.deletedProfileId,
+      deletedName: result.deletedName,
+      deletedAt: result.deletedAt,
+      purgeAt: result.purgeAt,
+      profiles: result.profiles,
+    });
   });
 
   routes.get("/state", (c) => {

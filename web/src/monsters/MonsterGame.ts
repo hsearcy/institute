@@ -116,6 +116,7 @@ import { SoundEngine } from "./SoundEngine";
 import { canManagePartyRoster, inBeaconTown } from "./partyLocation";
 import {
   OverlayManager,
+  clearLastPlayedProfileId,
   setLastPlayedProfileId,
   type BattleVictoryBanner,
   type DialogueAction,
@@ -647,6 +648,7 @@ export class MonsterGame {
       onSelectProfile: (pid) => void this.selectProfile(pid),
       onCreateProfile: (inp) => void this.createProfile(inp),
       onCustomizeProfile: (prof, updates) => void this.customizeProfile(prof, updates),
+      onDeleteProfile: (prof, confirmName) => this.deleteProfile(prof, confirmName),
       onInspectStarter: (sp) => this.focusStarter(sp),
       onConfirmStarter: (sp, nick) => void this.confirmStarter(sp, nick),
       onSwapLead: (mid) => void this.swapLead(mid),
@@ -1539,6 +1541,21 @@ export class MonsterGame {
       this.ui.toast(`Updated ${updates.name}!`, 2000);
     } catch {
       this.ui.toast("Could not save profile changes right now.", 2400);
+    }
+  }
+
+  private async deleteProfile(profile: MonsterProfile, confirmName: string) {
+    const result = await this.client.deleteProfile(
+      profile.profileId,
+      confirmName,
+    );
+    clearLastPlayedProfileId(profile.profileId);
+    if (this.state?.profileId === profile.profileId) {
+      this.state = null;
+    }
+    if (this.mode === "profile") {
+      this.ui.showProfilePicker(result.profiles);
+      this.ui.showProfileDeletedNotice(result.deletedName || profile.name);
     }
   }
 

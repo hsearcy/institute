@@ -105,6 +105,26 @@ export function setLastPlayedProfileId(profileId: string): void {
   }
 }
 
+export function clearLastPlayedProfileId(profileId?: string): void {
+  try {
+    const current = window.localStorage.getItem(LAST_PROFILE_STORAGE_KEY);
+    if (!profileId || current === profileId) {
+      window.localStorage.removeItem(LAST_PROFILE_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage failures in restricted browsing contexts.
+  }
+}
+
+export function doesDeleteConfirmationMatch(
+  typed: string,
+  profileName: string,
+): boolean {
+  const expected = profileName.trim().toLowerCase();
+  const actual = typed.trim().toLowerCase();
+  return expected.length > 0 && actual === expected;
+}
+
 function resolveHeroProfile(
   profiles: MonsterProfile[],
   lastPlayedId: string | null,
@@ -296,6 +316,10 @@ export interface OverlayCallbacks {
     profile: MonsterProfile,
     updates: { name: string; cloakColor: CloakColorId; gender: PlayerGender },
   ) => void;
+  onDeleteProfile?: (
+    profile: MonsterProfile,
+    confirmName: string,
+  ) => Promise<void> | void;
   onInspectStarter: (speciesId: MonsterSpeciesId) => void;
   onConfirmStarter: (speciesId: MonsterSpeciesId, nickname: string) => void;
   onSwapLead: (monsterId: string) => void;
@@ -1257,12 +1281,258 @@ export class OverlayManager {
     actions.append(cancelBtn, saveBtn);
     box.appendChild(actions);
 
+    if (this.cb.onDeleteProfile) {
+      const dangerZone = el("div", "iw-customize-danger");
+      const dangerText = el(
+        "span",
+        "iw-customize-danger-text",
+        "Want to remove this profile?",
+      );
+      const deleteBtn = el(
+        "button",
+        "iw-btn iw-btn-danger-outline iw-btn-sm",
+        "Delete Profile",
+      ) as HTMLButtonElement;
+      deleteBtn.type = "button";
+      deleteBtn.setAttribute("data-customize-delete", "true");
+      deleteBtn.onclick = () => {
+        backdrop.remove();
+        this.showDeleteProfileConfirmModal(profile);
+      };
+      dangerZone.append(dangerText, deleteBtn);
+      box.appendChild(dangerZone);
+    }
+
     backdrop.onclick = (e) => {
       if (e.target === backdrop) backdrop.remove();
     };
     backdrop.appendChild(box);
     this.modalLayer.appendChild(backdrop);
     window.setTimeout(() => nameInput.focus(), 20);
+  }
+
+  private showDeleteProfileConfirmModal(profile: MonsterProfile) {
+    const existing = this.modalLayer.querySelector(".iw-customize-backdrop");
+    if (existing) existing.remove();
+
+    const backdrop = el("div", "iw-customize-backdrop iw-delete-backdrop");
+    backdrop.setAttribute("data-delete-confirm-modal", "true");
+    const box = el("div", "iw-customize-card iw-delete-card");
+    box.setAttribute("role", "alertdialog");
+    box.setAttribute("aria-modal", "true");
+
+    const head = el("div", "iw-customize-head iw-delete-head");
+    const titleWrap = el("div", "iw-delete-title-wrap");
+    titleWrap.innerHTML = `
+      <span class="iw-delete-warn-badge" aria-hidden="true">!</span>
+      <h3 class="iw-section-heading iw-delete-heading">ARE YOU REALLY SURE!?</h3>
+    `;
+    const closeX = el("button", "iw-math-mini-btn", "Close") as HTMLButtonElement;
+    closeX.type = "button";
+    head.append(titleWrap, closeX);
+    box.appendChild(head);
+
+    const warnCopy = el("p", "iw-delete-copy");
+    warnCopy.innerHTML = `Deleting <strong>${escapeHtml(profile.name)}</strong> removes it from the explorer list and permanently erases all Wildlings, badges, quests, and math progress after 30 days.`;
+    box.appendChild(warnCopy);
+
+    const legacy = profile as MonsterProfile & {
+      legacyMasteredCount?: number;
+      legacyAttemptCount?: number;
+    };
+    const statsParts: string[] = [];
+    if (profile.monsterCount > 0) {
+      statsParts.push(
+        `${profile.monsterCount} Wildling${profile.monsterCount === 1 ? "" : "s"}`,
+      );
+    }
+    if ((profile.badgesCount ?? 0) > 0) {
+      statsParts.push(
+        `${profile.badgesCount} Badge${profile.badgesCount === 1 ? "" : "s"}`,
+      );
+    }
+    if ((legacy.legacyMasteredCount ?? 0) > 0) {
+      statsParts.push(`${legacy.legacyMasteredCount} topics mastered`);
+    } else if ((legacy.legacyAttemptCount ?? 0) > 0) {
+      statsParts.push(`${legacy.legacyAttemptCount} math solved`);
+    }
+    if (statsParts.length > 0) {
+      const summary = el("div", "iw-delete-summary", statsParts.join(" · "));
+      box.appendChild(summary);
+    }
+
+    const confirmField = el("div", "iw-field iw-delete-field");
+    const confirmLabel = el("label", "");
+    confirmLabel.innerHTML = `Type <span class="iw-delete-name-chip">${escapeHtml(profile.name)}</span> to confirm`;
+    const confirmInput = el("input", "iw-input iw-delete-input") as HTMLInputElement;
+    confirmInput.type = "text";
+    confirmInput.placeholder = `Type ${profile.name}`;
+    confirmInput.autocomplete = "off";
+    confirmInput.spellcheck = false;
+    confirmInput.maxLength = 64;
+    confirmInput.setAttribute("data-delete-confirm-input", "true");
+    confirmField.append(confirmLabel, confirmInput);
+    box.appendChild(confirmField);
+
+    const errorBanner = el("div", "iw-delete-error iw-hidden");
+    errorBanner.setAttribute("data-delete-error", "true");
+    box.appendChild(errorBanner);
+
+    const actions = el("div", "iw-customize-actions iw-delete-actions");
+    const keepBtn = el(
+      "button",
+      "iw-btn iw-btn-secondary iw-btn-sm",
+      "Keep Profile",
+    ) as HTMLButtonElement;
+    keepBtn.type = "button";
+    keepBtn.setAttribute("data-delete-cancel", "true");
+
+    const confirmBtn = el(
+      "button",
+      "iw-btn iw-btn-danger iw-btn-sm",
+      "Delete Profile",
+    ) as HTMLButtonElement;
+    confirmBtn.type = "button";
+    confirmBtn.disabled = true;
+    confirmBtn.setAttribute("data-delete-confirm-btn", "true");
+
+    let deleting = false;
+    const closeModal = () => {
+      if (deleting) return;
+      backdrop.remove();
+    };
+    closeX.onclick = closeModal;
+    keepBtn.onclick = closeModal;
+
+    const syncMatch = () => {
+      if (deleting) return;
+      const matches = doesDeleteConfirmationMatch(
+        confirmInput.value,
+        profile.name,
+      );
+      confirmBtn.disabled = !matches;
+      errorBanner.classList.add("iw-hidden");
+      errorBanner.textContent = "";
+    };
+
+    const submitDelete = async () => {
+      if (deleting) return;
+      const typed = confirmInput.value.trim();
+      if (!doesDeleteConfirmationMatch(typed, profile.name)) {
+        confirmBtn.disabled = true;
+        return;
+      }
+      deleting = true;
+      confirmBtn.disabled = true;
+      keepBtn.disabled = true;
+      closeX.disabled = true;
+      confirmInput.disabled = true;
+      confirmBtn.textContent = "Deleting...";
+      errorBanner.classList.add("iw-hidden");
+      try {
+        await this.cb.onDeleteProfile?.(profile, typed);
+        backdrop.remove();
+      } catch (err) {
+        deleting = false;
+        keepBtn.disabled = false;
+        closeX.disabled = false;
+        confirmInput.disabled = false;
+        confirmBtn.textContent = "Delete Profile";
+        confirmBtn.disabled = !doesDeleteConfirmationMatch(
+          confirmInput.value,
+          profile.name,
+        );
+        errorBanner.textContent =
+          err instanceof Error && err.message
+            ? err.message
+            : "Could not delete this profile right now.";
+        errorBanner.classList.remove("iw-hidden");
+      }
+    };
+
+    confirmInput.addEventListener("input", syncMatch);
+    confirmInput.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === "Escape") {
+        closeModal();
+      } else if (e.key === "Enter" && !confirmBtn.disabled) {
+        e.preventDefault();
+        void submitDelete();
+      }
+    };
+    confirmBtn.onclick = () => void submitDelete();
+
+    actions.append(keepBtn, confirmBtn);
+    box.appendChild(actions);
+
+    backdrop.onclick = (e) => {
+      if (e.target === backdrop) closeModal();
+    };
+    backdrop.appendChild(box);
+    this.modalLayer.appendChild(backdrop);
+    window.setTimeout(() => confirmInput.focus(), 20);
+  }
+
+  showProfileDeletedNotice(profileName: string) {
+    const existing = this.modalLayer.querySelector(".iw-customize-backdrop");
+    if (existing) existing.remove();
+
+    const backdrop = el("div", "iw-customize-backdrop iw-deleted-notice-backdrop");
+    backdrop.setAttribute("data-profile-deleted-notice", "true");
+    const box = el("div", "iw-customize-card iw-deleted-notice-card");
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-modal", "true");
+
+    const head = el("div", "iw-customize-head");
+    const titleWrap = el("div", "iw-delete-title-wrap");
+    titleWrap.innerHTML = `
+      <span class="iw-deleted-ok-badge" aria-hidden="true">✓</span>
+      <h3 class="iw-section-heading">Profile Deleted</h3>
+    `;
+    const closeX = el("button", "iw-math-mini-btn", "Close") as HTMLButtonElement;
+    closeX.type = "button";
+    head.append(titleWrap, closeX);
+    box.appendChild(head);
+
+    const msg = el("p", "iw-deleted-notice-copy");
+    msg.innerHTML = `Profile <strong>${escapeHtml(profileName)}</strong> has been deleted and hidden from the explorer list.`;
+    box.appendChild(msg);
+
+    const note = el(
+      "p",
+      "iw-deleted-notice-note",
+      "Just in case, it stays safely tucked away in the Parent menu for 30 days before it is permanently erased.",
+    );
+    box.appendChild(note);
+
+    const actions = el("div", "iw-customize-actions");
+    const okBtn = el(
+      "button",
+      "iw-btn iw-btn-teal iw-btn-sm",
+      "Got It",
+    ) as HTMLButtonElement;
+    okBtn.type = "button";
+    okBtn.setAttribute("data-profile-deleted-ok", "true");
+
+    const closeNotice = () => backdrop.remove();
+    closeX.onclick = closeNotice;
+    okBtn.onclick = closeNotice;
+    okBtn.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === "Escape" || e.key === "Enter") {
+        e.preventDefault();
+        closeNotice();
+      }
+    };
+    actions.appendChild(okBtn);
+    box.appendChild(actions);
+
+    backdrop.onclick = (e) => {
+      if (e.target === backdrop) closeNotice();
+    };
+    backdrop.appendChild(box);
+    this.modalLayer.appendChild(backdrop);
+    window.setTimeout(() => okBtn.focus(), 20);
   }
 
   showStarterShrine(

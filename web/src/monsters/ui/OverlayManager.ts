@@ -265,6 +265,7 @@ export interface DialogueBoxOpts {
   side?: "left" | "right";
   lines: string[];
   actions?: DialogueAction[];
+  required?: boolean;
   onClose?: () => void;
 }
 
@@ -4586,10 +4587,6 @@ export class OverlayManager {
 
   handleDialogueKeyDown(e: KeyboardEvent): boolean {
     if (!this.isDialogueOpen()) return false;
-    if (e.code === "Escape") {
-      this.closeDialogue();
-      return true;
-    }
     if (this.dialogueKeyHandler) {
       this.dialogueKeyHandler(e);
       return true;
@@ -5317,6 +5314,10 @@ export class OverlayManager {
       };
 
       this.dialogueKeyHandler = (e: KeyboardEvent) => {
+        if (e.code === "Escape") {
+          if (!opts.required) this.closeDialogue();
+          return;
+        }
         if (e.repeat) return;
         if (hasChoices && (e.code === "ArrowUp" || e.code === "ArrowDown" || e.code === "KeyW" || e.code === "KeyS")) {
           e.preventDefault();

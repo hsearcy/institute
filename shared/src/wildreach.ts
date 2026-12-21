@@ -451,6 +451,7 @@ export interface TrainerDef {
   requiresFlag?: string;
   requiresPuzzleFlags?: string[];
   grantsFlag?: string;
+  guardedChestId?: string;
   lineOfSightRadius?: number;
   introLine: string;
   victoryLine: string;
@@ -500,6 +501,10 @@ export function remainingApprentices(leaderId: string, defeated: readonly string
     t.subAreaId === leader.subAreaId && !defeated.includes(t.id));
 }
 
+export function undefeatedChestGuard(chestId: string, defeated: readonly string[]): TrainerDef | undefined {
+  return TRAINERS.find(t => t.guardedChestId === chestId && !defeated.includes(t.id));
+}
+
 export const TRAINERS: TrainerDef[] = [
   // ============ REGION 1: SUNMEADOW VALLEY ============
   {
@@ -529,6 +534,7 @@ export const TRAINERS: TrainerDef[] = [
   },
   {
     id: "tr_r1_nia",
+    guardedChestId: "r1_sunmeadow_chest_2",
     zoneId: "r1_sunmeadow",
     regionId: "r1_sunmeadow",
     subAreaId: "r1_meadow",
@@ -856,6 +862,7 @@ export const TRAINERS: TrainerDef[] = [
   },
   {
     id: "tr_r2_leo",
+    guardedChestId: "r2_driftglass_chest_1",
     zoneId: "r2_driftglass",
     regionId: "r2_driftglass",
     subAreaId: "r2_cove",
@@ -906,6 +913,7 @@ export const TRAINERS: TrainerDef[] = [
   },
   {
     id: "tr_r2_eli",
+    guardedChestId: "r2_driftglass_chest_3",
     zoneId: "r2_driftglass",
     regionId: "r2_driftglass",
     subAreaId: "r2_causeway",
@@ -1191,6 +1199,7 @@ export const TRAINERS: TrainerDef[] = [
   },
   {
     id: "tr_r3_orlo",
+    guardedChestId: "r3_canopy_chest_4",
     zoneId: "r3_canopy",
     regionId: "r3_canopy",
     subAreaId: "r3_boughs",

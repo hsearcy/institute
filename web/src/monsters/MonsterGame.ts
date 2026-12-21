@@ -16,6 +16,7 @@ import {
   REGION_PODS,
   SANCTUM_SWITCHES,
   TRAINERS,
+  undefeatedChestGuard,
   remainingApprentices,
   WAY_ARCHES,
   WILDREACH_QUESTS,
@@ -416,6 +417,7 @@ export class MonsterGame {
   private tamerPos = new THREE.Vector3(0, 0, -35);
   private tamerYaw = 0;
   private gateGuardCooldown = 0;
+  private startingChestBattle = false;
   private tamerVel = new THREE.Vector3();
   private tamerJumpY = 0;
   private tamerJumpVel = 0;
@@ -3675,6 +3677,27 @@ export class MonsterGame {
       npc.actor.playEmote("taunt");
     }
 
+    if (def.guardedChestId && !this.state.chestsOpened.includes(def.guardedChestId)) {
+      this.tamerVel.set(0, 0, 0);
+      this.ui.showDialogue({
+        speaker: name,
+        role: def.title,
+        portraitId,
+        lines: trainerScript?.introLines ?? [def.introLine],
+        required: true,
+        onClose: async () => {
+          if (this.startingChestBattle) return;
+          this.startingChestBattle = true;
+          try {
+            await this.startTrainerBattle(def, npc);
+          } finally {
+            this.startingChestBattle = false;
+          }
+        },
+      });
+      return;
+    }
+
     const actions: DialogueAction[] = [
       {
         label: `Battle ${name}!`,
@@ -4030,8 +4053,24 @@ export class MonsterGame {
     this.syncExploreHud();
   }
 
+  // The chest, not the trainer's facing or line of sight, defines the encounter.
+  private nearbyChestGuard(): WorldNpcInstance | null {
+    if (!this.state) return null;
+    const chest = this.world.chests.find(c => !c.opened &&
+      Math.hypot(this.tamerPos.x - c.x, this.tamerPos.z - c.z) <= 6);
+    if (!chest) return null;
+    const guard = undefeatedChestGuard(chest.id, this.state.defeatedTrainers);
+    return guard ? this.npcs.find(n => n.trainer?.id === guard.id) ?? null : null;
+  }
+
   private async tryOpenChest(chest: WorldChest) {
-    if (!this.state || chest.opened) return;
+    if (!this.state || chest.opened || this.startingChestBattle) return;
+    const guard = undefeatedChestGuard(chest.id, this.state.defeatedTrainers);
+    if (guard) {
+      const npc = this.npcs.find(n => n.trainer?.id === guard.id);
+      if (npc) this.interactWithTrainer(npc);
+      return;
+    }
     const problem = await this.client.nextProblem();
     this.ui.showMathGate({
       actionLabel: `Unlock ${chest.label}`,
@@ -4046,7 +4085,6 @@ export class MonsterGame {
           this.ui.toast("The lock clicked shut, try again anytime!");
           return;
         }
-        this.sound.playVictory();
         const coinReward = chest.coinReward ?? 25;
         const opened = await this.client.sendAction(this.state!, {
           type: "open_chest",
@@ -4056,6 +4094,11 @@ export class MonsterGame {
           coinReward,
         });
         this.state = opened.state;
+        if (!opened.state.chestsOpened.includes(chest.id)) {
+          this.ui.toast("Beat the trainer guarding this chest first!");
+          return;
+        }
+        this.sound.playVictory();
         this.world.markChestOpened(chest.id);
         this.vfx.spawnHealBurst(
           new THREE.Vector3(chest.x, terrainHeight(chest.x, chest.z), chest.z),
@@ -7584,6 +7627,7 @@ export class MonsterGame {
   };
 
   private handleKeyDown(e: KeyboardEvent) {
+    if (this.startingChestBattle) return;
     this.sound.unlock();
     if (this.isTypingTarget(e.target)) return;
     if (this.compassActivating || this.blackoutInProgress || this.ui.isBlackoutActive()) return;
@@ -7833,6 +7877,7 @@ export class MonsterGame {
   };
 
   private handleCanvasClick(clientX: number, clientY: number) {
+    if (this.startingChestBattle) return;
     const rect = this.canvas.getBoundingClientRect();
     this.pointerNdc.set(
       ((clientX - rect.left) / rect.width) * 2 - 1,
@@ -8068,6 +8113,7 @@ export class MonsterGame {
   }
 
   private updateExplore(dt: number) {
+    if (this.startingChestBattle) return;
     const safeDt = Math.max(dt, 0.001);
 
     // Use the same simulation clock as the world so a slow frame cannot skip the pulse.
@@ -8940,7 +8986,8 @@ export class MonsterGame {
         entry.actor.update(dt, this.elapsed);
       }
     }
-    let sightAggroNpc: WorldNpcInstance | null = null;
+    let sightAggroNpc = !overlayBlocking && hasStarter && !this.ambushTarget && !this.sneakBusy
+      ? this.nearbyChestGuard() : null;
     let rivalAmbushNpc: WorldNpcInstance | null = null;
     for (const n of this.npcs) {
       if (n.aggroCooldown > 0) n.aggroCooldown = Math.max(0, n.aggroCooldown - dt);
@@ -9233,9 +9280,10 @@ export class MonsterGame {
         run: () => this.useWayArch(archRef),
       };
     } else if (nearChest) {
+      const guard = this.state && undefeatedChestGuard(nearChest.id, this.state.defeatedTrainers);
       nextWorldInteract = {
         kind: "chest",
-        label: `[E] Unlock ${nearChest.label}`,
+        label: guard && this.state ? `[E] Challenge ${resolveTrainerName(guard, this.state.gender)}` : `[E] Unlock ${nearChest.label}`,
         run: () => void this.tryOpenChest(nearChest),
       };
     } else if (nearCampfire) {

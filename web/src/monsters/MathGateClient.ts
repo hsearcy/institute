@@ -1,5 +1,6 @@
 import {
   DAILY_VILLAGER_QUESTS,
+  undefeatedChestGuard,
   MAX_PARTY_SIZE,
   MONSTER_SPECIES,
   PROFILE_SOFT_DELETE_RETENTION_MS,
@@ -1096,6 +1097,7 @@ export class MathGateClient {
     if (type === "open_chest") {
       const cid = String(action.chestId);
       if (state.chestsOpened.includes(cid)) return { state };
+      if (undefeatedChestGuard(cid, state.defeatedTrainers)) return { state, meta: { locked: true } };
       return {
         state: {
           ...state,

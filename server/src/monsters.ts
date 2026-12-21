@@ -20,6 +20,7 @@ import {
   WILDREACH_QUESTS,
   remainingApprentices,
   TRAINERS,
+  undefeatedChestGuard,
   applyMonsterXp,
   createOwnedMonster,
   evolveMonster,
@@ -1008,6 +1009,9 @@ export function applyMonsterAction(
     case "open_chest": {
       if (state.chestsOpened.includes(action.chestId)) {
         return { state, meta: { alreadyOpened: true } };
+      }
+      if (undefeatedChestGuard(action.chestId, state.defeatedTrainers)) {
+        return { state, meta: { locked: true } };
       }
       const next = saveMonsterState(db, {
         ...state,

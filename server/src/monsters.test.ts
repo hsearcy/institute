@@ -17,6 +17,23 @@ import {
 } from "./monsters";
 import { PROFILE_SOFT_DELETE_RETENTION_MS } from "@institute/shared";
 
+test("guarded chests award nothing before victory and pay only once after", () => {
+  const db = makeTestDb();
+  const { profile: { profileId } } = createMonsterProfile(db, {
+    name: "Scout", cloakColor: "sage", gradeBand: "g23",
+  });
+  const act = (a: object) => applyMonsterAction(db, ActionSchema.parse({ profileId, ...a }));
+  const initial = act({ type: "pick_starter", speciesId: "emberfox" }).state;
+  const open = () => act({ type: "open_chest", chestId: "r1_sunmeadow_chest_2", orbReward: 2, berryReward: 1, coinReward: 15 });
+  expect(open().meta?.locked).toBe(true);
+  expect(getMonsterState(db, profileId)).toEqual(initial);
+  const win = act({ type: "defeat_trainer", trainerId: "tr_r1_nia", leadMonsterId: initial.monsters[0].id,
+    opponent: { speciesId: "puffowl", level: 5 } });
+  expect(open().state.coins).toBe(win.state.coins + 15);
+  expect(open().meta?.alreadyOpened).toBe(true);
+  db.close();
+});
+
 test("KO awards scale each conscious participant independently and persist", () => {
   const db = makeTestDb();
   const { profile: { profileId } } = createMonsterProfile(db, {

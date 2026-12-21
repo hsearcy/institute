@@ -456,7 +456,7 @@ export class MonsterGame {
     focusSpeciesId: MonsterSpeciesId;
   } | null = null;
   private firstHuntTutorial: {
-    stage: "ares_approaching" | "lead_out" | "battle_orb";
+    stage: "ares_approaching" | "walking_to_wild" | "lead_out" | "battle_orb";
     targetWildId: string;
     aresNpc: WorldNpcInstance | null;
     aresWaypoints?: THREE.Vector3[];
@@ -1057,11 +1057,12 @@ export class MonsterGame {
 
   private async spawnWild(spec: WildSpawnSpec, seq: number) {
     const sp = MONSTER_SPECIES[spec.speciesId];
-    const pos = new THREE.Vector3(
-      spec.homeX,
-      terrainHeight(spec.homeX, spec.homeZ),
-      spec.homeZ,
-    );
+    // A reload after the rival scene skips its staging. Spawn at the same
+    // roadside perch before mounting, not across the meadow at the roaming home.
+    const firstHunt = spec.id === "r1-puffowl-1" && this.isAwaitingFirstHuntTutorial();
+    const x = firstHunt ? -1.6 : spec.homeX;
+    const z = firstHunt ? -4.2 : spec.homeZ;
+    const pos = new THREE.Vector3(x, terrainHeight(x, z), z);
     try {
       const actor = await createCreatureActor(sp.modelPath, {
         rigKind: sp.rigKind,
@@ -2132,6 +2133,28 @@ export class MonsterGame {
     );
   }
 
+  private stepFirstHuntWalk(dt: number): number {
+    const tut = this.firstHuntTutorial;
+    if (tut?.stage !== "walking_to_wild" || this.ui.isDialogueOpen()) return 0;
+    const wild = this.wilds.find((w) => w.spec.id === tut.targetWildId && w.active);
+    if (!wild) {
+      this.firstHuntTutorial = null;
+      this.tamerVel.set(0, 0, 0);
+      return 0;
+    }
+    const dx = wild.pos.x - this.tamerPos.x;
+    const dz = wild.pos.z - this.tamerPos.z;
+    const turn = wrapAngle(Math.atan2(dx, dz) - this.tamerYaw);
+    this.tamerYaw = wrapAngle(this.tamerYaw + turn * Math.min(1, dt * 10));
+    if (Math.hypot(dx, dz) <= 9.2) {
+      this.tamerVel.set(0, 0, 0);
+      tut.stage = "lead_out";
+      return 0;
+    }
+    if (Math.abs(turn) > 0.5) return 0;
+    return this.stepExploreLocomotion(this.tamerPos, this.tamerVel, dx, dz, 4.9, dt, 0.55).actualSpeed;
+  }
+
   private beginFirstHuntTutorial(aresNpc: WorldNpcInstance | null) {
     if (!this.state) return;
     let tutWild = this.wilds.find((w) => w.spec.id === "r1-puffowl-1") ?? null;
@@ -2156,14 +2179,12 @@ export class MonsterGame {
     this.keys.clear();
     this.tamerVel.set(0, 0, 0);
 
-    // Ensure the wild Puffowl is in clean ambush sight just ahead of where the player walked
-    if (tutWild.pos.distanceTo(this.tamerPos) > 12.2 || tutWild.pos.z < this.tamerPos.z + 3.5) {
-      const wx = THREE.MathUtils.clamp(this.tamerPos.x - 0.5, -5.5, 5.5);
-      const wz = this.tamerPos.z + 9.2;
-      tutWild.pos.set(wx, terrainHeight(wx, wz), wz);
-      tutWild.target.copy(tutWild.pos);
-      tutWild.actor.anchor.position.copy(tutWild.pos);
-    }
+    // Keep the visible perch fixed. The explorer closes the gap after the briefing.
+    tutWild.target.copy(tutWild.pos);
+    this.sneakAiming = false;
+    this.sneakTarget = null;
+    this.dragging = false;
+    this.contextAction = null;
     tutWild.actor.anchor.visible = true;
     tutWild.waitTimer = 60;
     tutWild.yaw = Math.atan2(
@@ -2208,7 +2229,7 @@ export class MonsterGame {
     }
 
     this.firstHuntTutorial = {
-      stage: "lead_out",
+      stage: "walking_to_wild",
       targetWildId: tutWild.spec.id,
       aresNpc: null,
     };
@@ -7546,6 +7567,7 @@ export class MonsterGame {
       this.ui.handleDialogueKeyDown(e);
       return;
     }
+    if (this.firstHuntTutorial?.stage === "walking_to_wild") return;
     if (this.ui.isExplorerMenuOpen()) {
       if (code === "Escape" || code === "Tab") {
         e.preventDefault();
@@ -7673,7 +7695,7 @@ export class MonsterGame {
         return;
       }
       if (this.firstHuntTutorial?.stage === "lead_out") {
-        if (code === "KeyF") {
+        if (code === "KeyF" && !e.repeat) {
           const tutWild =
             this.wilds.find(
               (w) => w.spec.id === this.firstHuntTutorial?.targetWildId && w.active,
@@ -7738,6 +7760,8 @@ export class MonsterGame {
   private onPointerDown = (e: PointerEvent) => {
     this.sound.unlock();
     if (this.mode === "workshop") return;
+    if (this.firstHuntTutorial && this.mode === "explore" &&
+        (e.button === 2 || this.firstHuntTutorial.stage !== "lead_out")) return;
     if (e.button === 2 && this.mode === "explore" && !this.sneakBusy) {
       this.sneakAiming = true;
       return;
@@ -7808,6 +7832,7 @@ export class MonsterGame {
       !this.ui.isMathGateOpen() &&
       !this.ui.isAnyOverlayOpen()
     ) {
+      if (this.firstHuntTutorial?.stage === "walking_to_wild") return;
       // Click nearby NPC or Trainer to talk / challenge
       for (const n of this.npcs) {
         if (!n.actor.anchor.visible) continue;
@@ -8045,8 +8070,7 @@ export class MonsterGame {
       this.ui.isAnyOverlayOpen() ||
       Boolean(this.activeRivalIntro) ||
       Boolean(this.activeRivalAmbush) ||
-      this.firstHuntTutorial?.stage === "ares_approaching" ||
-      this.firstHuntTutorial?.stage === "lead_out";
+      Boolean(this.firstHuntTutorial);
     if (!overlayBlocking) {
       if (this.keys.has("KeyW")) inZ -= 1;
       if (this.keys.has("KeyS")) inZ += 1;
@@ -8093,16 +8117,11 @@ export class MonsterGame {
     }
 
     // Unified production locomotion & collision step (identical to QA verification suite!)
-    const loco = this.stepExploreLocomotion(
-      this.tamerPos,
-      this.tamerVel,
-      worldInputX,
-      worldInputZ,
-      maxSpd,
-      dt,
-      0.55,
-    );
-    const actualSpeed = loco.actualSpeed;
+    const actualSpeed = this.firstHuntTutorial?.stage === "walking_to_wild"
+      ? this.stepFirstHuntWalk(dt)
+      : this.stepExploreLocomotion(
+          this.tamerPos, this.tamerVel, worldInputX, worldInputZ, maxSpd, dt, 0.55,
+        ).actualSpeed;
     // Classic Pokemon hometown gate guard: cannot step past Beacon Town's South Gatehouse before choosing a starter from Prof. Ares!
     this.gateGuardCooldown = Math.max(0, this.gateGuardCooldown - dt);
     const hasStarter = Boolean(
@@ -8323,7 +8342,7 @@ export class MonsterGame {
         );
         tut.aresWpIndex = res.wpIndex;
         if (res.done) {
-          tut.stage = "lead_out";
+          tut.stage = "walking_to_wild";
           const tutWild = this.wilds.find((w) => w.spec.id === tut.targetWildId);
           ares.actor.setWalking(false);
           if (tutWild) {
@@ -9235,7 +9254,7 @@ export class MonsterGame {
       };
     }
 
-    if (this.compassActivating || this.firstHuntTutorial?.stage === "lead_out") {
+    if (this.compassActivating || this.firstHuntTutorial) {
       nextCtx = null;
     }
 

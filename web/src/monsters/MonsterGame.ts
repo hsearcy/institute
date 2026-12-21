@@ -16,6 +16,8 @@ import {
   REGION_PODS,
   SANCTUM_SWITCHES,
   TRAINERS,
+  missedRouteGuard,
+  routeGuardSpots,
   undefeatedChestGuard,
   remainingApprentices,
   WAY_ARCHES,
@@ -417,7 +419,7 @@ export class MonsterGame {
   private tamerPos = new THREE.Vector3(0, 0, -35);
   private tamerYaw = 0;
   private gateGuardCooldown = 0;
-  private startingChestBattle = false;
+  private startingForcedBattle = false;
   private tamerVel = new THREE.Vector3();
   private tamerJumpY = 0;
   private tamerJumpVel = 0;
@@ -3604,6 +3606,18 @@ export class MonsterGame {
       return;
     }
 
+    const missed = missedRouteGuard(def.id, this.state.defeatedTrainers);
+    if (missed?.guardsRoute) {
+      const guardName = resolveTrainerName(missed, this.state.gender);
+      this.ui.showDialogue({
+        speaker: name,
+        role: def.title,
+        portraitId,
+        lines: [`First, beat ${guardName} ${missed.guardsRoute.location}. Then come back here!`],
+      });
+      return;
+    }
+
     // Sanctum Wardens require apprentices defeated, switches lit, and real Field Atlas exploration!
     const remaining = remainingApprentices(def.id, this.state.defeatedTrainers);
     if (def.id === "tr_r1_rowan") {
@@ -3677,7 +3691,7 @@ export class MonsterGame {
       npc.actor.playEmote("taunt");
     }
 
-    if (def.guardedChestId && !this.state.chestsOpened.includes(def.guardedChestId)) {
+    if (def.guardsRoute || (def.guardedChestId && !this.state.chestsOpened.includes(def.guardedChestId))) {
       this.tamerVel.set(0, 0, 0);
       this.ui.showDialogue({
         speaker: name,
@@ -3686,12 +3700,12 @@ export class MonsterGame {
         lines: trainerScript?.introLines ?? [def.introLine],
         required: true,
         onClose: async () => {
-          if (this.startingChestBattle) return;
-          this.startingChestBattle = true;
+          if (this.startingForcedBattle) return;
+          this.startingForcedBattle = true;
           try {
             await this.startTrainerBattle(def, npc);
           } finally {
-            this.startingChestBattle = false;
+            this.startingForcedBattle = false;
           }
         },
       });
@@ -4064,7 +4078,7 @@ export class MonsterGame {
   }
 
   private async tryOpenChest(chest: WorldChest) {
-    if (!this.state || chest.opened || this.startingChestBattle) return;
+    if (!this.state || chest.opened || this.startingForcedBattle) return;
     const guard = undefeatedChestGuard(chest.id, this.state.defeatedTrainers);
     if (guard) {
       const npc = this.npcs.find(n => n.trainer?.id === guard.id);
@@ -7022,7 +7036,7 @@ export class MonsterGame {
           const healed = await this.client.sendAction(this.state, { type: "heal_campfire" });
           this.state = healed.state;
           if (defeatedByTrainerNpc) {
-            defeatedByTrainerNpc.aggroCooldown = 12;
+            defeatedByTrainerNpc.aggroCooldown = defeatedByTrainerNpc.trainer?.guardsRoute ? 0 : 12;
           }
           defeatedByWild.aggroState = "idle";
           defeatedByWild.aggroTimer = 0;
@@ -7627,7 +7641,7 @@ export class MonsterGame {
   };
 
   private handleKeyDown(e: KeyboardEvent) {
-    if (this.startingChestBattle) return;
+    if (this.startingForcedBattle) return;
     this.sound.unlock();
     if (this.isTypingTarget(e.target)) return;
     if (this.compassActivating || this.blackoutInProgress || this.ui.isBlackoutActive()) return;
@@ -7877,7 +7891,7 @@ export class MonsterGame {
   };
 
   private handleCanvasClick(clientX: number, clientY: number) {
-    if (this.startingChestBattle) return;
+    if (this.startingForcedBattle) return;
     const rect = this.canvas.getBoundingClientRect();
     this.pointerNdc.set(
       ((clientX - rect.left) / rect.width) * 2 - 1,
@@ -8113,7 +8127,7 @@ export class MonsterGame {
   }
 
   private updateExplore(dt: number) {
-    if (this.startingChestBattle) return;
+    if (this.startingForcedBattle) return;
     const safeDt = Math.max(dt, 0.001);
 
     // Use the same simulation clock as the world so a slow frame cannot skip the pulse.
@@ -9024,6 +9038,11 @@ export class MonsterGame {
             dist < 16.5;
           if (inR1Choke || inR2Choke || inR3Choke) {
             rivalAmbushNpc = n;
+          }
+        } else if (n.trainer.guardsRoute) {
+          if (hasStarter && !this.ambushTarget && !this.sneakBusy &&
+              routeGuardSpots(n.trainer, this.tamerPos.x, this.tamerPos.z)) {
+            sightAggroNpc = n;
           }
         } else if (
           n.trainer.role === "gatekeeper" ||

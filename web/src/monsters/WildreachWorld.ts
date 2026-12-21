@@ -12,7 +12,6 @@ import {
   BADGE_ORDER,
   CRAFT_BENCH,
   FRIENDLY_NPCS,
-  GATE_BARRIERS,
   REGION_PODS,
   SANCTUM_SWITCHES,
   TRAINERS,
@@ -2285,7 +2284,7 @@ function meadow(zone: Zone) {
       }
     }
   }
-  // Solid stone side-parapet colliders along z = 138.3 and z = 145.7 (x = 48.5..75.5) so nobody can sneak sideways onto the bridge behind gate_r1_owen
+  // Solid stone side-parapet colliders along z = 138.3 and z = 145.7 (x = 48.5..75.5) to keep crossings on the deck
   for (let x = 48.5; x <= 75.5; x += 0.75) {
     block(x, 138.3, 0.52);
     block(x, 145.7, 0.52);
@@ -3571,26 +3570,6 @@ function ways(zone: Zone) {
       });
     });
   }
-  for (const gate of GATE_BARRIERS.filter((g) => g.zoneId === id)) {
-    const { x, z, width, yaw } = gate;
-    const group = moving(gate.id, x, height(x, z), z, () => {
-      for (const d of [-1, 1]) {
-        round(timber, (d * width) / 2, 0.91, 0, 0.19, 2.15, art.wood);
-        lantern(zone, (d * width) / 2, 2.01, 0);
-        box(0xd79647, 0, 1 + d * 0.38, 0, width, 0.25, 0.18);
-      }
-      box(timber, 0, 1, 0.15, width, 0.18, 0.13, art.wood, 0.19);
-      box(0xa5312c, 0, 1, 0.28, 0.89, 0.89, 0.14, art.paint, PI / 4);
-      box(ivory, 0, 1, 0.38, 0.77, 0.16, 0.08, art.paint);
-    });
-    group.rotation.y = yaw;
-    story.push((p) => {
-      group.visible = !p.defeatedTrainers.includes(gate.trainerId);
-      if (group.visible)
-        for (let i = -4; i <= 4; i++)
-          block(x + ((i * width) / 8) * cos(yaw), z - ((i * width) / 8) * sin(yaw), 0.43);
-    });
-  }
 }
 
 function pickups(zone: Zone, chests: WorldChest[]) {
@@ -3694,10 +3673,9 @@ function buildZone(
     ...WORLD_COLLECTIBLES,
     ...SANCTUM_SWITCHES,
     ...WAY_ARCHES,
-    ...GATE_BARRIERS,
   ]
     .filter((p) => p.zoneId === id)
-    .map((p) => ({ x: p.x, z: p.z, r: "width" in p ? p.width / 2 : 1.55 }));
+    .map((p) => ({ x: p.x, z: p.z, r: 1.55 }));
   const pod = REGION_PODS[id];
   const spawnX = id === CANOPY && pod.spawnX === 0 && pod.spawnZ === 0 ? -88 : pod.spawnX;
   const spawnZ = id === CANOPY && pod.spawnX === 0 && pod.spawnZ === 0 ? 76 : pod.spawnZ;

@@ -447,7 +447,7 @@ export interface TrainerDef {
   x: number;
   z: number;
   yaw: number;
-  blocksGateId?: string;
+  guardsRoute?: { destination: string; location: string };
   requiresFlag?: string;
   requiresPuzzleFlags?: string[];
   grantsFlag?: string;
@@ -505,6 +505,24 @@ export function undefeatedChestGuard(chestId: string, defeated: readonly string[
   return TRAINERS.find(t => t.guardedChestId === chestId && !defeated.includes(t.id));
 }
 
+// A wide detour is fine for exploring. At the destination, give directions
+// to any missed trainer rather than blocking terrain or summoning them remotely.
+export function missedRouteGuard(destination: string, defeated: readonly string[]) {
+  return TRAINERS.find(t => t.guardsRoute?.destination === destination && !defeated.includes(t.id));
+}
+
+// Project onto the direction the trainer actually faces. Cover the near edge
+// at arm's reach too, so hugging a bridge rail cannot bypass the challenge.
+export function routeGuardSpots(t: TrainerDef, x: number, z: number): boolean {
+  if (!t.guardsRoute || !t.lineOfSightRadius) return false;
+  const dx = x - t.x, dz = z - t.z;
+  const fx = Math.sin(t.yaw), fz = Math.cos(t.yaw);
+  const forward = dx * fx + dz * fz;
+  const sideways = Math.abs(dx * fz - dz * fx);
+  return Math.hypot(dx, dz) <= 1.25 ||
+    (forward >= 0 && forward <= t.lineOfSightRadius && sideways <= 1.5 + 0.18 * forward);
+}
+
 export const TRAINERS: TrainerDef[] = [
   // ============ REGION 1: SUNMEADOW VALLEY ============
   {
@@ -517,11 +535,11 @@ export const TRAINERS: TrainerDef[] = [
     title: "Institute Rookie",
     visualKind: "scout_rookie",
     portraitId: "scout_milo",
-    x: 6,
+    x: 0,
     z: 76,
-    yaw: Math.PI,
-    blocksGateId: "gate_r1_milo",
-    lineOfSightRadius: 5.5,
+    yaw: Math.PI / 2,
+    guardsRoute: { destination: "tr_r1_bram_trix", location: "on the trail south of Beacon Town" },
+    lineOfSightRadius: 12,
     introLine: "Hold it, rookie! Professor Ares posted me here to test anyone heading down to Pebblebrook Creek. Let us see what you have got!",
     victoryLine: "Whoa, your Wildling hits hard! You passed. The valley road is yours.",
     defeatLine: "Not ready yet! Patch up at the Beacon Town campfire and come back stronger.",
@@ -591,10 +609,10 @@ export const TRAINERS: TrainerDef[] = [
     visualKind: "hiker",
     portraitId: "bridgekeeper_owen",
     x: 53,
-    z: 142,
-    yaw: -Math.PI * 0.5,
-    blocksGateId: "gate_r1_owen",
-    lineOfSightRadius: 5.5,
+    z: 139.5,
+    yaw: 0,
+    guardsRoute: { destination: "tr_r1_bram_trix", location: "on Pebblebrook Bridge" },
+    lineOfSightRadius: 6.5,
     introLine: "Nobody crosses Pebblebrook Bridge without proving their squad can hold the line!",
     victoryLine: "Now that is a real trainer! The stone bridge is wide open.",
     defeatLine: "Almost broke my defense! Level up in Birchlight Meadow and come back for another shot.",
@@ -666,12 +684,12 @@ export const TRAINERS: TrainerDef[] = [
     title: "Stray Crown",
     visualKind: "stray_grunt",
     portraitId: "stray_grunt",
-    x: 132,
-    z: 110,
-    yaw: -Math.PI * 0.65,
-    blocksGateId: "gate_r1_mill",
-    lineOfSightRadius: 5.5,
-    introLine: "Back off, Institute rookie! The Stray Crown locked down the Old Windmill, and nobody crosses this barricade!",
+    x: 142,
+    z: 103,
+    yaw: 0,
+    guardsRoute: { destination: "tr_r1_bram_trix", location: "outside the Old Windmill" },
+    lineOfSightRadius: 11,
+    introLine: "Back off, Institute rookie! The Stray Crown locked down the Old Windmill, and nobody gets past me!",
     victoryLine: "Gah! Lieutenants Bram and Trix, we have an intruder breaking through!",
     defeatLine: "Heh! Stay out of Stray Crown territory if you know what is good for you!",
     postDefeatLine: "Alright, alright, go ahead! Bram and Trix are right up by the mill door, and they will crush you.",
@@ -740,11 +758,11 @@ export const TRAINERS: TrainerDef[] = [
     title: "Sanctum Trail Ranger",
     visualKind: "scout_rookie",
     portraitId: "ranger_cole",
-    x: 152,
-    z: -26,
-    yaw: 0.2,
-    blocksGateId: "gate_r1_cole",
-    lineOfSightRadius: 5.5,
+    x: 163,
+    z: -48,
+    yaw: Math.PI / 2,
+    guardsRoute: { destination: "tr_r1_rowan", location: "at the Moss Courtyard entrance" },
+    lineOfSightRadius: 18,
     introLine: "The Moss Courtyard lies right ahead. Prove your squad can stand up to Sanctum level pressure!",
     victoryLine: "Solid battle! Defeat both Sanctum Apprentices and step onto both mossy rune plates inside to face Warden Rowan.",
     defeatLine: "Close fight! Train up on the ridge and challenge me again.",
@@ -844,11 +862,11 @@ export const TRAINERS: TrainerDef[] = [
     title: "Boardwalk Angler",
     visualKind: "sailor",
     portraitId: "fisher_sammy",
-    x: -18,
-    z: 6,
-    yaw: -Math.PI * 0.5,
-    blocksGateId: "gate_r2_sammy",
-    lineOfSightRadius: 5.5,
+    x: -4,
+    z: 3.9,
+    yaw: 0,
+    guardsRoute: { destination: "tr_r2_trix", location: "on the first pier east of town" },
+    lineOfSightRadius: 5.2,
     introLine: "Hey! My squad owns these tidepools. Beat me if you want passage onto the Sea Stack Causeway!",
     victoryLine: "Wiped out! Guess that Sunleaf Badge is the real deal. The causeway is yours!",
     defeatLine: "Reeled you right in! Heal at Saltpray Post and come back for a rematch.",
@@ -895,11 +913,11 @@ export const TRAINERS: TrainerDef[] = [
     title: "Causeway Navigator",
     visualKind: "sailor",
     portraitId: "sailor_juno",
-    x: 38,
-    z: 6,
-    yaw: -Math.PI * 0.5,
-    blocksGateId: "gate_r2_juno",
-    lineOfSightRadius: 5.5,
+    x: 32,
+    z: 8.1,
+    yaw: Math.PI,
+    guardsRoute: { destination: "tr_r2_trix", location: "on the Sea Stack Causeway" },
+    lineOfSightRadius: 5.2,
     introLine: "Hold steady, challenger! Prove your team can survive the windswept causeway!",
     victoryLine: "Rock solid! Your rival is waiting just ahead at the overlook, fired up for a fight.",
     defeatLine: "The squall took that round! Regroup at Saltpray Post and come back swinging.",
@@ -973,11 +991,11 @@ export const TRAINERS: TrainerDef[] = [
     title: "Stray Crown",
     visualKind: "stray_grunt",
     portraitId: "stray_grunt",
-    x: 108,
-    z: 48,
-    yaw: -0.7,
-    blocksGateId: "gate_r2_cave",
-    lineOfSightRadius: 5.5,
+    x: 120,
+    z: 66,
+    yaw: Math.PI / 2,
+    guardsRoute: { destination: "tr_r2_trix", location: "at the Tidecave entrance" },
+    lineOfSightRadius: 9,
     introLine: "Stay back, Institute scout! Smuggler's Tidecave belongs to the Stray Crown, and Lieutenant Trix ordered us to crush anyone coming near our skiff!",
     victoryLine: "Ack! Lieutenant Trix, an Institute challenger just tore through the blockade!",
     defeatLine: "Back to the boardwalk with you! Nobody breaks a Stray Crown blockade!",
@@ -1025,12 +1043,12 @@ export const TRAINERS: TrainerDef[] = [
     title: "Lighthouse Keeper",
     visualKind: "sailor",
     portraitId: "lookout_nadia",
-    x: 114,
-    z: -26,
-    yaw: 0.2,
-    blocksGateId: "gate_r2_nadia",
+    x: 124,
+    z: -54,
+    yaw: Math.PI / 2,
+    guardsRoute: { destination: "tr_r2_mara", location: "below the Leaning Lighthouse" },
     requiresFlag: "r2_prism_recovered",
-    lineOfSightRadius: 5.5,
+    lineOfSightRadius: 20,
     introLine: "You wrestled the Lighthouse Prism back from the Stray Crown! Pass my test and I will open the climb to Captain Mara's deck!",
     victoryLine: "Sharp battle! Defeat both Lighthouse Apprentices and align both crystal mirror pedestals to face Captain Mara.",
     defeatLine: "Close! Train up a bit more and challenge me again.",
@@ -1132,10 +1150,10 @@ export const TRAINERS: TrainerDef[] = [
     visualKind: "hiker",
     portraitId: "climber_ivy",
     x: -36,
-    z: 48,
-    yaw: -2.2,
-    blocksGateId: "gate_r3_floor",
-    lineOfSightRadius: 5.5,
+    z: 54,
+    yaw: Math.PI,
+    guardsRoute: { destination: "tr_r3_bram_trix3", location: "on the Mossroot trail" },
+    lineOfSightRadius: 12,
     introLine: "Hold it right there, climber! The roots above Mossroot Floor rise steep and wild. Beat my canopy squad before you head up!",
     victoryLine: "Clean footing and sharp calls! You earned the climb up toward Lantern Boughs.",
     defeatLine: "The canopy took that round! Patch up at Fernhollow Camp and climb back stronger.",
@@ -1181,11 +1199,11 @@ export const TRAINERS: TrainerDef[] = [
     title: "Lantern Bough Scout",
     visualKind: "scout_rookie",
     portraitId: "scout_bramble",
-    x: -10,
-    z: 32,
-    yaw: -2.0,
-    blocksGateId: "gate_r3_boughs",
-    lineOfSightRadius: 5.5,
+    x: -5.8,
+    z: 27.8,
+    yaw: 0.36,
+    guardsRoute: { destination: "tr_r3_bram_trix3", location: "at the first rope bridge" },
+    lineOfSightRadius: 5.6,
     introLine: "Nobody swings onto the Lantern Boughs without passing my trail check! Show me what two badges can do!",
     victoryLine: "Whoa, straight through my spore screen! The upper boughs are open to you.",
     defeatLine: "Caught in the canopy mist! Heal at Fernhollow Camp and bring a sharper plan.",
@@ -1232,10 +1250,10 @@ export const TRAINERS: TrainerDef[] = [
     title: "Stray Crown",
     visualKind: "stray_grunt",
     portraitId: "stray_grunt",
-    x: 26,
-    z: 4,
-    yaw: -2.2,
-    blocksGateId: "gate_r3_pillars",
+    x: 22.4,
+    z: 7.5,
+    yaw: 1.1,
+    guardsRoute: { destination: "tr_r3_bram_trix3", location: "on the bridge to the Lantern Pillars" },
     lineOfSightRadius: 5.5,
     introLine: "Stay off the Lantern Pillars, Institute rookie! Bram and Trix ordered this whole walkway locked down for Captain Rook!",
     victoryLine: "Gah! Sound the alarm! That meddling Institute kid just smashed our bridge line!",
@@ -1336,12 +1354,12 @@ export const TRAINERS: TrainerDef[] = [
     title: "Treetop Bridge Guard",
     visualKind: "scout_rookie",
     portraitId: "ranger_vance",
-    x: 60,
-    z: -54,
-    yaw: -2.3,
-    blocksGateId: "gate_r3_sanctum",
+    x: 59.5,
+    z: -60.5,
+    yaw: Math.PI / 4,
+    guardsRoute: { destination: "tr_r3_kael", location: "on the climb to the Treetop Ring" },
     requiresFlag: "r3_pillars_cleared",
-    lineOfSightRadius: 5.5,
+    lineOfSightRadius: 10,
     introLine: "You saved the Lantern Pillars from the Stray Crown! Now pass my bridge trial to step onto the Treetop Ring!",
     victoryLine: "Fearless command! Defeat all three Treetop Apprentices inside the ring to earn Warden Kael's trial.",
     defeatLine: "Steady your footing and train in Firefly Hollow before crossing again!",
@@ -1905,140 +1923,6 @@ export const SANCTUM_SWITCHES: SanctumSwitchDef[] = [
     x: 144,
     z: -76,
     kind: "crystal_mirror",
-  },
-];
-
-export interface GateBarrierDef {
-  id: string;
-  zoneId: PlayableZoneId;
-  trainerId: string;
-  x: number;
-  z: number;
-  width: number;
-  yaw: number;
-  label: string;
-}
-
-export const GATE_BARRIERS: GateBarrierDef[] = [
-  {
-    id: "gate_r1_milo",
-    zoneId: "r1_sunmeadow",
-    trainerId: "tr_r1_milo",
-    x: 6,
-    z: 84,
-    width: 7,
-    yaw: 0,
-    label: "Birchlight Trail Gate",
-  },
-  {
-    id: "gate_r1_owen",
-    zoneId: "r1_sunmeadow",
-    trainerId: "tr_r1_owen",
-    x: 62,
-    z: 142,
-    width: 7.4,
-    yaw: Math.PI * 0.5,
-    label: "Pebblebrook Bridge Gate",
-  },
-  {
-    id: "gate_r1_mill",
-    zoneId: "r1_sunmeadow",
-    trainerId: "tr_r1_grunt1",
-    x: 138,
-    z: 108,
-    width: 6,
-    yaw: Math.PI * 0.5,
-    label: "Windmill Yard Barricade",
-  },
-  {
-    id: "gate_r1_cole",
-    zoneId: "r1_sunmeadow",
-    trainerId: "tr_r1_cole",
-    x: 158,
-    z: -32,
-    width: 6.5,
-    yaw: 0.25,
-    label: "Moss Courtyard Steps",
-  },
-  {
-    id: "gate_r2_sammy",
-    zoneId: "r2_driftglass",
-    trainerId: "tr_r2_sammy",
-    x: -10,
-    z: 6,
-    width: 6.8,
-    yaw: Math.PI * 0.5,
-    label: "Causeway Jetty Gate",
-  },
-  {
-    id: "gate_r2_juno",
-    zoneId: "r2_driftglass",
-    trainerId: "tr_r2_juno",
-    x: 48,
-    z: 6,
-    width: 6.8,
-    yaw: Math.PI * 0.5,
-    label: "Sea Stack Bridge Gate",
-  },
-  {
-    id: "gate_r2_cave",
-    zoneId: "r2_driftglass",
-    trainerId: "tr_r2_grunt2",
-    x: 116,
-    z: 56,
-    width: 6.5,
-    yaw: Math.PI * 0.25,
-    label: "Tidecave Rope Barricade",
-  },
-  {
-    id: "gate_r2_nadia",
-    zoneId: "r2_driftglass",
-    trainerId: "tr_r2_nadia",
-    x: 120,
-    z: -34,
-    width: 6.5,
-    yaw: -0.25,
-    label: "Lighthouse Stairs Gate",
-  },
-  {
-    id: "gate_r3_floor",
-    zoneId: "r3_canopy",
-    trainerId: "tr_r3_ivy",
-    x: -32,
-    z: 44,
-    width: 6.5,
-    yaw: 0.8,
-    label: "Mossroot Ascent Gate",
-  },
-  {
-    id: "gate_r3_boughs",
-    zoneId: "r3_canopy",
-    trainerId: "tr_r3_bramble",
-    x: -6,
-    z: 28,
-    width: 6.5,
-    yaw: 0.8,
-    label: "Lantern Bough Rope Gate",
-  },
-  {
-    id: "gate_r3_pillars",
-    zoneId: "r3_canopy",
-    trainerId: "tr_r3_grunt3a",
-    x: 30,
-    z: 0,
-    width: 6.5,
-    yaw: 0.8,
-    label: "Lantern Pillars Barricade",
-  },
-  {
-    id: "gate_r3_sanctum",
-    zoneId: "r3_canopy",
-    trainerId: "tr_r3_vance",
-    x: 64,
-    z: -58,
-    width: 6.5,
-    yaw: 0.8,
-    label: "Treetop Ring Bridge Gate",
   },
 ];
 

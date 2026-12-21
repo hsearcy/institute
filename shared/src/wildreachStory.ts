@@ -1464,14 +1464,14 @@ export function getTrainerStoryScript(
       return {
         introLines: [
           "Hey! Turn around, Institute kid! The Stray Crown closed this hill for official syndicate business!",
-          "Lieutenants Bram and Trix are pulling the Sunstone Key out of the mill wall, and nobody gets past my barricade!",
+          "Lieutenants Bram and Trix are pulling the Sunstone Key out of the mill wall, and nobody gets past me!",
         ],
         victoryLines: [
           "Gah! How did an Institute rookie blow straight through my whole squad?!",
           "Bram! Trix! We've got a problem coming up the hill!",
         ],
         defeatLines: [
-          "Heh! Nobody breaks a Stray Crown barricade on my shift!",
+          "Heh! Nobody gets past the Stray Crown on my shift!",
           "Go patch up your team and stay off our turf!",
         ],
         postDefeatLines: [
@@ -1534,7 +1534,7 @@ export function getTrainerStoryScript(
           "Step onto both glowing mossy rune plates inside to raise the stone bridge up to Warden Rowan's dais!",
         ],
         defeatLines: [
-          "Close scrap, just not quite sharp enough to clear the Sanctum gate yet!",
+          "Close scrap, just not quite sharp enough to reach the Sanctum yet!",
           "Rest up, drill on Sunstone Ridge, and come back ready to break through.",
         ],
         postDefeatLines: [
@@ -1918,7 +1918,7 @@ export function getTrainerStoryScript(
           "Lieutenants Bram and Trix are siphoning the ancient lantern cores for Captain Rook, and you're not crossing this bridge!",
         ],
         victoryLines: [
-          "Gah! How do you keep wrecking every barricade we build?!",
+          "Gah! How do you keep slipping past our patrols?!",
           "Blow the whistle! That Institute kid is storming the pillars!",
         ],
         defeatLines: [

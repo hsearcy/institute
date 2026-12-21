@@ -6,7 +6,6 @@ import {
   BADGE_ORDER,
   compassFlagForBadge,
   FRIENDLY_NPCS,
-  GATE_BARRIERS,
   REGION_PODS,
   SANCTUM_SWITCHES,
   TRAINERS,
@@ -66,7 +65,6 @@ test("Grand Compass grows only the new relic and restores all lit sockets on loa
 test("Wildreach story locations, chests, campfires, and spawns have dry, walkable ground", () => {
   for (const { id, x, z, zoneId } of [
     ...FRIENDLY_NPCS,
-    ...GATE_BARRIERS,
     ...SANCTUM_SWITCHES,
     ...TRAINERS,
     ...WAY_ARCHES,

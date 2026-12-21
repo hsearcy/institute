@@ -3,7 +3,6 @@ import { normalizeMonsterSave, type MonsterSaveState } from "./monsters";
 import {
   DAILY_VILLAGER_QUESTS,
   FRIENDLY_NPCS,
-  GATE_BARRIERS,
   REGION_PODS,
   SANCTUM_SWITCHES,
   TRAINERS,
@@ -738,11 +737,7 @@ describe("wildreachStory", () => {
 
   test("Zone 1 outer frontier upgrades and expanded Zone 2 coordinates are wired and dash-free", () => {
     const owen = TRAINERS.find((t) => t.id === "tr_r1_owen");
-    expect(owen?.x).toBe(53);
-    expect(owen?.z).toBe(142);
-
-    const owenGate = GATE_BARRIERS.find((g) => g.id === "gate_r1_owen");
-    expect(owenGate).toMatchObject({ x: 62, z: 142, width: 7.4, yaw: Math.PI * 0.5 });
+    expect(owen).toMatchObject({ x: 53, z: 139.5, yaw: 0, guardsRoute: { destination: "tr_r1_bram_trix" } });
 
     for (const id of ["tr_r1_west_scout", "tr_r1_south_ranger"]) {
       const trainer = TRAINERS.find((t) => t.id === id);

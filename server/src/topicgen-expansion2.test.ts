@@ -19,7 +19,7 @@ const each = (gen: GenSpec, f: (p: ReturnType<typeof problemForTopic>) => void) 
 describe("expansion 2 generators", () => {
   test("estimate_sum: rounds each addend to the nearest ten, then adds", () => {
     each({ kind: "estimate_sum" }, (p) => {
-      const m = p.prompt.match(/^About (\d+) \+ (\d+)\?$/); expect(m).not.toBeNull();
+      const m = p.prompt.match(/^Round each to nearest 10, then add: (\d+) \+ (\d+)$/); expect(m).not.toBeNull();
       const [a, b] = [Number(m![1]), Number(m![2])];
       expect(p.answer).toBe(Math.round(a / 10) * 10 + Math.round(b / 10) * 10);
     });
@@ -53,7 +53,7 @@ describe("expansion 2 generators", () => {
   });
   test("div_rem: answer is the true remainder, never zero", () => {
     each({ kind: "div_rem", maxDivisor: 9 }, (p) => {
-      const m = p.prompt.match(/^(\d+) ÷ (\d+), leftover\?$/); expect(m).not.toBeNull();
+      const m = p.prompt.match(/^(\d+) ÷ (\d+): how many left over\?$/); expect(m).not.toBeNull();
       const [n, b] = [Number(m![1]), Number(m![2])];
       expect(p.answer).toBe(n % b); expect(p.answer).toBeGreaterThan(0);
     });
@@ -86,7 +86,7 @@ describe("expansion 2 generators", () => {
   });
   test("change_from: change = paid − price, price a multiple of 5", () => {
     each({ kind: "change_from" }, (p) => {
-      const m = p.prompt.match(/^Pay (\d+)¢ for (\d+)¢, change\?$/); expect(m).not.toBeNull();
+      const m = p.prompt.match(/^Pay (\d+)¢ for (\d+)¢\. How much change\?$/); expect(m).not.toBeNull();
       const [from, price] = [Number(m![1]), Number(m![2])];
       expect(price % 5).toBe(0); expect(price).toBeLessThan(from); expect(p.answer).toBe(from - price);
     });
@@ -95,7 +95,7 @@ describe("expansion 2 generators", () => {
     each({ kind: "time_minutes" }, (p) => {
       let m;
       if ((m = p.prompt.match(/^Minutes in (\d+) hours?\?$/))) expect(p.answer).toBe(60 * Number(m[1]));
-      else if ((m = p.prompt.match(/^(\d+):(\d\d) to (\d+):(\d\d), minutes\?$/))) {
+      else if ((m = p.prompt.match(/^From (\d+):(\d\d) to (\d+):(\d\d): how many minutes\?$/))) {
         const [h1, m1, h2, m2] = [1, 2, 3, 4].map((i) => Number(m![i]));
         const end = h2 === h1 ? m2 : 60; // rolled to the next hour → :00
         if (h2 !== h1) expect(m2).toBe(0);
@@ -106,8 +106,8 @@ describe("expansion 2 generators", () => {
   test("perimeter_rect: 4×side for squares, 2(w+h) for rectangles", () => {
     each({ kind: "perimeter_rect" }, (p) => {
       let m;
-      if ((m = p.prompt.match(/^Square, side (\d+), all around\?$/))) expect(p.answer).toBe(4 * Number(m[1]));
-      else if ((m = p.prompt.match(/^Rectangle (\d+) by (\d+), all around\?$/))) expect(p.answer).toBe(2 * (Number(m[1]) + Number(m[2])));
+      if ((m = p.prompt.match(/^Square \(side (\d+)\): distance all around\?$/))) expect(p.answer).toBe(4 * Number(m[1]));
+      else if ((m = p.prompt.match(/^Rectangle \((\d+) by (\d+)\): distance all around\?$/))) expect(p.answer).toBe(2 * (Number(m[1]) + Number(m[2])));
       else throw new Error(`unexpected prompt ${p.prompt}`);
     });
   });

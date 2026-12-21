@@ -48,6 +48,7 @@ import { SHOP_PRICES } from "./costume.ts";
 const DETERMINISTIC_LOCAL_KINDS = new Set<Topic["gen"]["kind"]>([
   "table",
   "compare_pick", "odd_pick", "compose_tens", "compose_hundreds", "coins", "perimeter_rect", "area_tiles",
+  "round_to", "round_large", "round_decimal", "estimate_sum", "div_rem", "change_from", "time_minutes",
   // Wave 1: early-years visual foundations
   "subitise", "count_objects", "compare_groups", "one_more", "parts_of_ten",
   "visual_add_sub", "order_pick", "teen_compose", "make_ten_blocks", "half_visual",

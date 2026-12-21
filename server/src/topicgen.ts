@@ -361,7 +361,7 @@ export function problemForTopic(topic: Topic, difficulty: number): TopicProblemD
       let n = 0;
       do { n = ri(base10 + 1, base10 === 10 ? 94 : 949); } while (n % base10 === 0);
       const answer = Math.round(n / base10) * base10;
-      return { ...base, prompt: `Round ${n} to nearest ${base10}`,
+      return { ...base, prompt: `Round ${n} to the nearest ${base10}`,
         spoken: `Round ${n} to the nearest ${base10 === 10 ? "ten" : "hundred"}.`,
         answer,
         hint: `Which ${base10 === 10 ? "ten" : "hundred"} is ${n} closest to, ${Math.floor(n / base10) * base10} or ${Math.ceil(n / base10) * base10}?` };
@@ -369,13 +369,13 @@ export function problemForTopic(topic: Topic, difficulty: number): TopicProblemD
 
     // ---- expansion batch (2026-09-08) ----------------------------------------
     case "estimate_sum": {
-      // Round each to the nearest ten, then add: 48 + 31 is about 80.
+      // Round each to the nearest ten, then add: 48 + 31 rounds to 50 + 30 = 80.
       const a = ri(11, lerp(48, 88, d)), b = ri(11, Math.min(88, 99 - a));
       const ra = Math.round(a / 10) * 10, rb = Math.round(b / 10) * 10;
-      return { ...base, prompt: `About ${a} + ${b}?`,
-        spoken: `Round each number to the nearest ten, then add. About how much is ${a} plus ${b}?`,
+      return { ...base, prompt: `Round each to nearest 10, then add: ${a} + ${b}`,
+        spoken: `Round each number to the nearest ten, then add. What is ${a} plus ${b} after rounding each to the nearest ten?`,
         answer: ra + rb,
-        hint: `${a} is about ${ra}, and ${b} is about ${rb}. Now add the tens: ${ra} plus ${rb}.` };
+        hint: `${a} rounds to ${ra}, and ${b} rounds to ${rb}. Now add the tens: ${ra} plus ${rb}.` };
     }
     case "add_sub_3d": {
       if (g.op === "add") {
@@ -414,7 +414,7 @@ export function problemForTopic(topic: Topic, difficulty: number): TopicProblemD
     case "div_rem": {
       const b = ri(2, lerp(4, g.maxDivisor, d)), q = ri(2, lerp(4, 9, d)), r = ri(1, b - 1);
       const n = q * b + r;
-      return { ...base, prompt: `${n} ÷ ${b}, leftover?`,
+      return { ...base, prompt: `${n} ÷ ${b}: how many left over?`,
         spoken: `Share ${n} into groups of ${b}. How many are left over?`, answer: r,
         hint: `Count by ${b}s but do not pass ${n}: you stop at ${q * b}. ${n} minus ${q * b} is the leftover.` };
     }
@@ -465,7 +465,7 @@ export function problemForTopic(topic: Topic, difficulty: number): TopicProblemD
       const from = d < 0.4 ? 50 : 100;
       const price = 5 * ri(1, from / 5 - 1);
       const nextTen = Math.ceil(price / 10) * 10;
-      return { ...base, prompt: `Pay ${from}¢ for ${price}¢, change?`,
+      return { ...base, prompt: `Pay ${from}¢ for ${price}¢. How much change?`,
         spoken: `You pay with ${from} cents for something that costs ${price} cents. How much change do you get?`,
         answer: from - price,
         hint: nextTen === price || nextTen === from
@@ -484,7 +484,7 @@ export function problemForTopic(topic: Topic, difficulty: number): TopicProblemD
       const dur = 5 * ri(1, maxJumps), m2 = m1 + dur;
       const end = m2 >= 60 ? `${hr === 12 ? 1 : hr + 1}:00` : `${hr}:${String(m2).padStart(2, "0")}`;
       const start = `${hr}:${String(m1).padStart(2, "0")}`;
-      return { ...base, prompt: `${start} to ${end}, minutes?`,
+      return { ...base, prompt: `From ${start} to ${end}: how many minutes?`,
         spoken: `From ${start.replace(":", " ")} to ${end.replace(":00", " o'clock").replace(":", " ")}. How many minutes is that?`,
         answer: dur,
         hint: `Count by 5s from ${m1 || "the hour"} up to ${m2 >= 60 ? "60" : m2}. Each 5 is one jump on the clock.` };
@@ -494,7 +494,7 @@ export function problemForTopic(topic: Topic, difficulty: number): TopicProblemD
         const sq = ri(2, 9);
         return {
           ...base,
-          prompt: `Square, side ${sq}, all around?`,
+          prompt: `Square (side ${sq}): distance all around?`,
           spoken: `A square has sides of ${sq}. How far is it all the way around?`,
           answer: 4 * sq,
           hint: `A square has 4 equal sides. Count by ${sq}s four times.`,
@@ -504,7 +504,7 @@ export function problemForTopic(topic: Topic, difficulty: number): TopicProblemD
       const w = ri(2, lerp(6, 12, d)), h = ri(1, lerp(5, 10, d));
       return {
         ...base,
-        prompt: `Rectangle ${w} by ${h}, all around?`,
+        prompt: `Rectangle (${w} by ${h}): distance all around?`,
         spoken: `A rectangle is ${w} long and ${h} wide. How far is it all the way around?`,
         answer: 2 * (w + h),
         hint: `Add all four sides: ${w} plus ${h} plus ${w} plus ${h}. Or add ${w} and ${h}, then double it.`,
@@ -850,7 +850,7 @@ export function problemForTopic(topic: Topic, difficulty: number): TopicProblemD
       const placeWord = base10 === 10 ? "ten" : base10 === 100 ? "hundred" : "thousand";
       return {
         ...base,
-        prompt: `Round ${n} to nearest ${base10}`,
+        prompt: `Round ${n} to the nearest ${base10}`,
         spoken: `Round ${n} to the nearest ${placeWord}.`,
         answer: ans,
         hint: `Check the digit right after the ${placeWord}s place. Five or more rounds up, four or less rounds down.`,
@@ -1183,7 +1183,7 @@ export function problemForTopic(topic: Topic, difficulty: number): TopicProblemD
       const ans = tenth >= 5 ? whole + 1 : whole;
       return {
         ...base,
-        prompt: `Round ${whole}.${tenth} to nearest whole`,
+        prompt: `Round ${whole}.${tenth} to the nearest whole`,
         spoken: `Round ${whole} point ${tenth} to the nearest whole number.`,
         answer: ans,
         hint: `Look at the tenths digit ${tenth}. Five or more rounds up to ${whole + 1}, four or less stays at ${whole}.`,
@@ -1339,7 +1339,7 @@ export function problemForTopic(topic: Topic, difficulty: number): TopicProblemD
         const side = ri(2, lerp(6, 12, d));
         return {
           ...base,
-          prompt: `${poly.name}, each side ${side}, perimeter?`,
+          prompt: `${poly.name} (side ${side}): perimeter?`,
           spoken: `A regular ${poly.name.toLowerCase()} has ${poly.sides} equal sides of ${side}. What is its perimeter?`,
           answer: poly.sides * side,
           visual: { kind: "geometry_figure", figure: "polygon", shapeName: poly.name, sides: poly.sides },
@@ -1351,7 +1351,7 @@ export function problemForTopic(topic: Topic, difficulty: number): TopicProblemD
       const per = 2 * (w + h);
       return {
         ...base,
-        prompt: `Rectangle perimeter ${per}, length ${w}, width?`,
+        prompt: `Rectangle: perimeter ${per}, length ${w}. Width?`,
         spoken: `A rectangle has perimeter ${per} and length ${w}. What is its width?`,
         answer: h,
         visual: { kind: "array_grid", rows: h, cols: w, mode: "perimeter" },
@@ -1677,7 +1677,7 @@ export function problemForTopic(topic: Topic, difficulty: number): TopicProblemD
         const list = shuffle([modeVal, modeVal, modeVal, ...others]);
         return {
           ...base,
-          prompt: `Mode of: ${list.join(", ")}`,
+          prompt: `Mode (most often): ${list.join(", ")}`,
           spoken: `Find the mode, the number that appears most often: ${list.map(numberWords).join(", ")}.`,
           answer: modeVal,
           hint: `Count how many times each number shows up. The mode appears the most times.`,
@@ -1691,7 +1691,7 @@ export function problemForTopic(topic: Topic, difficulty: number): TopicProblemD
       const display = shuffle(list);
       return {
         ...base,
-        prompt: `Median of: ${display.join(", ")}`,
+        prompt: `Median (middle number): ${display.join(", ")}`,
         spoken: `Put these numbers in order and find the middle one: ${display.map(numberWords).join(", ")}.`,
         answer: medianVal,
         hint: `Line the numbers up from smallest to biggest, then pick the one right in the middle.`,

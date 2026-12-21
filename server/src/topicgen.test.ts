@@ -180,7 +180,7 @@ describe("problemForTopic", () => {
       }
 
       const modeP = problemForTopic(makeTopic({ kind: "stat_measure", stat: "mode" }), Math.random());
-      const nums = modeP.prompt.replace("Mode of: ", "").split(", ").map(Number);
+      const nums = modeP.prompt.replace(/^Mode[^:]*:\s*/, "").split(", ").map(Number);
       const counts = new Map<number, number>();
       for (const n of nums) counts.set(n, (counts.get(n) ?? 0) + 1);
       const maxCount = Math.max(...counts.values());
@@ -188,7 +188,7 @@ describe("problemForTopic", () => {
       expect(modes).toEqual([modeP.answer]);
 
       const medP = problemForTopic(makeTopic({ kind: "stat_measure", stat: "median" }), Math.random());
-      const mNums = medP.prompt.replace("Median of: ", "").split(", ").map(Number).sort((a, b) => a - b);
+      const mNums = medP.prompt.replace(/^Median[^:]*:\s*/, "").split(", ").map(Number).sort((a, b) => a - b);
       expect(medP.answer).toBe(mNums[Math.floor(mNums.length / 2)]);
     }
   });

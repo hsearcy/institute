@@ -121,15 +121,15 @@ function shapeOf(prompt: string, answer: number): Shape | null {
   }
   else if ((m = p.match(/^How many ([a-z]+) make (\d+)¢\?$/i)) && COIN_CENTS[m[1]!.toLowerCase()]) { shape = { op: "coinCount", coin: m[1]!.toLowerCase(), cents: COIN_CENTS[m[1]!.toLowerCase()]!, total: n(m[2]!) }; value = shape.total / shape.cents; }
   else if ((m = p.match(/^(\d+)¢ \+ \?¢ = (\d+)¢$/))) { shape = { op: "centsGap", have: n(m[1]!), total: n(m[2]!) }; value = shape.total - shape.have; }
-  else if ((m = p.match(/^Round (\d+) to nearest (10|100)$/i))) { shape = { op: "round", n: n(m[1]!), to: n(m[2]!) }; value = nearest(shape.n, shape.to); }
-  else if ((m = p.match(/^About (\d+) \+ (\d+)\?$/i))) { shape = { op: "about", a: n(m[1]!), b: n(m[2]!) }; value = nearest(shape.a, 10) + nearest(shape.b, 10); }
-  else if ((m = p.match(/^(\d+) [÷/] (\d+), leftover\?$/i))) { shape = { op: "rem", a: n(m[1]!), b: n(m[2]!) }; value = shape.b ? shape.a % shape.b : null; }
+  else if ((m = p.match(/^Round (\d+) to (?:the )?nearest (10|100)$/i))) { shape = { op: "round", n: n(m[1]!), to: n(m[2]!) }; value = nearest(shape.n, shape.to); }
+  else if ((m = p.match(/^(?:About |Round each to (?:the )?nearest 10, then add: )(\d+) \+ (\d+)\??$/i))) { shape = { op: "about", a: n(m[1]!), b: n(m[2]!) }; value = nearest(shape.a, 10) + nearest(shape.b, 10); }
+  else if ((m = p.match(/^(\d+) [÷/] (\d+)(?:, leftover|: how many left over)\?$/i))) { shape = { op: "rem", a: n(m[1]!), b: n(m[2]!) }; value = shape.b ? shape.a % shape.b : null; }
   else if ((m = p.match(/^(\d+)\/(\d+) of (\d+)$/))) { shape = { op: "frac", n: n(m[1]!), d: n(m[2]!), of: n(m[3]!) }; value = shape.d && shape.of % shape.d === 0 ? shape.of / shape.d * shape.n : null; }
-  else if ((m = p.match(/^Pay (\d+)¢ for (\d+)¢, change\?$/i))) { shape = { op: "change", paid: n(m[1]!), price: n(m[2]!) }; value = shape.paid - shape.price; }
-  else if ((m = p.match(/^(\d+:\d\d) to (\d+:\d\d), minutes\?$/i))) { shape = { op: "clock", from: m[1]!, to: m[2]! }; value = minutesOf(shape.to) - minutesOf(shape.from); }
+  else if ((m = p.match(/^Pay (\d+)¢ for (\d+)¢(?:, change|\. How much change)\?$/i))) { shape = { op: "change", paid: n(m[1]!), price: n(m[2]!) }; value = shape.paid - shape.price; }
+  else if ((m = p.match(/^(?:From )?(\d+:\d\d) to (\d+:\d\d)(?:, minutes|: how many minutes)\?$/i))) { shape = { op: "clock", from: m[1]!, to: m[2]! }; value = minutesOf(shape.to) - minutesOf(shape.from); }
   else if ((m = p.match(/^Minutes in (\d+) hours?\?$/i))) { shape = { op: "hours", h: n(m[1]!) }; value = shape.h * 60; }
-  else if ((m = p.match(/^Square, side (\d+), all around\?$/i))) { shape = { op: "square", side: n(m[1]!) }; value = 4 * shape.side; }
-  else if ((m = p.match(/^Rectangle (\d+) by (\d+), all around\?$/i))) { shape = { op: "rect", long: Math.max(n(m[1]!), n(m[2]!)), wide: Math.min(n(m[1]!), n(m[2]!)) }; value = 2 * (shape.long + shape.wide); }
+  else if ((m = p.match(/^Square(?:, side (\d+), all around| \(side (\d+)\): distance all around)\?$/i))) { shape = { op: "square", side: n((m[1] ?? m[2])!) }; value = 4 * shape.side; }
+  else if ((m = p.match(/^Rectangle (?:\((\d+) by (\d+)\): distance all around|(\d+) by (\d+), all around)\?$/i))) { const a = n((m[1] ?? m[3])!), b = n((m[2] ?? m[4])!); shape = { op: "rect", long: Math.max(a, b), wide: Math.min(a, b) }; value = 2 * (shape.long + shape.wide); }
   else if ((m = p.match(/^(\d+) rows of (\d+) tiles, total\?$/i))) { shape = { op: "rows", rows: n(m[1]!), each: n(m[2]!) }; value = shape.rows * shape.each; }
   // Trust math: a story is told only when the prompt's own arithmetic agrees.
   return shape && value === answer && Number.isInteger(value) && value >= 0 ? shape : null;

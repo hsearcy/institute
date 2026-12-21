@@ -3211,14 +3211,15 @@ export class MonsterGame {
     };
   }
 
-  private openWorldMap(initialTab: "local" | "world" = "world") {
+  private openWorldMap(initialTab?: "local" | "world") {
     if (!this.state || this.mode !== "explore") return;
     this.keys.clear();
     this.sound.playUiPop(1.06);
     const frame = this.buildMinimapFrame();
     this.ui.updateMinimap(frame);
     this.ui.showWorldMap(this.state, this.dailyQuests, {
-      initialTab,
+      initialTab: initialTab ?? (isInSafeSettlement(this.activeZoneId, this.tamerPos.x, this.tamerPos.z)
+        ? "world" : "local"),
       minimapFrame: frame,
     });
   }

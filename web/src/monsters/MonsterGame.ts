@@ -32,6 +32,8 @@ import {
   getActiveMonsterMoves,
   getActiveObjectiveSummary,
   getCompassActivationDialogue,
+  getDailyQuestReminderLine,
+  getDailyQuestTurnInDialogue,
   getFirstHuntTutorialDialogue,
   getFriendlyNpcDialogue,
   getGateNoStarterDialogue,
@@ -43,6 +45,7 @@ import {
   getPendingEvolution,
   getPlacementIntroDialogue,
   getPlacementResultDialogue,
+  getQuestTurnInDialogue,
   getStarterCeremonyDialogue,
   getTownRivalIntroDialogue,
   getTrainerStoryScript,
@@ -113,6 +116,7 @@ import {
   type MonsterAction,
 } from "./MathGateClient";
 import { SoundEngine } from "./SoundEngine";
+import { collectPendingNpcTurnIns, runSerialNpcTurnIns } from "./npcTurnInFlow";
 import { canManagePartyRoster, inBeaconTown } from "./partyLocation";
 import {
   OverlayManager,
@@ -3366,6 +3370,7 @@ export class MonsterGame {
       return;
     }
     this.keys.clear();
+    ++this.npcDialogueSeq;
     this.ui.closeAllPopups();
     const res = await this.client.sendAction(this.state, {
       type: "set_zone",
@@ -3416,6 +3421,8 @@ export class MonsterGame {
 
   // ---- Overworld Interactions (NPCs, Trainers, Puzzles, Collectibles, Way Arches, Campfire, Chests) ----
 
+  private npcDialogueSeq = 0;
+
   private faceNpcInDialogue(npc: WorldNpcInstance | null) {
     if (!npc) {
       this.dialogueLookTarget = null;
@@ -3429,16 +3436,11 @@ export class MonsterGame {
   private interactWithFriendlyNpc(npc: WorldNpcInstance) {
     if (!this.state || !npc.friendly) return;
     const def = npc.friendly;
+    const seq = ++this.npcDialogueSeq;
     this.keys.clear();
     this.sound.playUiPop(1.1);
     npc.actor.playEmote("wave");
     this.faceNpcInDialogue(npc);
-
-    const readyQuests = WILDREACH_QUESTS.filter((q) => {
-      if (q.giverNpcId !== def.id) return false;
-      const p = this.ui.getQuestProgress(q, this.state!);
-      return p.complete && !p.claimed;
-    });
 
     if (def.id === "prof_ares" && (!this.state.starterChosen || this.state.monsters.length === 0)) {
       const invite = getStarterCeremonyDialogue(this.state, "invite");
@@ -3463,9 +3465,47 @@ export class MonsterGame {
       return;
     }
 
+    const pendingTurnIns = collectPendingNpcTurnIns(
+      def.id,
+      this.state,
+      this.dailyQuests,
+      (q, st) => this.ui.getQuestProgress(q, st).complete,
+    );
+
+    void runSerialNpcTurnIns({
+      turnIns: pendingTurnIns,
+      isCancelled: () => this.disposed || seq !== this.npcDialogueSeq || !this.state,
+      claimQuest: async (claimId) => {
+        await this.claimQuest(claimId);
+      },
+      showTurnInDialogue: (turnIn, onContinue) => {
+        if (!this.state || seq !== this.npcDialogueSeq) return;
+        const payload =
+          turnIn.kind === "story"
+            ? getQuestTurnInDialogue(turnIn.quest.id, this.state)
+            : getDailyQuestTurnInDialogue(turnIn.dailyQuest.questKey, def.id, this.state);
+        npc.actor.playEmote("wave");
+        this.ui.showDialogue({
+          speaker: payload.speaker || def.name,
+          role: payload.role ?? def.title,
+          portraitId: payload.portraitId ?? def.portraitId,
+          lines: payload.lines,
+          onClose: onContinue,
+        });
+      },
+      showRegularDialogue: () => {
+        this.showRegularFriendlyNpcDialogue(npc, seq);
+      },
+    });
+  }
+
+  private showRegularFriendlyNpcDialogue(npc: WorldNpcInstance, seq: number) {
+    if (this.disposed || seq !== this.npcDialogueSeq || !this.state || !npc.friendly) return;
+    const def = npc.friendly;
+
     if (def.id === "prof_ares" && !this.state.storyFlags.includes("placement_complete")) {
       void this.client.fetchPlacementStatus(this.state.profileId).then((status) => {
-        if (!status.needed || !this.state) return;
+        if (!status.needed || !this.state || seq !== this.npcDialogueSeq) return;
         const lead = getPartyMonsters(this.state)[0] ?? this.state.monsters[0];
         const speciesId: MonsterSpeciesId = lead?.speciesId ?? "emberfox";
         const pName = lead?.nickname || MONSTER_SPECIES[speciesId].name;
@@ -3477,17 +3517,7 @@ export class MonsterGame {
     const story = getFriendlyNpcDialogue(def.id, this.state);
     const lines = [...story.lines];
 
-    const actions: DialogueAction[] = [];
-    for (const rq of readyQuests) {
-      lines.push(`You finished "${rq.title}"! Talk to me anytime to collect what you earned.`);
-      actions.push({
-        label: `Turn In: ${rq.title}`,
-        variant: "emerald",
-        onClick: () => void this.claimQuest(rq.id),
-      });
-    }
-
-    // Daily Villager Requests baked directly into town & frontier villagers!
+    // Mention open (not yet completed) daily villager requests naturally inside regular chat
     const villagerDailies = DAILY_VILLAGER_QUESTS.filter((dq) =>
       dq.giverNpcIds.includes(def.id),
     );
@@ -3495,14 +3525,7 @@ export class MonsterGame {
       const live = this.dailyQuests.quests.find((q) => q.key === dq.questKey);
       const claimId = dailyQuestClaimId(this.dailyQuests.day, dq.questKey);
       const claimed = this.state.claimedQuests.includes(claimId);
-      if (live?.done && !claimed) {
-        lines.push(`${dq.title}: ${dq.completeLine}`);
-        actions.push({
-          label: `Claim ${dq.title} Reward!`,
-          variant: "emerald",
-          onClick: () => void this.claimQuest(claimId),
-        });
-      } else if (!claimed) {
+      if (!claimed && !live?.done) {
         const cur = live?.progress ?? 0;
         const target =
           live?.target ??
@@ -3513,9 +3536,11 @@ export class MonsterGame {
               : dq.questKey === "speed_8"
                 ? 5
                 : 4);
-        lines.push(`Today's Request (${dq.title}, ${cur}/${target}): ${dq.pitchLine}`);
+        lines.push(getDailyQuestReminderLine(dq, def.id, cur, target));
       }
     }
+
+    const actions: DialogueAction[] = [];
     if (def.role === "merchant") {
       actions.push({
         label: "Open Supply Cart",
@@ -3554,6 +3579,7 @@ export class MonsterGame {
 
   private interactWithTrainer(npc: WorldNpcInstance, fromSight = false) {
     if (!this.state || !npc.trainer) return;
+    ++this.npcDialogueSeq;
     const def = npc.trainer;
     const name = resolveTrainerName(def, this.state.gender);
     const portraitId = resolveTrainerPortrait(def, this.state.gender);
@@ -3602,7 +3628,7 @@ export class MonsterGame {
           role: def.title,
           portraitId,
           lines: [
-            `Welcome to the Moss Courtyard, challenger! My four-Wildling squad tests only seasoned explorers.`,
+            "Welcome to the Moss Courtyard, challenger. My four Wildling squad tests only seasoned explorers.",
             `Before our Sunleaf Badge trial, ${missing.join(", and ")}. Come back strong!`,
           ],
         });
@@ -3633,8 +3659,8 @@ export class MonsterGame {
           role: def.title,
           portraitId,
           lines: [
-            "Ahoy, explorer! My five-strong Tidecrest crew does not take challengers lightly!",
-            `Before you step onto my deck, ${missing.join(", and ")}. Then let us clash!`,
+            "Ahoy, explorer! My five strong Tidecrest crew doesn't take challengers lightly!",
+            `Before you step onto my deck, ${missing.join(", and ")}. Then let's clash!`,
           ],
         });
         return;
@@ -10339,6 +10365,7 @@ export class MonsterGame {
   }
 
   closeAllPopupsForQa() {
+    ++this.npcDialogueSeq;
     this.ui.closeAllPopups();
   }
 

@@ -4,9 +4,13 @@ import {
   type MonsterSpeciesId,
 } from "./monsters";
 import {
+  DAILY_VILLAGER_QUESTS,
+  WILDREACH_QUESTS,
   WORLD_COLLECTIBLES,
+  getNpcTurnInInfo,
   isCompassBadgeActivated,
   resolveRivalName,
+  type DailyVillagerQuestDef,
   type NpcPortraitId,
   type PlayableZoneId,
   type PlayerGender,
@@ -99,16 +103,41 @@ function hasBadge(state: Pick<MonsterSaveState, "badges">, badgeId: string): boo
   return state.badges.includes(badgeId);
 }
 
+export function formatQuestRewardSummary(reward: {
+  rewardCoins?: number;
+  rewardOrbs?: number;
+  rewardBerries?: number;
+  rewardTonics?: number;
+}): string {
+  const parts: string[] = [];
+  if ((reward.rewardCoins ?? 0) > 0) {
+    parts.push(`${reward.rewardCoins} ${reward.rewardCoins === 1 ? "Coin" : "Coins"}`);
+  }
+  if ((reward.rewardOrbs ?? 0) > 0) {
+    parts.push(`${reward.rewardOrbs} Capture ${reward.rewardOrbs === 1 ? "Orb" : "Orbs"}`);
+  }
+  if ((reward.rewardBerries ?? 0) > 0) {
+    parts.push(`${reward.rewardBerries} XP ${reward.rewardBerries === 1 ? "Berry" : "Berries"}`);
+  }
+  if ((reward.rewardTonics ?? 0) > 0) {
+    parts.push(`${reward.rewardTonics} Meadow ${reward.rewardTonics === 1 ? "Tonic" : "Tonics"}`);
+  }
+  if (parts.length === 0) return "a field bonus";
+  if (parts.length === 1) return parts[0];
+  if (parts.length === 2) return `${parts[0]} and ${parts[1]}`;
+  return `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`;
+}
+
 export function getArrivalIntroDialogue(state: MonsterSaveState): StoryDialoguePayload {
   const player = getPlayerName(state);
   return {
     speaker: "The Wildreach",
     role: "Frontier Chronicle",
     lines: [
-      "Long ago, a vast frontier called the Wildreach shimmered with ancient stone arches, all linked to the giant stone ring at the heart of the land.",
-      "Then came the Starfall. The stone ring shattered, and a wall of silver mist called the Veil sealed the outer valleys away for generations.",
-      "Now, without warning, the Veil is pulling back from the southern hills. Wild Wildlings are stirring in the tall grass, and the Frontier Institute has built Beacon Town right at the edge of the unknown.",
-      `Today is your first morning as a Junior Explorer, ${player}! Walk over to Survey Hall in Beacon Town to meet Professor Ares. The Institute has almost no maps of what lies past the wall, and she really needs your help exploring!`,
+      "Generations ago, a vast wild frontier called the Wildreach glowed with ancient stone arches, all tied to a single giant compass ring at the heart of the land.",
+      "Then came the Starfall. The ring cracked, its arches went dark, and a wall of silver mist called the Veil sealed the outer regions away.",
+      "Now, without a single warning, the Veil is peeling back from the southern hills. Wildlings are prowling the tall grass again, and the Frontier Institute has planted Beacon Town right on the border of the unknown.",
+      `This morning is your first day as a Junior Explorer, ${player}. Head up to Survey Hall to meet Professor Ares. Almost every map on her desk is still blank, and she really needs your help exploring!`,
     ],
   };
 }
@@ -128,12 +157,12 @@ export function getStarterCeremonyDialogue(
       role: "Lead Field Researcher",
       portraitId: "prof_ares",
       lines: [
-        `There you are, ${player}! Welcome to Beacon Town, the official launchpad for the Frontier Institute.`,
-        "Long ago, the Starfall shattered the ancient stone ring at the heart of the Wildreach, and a wall of silver mist called the Veil sealed the outer valleys away for generations.",
-        "Now the Veil just pulled back from the southern hills beyond our gate, and our maps are completely blank! Nobody knows what wild Wildlings roam out there, or what ancient ruins are waking up.",
-        "We really need your help exploring! See that giant compass stone ring in the plaza? We call it the Grand Compass, and we still have no idea what powers it or what waits past the mists.",
-        "Take this Field Atlas to log every uncharted Wildling and landmark you find, and report back whatever you uncover out there.",
-        "You cannot step past the wall alone, though. Now for the moment that counts: choose your first partner Wildling!",
+        `There you are, ${player}! Welcome to Beacon Town, the wildest little research camp on the map.`,
+        "Years ago, the Starfall shattered the ancient stone ring out in the plaza, and a silver mist called the Veil locked the outer valleys away for generations.",
+        "Last week, the Veil suddenly pulled back from the southern hills beyond our gate. Our maps out there are completely blank. Nobody even knows half the Wildlings roaming that grass, or what old ruins are waking up.",
+        "We really need your help exploring! See that huge carved ring in the plaza? We call it the Grand Compass, and I have a hunch whatever lies past the mist is tied straight to it.",
+        "Take this Field Atlas. Every new Wildling you spot and every weird landmark you find goes straight onto these pages.",
+        "You can't hike past the south wall alone, though. So let's start with the best part: pick your first partner Wildling!",
       ],
     };
   }
@@ -142,13 +171,13 @@ export function getStarterCeremonyDialogue(
     partnerName?.trim() ||
     (speciesId ? MONSTER_SPECIES[speciesId].name : "your new partner");
 
-  let bondLine = `${resolvedName}! Strong pick! Look how locked in your new partner already is.`;
+  let bondLine = `${resolvedName}! Oh, nice pick. Look how locked in your new partner already is.`;
   if (speciesId === "emberfox") {
-    bondLine = `${resolvedName}! Look at that ember tail flaring up already! Fast, fierce, and itching for its first real clash in the tall grass.`;
+    bondLine = `${resolvedName}! Look at that ember tail flaring up already. Quick on its paws, bold as brass, and clearly itching for its first scrap in the tall grass.`;
   } else if (speciesId === "twigkin") {
-    bondLine = `${resolvedName}! Sharp stance and iron roots! That partner will hold its ground against any Wildling out there.`;
+    bondLine = `${resolvedName}! Low stance, stubborn roots, zero flinch. That partner is going to hold its ground against anything the valley throws at you.`;
   } else if (speciesId === "dewshell") {
-    bondLine = `${resolvedName}! Calm under pressure and built like a fortress! Ready for every river crossing and coastal storm.`;
+    bondLine = `${resolvedName}! Cool under pressure and built like a little fortress. River crossings and coastal storms aren't going to bother that one for a second.`;
   }
 
   return {
@@ -157,10 +186,10 @@ export function getStarterCeremonyDialogue(
     portraitId: "prof_ares",
     lines: [
       bondLine,
-      "Quick field briefing before you step out. Stalk roaming Wildlings in the tall grass to strike first, weaken them in battle, and lock them in with a Capture Orb.",
-      "Once a fight starts, sharp thinking powers every move your Wildling unleashes. Trust your head and your squad!",
-      "Head south through the Beacon Town gate into Sunmeadow Valley when you are ready. Catch uncharted Wildlings, map every landmark, and tell me whatever you uncover beyond the hills!",
-      `One warning before you go. Another rookie named ${rival.name} grabbed a partner five minutes ago and bolted out bragging that ${rival.subj} would chart the whole valley first. Do not let ${rival.obj} beat you to whatever is hiding out there!`,
+      "Quick field briefing before you head out. Sneak up on roaming Wildlings in the tall grass to strike first, wear them down in battle, and catch them with a Capture Orb.",
+      "Once a battle locks in, sharp thinking powers every move your Wildling throws. Trust your head and trust your team.",
+      "Head south through the Beacon Town gate into Sunmeadow Valley whenever you're ready. Chart the trails, catch uncharted Wildlings, and come tell me whatever weird things you find out there.",
+      `Oh, one heads up. Another rookie named ${rival.name} grabbed a partner five minutes ago and sprinted off bragging that ${rival.subj} would map the whole valley before lunch. Please don't let ${rival.obj} beat you to the good discoveries.`,
     ],
   };
 }
@@ -172,13 +201,13 @@ export function getPlacementIntroDialogue(
 ): StoryDialoguePayload {
   const player = getPlayerName(state);
   const resolvedName = partnerName.trim() || MONSTER_SPECIES[speciesId].name;
-  let bondLine = `${resolvedName}! Strong pick! Look how locked in your new partner already is.`;
+  let bondLine = `${resolvedName}! Great pick. Look how ready your partner already is.`;
   if (speciesId === "emberfox") {
-    bondLine = `${resolvedName}! Look at that ember tail flaring up already! Fast, fierce, and eager for the trail.`;
+    bondLine = `${resolvedName}! Look at that ember tail sparking already. Fast, fiery, and impatient to hit the trail.`;
   } else if (speciesId === "twigkin") {
-    bondLine = `${resolvedName}! Sharp stance and iron roots! That partner will stand tall in any meadow.`;
+    bondLine = `${resolvedName}! Steady stance and stubborn roots. That partner is going to stand tall out there.`;
   } else if (speciesId === "dewshell") {
-    bondLine = `${resolvedName}! Calm under pressure and built like a fortress! Ready for every river crossing.`;
+    bondLine = `${resolvedName}! Calm under pressure and armored like a tiny boulder. Ready for any river crossing.`;
   }
 
   return {
@@ -187,9 +216,9 @@ export function getPlacementIntroDialogue(
     portraitId: "prof_ares",
     lines: [
       bondLine,
-      `Before I open the South Gate, let's calibrate your Field Comms together, ${player}!`,
-      "We will run a quick Field Check with a handful of trail puzzles so your Field Atlas matches what you already know.",
-      "There is zero pressure here. Answer the ones you know, and tap I don't know anytime you see something new so I know right where to start your training!",
+      `Before I unlock the South Gate, let's tune your Field Comms together, ${player}.`,
+      "We'll run a quick Field Check with a handful of trail puzzles so your Field Atlas matches what you already know.",
+      "Zero pressure here. Answer the ones you recognize, and tap I don't know anytime something looks brand new so I know right where we should start!",
     ],
   };
 }
@@ -204,15 +233,15 @@ export function getPlacementResultDialogue(
   const rival = getRivalTokens(state.gender);
   const sample = unlockedPreviewLabels.slice(0, 3).join(", ");
 
-  let calibrationLine = `Field Comms calibrated, ${player}! You are starting out as a ${rankTitle}.`;
+  let calibrationLine = `Field Comms locked in, ${player}! You're starting out as a ${rankTitle}.`;
   if (placedRung === 0) {
-    calibrationLine = `Field Comms calibrated, ${player}! You are starting out as a ${rankTitle}, with bright visual counting, patterns, and shape trails ready to explore!`;
+    calibrationLine = `Field Comms locked in, ${player}! You're starting out as a ${rankTitle}, with bright visual counting, patterns, and shape trails ready to explore.`;
   } else if (placedRung <= 2) {
-    calibrationLine = `Nice work, ${player}! Your Field Comms are tuned as a ${rankTitle}. Your Field Atlas is set up for ${sample || "number bonds, tens and ones, and trail sums"}!`;
+    calibrationLine = `Nice work, ${player}! Your Field Comms tuned right in as a ${rankTitle}. Your Field Atlas is set up for ${sample || "number bonds, tens and ones, and trail sums"}.`;
   } else if (placedRung <= 4) {
-    calibrationLine = `Sharp instincts, ${player}! You calibrated right in as a ${rankTitle}. We marked the early basics complete and opened trails like ${sample || "two digit math, clocks, and times tables"}!`;
+    calibrationLine = `Sharp instincts, ${player}! You calibrated right in as a ${rankTitle}. I checked off the early basics and opened trails like ${sample || "two digit math, clocks, and times tables"}.`;
   } else {
-    calibrationLine = `Whoa, impressive field work, ${player}! You calibrated as a ${rankTitle}. We cleared the foundational trails and opened advanced paths like ${sample || "multi digit math, fractions, decimals, and geometry"}!`;
+    calibrationLine = `Whoa, serious field work, ${player}! You calibrated as a ${rankTitle}. I cleared the foundational trails and opened advanced paths like ${sample || "multi digit math, fractions, decimals, and geometry"}!`;
   }
 
   return {
@@ -221,9 +250,9 @@ export function getPlacementResultDialogue(
     portraitId: "prof_ares",
     lines: [
       calibrationLine,
-      "Quick field briefing before you step out. Stalk roaming Wildlings in the tall grass to strike first, weaken them in battle, and lock them in with a Capture Orb.",
-      "Head south through the Beacon Town gate into Sunmeadow Valley when you are ready. Catch uncharted Wildlings, map every landmark, and tell me whatever you uncover beyond the hills!",
-      `One warning before you go. Another rookie named ${rival.name} grabbed a partner five minutes ago and bolted out bragging that ${rival.subj} would chart the whole valley first. Do not let ${rival.obj} beat you to whatever is hiding out there!`,
+      "Quick refresher before you roll out: stalk roaming Wildlings in the tall grass to strike first, wear them down in battle, and catch them with a Capture Orb.",
+      "Head south through the Beacon Town gate into Sunmeadow Valley whenever you're set. Catch uncharted Wildlings, map every landmark, and tell me whatever you uncover beyond the hills.",
+      `One warning before you go. Another rookie named ${rival.name} grabbed a partner five minutes ago and took off bragging that ${rival.subj} would chart the whole valley first. Don't let ${rival.obj} hog all the glory.`,
     ],
   };
 }
@@ -235,9 +264,9 @@ export function getGateNoStarterDialogue(state: MonsterSaveState): StoryDialogue
     role: "Lead Field Researcher",
     portraitId: "prof_ares",
     lines: [
-      `Hold on, ${player}! Do not step past the south gate without a partner!`,
-      "Wildlings beyond the stone wall do not play gentle. They are fierce, territorial, and ready to strike on sight.",
-      "Come up to Survey Hall right now and pick a partner Wildling before heading into Sunmeadow Valley!",
+      `Whoa, easy there, ${player}! Don't wander past the south gate without a partner.`,
+      "The Wildlings out in Sunmeadow Valley aren't town pets. They're wild, territorial, and they'll jump you on sight.",
+      "Come back up to Survey Hall first and pick a partner Wildling. Then the valley is all yours!",
     ],
   };
 }
@@ -252,13 +281,13 @@ export function getTownRivalIntroDialogue(
   // The rival has not heard your starter's nickname yet, so they always refer to its species name!
   const speciesName = MONSTER_SPECIES[speciesId].name;
 
-  let sizeUpLine = `Heh, so you picked ${speciesName}? Not a bad start, for a rookie.`;
+  let sizeUpLine = `Heh, so you went with ${speciesName}? Cute choice, for a rookie.`;
   if (speciesId === "emberfox") {
-    sizeUpLine = `Heh, so you picked ${speciesName}? All spark and attitude. Let us see if it can actually take a hit when we clash.`;
+    sizeUpLine = `Heh, so you went with ${speciesName}? Lots of spark, sure. Let's see if it can actually take a hit when we clash.`;
   } else if (speciesId === "twigkin") {
-    sizeUpLine = `Heh, so you picked ${speciesName}? Hope those sprouting twigs can hold up once the real battles start.`;
+    sizeUpLine = `Heh, so you went with ${speciesName}? Hope those leafy little elbows hold up once real battles start.`;
   } else if (speciesId === "dewshell") {
-    sizeUpLine = `Heh, so you picked ${speciesName}? Hiding behind a water shell is not going to save you when my team comes knocking.`;
+    sizeUpLine = `Heh, so you went with ${speciesName}? Ducking inside a water shell isn't going to save you when my team comes knocking.`;
   }
 
   return {
@@ -266,10 +295,10 @@ export function getTownRivalIntroDialogue(
     role: "Rival Explorer",
     portraitId: rival.portraitId,
     lines: [
-      `Well, well, ${player}! Finally finished picking your partner up at Survey Hall?`,
+      `Well, look who finally wandered down from Survey Hall. Took your sweet time, ${player}.`,
       sizeUpLine,
-      "I already claimed my partner and loaded my belt. While you are still fumbling with your first Capture Orb, I am tearing deep into Sunmeadow Valley to catch stronger Wildlings and uncover whatever big secret hides past the old ruins before you can!",
-      `Try keeping up if you think you have got what it takes, ${player}. See you in the dust!`,
+      "I already picked my partner and loaded my belt. While you're still figuring out which way a Capture Orb opens, I'm heading deep into Sunmeadow Valley to catch stronger Wildlings and find whatever big secret is hiding past the old ruins first.",
+      `Try keeping up if you think you've got what it takes, ${player}. Eat my dust!`,
     ],
   };
 }
@@ -287,9 +316,9 @@ export function getFirstHuntTutorialDialogue(
       role: "Lead Field Researcher",
       portraitId: "prof_ares",
       lines: [
-        `Alright, ${player}, welcome to the edge of Sunmeadow Valley! Keep your eyes sharp on the tall grass right ahead.`,
-        "See that wild Puffowl prowling out there? Lock onto it and hit [F] to launch your first ambush strike!",
-        "Wear it down in battle, then throw a Capture Orb while you have the opening. Let us see how you handle a real wild encounter!",
+        `Alright, ${player}, welcome to the edge of Sunmeadow Valley. Breathe it in, then keep your eyes on the grass right ahead.`,
+        "See that wild Puffowl ruffling its feathers out there? Lock onto it and hit [F] to launch your first ambush strike!",
+        "Soften it up in battle, then toss a Capture Orb while you've got the opening. Let's see how you handle a real wild catch!",
       ],
     };
   }
@@ -299,11 +328,412 @@ export function getFirstHuntTutorialDialogue(
     role: "Lead Field Researcher",
     portraitId: "prof_ares",
     lines: [
-      `Boom! Clean capture, ${player}! Your very first wild Wildling is locked into your Field Atlas!`,
-      "Remember that Capture Orbs are precious field gear. Campfires heal your Wildlings' HP only, so buy more Capture Orbs from Pippa's Supply Cart or earn them from quests, chests, and trainer battles.",
-      `We really need your help exploring the rest of Sunmeadow Valley now! Chart the uncharted trails, build an unstoppable team, and beat ${rival.name} to whatever ancient mystery waits deep in the hills!`,
+      `Boom! Clean catch, ${player}! Your very first wild Wildling is officially inked into the Field Atlas.`,
+      "Quick gear tip: Capture Orbs don't grow on trees. Campfires heal your Wildlings' HP only, so grab extra Capture Orbs from Pippa's Supply Cart or earn them from quests, chests, and trainers.",
+      `Now we really need your help exploring the rest of Sunmeadow Valley! Chart the trails, build a squad nobody can push around, and beat ${rival.name} to whatever mystery is hiding up in those hills.`,
     ],
   };
+}
+
+export function getQuestTurnInDialogue(
+  questId: string,
+  state: MonsterSaveState,
+): StoryDialoguePayload {
+  const player = getPlayerName(state);
+  const rival = getRivalTokens(state.gender);
+  const quest = WILDREACH_QUESTS.find((q) => q.id === questId);
+  const giver = getNpcTurnInInfo(quest?.giverNpcId ?? "prof_ares");
+  const rewardText = quest ? formatQuestRewardSummary(quest) : "your reward";
+  const discoveredCount = state.discoveredSpecies.length;
+
+  switch (questId) {
+    case "q_main_old_mill":
+      return {
+        speaker: "Professor Ares",
+        role: "Quest Complete",
+        portraitId: "prof_ares",
+        lines: [
+          `Wait, Bram and Trix were trying to pry an ancient glowing key right out of the Old Windmill wall?! That confirms it. Captain Rook's Stray Crown is hunting relics across the whole valley.`,
+          `You broke their blockade and saved Hale's mill, ${player}. Here is your field payout: ${rewardText}, straight into your pack!`,
+        ],
+      };
+
+    case "q_main_sunleaf":
+      return {
+        speaker: "Professor Ares",
+        role: "Quest Complete",
+        portraitId: "prof_ares",
+        lines: [
+          `Wait, hold everything, ${player}! There really is an ancient Sanctum Warden out there guarding the Veil, and Warden Rowan's Sunleaf Badge wakes up the eastern Way Arch?! That changes everything we thought we knew!`,
+          `Look at that Sunleaf Badge shining on your coat. ${rival.name} just marched past Survey Hall bragging, by the way, so you are officially about to ruin ${rival.poss} whole week.`,
+          `You earned every bit of this frontier bounty: ${rewardText}. Take it!`,
+        ],
+      };
+
+    case "q_sunstone_rubbings":
+      return {
+        speaker: "Professor Ares",
+        role: "Quest Complete",
+        portraitId: "prof_ares",
+        lines: [
+          `Ooh, hand those over carefully! Three intact Sunstone Shards, and look at the starlight runes still pulsing along the fractures!`,
+          `These match the carvings on our Grand Compass almost line for line, ${player}. Here is your survey pay: ${rewardText}!`,
+        ],
+      };
+
+    case "q_r1_frontier_beacons":
+      return {
+        speaker: "Professor Ares",
+        role: "Quest Complete",
+        portraitId: "prof_ares",
+        lines: [
+          `All four Ancient Survey Markers from the outer corners of Sunmeadow Valley?! Do you know how long my cartographers have stared at those blank edges of the map, ${player}?`,
+          `Northwest Timberline, Birch Hollow, the Southern Bluffs, and the Eastern Cliffs are finally charted for real. You earned a full explorer's purse: ${rewardText}!`,
+        ],
+      };
+
+    case "q_r1_trail_master":
+      return {
+        speaker: "Professor Ares",
+        role: "Quest Complete",
+        portraitId: "prof_ares",
+        lines: [
+          `Hold on, my field ledger says you beat every single trainer in Sunmeadow Valley, even the hidden scouts tucked off the main roads?!`,
+          `Half the Institute is already swapping stories about your squad, ${player}. Here is your Trail Champion bonus: ${rewardText}!`,
+        ],
+      };
+
+    case "q_atlas_1":
+      return {
+        speaker: "Professor Ares",
+        role: "Quest Complete",
+        portraitId: "prof_ares",
+        lines: [
+          `Whoa, let me see that Field Atlas! ${discoveredCount} unique Wildlings logged already, ${player}? Our blank valley pages are finally starting to look like a real encyclopedia!`,
+          `Keep that momentum rolling. Here is your Atlas Check In reward: ${rewardText}!`,
+        ],
+      };
+
+    case "q_atlas_2":
+      return {
+        speaker: "Professor Ares",
+        role: "Quest Complete",
+        portraitId: "prof_ares",
+        lines: [
+          `Ten unique Wildlings charted in your Field Atlas! Look at the detail on these entries, ${player}, right down to habitats and rare evolutions.`,
+          `My research team is going to be studying your field notes all week. Here is your next Atlas grant: ${rewardText}!`,
+        ],
+      };
+
+    case "q_atlas_3":
+      return {
+        speaker: "Professor Ares",
+        role: "Quest Complete",
+        portraitId: "prof_ares",
+        lines: [
+          `Fifteen unique Wildlings across the frontier! Honestly, ${player}, you're outpacing the entire Beacon Town survey division all by yourself.`,
+          `That deserves a master researcher's payout. Put ${rewardText} straight to good use!`,
+        ],
+      };
+
+    case "q_main_tidecrest":
+      return {
+        speaker: "Professor Ares",
+        role: "Quest Complete",
+        portraitId: "prof_ares",
+        lines: [
+          `You actually sailed into Driftglass Coast, took back the Lighthouse Prism, and beat Captain Mara on top of the Leaning Lighthouse?!`,
+          `She sent a roaring letter back through the Way Arch saying you've got the steadiest nerve she's seen in twenty years, ${player}. Here is your coastal expedition bounty: ${rewardText}!`,
+        ],
+      };
+
+    case "q_main_canopy":
+      return {
+        speaker: "Professor Ares",
+        role: "Quest Complete",
+        portraitId: "prof_ares",
+        lines: [
+          `The Lantern Badge! Warden Kael sent word straight from the Treetop Ring that your squad outlasted the entire redwood canopy, ${player}!`,
+          `Three Sanctums, three Badges, and the whole frontier waking up behind you. Take this expedition bounty: ${rewardText}!`,
+        ],
+      };
+
+    case "q_pippa_satchel":
+      return {
+        speaker: "Merchant Pippa",
+        role: "Quest Complete",
+        portraitId: "merchant_pippa",
+        lines: [
+          `My red satchel! Oh, thank goodness, ${player}! Let me peek inside... ledger dry, glass vials intact, and not a single biscuit squished!`,
+          `Next time a Twigkin pops out of a bush, I'm throwing a decoy muffin and running faster. Here is what I promised you: ${rewardText}!`,
+        ],
+      };
+
+    case "q_sunberries":
+      return {
+        speaker: "Camp Cook Bramwell",
+        role: "Quest Complete",
+        portraitId: "camp_cook",
+        lines: [
+          `Hold the ladle! Three real golden Sunberries fresh off Sunstone Ridge! Just smell that sweet warm snap, ${player}!`,
+          `Tonight's Sunberry Cobbler is going to make the whole plaza float off its boots. Take these trail supplies on the house: ${rewardText}!`,
+        ],
+      };
+
+    case "q_r1_northwoods_herbs":
+      return {
+        speaker: "Camp Cook Bramwell",
+        role: "Quest Complete",
+        portraitId: "camp_cook",
+        lines: [
+          `Wild Mint Sprigs from the Northwoods! Oh, those leaves are still crisp with mountain dew, ${player}.`,
+          `Steep one sprig in campfire kettle water and a tired Wildling's ears perk right back up. Here is your kitchen reward: ${rewardText}!`,
+        ],
+      };
+
+    case "q_silent_windmill":
+      return {
+        speaker: "Old Miller Hale",
+        role: "Quest Complete",
+        portraitId: "miller_hale",
+        lines: [
+          `Bless your boots, ${player}! You chased those purple scarf hooligans clean off my hill and brought my Sunstone Key right back where it belongs!`,
+          `Hear that steady creak of the wooden sails catching the valley breeze again? Best music in Sunmeadow. Here, I put aside ${rewardText} for you!`,
+        ],
+      };
+
+    case "q_main_prism":
+      return {
+        speaker: "Ferryman Old Sal",
+        role: "Quest Complete",
+        portraitId: "old_sal",
+        lines: [
+          `Well shiver my oars! You marched into Smuggler's Tidecave and pried Captain Mara's Lighthouse Prism right out of Lieutenant Trix's hands, ${player}!`,
+          `The whole harbor heard Trix yelling as her skiff splashed out of the cove. Here is Saltpray Post's finest thank you: ${rewardText}!`,
+        ],
+      };
+
+    case "q_ferryman_hat":
+      return {
+        speaker: "Ferryman Old Sal",
+        role: "Quest Complete",
+        portraitId: "old_sal",
+        lines: [
+          `My lucky blue cap! Not even chewed by a Scuttlet! You've got the sharp eyes of a sea hawk, ${player}.`,
+          `A sailor without his cap can't tell a fair wind from a squall. Take ${rewardText} from my harbor locker, you earned it!`,
+        ],
+      };
+
+    case "q_drift_bottles":
+      return {
+        speaker: "Ferryman Old Sal",
+        role: "Quest Complete",
+        portraitId: "old_sal",
+        lines: [
+          `Three sealed Message Bottles pulled straight off the Driftglass tide! Look at that old wax stamp, ${player}. These drifted all the way from sailors who charted the sea before the Veil fell.`,
+          `I'll dry these letters by the harbor stove and share every secret map note with Beacon Town. Take ${rewardText} for your trouble!`,
+        ],
+      };
+
+    case "q_r2_coast_master":
+      return {
+        speaker: "Ferryman Old Sal",
+        role: "Quest Complete",
+        portraitId: "old_sal",
+        lines: [
+          `Wait a minute, ${player}, you beat every single trainer from Shellwind Cove to the top of the Leaning Lighthouse?!`,
+          `Old Sammy is still telling everyone his boots got blown right off the jetty. Here is a true Driftglass Champion's haul: ${rewardText}!`,
+        ],
+      };
+
+    case "q_seaglass_lanterns":
+      return {
+        speaker: "Merchant Pippa",
+        role: "Quest Complete",
+        portraitId: "merchant_pippa",
+        lines: [
+          `Four glowing driftglass shards! Oh, hold them up to the sea breeze, ${player}, that turquoise shimmer is pure magic!`,
+          `Once I hang these lanterns along the boardwalk, every sailor on the coast is going to spot Saltpray Post from a mile out. Here is your pay: ${rewardText}!`,
+        ],
+      };
+
+    case "q_main_canopy_pillars":
+      return {
+        speaker: "Keeper Soren",
+        role: "Quest Complete",
+        portraitId: "keeper_soren",
+        lines: [
+          `Look up through the redwoods, ${player}. The Lantern Pillars are humming steadily again, and Bram and Trix ran so fast they left their siphon coils swinging in the wind.`,
+          `The whole canopy owes you a quiet night's rest. Please accept ${rewardText} from Fernhollow Camp!`,
+        ],
+      };
+
+    case "q_r3_firefly_jars":
+      return {
+        speaker: "Keeper Soren",
+        role: "Quest Complete",
+        portraitId: "keeper_soren",
+        lines: [
+          `Four brimming Firefly Jars! Listen to that soft golden hum, ${player}. The moths around camp are already dancing toward the glow.`,
+          `Fernhollow will shine warm and clear all night thanks to you. Take ${rewardText} for the climb ahead!`,
+        ],
+      };
+
+    case "q_r3_hollow_sketchbook":
+      return {
+        speaker: "Sketcher Pip",
+        role: "Quest Complete",
+        lines: [
+          `Wait, is that my leather bound Hollow Sketchbook?! ${player}, you actually went into the western fern thickets after that grumpy Snapbud for me?!`,
+          `Every single charcoal page is dry! Even my three quarter sketch of Barklynx! Take ${rewardText} right now, you just saved my entire season!`,
+        ],
+      };
+
+    case "q_r3_atlas_15":
+      return {
+        speaker: "Keeper Soren",
+        role: "Quest Complete",
+        portraitId: "keeper_soren",
+        lines: [
+          `Fifteen unique Wildlings recorded in your Field Atlas, ${player}? Even our oldest redwood trackers haven't sketched half the creatures you've met up here.`,
+          `Sharing what you found helps keep Fernhollow safe and curious. Take ${rewardText} with our thanks!`,
+        ],
+      };
+
+    case "q_r3_canopy_master":
+      return {
+        speaker: "Keeper Soren",
+        role: "Quest Complete",
+        portraitId: "keeper_soren",
+        lines: [
+          `Word travels fast across the rope bridges, ${player}. Not a single trainer in Whispering Canopy managed to turn your squad back.`,
+          `Even Botanist Mae closed her notebook just to applaud. Here is the canopy's highest reward: ${rewardText}!`,
+        ],
+      };
+
+    default:
+      return {
+        speaker: giver.npcName,
+        role: "Quest Complete",
+        portraitId: giver.portraitId,
+        lines: [
+          `Nice work finishing "${quest?.title ?? "that request"}", ${player}!`,
+          `Here is your reward: ${rewardText}. Put it to good use out on the trail!`,
+        ],
+      };
+  }
+}
+
+export function getDailyQuestTurnInDialogue(
+  questKey: DailyVillagerQuestDef["questKey"],
+  npcId: string,
+  state: MonsterSaveState,
+): StoryDialoguePayload {
+  const player = getPlayerName(state);
+  const dq = DAILY_VILLAGER_QUESTS.find((d) => d.questKey === questKey);
+  const info = getNpcTurnInInfo(npcId);
+  const rewardText = dq ? formatQuestRewardSummary(dq) : "a daily bonus";
+
+  if (questKey === "solve_10") {
+    return {
+      speaker: info.npcName,
+      role: "Daily Request Complete",
+      portraitId: info.portraitId,
+      lines: [
+        `Twenty sharp solves in a single day, ${player}! You've got my stew pot bubbling just watching you work.`,
+        `Here is your Campfire Warmup reward: ${rewardText}. Keep that brain sharp and those boots warm!`,
+      ],
+    };
+  }
+
+  if (questKey === "streak_5") {
+    return {
+      speaker: info.npcName,
+      role: "Daily Request Complete",
+      portraitId: info.portraitId,
+      lines: [
+        `Ten answers in a row without blinking, ${player}! That's the kind of focus that makes a whole Wildling team shine.`,
+        `Here is your Surveyor's Streak payout: ${rewardText}. Well earned!`,
+      ],
+    };
+  }
+
+  if (questKey === "speed_8") {
+    return {
+      speaker: info.npcName,
+      role: "Daily Request Complete",
+      portraitId: info.portraitId,
+      lines: [
+        `Five quick fire solves in under twenty seconds?! ${player}, if my wagon wheels spun that fast I'd own half the frontier by Tuesday!`,
+        `Here is your Quick Cart Delivery bonus from my best shelf: ${rewardText}!`,
+      ],
+    };
+  }
+
+  if (npcId === "old_sal") {
+    return {
+      speaker: info.npcName,
+      role: "Daily Request Complete",
+      portraitId: info.portraitId,
+      lines: [
+        `Four different math trails charted in one day, ${player}! A true navigator never sticks to just one breeze.`,
+        `Here is your Four Trail Sampler haul: ${rewardText}. Fair winds to you!`,
+      ],
+    };
+  }
+
+  if (npcId === "camp_cook") {
+    return {
+      speaker: info.npcName,
+      role: "Daily Request Complete",
+      portraitId: info.portraitId,
+      lines: [
+        `Four different math topics in one day, ${player}! Like tasting every spice in the pantry and mastering all of them.`,
+        `Here is your Four Trail Sampler reward: ${rewardText}!`,
+      ],
+    };
+  }
+
+  return {
+    speaker: info.npcName,
+    role: "Daily Request Complete",
+    portraitId: info.portraitId,
+    lines: [
+      `Four whole math topics in one day, ${player}! You shift gears smoother than my windmill in an autumn breeze.`,
+      `Here is your Four Trail Sampler reward: ${rewardText}. Stop by again tomorrow!`,
+    ],
+  };
+}
+
+export function getDailyQuestReminderLine(
+  dq: DailyVillagerQuestDef,
+  npcId: string,
+  progress: number,
+  target: number,
+): string {
+  if (dq.questKey === "solve_10") {
+    return progress > 0
+      ? `Oh, and for today's Campfire Warmup, you're already at ${progress} of ${target} math solves! Hit ${target} and I'll pack your bag with ${formatQuestRewardSummary(dq)}.`
+      : `By the way, if you're up for today's Campfire Warmup, knock out ${target} math solves and I'll treat you to ${formatQuestRewardSummary(dq)}.`;
+  }
+  if (dq.questKey === "streak_5") {
+    return progress > 0
+      ? `Also, you're at ${progress} of ${target} toward today's Surveyor's Streak! String together ${target} in a row and I've got ${formatQuestRewardSummary(dq)} waiting for you.`
+      : `Also, I've got a daily Surveyor's Streak bonus ready today: hit a ${target} answer streak and I'll hand over ${formatQuestRewardSummary(dq)}.`;
+  }
+  if (dq.questKey === "speed_8") {
+    return progress > 0
+      ? `Quick reminder on my Quick Cart Delivery today: you've nailed ${progress} of ${target} fast solves! Hit ${target} under 20 seconds and I'll hand you ${formatQuestRewardSummary(dq)}.`
+      : `Want a Quick Cart Delivery bonus today? Nail ${target} solves in under 20 seconds and I'll slide ${formatQuestRewardSummary(dq)} right across the counter!`;
+  }
+  if (npcId === "old_sal") {
+    return progress > 0
+      ? `You've charted ${progress} of ${target} math topics for today's Four Trail Sampler! Hit all ${target} and I'll share ${formatQuestRewardSummary(dq)}.`
+      : `Feeling curious today? Try ${target} different math topics for the Four Trail Sampler and swing back for ${formatQuestRewardSummary(dq)}.`;
+  }
+  return progress > 0
+    ? `Looks like you're at ${progress} of ${target} topics on today's Four Trail Sampler! Try ${target} different math topics and come back for ${formatQuestRewardSummary(dq)}.`
+    : `If you like mixing things up today, try ${target} different math topics for the Four Trail Sampler and I'll set aside ${formatQuestRewardSummary(dq)} for you.`;
 }
 
 export function getFriendlyNpcDialogue(
@@ -322,8 +752,8 @@ export function getFriendlyNpcDialogue(
           role: "Lead Field Researcher",
           portraitId: "prof_ares",
           lines: [
-            `We really need your help exploring what lies beyond the Veil, ${player}! Ready to pick your very first Wildling partner?`,
-            "Step right up here at Survey Hall whenever you are set, and we will launch your expedition into Sunmeadow Valley!",
+            `We really need your help exploring what's waking up beyond the Veil, ${player}. Ready to meet your first Wildling partner?`,
+            "Step right up here at Survey Hall whenever you're set, and let's get your expedition rolling!",
           ],
         };
       }
@@ -331,16 +761,16 @@ export function getFriendlyNpcDialogue(
       if (hasBadge(state, "badge_lantern")) {
         const atlasNote =
           discoveredCount >= 15
-            ? `And ${discoveredCount} unique Wildlings already logged in your Field Atlas! You are charting the entire frontier faster than our mapmakers can ink it!`
-            : `Your Field Atlas tracks ${discoveredCount} unique Wildlings so far. Keep hunting through Mossroot Floor and Firefly Hollow to chart every canopy species!`;
+            ? `And ${discoveredCount} unique Wildlings already logged in your Field Atlas! My mapmakers can barely keep their ink pens wet trying to keep up with you.`
+            : `Your Field Atlas is up to ${discoveredCount} unique Wildlings so far. Keep poking around Mossroot Floor and Firefly Hollow if you want every canopy creature inked in.`;
 
         return {
           speaker: "Professor Ares",
           role: "Lead Field Researcher",
           portraitId: "prof_ares",
           lines: [
-            `Three Frontier Badges blazing on your coat, ${player}! Warden Kael sent word straight from the Treetop Ring about how your squad outlasted the entire canopy!`,
-            "With your Lantern Badge awake, Beacon Town's new Lantern Watchtower shines over the valley, and the Cindersteppe Way Arch beyond the redwoods is beginning to hum!",
+            `Three Frontier Badges gleaming on your coat, ${player}. Warden Kael sent word from the Treetop Ring that you didn't even blink up there in the wind.`,
+            "With your Lantern Badge awake, Beacon Town's new Lantern Watchtower lights up the whole valley, and the Cindersteppe Way Arch past the redwoods is starting to hum.",
             atlasNote,
           ],
         };
@@ -349,17 +779,17 @@ export function getFriendlyNpcDialogue(
       if (hasBadge(state, "badge_tidecrest")) {
         const atlasNote =
           discoveredCount >= 7
-            ? "And look at your Field Atlas! You have caught every single Wildling known across both regions. True Frontier Ace work!"
+            ? "Plus look at your Field Atlas. You've charted every single Wildling we know of across both regions. Actual legend behavior."
             : discoveredCount >= 5
-              ? `Your Field Atlas already tracks ${discoveredCount} unique Wildlings! Keep pushing across both regions and clearing town requests while we chart the next trail.`
-              : "Keep hunting across Sunmeadow Valley and Driftglass Coast to fill your Field Atlas while we chart the giant redwoods ahead!";
+              ? `You've already got ${discoveredCount} unique Wildlings in your Field Atlas. Keep exploring both regions while we study the redwood trail ahead.`
+              : "Keep scouting Sunmeadow Valley and Driftglass Coast to fill out your Field Atlas before you climb into the giant redwoods!";
 
         return {
           speaker: "Professor Ares",
           role: "Lead Field Researcher",
           portraitId: "prof_ares",
           lines: [
-            `Two Frontier Badges gleaming on your coat, ${player}! First the Moss Courtyard and now Captain Mara's Leaning Lighthouse! Both Wardens sent glowing reports back to Beacon Town.`,
+            `Two Frontier Badges already, ${player}! First the Moss Courtyard and now Captain Mara's Leaning Lighthouse. Both Wardens sent glowing reports back to Survey Hall.`,
             "Look north from the Leaning Lighthouse. The Canopy Way Arch is humming, and the silver Veil is thinning over the giant redwoods of Whispering Canopy!",
             atlasNote,
           ],
@@ -373,8 +803,8 @@ export function getFriendlyNpcDialogue(
             role: "Lead Field Researcher",
             portraitId: "prof_ares",
             lines: [
-              `Word travels fast across the Way Arch, ${player}! You chased Lieutenant Trix right out of Smuggler's Tidecave and rescued that stolen Prism!`,
-              "Carry it north up the coastal cliffs and uncover what ancient tower or guardian is waiting by the sea. Report back the second you find out!",
+              `News travels fast through a Way Arch, ${player}! You chased Lieutenant Trix clean out of Smuggler's Tidecave and got that stolen Prism back!`,
+              "Carry it north up the coastal cliffs and find out what ancient tower or guardian is waiting by the sea. Come tell me the second you see it!",
             ],
           };
         }
@@ -386,20 +816,15 @@ export function getFriendlyNpcDialogue(
             portraitId: "prof_ares",
             lines: isCompassBadgeActivated("badge_sunleaf", state)
               ? [
-                  `How is the coast looking, ${player}?`,
-                  "Take the Way Arch east of the Moss Courtyard to Driftglass Coast. Ask the folks at Saltpray Post what they have seen!",
+                  `How's the sea breeze out on the coast, ${player}?`,
+                  "Head through the Way Arch east of the Moss Courtyard to Driftglass Coast, and ask the locals at Saltpray Post what's been washing up!",
                 ]
               : [
-                  `Ready to light up the town, ${player}?`,
-                  "Set your Sunleaf Badge in the Grand Compass in the plaza. Watch which way the light points!",
+                  `Ready to light up Beacon Town, ${player}?`,
+                  "Walk out to the Grand Compass in the plaza and slot your Sunleaf Badge into the stone ring. Watch what happens to the light!",
                 ],
           };
         }
-
-        const extraLine =
-          discoveredCount >= 5 && !state.claimedQuests.includes("q_atlas_1")
-            ? `Whoa, you also logged ${discoveredCount} unique Wildlings in your Field Atlas! Open your Quest Journal to claim your Atlas Check In reward!`
-            : "Step through the newly awakened Driftglass Way Arch east of the Moss Courtyard, explore the uncharted coast, and find out whether another ancient guardian or secret waits by the sea!";
 
         return {
           speaker: "Professor Ares",
@@ -407,8 +832,8 @@ export function getFriendlyNpcDialogue(
           portraitId: "prof_ares",
           lines: [
             `Wait, hold everything, ${player}! There really is an ancient Sanctum Warden out there guarding the Veil, and their Sunleaf Badge woke up the Driftglass Way Arch?! That changes everything!`,
-            `Look at that Sunleaf Badge shining! ${rival.name} already ran past here bragging, by the way. I think you are about to ruin ${rival.poss} whole week.`,
-            extraLine,
+            `Look at that Sunleaf Badge shining! ${rival.name} just marched past here bragging, by the way. I think you're about to ruin ${rival.poss} whole week.`,
+            "Set your Sunleaf Badge in the Grand Compass or step through the Coastline Way Arch east of the Moss Courtyard, and go see what waits by the sea!",
           ],
         };
       }
@@ -423,28 +848,33 @@ export function getFriendlyNpcDialogue(
           role: "Lead Field Researcher",
           portraitId: "prof_ares",
           lines: [
-            `Wait, hold everything, ${player}! You actually discovered an ancient hidden Sanctum up past Sunstone Ridge, with a real Warden named Rowan guarding the Veil?!`,
-            "Nobody at the Institute even dreamed the old ruins still had living guardians! If beating Warden Rowan unlocks a Way Key for that sealed eastern arch, that changes everything!",
-            "Rest up, sharpen your best squad, and go see if you can earn Warden Rowan's Sunleaf Badge!",
+            `Hold everything, ${player}! You actually found an ancient hidden Sanctum up past Sunstone Ridge, with a real Warden named Rowan still guarding it?!`,
+            "Nobody at the Institute even dreamed the old ruins had living guardians. If beating Warden Rowan unlocks a Way Key for that sealed eastern arch, that blows our whole map wide open!",
+            "Rest up by the campfire, tune your best squad, and go see if you can earn Warden Rowan's Sunleaf Badge.",
           ],
         };
       }
 
       if (hasFlag(state, "r1_mill_cleared")) {
-        const lines = [
-          "Stray Crown raiders prying an ancient glowing key out of the Old Windmill? That confirms it: Captain Rook's syndicate is hunting relics across the uncharted valley.",
-          `Strong work breaking their hold on the mill, ${player}! The trail north up Sunstone Ridge is finally open. Climb those cliffs and report back whatever ruins or secrets you uncover up there!`,
-        ];
-        if (discoveredCount >= 5 && !state.claimedQuests.includes("q_atlas_1")) {
-          lines.push(
-            `And ${discoveredCount} unique Wildlings in your Field Atlas already? Be sure to claim your Atlas Check In reward!`,
-          );
+        if (state.claimedQuests.includes("q_main_old_mill")) {
+          return {
+            speaker: "Professor Ares",
+            role: "Lead Field Researcher",
+            portraitId: "prof_ares",
+            lines: [
+              `With Hale's windmill turning again, the cliff road north up Sunstone Ridge is finally wide open, ${player}.`,
+              "Whenever your squad is rested up, climb those high ledges and come tell me what kind of ancient ruins are hiding up there!",
+            ],
+          };
         }
         return {
           speaker: "Professor Ares",
           role: "Lead Field Researcher",
           portraitId: "prof_ares",
-          lines,
+          lines: [
+            `Stray Crown raiders prying an ancient glowing key out of Hale's windmill? Now we know why Captain Rook's crew is sniffing around the valley.`,
+            `Awesome work breaking their hold on the hill, ${player}. The trail north up Sunstone Ridge is finally open. Climb those cliffs and tell me what kind of ruins are waiting up there!`,
+          ],
         };
       }
 
@@ -454,8 +884,8 @@ export function getFriendlyNpcDialogue(
           role: "Lead Field Researcher",
           portraitId: "prof_ares",
           lines: [
-            `Whoa, ${discoveredCount} unique Wildlings recorded in your Field Atlas already, ${player}? Our blank maps are finally filling in!`,
-            "We still need your help exploring the deep valley. Follow the South Trail past Scout Milo, cross Pebblebrook Bridge, and chart whatever ancient mystery waits up in the high northern hills!",
+            `Whoa, ${discoveredCount} unique Wildlings in your Field Atlas already, ${player}? Our blank maps are actually starting to look respectable!`,
+            "We still need your help exploring the deep valley. Follow the South Trail past Scout Milo, cross Pebblebrook Bridge, and see what ancient mystery is sitting up in those northern hills.",
           ],
         };
       }
@@ -465,8 +895,8 @@ export function getFriendlyNpcDialogue(
         role: "Lead Field Researcher",
         portraitId: "prof_ares",
         lines: [
-          `We really need your help exploring Sunmeadow Valley, ${player}! Head down the South Trail past Scout Milo and Bridgekeeper Owen at Pebblebrook Bridge to map what lies beyond the creek.`,
-          "Hunt the tall grass and Pebble Pond for uncharted Wildlings to fill your Field Atlas, report back anything strange you find in the hills, and remember that campfires restore your team's HP whenever you take heavy hits!",
+          `We really need your help exploring Sunmeadow Valley, ${player}. Follow the South Trail past Scout Milo and Bridgekeeper Owen at Pebblebrook Bridge to chart what's past the creek.`,
+          "Check the tall grass and Pebble Pond for new Wildlings to log in your Field Atlas, and swing back by the campfire anytime your squad takes a beating!",
         ],
       };
     }
@@ -481,8 +911,8 @@ export function getFriendlyNpcDialogue(
           role: "Beacon Town Supply Post",
           portraitId: "merchant_pippa",
           lines: [
-            "Welcome to Pippa's Supply Post! Once Professor Ares sets you up with your first Wildling partner, swing right back by my wagon!",
-            "I keep fresh Capture Orbs, Meadow Tonics, and potent XP Berries stocked for every Frontier Explorer.",
+            "Welcome to Pippa's Supply Post! Grab your first Wildling partner from Professor Ares up at Survey Hall, then swing right back by my wagon.",
+            "I keep fresh Capture Orbs, Meadow Tonics, and crisp XP Berries stocked for every explorer heading past the wall.",
           ],
         };
       }
@@ -494,8 +924,8 @@ export function getFriendlyNpcDialogue(
             role: "Beacon Town Supply Post",
             portraitId: "merchant_pippa",
             lines: [
-              `Welcome back, ${player}! Look at the banners and new Craft Bench raising Beacon Town's profile since you took the Sunleaf Badge!`,
-              "I even rolled a seaside cart through the Way Arch to Saltpray Post. Stock up on Capture Orbs, Meadow Tonics, or XP Berries anytime!",
+              `Hey there, ${player}! Look at the garlands and brand new Craft Bench in the plaza since you brought home that Sunleaf Badge!`,
+              "I even rolled a beach cart straight through the Way Arch to Saltpray Post. First merchant on the sand sets the best deals, right? Browse anytime!",
             ],
           };
         }
@@ -504,8 +934,8 @@ export function getFriendlyNpcDialogue(
           role: "Beacon Town Supply Post",
           portraitId: "merchant_pippa",
           lines: [
-            `My red satchel is safe behind the counter thanks to you, ${player}! Not a single supply crushed!`,
-            "Need extra Capture Orbs, Meadow Tonics, or potent XP Berries for Sunmeadow Valley? Everything is stocked and ready!",
+            `My red satchel is tucked safe behind the counter thanks to you, ${player}. Not even a twig left inside it!`,
+            "Need extra Capture Orbs, Meadow Tonics, or XP Berries before heading back into Sunmeadow Valley? Take a look!",
           ],
         };
       }
@@ -516,8 +946,8 @@ export function getFriendlyNpcDialogue(
           role: "Beacon Town Supply Post",
           portraitId: "merchant_pippa",
           lines: [
-            `My satchel! You actually tracked it down beside the fallen mossy log, ${player}!`,
-            "Every supply inside is intact! Claim your extra Capture Orbs on the house and stock up whenever your belt runs low!",
+            `Wait, is that my red satchel on your shoulder, ${player}?! You actually fished it out from beside that mossy log!`,
+            "Everything inside looks spotless! Browse my supply cart anytime your belt starts running light.",
           ],
         };
       }
@@ -527,9 +957,9 @@ export function getFriendlyNpcDialogue(
         role: "Beacon Town Supply Post",
         portraitId: "merchant_pippa",
         lines: [
-          "Welcome to Pippa's Supply Post! Need Capture Orbs, Meadow Tonics, or potent XP Berries for the trail?",
-          "And good timing, too! A territorial wild Twigkin ambushed me in western Birchlight Meadow, and I dropped my red satchel beside a fallen mossy log.",
-          "Bring my red satchel back and I will load your belt with extra Capture Orbs!",
+          "Welcome to Pippa's Supply Post! Fresh Capture Orbs, Meadow Tonics, and XP Berries, all packed tight for the trail.",
+          "Say, if you're heading out into western Birchlight Meadow, could you keep an eye out for my red satchel? A very opinionated wild Twigkin jumped out of a bush and I left it by a fallen mossy log.",
+          "Bring it back in one piece and I'll load your belt with extra Capture Orbs!",
         ],
       };
     }
@@ -537,14 +967,31 @@ export function getFriendlyNpcDialogue(
     case "camp_cook": {
       const berries = countCollectedByItemId(state, "sunberry");
       const claimed = state.claimedQuests.includes("q_sunberries");
+      const herbs = countCollectedByItemId(state, "north_herb");
+      const herbsClaimed = state.claimedQuests.includes("q_r1_northwoods_herbs");
+
+      if (claimed && herbsClaimed) {
+        return {
+          speaker: "Camp Cook Bramwell",
+          role: "Beacon Town Campfire",
+          portraitId: "camp_cook",
+          lines: [
+            `Sunberry Cobbler in the oven and Northwoods Mint Tea on the kettle! You've turned my campfire into the finest kitchen in the Wildreach, ${player}.`,
+            "Pull up a log whenever your Wildlings look worn down. One warm bowl of stew and they'll be bouncing off the stone walls again!",
+          ],
+        };
+      }
 
       if (claimed) {
         return {
           speaker: "Camp Cook Bramwell",
           role: "Beacon Town Campfire",
+          portraitId: "camp_cook",
           lines: [
-            `Three golden Sunberries! My Sunberry Cobbler is the talk of all Beacon Town, ${player}!`,
-            "Whenever your Wildlings feel tired from the trail, step right beside the campfire. Warm stew and crackling embers heal every team right up!",
+            `Half of Beacon Town is still asking for seconds of that Sunberry Cobbler, ${player}! Best batch I've baked all year.`,
+            herbs > 0
+              ? `Ooh, and I smell ${herbs} Wild Mint Sprig${herbs === 1 ? "" : "s"} in your pocket! Bring ${3 - herbs} more from the Northwoods behind town whenever you loop up there.`
+              : "By the way, if you wander behind town into the Northwoods, keep an eye out for three Wild Mint Sprigs. Makes a killer campfire tea!",
           ],
         };
       }
@@ -553,9 +1000,10 @@ export function getFriendlyNpcDialogue(
         return {
           speaker: "Camp Cook Bramwell",
           role: "Beacon Town Campfire",
+          portraitId: "camp_cook",
           lines: [
             `Hold the ladle! Are those three glowing Sunberries from Sunstone Ridge, ${player}?`,
-            "Now that is proper frontier cooking! Claim your trail treats, and enjoy the warmest campfire in the Wildreach!",
+            "Step right by the fire anytime your team needs a hot meal and full HP!",
           ],
         };
       }
@@ -565,9 +1013,10 @@ export function getFriendlyNpcDialogue(
         return {
           speaker: "Camp Cook Bramwell",
           role: "Beacon Town Campfire",
+          portraitId: "camp_cook",
           lines: [
-            "Smell that stew simmering? Nothing recharges a tired Wildling squad like a warm campfire!",
-            `I see you already picked ${berries} glowing Sunberr${berries === 1 ? "y" : "ies"}! Gather ${remaining} more up on Sunstone Ridge and my famous cobbler will be ready in no time.`,
+            "Smell that stew simmering? Pull your Wildlings close to the embers whenever they need a breather.",
+            `Ooh, I spot ${berries} glowing Sunberr${berries === 1 ? "y" : "ies"} in your pack! Grab ${remaining} more up on Sunstone Ridge and my famous cobbler is back on the menu.`,
           ],
         };
       }
@@ -575,9 +1024,10 @@ export function getFriendlyNpcDialogue(
       return {
         speaker: "Camp Cook Bramwell",
         role: "Beacon Town Campfire",
+        portraitId: "camp_cook",
         lines: [
-          "Smell that stew? Nothing recharges a tired Wildling squad like a warm campfire!",
-          "I am brewing my famous Sunberry Cobbler, except I am completely out of Sunberries! If you spot three glowing berries up on Sunstone Ridge, bring them back for a tasty reward.",
+          "Smell that stew? Nothing brings a tired Wildling squad back to full bounce like a hot campfire.",
+          "I'd bake you my famous Sunberry Cobbler too, except I'm completely out of Sunberries. If you spot three glowing berries up on Sunstone Ridge, bring them back and I'll make it worth the climb!",
         ],
       };
     }
@@ -590,9 +1040,10 @@ export function getFriendlyNpcDialogue(
         return {
           speaker: "Old Miller Hale",
           role: "Windmill Keeper",
+          portraitId: "miller_hale",
           lines: [
-            `Listen to those wooden sails turning smoothly in the valley breeze again, ${player}! Sunmeadow feels alive once more.`,
-            "The trail north up Sunstone Ridge is wide open now. Folks say ancient mossy ruins sit at the very top of those cliffs!",
+            `Hear those wooden sails turning steady in the valley wind again, ${player}? Whole hill sounds right with the world now.`,
+            "The cliff trail north up Sunstone Ridge is clear whenever you're ready to climb. Old folks used to whisper about mossy ruins perched right at the top.",
           ],
         };
       }
@@ -601,9 +1052,10 @@ export function getFriendlyNpcDialogue(
         return {
           speaker: "Old Miller Hale",
           role: "Windmill Keeper",
+          portraitId: "miller_hale",
           lines: [
-            `Bless your boots, ${player}! You drove those Stray Crown raiders right off my hill and brought back the Sunstone Key!`,
-            "Listen to those sails turning again! The path north up Sunstone Ridge is clear, and I set aside a thank you reward for you!",
+            `Still grinning over how fast you sent those purple scarf punks running down my hill, ${player}!`,
+            "The path north up Sunstone Ridge is wide open now. Watch your footing on the ledges up there.",
           ],
         };
       }
@@ -611,9 +1063,10 @@ export function getFriendlyNpcDialogue(
       return {
         speaker: "Old Miller Hale",
         role: "Windmill Keeper",
+        portraitId: "miller_hale",
         lines: [
-          "Trouble on the hill! Those purple scarf raiders calling themselves the Stray Crown jammed my whole waterwheel!",
-          `Two tough lieutenants named Bram and Trix are prying the glowing Sunstone Key right out of my mill wall. Drive them off, ${player}!`,
+          "Consarned trouble up on my hill! A bunch of purple scarf hooligans calling themselves the Stray Crown jammed my whole waterwheel!",
+          `Two loudmouth lieutenants named Bram and Trix are prying the glowing Sunstone Key straight out of my mill wall. Knock some sense into them, ${player}!`,
         ],
       };
     }
@@ -628,9 +1081,10 @@ export function getFriendlyNpcDialogue(
         return {
           speaker: "Ferryman Old Sal",
           role: "Saltpray Post",
+          portraitId: "old_sal",
           lines: [
-            `Ahoy, Tidecrest Champion ${player}! My lucky blue cap sits proud on my head, and Captain Mara's Lighthouse beam shines bright across the cove!`,
-            "I already shipped fresh timber back through the Way Arch so Beacon Town can finish its brand new Ferry Pier. Fair winds ahead!",
+            `Ahoy, Tidecrest Champion ${player}! My lucky blue cap sits snug on my head, and Captain Mara's beam is sweeping clean across the cove again.`,
+            "Already shipped fresh coastal timber back through the Way Arch so Beacon Town can build its brand new Ferry Pier. Fair winds wherever you sail next!",
           ],
         };
       }
@@ -639,11 +1093,12 @@ export function getFriendlyNpcDialogue(
         return {
           speaker: "Ferryman Old Sal",
           role: "Saltpray Post",
+          portraitId: "old_sal",
           lines: [
-            `Well blow me down! My lucky blue cap! You have the eyes of a sea hawk, ${player}!`,
+            `Well blow me down, is that my lucky blue cap tucked under your arm, ${player}?!`,
             prismRecovered
-              ? "Take these coastal supplies! With the Lighthouse Prism safe again, Captain Mara is waiting for your challenge up on the lantern deck!"
-              : "Take these coastal supplies! And if you are aiming for Captain Mara's Lighthouse, head into Smuggler's Tidecave and grab her Prism back from Lieutenant Trix!",
+              ? "With the Lighthouse Prism safe again, Captain Mara is grinning ear to ear waiting for you up on the lantern deck!"
+              : "If you're aiming for Captain Mara's Lighthouse, head into Smuggler's Tidecave and grab her Prism back from Lieutenant Trix!",
           ],
         };
       }
@@ -652,9 +1107,10 @@ export function getFriendlyNpcDialogue(
         return {
           speaker: "Ferryman Old Sal",
           role: "Saltpray Post",
+          portraitId: "old_sal",
           lines: [
-            `Ahoy there, ${player}! You steered right past Captain Mara and earned the Tidecrest Badge!`,
-            "If you take another stroll across the Sea Stack Causeway, keep an eye out for my lucky blue cap on the southern rocks!",
+            `Ahoy there, ${player}! You steered right through Captain Mara's best storm and walked off with the Tidecrest Badge!`,
+            "If you wander back across the Sea Stack Causeway, keep an eye on the southern rocks for my lucky blue cap. A cheeky gust stole it right off my skull.",
           ],
         };
       }
@@ -663,9 +1119,12 @@ export function getFriendlyNpcDialogue(
         return {
           speaker: "Ferryman Old Sal",
           role: "Saltpray Post",
+          portraitId: "old_sal",
           lines: [
-            `Huzzah! You rescued Captain Mara's Lighthouse Prism right out from under Lieutenant Trix's nose, ${player}!`,
-            "Carry the news north to Lookout Nadia at Lighthouse Point. Oh, and if you spot my lucky blue cap on the southern sea stack, bring it on back!",
+            `Huzzah! Still can't believe you snatched Captain Mara's Lighthouse Prism right out from under Lieutenant Trix's nose, ${player}!`,
+            hatClaimed
+              ? "Carry the good news north to Lookout Nadia at Lighthouse Point. Captain Mara is itching for a proper clash!"
+              : "Carry the good news north to Lookout Nadia at Lighthouse Point. Oh, and if you spot my lucky blue cap on the southern sea stack, bring it on back!",
           ],
         };
       }
@@ -673,10 +1132,11 @@ export function getFriendlyNpcDialogue(
       return {
         speaker: "Ferryman Old Sal",
         role: "Saltpray Post",
+        portraitId: "old_sal",
         lines: [
-          `Ahoy there, ${player}! First fresh explorer through the Coastline Way Arch in a century! Welcome to Saltpray Post.`,
-          "Bad news if you came to challenge Captain Mara, though. Stray Crown raiders sailed into Smuggler's Tidecave and stole the Lighthouse Prism right out of her tower!",
-          "And while you cross the Sea Stack Causeway, watch for my lucky blue cap. A gust of wind blew it clean onto the southern rocks!",
+          `Ahoy there, ${player}! First fresh face through the Coastline Way Arch in a hundred years! Welcome to Saltpray Post.`,
+          "Bad timing if you came to challenge Captain Mara, though. Stray Crown raiders sailed into Smuggler's Tidecave and swiped the Lighthouse Prism right out of her tower!",
+          "Oh, and while you cross the Sea Stack Causeway, watch for my lucky blue cap on the southern rocks. Lost it to a sneeze and a sea gust at the exact same second.",
         ],
       };
     }
@@ -691,8 +1151,8 @@ export function getFriendlyNpcDialogue(
           role: "Saltpray Supply Stand",
           portraitId: "merchant_pippa",
           lines: [
-            `Look at those turquoise sea glass lanterns blazing along the boardwalk, ${player}! Saltpray Post shines like a beacon now!`,
-            "Stock up on Capture Orbs, Meadow Tonics, or XP Berries anytime before heading out to the Leaning Lighthouse!",
+            `Look at those turquoise sea glass lanterns glowing down the boardwalk, ${player}! Best curb appeal on the whole coast!`,
+            "Stock up on Capture Orbs, Meadow Tonics, or XP Berries anytime before you march out toward the Leaning Lighthouse.",
           ],
         };
       }
@@ -704,7 +1164,7 @@ export function getFriendlyNpcDialogue(
           portraitId: "merchant_pippa",
           lines: [
             `Four gleaming driftglass shards! Look at that brilliant turquoise shimmer, ${player}!`,
-            "The whole boardwalk will glow tonight! Claim your reward and browse my seaside supplies anytime!",
+            "Browse my seaside stand anytime you need gear for the causeway.",
           ],
         };
       }
@@ -716,8 +1176,8 @@ export function getFriendlyNpcDialogue(
           role: "Saltpray Supply Stand",
           portraitId: "merchant_pippa",
           lines: [
-            `Ahoy from my seaside stall, ${player}! Need Capture Orbs or Meadow Tonics before braving the Sea Stack Causeway?`,
-            `You already gathered ${shards} glowing driftglass shard${shards === 1 ? "" : "s"}! Find ${remaining} more around the Shellwind Cove tidepools and we will light up the whole boardwalk!`,
+            `Ahoy from my seaside stall, ${player}! Need Capture Orbs or Meadow Tonics before tackling the Sea Stack Causeway?`,
+            `I see you already scooped up ${shards} glowing driftglass shard${shards === 1 ? "" : "s"}! Find ${remaining} more around the Shellwind Cove tidepools and we'll light up this whole boardwalk!`,
           ],
         };
       }
@@ -727,8 +1187,8 @@ export function getFriendlyNpcDialogue(
         role: "Saltpray Supply Stand",
         portraitId: "merchant_pippa",
         lines: [
-          `Surprise, ${player}! The moment you opened the Coastline Way Arch, I rolled my supply wagon right through to Saltpray Post!`,
-          "If you bring me four glowing driftglass shards from the Shellwind Cove tidepools, I will craft sea glass lanterns for the boardwalk and pay you handsomely!",
+          `Surprise, ${player}! The second you cracked open the Coastline Way Arch, I rolled my wagon straight onto the sand. First stall on the beach gets the best view!`,
+          "If you bring me four glowing driftglass shards from the Shellwind Cove tidepools, I'll build sea glass lanterns for the boardwalk and pay you handsomely!",
         ],
       };
     }
@@ -745,8 +1205,8 @@ export function getFriendlyNpcDialogue(
           role: "Fernhollow Camp Keeper",
           portraitId: "keeper_soren",
           lines: [
-            `Look at Fernhollow Camp glowing warm gold beneath the redwoods, ${player}! Warden Kael himself hailed your victory at the Treetop Ring!`,
-            "Those four Firefly Jars keep every trail lantern burning bright, and our scouts are already charting the high rim toward Cindersteppe Basin.",
+            `Look at Fernhollow Camp glowing warm amber beneath the redwoods, ${player}. Even the wild Mothwicks are calmer since your match at the Treetop Ring.`,
+            "Those four Firefly Jars keep every trail post bright, and our scouts are already peering north toward the red mesas of Cindersteppe Basin.",
           ],
         };
       }
@@ -757,10 +1217,10 @@ export function getFriendlyNpcDialogue(
           role: "Fernhollow Camp Keeper",
           portraitId: "keeper_soren",
           lines: [
-            `Four full Glowing Firefly Jars, ${player}! Listen to those golden sparks hum!`,
+            `Four brimming Firefly Jars, ${player}! Even through glass, that golden hum warms the whole clearing.`,
             pillarsCleared
-              ? "Fernhollow Camp will shine like midday tonight! Claim your reward, and climb proud toward Bridge Ranger Vance and the Treetop Ring!"
-              : "Fernhollow Camp will shine like midday tonight! Claim your reward, and stay sharp up by the Lantern Pillars where Stray Crown scouts are causing trouble!",
+              ? "Climb proud toward Bridge Ranger Vance and the Treetop Ring whenever you're ready."
+              : "Stay sharp up on the Lantern Pillars where those Stray Crown scouts have been draining the lights.",
           ],
         };
       }
@@ -771,10 +1231,10 @@ export function getFriendlyNpcDialogue(
           role: "Fernhollow Camp Keeper",
           portraitId: "keeper_soren",
           lines: [
-            `Lantern Champion ${player}! Word of your clash with Warden Kael echoed down every redwood trunk!`,
+            `Lantern Champion ${player}. Word of your clash with Warden Kael traveled down every redwood trunk faster than a falling pinecone.`,
             jars > 0
-              ? `You already found ${jars} Glowing Firefly Jar${jars === 1 ? "" : "s"} out on the boughs! Gather ${4 - jars} more whenever you swing back through camp.`
-              : "If you roam back across Mossroot Floor and Firefly Hollow, keep an eye out for four Glowing Firefly Jars to relight our camp!",
+              ? `You've already tucked away ${jars} Glowing Firefly Jar${jars === 1 ? "" : "s"}. Bring back ${4 - jars} more whenever your trail swings past camp.`
+              : "If you roam back through Mossroot Floor and Firefly Hollow, keep an eye out for four Glowing Firefly Jars to relight our camp posts.",
           ],
         };
       }
@@ -785,10 +1245,10 @@ export function getFriendlyNpcDialogue(
           role: "Fernhollow Camp Keeper",
           portraitId: "keeper_soren",
           lines: [
-            `You sent Bram and Trix packing off the Lantern Pillars, ${player}! The whole canopy breathes easier tonight!`,
+            `The whole canopy breathes easier since you sent Bram and Trix packing off the Lantern Pillars, ${player}.`,
             jars > 0
-              ? `Bridge Ranger Vance opened the way to the Treetop Ring! Oh, and you already have ${jars} of my four Glowing Firefly Jars. Bring back ${4 - jars} more anytime!`
-              : "Bridge Ranger Vance is ready to test you for the Treetop Ring bridge! And if you spot four Glowing Firefly Jars along the roots and hollow, bring them back to camp!",
+              ? `Bridge Ranger Vance is waiting up on the Treetop Ring bridge. Oh, and you've already found ${jars} of my four Glowing Firefly Jars, just ${4 - jars} to go!`
+              : "Bridge Ranger Vance is waiting to test you at the Treetop Ring bridge. And if you spot four Glowing Firefly Jars along the roots and hollow, bring them down to camp!",
           ],
         };
       }
@@ -800,8 +1260,8 @@ export function getFriendlyNpcDialogue(
           role: "Fernhollow Camp Keeper",
           portraitId: "keeper_soren",
           lines: [
-            `Good to see you back at Fernhollow Camp, ${player}! You already gathered ${jars} Glowing Firefly Jar${jars === 1 ? "" : "s"}!`,
-            `Track down ${remaining} more along Mossroot Floor, Lantern Boughs, and Firefly Hollow. And watch out up on the Lantern Pillars: Stray Crown raiders are draining their glow!`,
+            `Good to see you back at Fernhollow, ${player}. You've already gathered ${jars} Glowing Firefly Jar${jars === 1 ? "" : "s"}!`,
+            `Track down ${remaining} more across Mossroot Floor, Lantern Boughs, and Firefly Hollow. And keep your guard up by the Lantern Pillars: Stray Crown raiders are draining their glow.`,
           ],
         };
       }
@@ -811,9 +1271,9 @@ export function getFriendlyNpcDialogue(
         role: "Fernhollow Camp Keeper",
         portraitId: "keeper_soren",
         lines: [
-          `Welcome beneath the giant redwoods, ${player}! I am Keeper Soren, warden of Fernhollow Camp.`,
-          "Bad news in the boughs above us. Stray Crown raiders in purple scarves climbed onto the Lantern Pillars and began draining the forest lights!",
-          "If you also spot four Glowing Firefly Jars scattered along Mossroot Floor, Lantern Boughs, and Firefly Hollow, bring them back here so we can keep camp lit!",
+          `Welcome beneath the redwoods, ${player}. I'm Keeper Soren, caretaker of Fernhollow Camp.`,
+          "We've got trouble high in the boughs. Stray Crown raiders in purple scarves climbed onto the Lantern Pillars and started siphoning off the forest lights.",
+          "If you also happen across four Glowing Firefly Jars along Mossroot Floor, Lantern Boughs, and Firefly Hollow, bring them back here so camp doesn't go dark at dusk.",
         ],
       };
     }
@@ -829,9 +1289,9 @@ export function getFriendlyNpcDialogue(
           role: "Canopy Field Artist",
           lines: [
             hasLantern
-              ? `My Hollow Sketchbook is safe in my satchel, and I just finished drawing your epic battle atop the Treetop Ring, ${player}!`
-              : `Every single charcoal page of my Hollow Sketchbook survived without a smudge thanks to you, ${player}!`,
-            "Wait until Beacon Town sees my sketches of Barklynx, Hollowoot, and the glowing Fernwhisk of Firefly Hollow!",
+              ? `My Hollow Sketchbook is safe in my satchel, and I just finished a two page spread of your battle on top of the Treetop Ring, ${player}!`
+              : `Not a single charcoal smudge on my Hollow Sketchbook thanks to you, ${player}!`,
+            "Wait until the researchers in Beacon Town see my drawings of Barklynx, Hollowoot, and a glowing Fernwhisk drifting through Firefly Hollow!",
           ],
         };
       }
@@ -841,8 +1301,8 @@ export function getFriendlyNpcDialogue(
           speaker: "Sketcher Pip",
           role: "Canopy Field Artist",
           lines: [
-            `Wait, is that my leather bound Hollow Sketchbook?! You actually braved the western fern thickets to rescue it, ${player}!`,
-            "Not a single drawing ruined! Claim these trail berries and tonics right away, you just saved a whole season of canopy field sketches!",
+            `Hold on, is that my leather bound Hollow Sketchbook?! You actually braved the western fern thickets to rescue it, ${player}!`,
+            "Every sketch of the canopy Wildlings is still inside. You're my favorite explorer in the whole forest!",
           ],
         };
       }
@@ -851,9 +1311,9 @@ export function getFriendlyNpcDialogue(
         speaker: "Sketcher Pip",
         role: "Canopy Field Artist",
         lines: [
-          `Hey there, explorer! I am Pip, sketching every rare Wildling that prowls Whispering Canopy!`,
-          "Only one tiny problem: a cheeky wild Snapbud spooked me near the western fern grove past Botanist Mae, and I dropped my Hollow Sketchbook in the brush!",
-          `If you track down my sketchbook out on the western side of Mossroot Floor, ${player}, I will reward you with my best field supplies!`,
+          `Hey there, ${player}! I'm Pip. I've been trying to sketch every rare Wildling that slips through Whispering Canopy!`,
+          "Slight hiccup, though: a very cranky wild Snapbud hissed at me in the western fern grove past Botanist Mae, and I dropped my Hollow Sketchbook in the brush.",
+          "If you spot a leather bound sketchbook out on the western edge of Mossroot Floor, grab it for me and I'll share my best trail supplies!",
         ],
       };
     }
@@ -863,8 +1323,8 @@ export function getFriendlyNpcDialogue(
         speaker: "Frontier Explorer",
         role: "The Wildreach",
         lines: [
-          `Good to see a fellow Institute explorer out on the trail, ${player}!`,
-          "Keep your Wildlings rested at campfires and watch for shimmering chests along the paths.",
+          `Good seeing another Institute explorer out on the trail, ${player}!`,
+          "Rest your Wildlings by a campfire when things get rough, and keep an eye out for tucked away supply chests.",
         ],
       };
   }
@@ -882,244 +1342,244 @@ export function getTrainerStoryScript(
     case "tr_r1_milo":
       return {
         introLines: [
-          "Hold it, rookie! Professor Ares posted me here to test every new explorer heading toward Pebblebrook Creek.",
-          "I just finished drilling my Puffowl under these birch trees. Show me if your squad can handle a real fight!",
+          "Whoa, hold up, rookie! Professor Ares stationed me out here to check every new explorer before they hike down to Pebblebrook Creek.",
+          "My Puffowl and I have been running wind sprints between these birches all morning. Let's see how your squad handles its first real trainer clash!",
         ],
         victoryLines: [
-          `Whoa, your Wildlings hit hard, ${player}!`,
-          "You passed my check. Head down the valley road toward Pebblebrook Bridge!",
+          `Oof, your Wildlings pack way more punch than I expected, ${player}!`,
+          "You're definitely ready for the valley road. Go see what Bridgekeeper Owen thinks of that team!",
         ],
         defeatLines: [
-          "Not quite sharp enough yet! Every rookie takes a knockdown at first.",
-          "Heal your team's HP at the Beacon Town campfire behind you and come back swinging!",
+          "Haha, gotcha! Don't sweat it, almost every rookie trips on their first trail check.",
+          "Run back to Bramwell's campfire in Beacon Town to top off your HP, then come take another swing at me!",
         ],
         postDefeatLines: [
-          "Bridgekeeper Owen holds Pebblebrook Bridge down south. He does not take it easy on anybody!",
-          "Keep hunting the tall grass too. You will want a full, balanced team before pushing deeper into the uncharted valley.",
+          "Bridgekeeper Owen holds Pebblebrook Bridge down south, and he takes bridge security way more seriously than I do.",
+          "Catch a couple more species in the tall grass before you head down there. Variety wins fights!",
         ],
       };
 
     case "tr_r1_nia":
       return {
         introLines: [
-          "So you tracked down my hidden overlook in the birch trees!",
-          "Nobody touches that supply chest without beating my squad in a real Wildling battle first!",
+          "Hey! How'd you even spot my secret birch overlook? Nobody ever looks behind these ferns!",
+          "Rule of the ridge: if you want a peek inside my supply chest, you've got to beat my forest squad first.",
         ],
         victoryLines: [
-          "Clean tactics! Your team has serious punch.",
-          "You earned whatever gear is stashed inside that chest by the ferns!",
+          "Alright, alright, fair and square! Your team doesn't mess around.",
+          "The chest by the ferns is all yours. Go grab whatever goodies are hiding in there!",
         ],
         defeatLines: [
-          "Hah, my forest squad knows every inch of these birch groves!",
-          "Patch up at camp and come back when you are ready for a real rematch.",
+          "Told you nobody beats me on my own birch ridge!",
+          "Take a breather back at camp and hike up again whenever you want round two.",
         ],
         postDefeatLines: [
-          "Have you spotted Pippa's red satchel beside the fallen mossy log nearby?",
-          "A wild Twigkin jumped straight out of the brush and sent her sprinting back to town!",
+          "Psst, did you see Pippa's red satchel over by that fallen mossy log?",
+          "A wild Twigkin popped out of the leaves like a jack in the box and she bolted straight back to town!",
         ],
       };
 
     case "tr_r1_west_scout":
       return {
         introLines: [
-          "Whoa, another explorer actually trekked all the way out to Far West Birch Hollow!",
-          "I track rare Wildlings out here past the birch ridge. Let us see if your squad can handle the outer woods!",
+          "Well I'll be! Another explorer who actually wandered all the way out to Far West Birch Hollow!",
+          "I track rare critters out here where the birch canopy gets thick. Let's see if your squad has what it takes for the deep woods!",
         ],
         victoryLines: [
-          `Sharp calls and tough partners, ${player}! You earned the deep birch trail.`,
-          "Keep scouting just south of this glade and you will find a glowing Ancient Survey Marker tucked in the grass!",
+          `Now that is real trail sense, ${player}. Didn't waste a single turn.`,
+          "Check the grass just south of this glade, by the way. There's a glowing Ancient Survey Marker half buried in the clover!",
         ],
         defeatLines: [
-          "The western woods pack a real punch! Even veteran scouts get surprised out here.",
-          "Heal up by the Beacon Town campfire and hike back out for round two!",
+          "The outer woods bite back, huh? Even longtime scouts get caught off guard out here.",
+          "Warm up by the Beacon Town campfire and trek back out whenever you want a rematch.",
         ],
         postDefeatLines: [
-          "Grab that glowing Ancient Survey Marker nearby if you have not logged it for Professor Ares yet.",
-          "Between the Northwest Timberline and this hollow, the western frontier hides plenty of rare catches!",
+          "Make sure you scoop up that glowing Ancient Survey Marker nearby for Professor Ares.",
+          "Between the Northwest Timberline and this hollow, the western border hides some seriously cool Wildlings.",
         ],
       };
 
     case "tr_r1_owen":
       return {
         introLines: [
-          "Stop right there, explorer! Pebblebrook Bridge leads deep into serious Wildling territory.",
-          "Nobody crosses my stones without proving their squad can hold the line!",
+          "Hold your boots right there, explorer. I built half the stone arches on Pebblebrook Bridge myself, and I don't let half baked teams cross into the rough hills.",
+          "Show me your squad can hold the line, and the bridge is yours!",
         ],
         victoryLines: [
-          `Strong command, ${player}! You earned passage across Pebblebrook Bridge.`,
-          "Stay alert near the Old Windmill to the east, though. Stray Crown raiders in purple scarves were swarming up that hill!",
+          `Steady footing and sharp calls, ${player}. You earned every plank of Pebblebrook Bridge.`,
+          "Keep your eyes peeled up by the Old Windmill to the east, though. Folks in purple scarves were swarming that hill ten minutes ago.",
         ],
         defeatLines: [
-          "This bridge stays locked down until you can break my defense!",
-          "Train in Birchlight Meadow, heal at camp, and come back ready to fight.",
+          "Bridge stays closed until somebody can crack my defense!",
+          "Train a bit in Birchlight Meadow, warm up by the campfire, and try me again.",
         ],
         postDefeatLines: [
-          `${rival.name} tore across this bridge right before you, bragging that nobody in Beacon Town could touch ${rival.obj}!`,
-          "Keep an eye on Old Miller Hale's windmill to the east. Those Stray Crown raiders mean trouble.",
+          `${rival.name} tore across my bridge right ahead of you, yelling that nobody in Beacon Town could keep up with ${rival.obj}.`,
+          "Go check on Old Miller Hale's windmill to the east. Those Stray Crown troublemakers look up to no good.",
         ],
       };
 
     case "tr_r1_south_ranger":
       return {
         introLines: [
-          "Impressive hike! Not many explorers push south past Pebblebrook Bridge all the way down to these cliffs.",
-          "I am Bluff Scout Kira, and nobody claims the Southern Bluffs overlook without testing their squad against mine!",
+          "Hey, nice hike! Hardly anybody bothers climbing past Pebblebrook Bridge all the way down to the Southern Bluffs.",
+          "I'm Bluff Scout Kira. The wind up here separates casual strolls from real teams, so let's see what yours can do!",
         ],
         victoryLines: [
-          `Fierce tactics, ${player}! Your Wildlings did not even flinch up on the rim.`,
-          "Head just down the bluff edge to pick up a glowing Ancient Survey Marker for your frontier map!",
+          `Whoa, your Wildlings didn't even blink up on the cliff edge, ${player}!`,
+          "Walk a few paces down the bluff rim and grab that glowing Ancient Survey Marker for your map!",
         ],
         defeatLines: [
-          "The Southern Bluffs belong to battle tested teams! My rocky squad holds high ground.",
-          "Patch up at a campfire and march back south whenever you want a rematch!",
+          "High ground belongs to my rocky squad! Nothing shakes them on these cliffs.",
+          "Rest up by a campfire and march back south whenever you want another go!",
         ],
         postDefeatLines: [
-          "That Ancient Survey Marker near the southern overlook is one of four markers charting Sunmeadow Valley.",
-          "Wild Gritclaw and Pebblit love these warm southern ledges. Keep your Capture Orbs ready!",
+          "That Ancient Survey Marker on the bluff rim is one of four marking the corners of Sunmeadow Valley.",
+          "Wild Gritclaw and Pebblit love sunbathing on these warm ledges, so keep your Capture Orbs handy.",
         ],
       };
 
     case "tr_r1_rival1":
       return {
         introLines: [
-          `Took you long enough, ${player}! I smashed past Bridgekeeper Owen ten minutes ago!`,
-          "Turns out Stray Crown raiders locked down the Old Windmill up the hill. I am about to crush them and claim the trail myself.",
-          "Before I do, let me warm up on your rookie team and see if you have even learned how to battle!",
+          `Took you long enough, ${player}! I blew past Bridgekeeper Owen ten minutes ago!`,
+          "Turns out some purple scarf raiders called the Stray Crown jammed up the Old Windmill. I'm about to kick them off the hill and take the trail myself.",
+          "Figured I'd warm up on your rookie squad first. Let's see if you even figured out how to battle yet!",
         ],
         victoryLines: [
-          "Tch! What?! Lucky hit, nothing more! My team was not even warmed up yet!",
-          `Do not get cocky over one fluke, ${player}. Clear the windmill if you can handle it, because I am still reaching the hidden northern ridge ruins before you!`,
+          "Wait, what?! Lucky crit, that's all that was! My team wasn't even warmed up!",
+          `Don't get a big head over one fluke, ${player}. Go clear the windmill if you think you're tough, because I'm still reaching whatever ruins hide past the northern ridge first!`,
         ],
         defeatLines: [
-          "Hah! Not even close! Told you I am the strongest rookie out of Beacon Town!",
-          "Go heal your squad at a campfire and train harder before you try challenging me again!",
+          "Hah! Not even close! Told you I'm the best rookie out of Beacon Town!",
+          "Go nap by a campfire and train harder before you try stepping to me again!",
         ],
         postDefeatLines: [
-          "The Old Windmill is right up the eastern hill. Clear out those Stray Crown raiders if you think you are tough enough.",
-          "Do not fall behind! I heard rumors of ancient ruins past the northern ridge, and I am claiming whatever waits up there first!",
+          "The Old Windmill is right up the eastern slope. Deal with those Stray Crown clowns if you can handle them.",
+          "Don't drag your feet, either. Word is there are ancient ruins up past the northern ridge, and I'm calling dibs first!",
         ],
       };
 
     case "tr_r1_grunt1":
       return {
         introLines: [
-          "Back off, Institute rookie! The Stray Crown locked down the Old Windmill!",
-          "Lieutenants Bram and Trix are securing the Sunstone Key, and nobody gets past my barricade!",
+          "Hey! Turn around, Institute kid! The Stray Crown closed this hill for official syndicate business!",
+          "Lieutenants Bram and Trix are pulling the Sunstone Key out of the mill wall, and nobody gets past my barricade!",
         ],
         victoryLines: [
-          "Gah! How did a rookie tear through my squad that fast?!",
-          "Bram! Trix! An Institute challenger just broke the barricade!",
+          "Gah! How did an Institute rookie blow straight through my whole squad?!",
+          "Bram! Trix! We've got a problem coming up the hill!",
         ],
         defeatLines: [
-          "Heh! Nobody breaks a Stray Crown blockade!",
-          "Go patch up your team and stay out of Stray Crown territory!",
+          "Heh! Nobody breaks a Stray Crown barricade on my shift!",
+          "Go patch up your team and stay off our turf!",
         ],
         postDefeatLines: [
-          "Alright, alright, get past me then!",
-          "Just wait until Bram and Trix flatten you up by the mill door.",
+          "Fine, fine, walk right past me then!",
+          "Let's see how tough you feel once Bram and Trix drop the hammer by the mill door.",
         ],
       };
 
     case "tr_r1_bram_trix":
       return {
         introLines: [
-          "Bram: One more heave, Trix, and this Sunstone Key breaks free of the mill wall!",
-          "Trix: Stop yammering, Bram! We have an Institute challenger right behind us!",
-          "Bram: Hah! Good timing! Captain Rook ordered the Stray Crown to seize every ancient Way Stone in the Wildreach, starting with this one!",
-          "Trix: Hand over the trail, rookie, or watch our squad crush yours!",
+          "Bram: One more tug, Trix, and this glowing Sunstone Key pops straight out of the stonework!",
+          "Trix: Quit yelling our whole plan out loud, Bram! There's an Institute kid standing right behind us!",
+          "Bram: Oh! Hey! Captain Rook ordered the Stray Crown to grab every ancient Way Stone in the Wildreach, starting right here!",
+          "Trix: Unbelievable. Just battle the rookie before you spill our lunch order too!",
         ],
         victoryLines: [
-          "Bram: No way! How did a fresh Institute kid blow straight through both of us?!",
-          "Trix: Fall back, Bram! Leave the Sunstone Key for now. Our main strike is already moving on Driftglass Coast!",
-          "Trix: Remember this moment, rookie. Next time the Stray Crown will not hold back!",
+          "Bram: No way! One Beacon Town kid just flattened BOTH of us?!",
+          "Trix: Grab your gear and fall back, Bram! Leave the Sunstone Key, our main crew is already moving on Driftglass Coast!",
+          "Trix: Enjoy your little win, kid. Next time we won't underestimate an Institute rookie!",
         ],
         defeatLines: [
-          "Bram: Hah! The Stray Crown dominates every field we step on!",
-          "Trix: Regroup at camp, rookie, and come back if you think you can stop us!",
+          "Bram: Boom! That's Stray Crown muscle right there!",
+          "Trix: Head back to camp, rookie. Come back if you feel like losing a second time.",
         ],
         postDefeatLines: [
-          "Bram: Do not get smug just because you got the Sunstone Key back!",
-          "Trix: Quiet, Bram. Climb Sunstone Ridge if you dare, kid. Something far tougher than us guards the old ruins up north!",
+          "Bram: Don't get smug just because you got the Sunstone Key back!",
+          "Trix: Quiet, Bram. Climb Sunstone Ridge if you're feeling brave, kid. Something way tougher than us sits up in those northern ruins.",
         ],
       };
 
     case "tr_r1_tessa":
       return {
         introLines: [
-          "Steep climb up Sunstone Ridge! Thin air, tough Wildlings, and no room for weak teams.",
-          "Step up and test your squad against mine before you push toward the ancient ruins up north!",
+          "Whew, steep hike up Sunstone Ridge, right? Thin air, sharp rocks, and zero room for lazy footwork.",
+          "My ridge team loves a good climb and an even better clash. Catch your breath and let's go!",
         ],
         victoryLines: [
-          "Hard fought battle! Your Wildlings handle pressure like pros.",
-          "Keep an eye on the rocky ledges around this plateau for three glowing Sunberries!",
+          "Now that was a workout! Your Wildlings handle pressure like old pros.",
+          "Keep an eye on the rocky ledges around this plateau, by the way. Three glowing Sunberries sprout right up here!",
         ],
         defeatLines: [
-          "My ridge team held the high ground!",
-          "Patch up your squad and climb back up whenever you want a fierce cliffside rematch!",
+          "Hah, the ridge crew holds the high ground today!",
+          "Patch up your team and hike back up anytime you want a cliffside rematch.",
         ],
         postDefeatLines: [
-          "You can see Beacon Town's Grand Compass gleaming far below from up here!",
-          "Ranger Cole guards the stone steps further north. Bring your A game if you want to see what hides up there.",
+          "You can spot Beacon Town's Grand Compass gleaming like a tiny coin from up here!",
+          "Ranger Cole guards the stone steps further north. Bring your A game if you want to see what's behind him.",
         ],
       };
 
     case "tr_r1_cole":
       return {
         introLines: [
-          "Just past these mossy steps sits the Moss Courtyard, Warden Rowan's Sanctum.",
-          "Before you step inside, prove your squad can handle Sanctum level pressure!",
+          "Just past these mossy steps lies the Moss Courtyard, Warden Rowan's ancient Sanctum.",
+          "Rowan doesn't waste time on half ready challengers. Let's see if your squad can handle Sanctum pressure!",
         ],
         victoryLines: [
-          `Solid win, ${player}! You are definitely Sanctum ready.`,
-          "Step onto both glowing mossy rune plates inside the courtyard to raise the stone bridges to Warden Rowan's dais!",
+          `Clean win, ${player}! Yeah, you're definitely ready for the Courtyard.`,
+          "Step onto both glowing mossy rune plates inside to raise the stone bridge up to Warden Rowan's dais!",
         ],
         defeatLines: [
-          "Close fight, but not quite enough to pass the Sanctum gate!",
-          "Rest up at camp, train on Sunstone Ridge, and come back sharper!",
+          "Close scrap, just not quite sharp enough to clear the Sanctum gate yet!",
+          "Rest up, drill on Sunstone Ridge, and come back ready to break through.",
         ],
         postDefeatLines: [
-          "Remember to step on both mossy rune plates inside the courtyard to unlock the path!",
-          "Warden Rowan will push your squad to the limit. Go earn that Sunleaf Badge!",
+          "Don't forget to step onto both glowing mossy rune plates inside the courtyard.",
+          "Warden Rowan's squad will test every habit you've built. Go earn that Sunleaf Badge!",
         ],
       };
 
     case "tr_r1_fern":
       return {
         introLines: [
-          "Welcome to the Moss Courtyard! Every challenger answers to the Sanctum guard first.",
-          "Beat my team to earn your stride across these ancient stones!",
+          "Welcome to the Moss Courtyard! Every challenger answers to the Sanctum apprentices first.",
+          "Step lightly on the ancient stones, then show me if your team can keep up with mine!",
         ],
         victoryLines: [
-          "Sharp command and clean execution!",
-          "Step onto the glowing mossy rune plates to unlock the path to Warden Rowan's central dais.",
+          "Crisp calls and zero hesitation! You read my opening clean.",
+          "Step onto the glowing mossy rune plates to wake the bridge to Warden Rowan's central dais.",
         ],
         defeatLines: [
-          "Hold your stance and train harder!",
-          "The Moss Courtyard will be waiting when your team is stronger.",
+          "Hold your footing and come back sharper!",
+          "These old stones aren't going anywhere while you train.",
         ],
         postDefeatLines: [
-          "Sanctum tip: Fire and Flying moves tear straight through Grass Wildlings!",
-          "Step on both glowing moss plates so Warden Rowan's dais awakens.",
+          "Sanctum tip: Fire and Flying moves slice right through Grass Wildlings in here.",
+          "Light both glowing moss plates so Warden Rowan knows you're ready.",
         ],
       };
 
     case "tr_r1_jasper":
       return {
         introLines: [
-          "Warden Rowan watches every challenger from the central dais just ahead.",
-          "Think your squad can break through Sunmeadow's strongest defense? Prove it!",
+          "Warden Rowan watches every duel from the central dais right behind me.",
+          "Think your squad can crack Sunmeadow's sturdiest defense? Let's find out!",
         ],
         victoryLines: [
-          "Well fought! You cut straight through my formation.",
-          "Step right up to the central dais and face Warden Rowan!",
+          "Well fought! You punched right through my guard without blinking.",
+          "Step on up to the central dais. Warden Rowan is waiting for you!",
         ],
         defeatLines: [
-          "Strong grit, explorer! You get sharper with every clash.",
-          "Heal up by the campfire and come challenge me again.",
+          "Good grit, explorer! You're getting sharper every round.",
+          "Heal up by the campfire and come test my formation again.",
         ],
         postDefeatLines: [
-          "Warden Rowan's Grass team is disciplined, resilient, and hits harder than it looks.",
-          "Step on both mossy rune plates if you have not yet, and bring your best strategy!",
+          "Warden Rowan's Grass squad is patient, tough, and hits way harder than it looks.",
+          "Make sure both mossy rune plates are glowing before you step up to the dais.",
         ],
       };
 
@@ -1127,20 +1587,20 @@ export function getTrainerStoryScript(
       return {
         introLines: [
           `Welcome to the Moss Courtyard, ${player}. I am Warden Rowan, keeper of Sunmeadow's ancient Sanctum.`,
-          "Every true Frontier Champion starts with unshakable roots and total command of their squad.",
-          "Step onto the dais and show me if you have earned the Sunleaf Badge!",
+          "Any tree can grow fast in fair weather. True strength is what holds when the wind turns sharp.",
+          "Step onto the dais, and show me if you've earned the Sunleaf Badge!",
         ],
         victoryLines: [
-          `Well earned, ${player}! Sharp tactics, fearless calls, and real strength. The Sunleaf Badge is yours!`,
-          "Take the Tideglass Way Key as well. Carry it east to the Coastline Way Arch, break the silver Veil, and claim the road to Driftglass Coast!",
+          `Well earned, ${player}. Calm reads, fearless calls, and real heart. The Sunleaf Badge is yours!`,
+          "Take the Tideglass Way Key as well. Carry it east to the Coastline Way Arch, part the silver Veil, and claim the road to Driftglass Coast!",
         ],
         defeatLines: [
-          "A fierce attempt, challenger! Even the mightiest oak takes storms to harden its wood.",
-          "Rest at camp, train along Sunstone Ridge, and challenge my dais again when you are ready.",
+          "A brave stand, challenger. Even the tallest oak needs a few storms to harden its grain.",
+          "Rest at camp, train along Sunstone Ridge, and step back onto my dais whenever you're ready.",
         ],
         postDefeatLines: [
-          "Your Sunleaf Badge proves you can hang with the frontier's best! Beacon Town is already rallying behind you.",
-          "Head east to the Coastline Way Arch whenever you are ready to break into Driftglass Coast!",
+          "Your Sunleaf Badge proves you can stand with the frontier's finest. Beacon Town is going to cheer loud when you walk back in.",
+          "Carry the Tideglass Way Key east to the Coastline Way Arch whenever you're ready for Driftglass Coast.",
         ],
       };
 
@@ -1148,100 +1608,100 @@ export function getTrainerStoryScript(
     case "tr_r2_sammy":
       return {
         introLines: [
-          "Hold it, newcomer! My Wildling squad owns the Shellwind Cove tidepools!",
-          "Beat me in a real fight if you want passage onto the Sea Stack Causeway!",
+          "Whoa there, mainlander! My Wildlings and I own every tidepool in Shellwind Cove!",
+          "If you want onto the Sea Stack Causeway, you've gotta beat the undisputed king of the jetty first!",
         ],
         victoryLines: [
-          "Wiped out! Guess you really did earn that Sunleaf Badge!",
-          "Alright, the Sea Stack Causeway is yours, hotshot!",
+          "Wiped out! Okay, okay, guess you really did earn that Sunleaf Badge!",
+          "Alright, hotshot, the Sea Stack Causeway is all yours!",
         ],
         defeatLines: [
-          "Reeled you straight in! My tidepool squad does not budge!",
-          "Regroup at the Saltpray Post campfire and challenge me again.",
+          "Reeled you straight in! Nobody knocks my tidepool squad off the jetty!",
+          "Go dry off at the Saltpray Post campfire and come back for round two.",
         ],
         postDefeatLines: [
-          "Watch your footing out on the Sea Stack Causeway! The sea wind hits hard.",
-          "Sailor Scout Juno locks down the middle bridge up ahead!",
+          "Watch your hat out on the Sea Stack Causeway! The sea gusts hit sideways out there.",
+          "Sailor Scout Juno guards the middle bridge ahead, and she does not blink.",
         ],
       };
 
     case "tr_r2_leo":
       return {
         introLines: [
-          "Hold up under the sea glass arch! Captain Mara is the fiercest Warden on the coast!",
-          "Want that coastal supply chest tucked over here? Beat my squad for it!",
+          "Nice spot under the sea glass arch, huh? I come down here between low tides to look for treasures and pick tough fights.",
+          "Eyeing that coastal supply chest behind me? Beat my squad and it's yours!",
         ],
         victoryLines: [
-          "Fair fight! That coastal chest is all yours.",
-          "Check the sandy tidepools around Shellwind Cove for glowing driftglass shards too!",
+          "Fair fight! Go crack open that chest, you earned whatever's inside.",
+          "Keep an eye on the sandy tidepools around Shellwind Cove for glowing driftglass shards too!",
         ],
         defeatLines: [
-          "My tidepool squad held the beach today!",
-          "Rest up at Saltpray Post and come back whenever you want a rematch!",
+          "Tidepool squad holds the beach today!",
+          "Rest up at Saltpray Post and swing back whenever you want another round.",
         ],
         postDefeatLines: [
-          "Coastal tip: Electric and Grass moves wreck Water Wildlings out here!",
-          "Did you track down all four turquoise driftglass shards for Pippa's boardwalk lanterns yet?",
+          "Coastal tip: Electric and Grass moves make quick work of Water Wildlings out here.",
+          "Found all four turquoise driftglass shards for Pippa's boardwalk lanterns yet?",
         ],
       };
 
     case "tr_r2_juno":
       return {
         introLines: [
-          "Hold steady on the Sea Stack Causeway, challenger!",
-          "Nobody crosses my windswept bridge without proving their squad can weather a real battle!",
+          "Plant your boots, challenger! The wind out on the Sea Stack Causeway knocks careless explorers straight back to shore.",
+          "Show me your team can hold steady in a real coastal clash before you cross my bridge!",
         ],
         victoryLines: [
-          "Rock solid! You earned clear passage straight across!",
-          `${rival.name} is waiting just ahead at the overlook, fired up and looking for a fight!`,
+          "Rock solid! You didn't budge an inch out here.",
+          `Heads up: ${rival.name} is pacing around the overlook just ahead, looking super fired up!`,
         ],
         defeatLines: [
-          "The squall took that round! Even veteran sailors regroup after a heavy hit.",
-          "Heal up at Saltpray Post and come back swinging!",
+          "The squall took that round! Even old sailors regroup after a heavy wave.",
+          "Heal up back at Saltpray Post and come back swinging!",
         ],
         postDefeatLines: [
-          "Smuggler's Tidecave sits just south of the causeway overlook.",
-          "We spotted Stray Crown raiders in purple scarves slipping down into the cavern!",
+          "Smuggler's Tidecave drops straight down south of the causeway overlook.",
+          "We spotted Stray Crown raiders in purple scarves sneaking a skiff inside earlier.",
         ],
       };
 
     case "tr_r2_eli":
       return {
         introLines: [
-          "Sharp salt wind and a clear view of the Leaning Lighthouse across the surf!",
-          "No better spot on the coast for a real cliffside clash. Ready?",
+          "Salty wind in your face and a front row view of the Leaning Lighthouse across the surf. Doesn't get much better than this, right?",
+          "Only thing that makes this cliff better is a good Wildling clash. You in?",
         ],
         victoryLines: [
-          "Tough squad! You battle like a seasoned coastal explorer.",
-          "Grab the hidden supply chest tucked over by the sea rock!",
+          "Whoa, tough squad! You battle like you grew up on these cliffs.",
+          "Go snag that hidden supply chest tucked over by the sea rock. All yours!",
         ],
         defeatLines: [
-          "Solid fight! My cliffside team held firm today.",
-          "Saltpray Post's campfire will restore your squad's HP whenever you want round two.",
+          "Good scrap! My cliffside team dug in and held firm today.",
+          "Saltpray Post's campfire will patch your squad up whenever you want a rematch.",
         ],
         postDefeatLines: [
-          "The Leaning Lighthouse beacon went dead earlier today.",
-          "I would bet my compass that the Stray Crown hid the Prism inside Smuggler's Tidecave!",
+          "The Leaning Lighthouse beam went completely dark right after lunch.",
+          "I'd bet my favorite brass compass the Stray Crown stashed that Prism down inside Smuggler's Tidecave.",
         ],
       };
 
     case "tr_r2_rival2":
       return {
         introLines: [
-          `Oh great, you again, ${player}! Wait, you already broke through the Coastline Way Arch?!`,
-          "Do not get the wrong idea! I had those Stray Crown raiders inside Smuggler's Tidecave completely handled. I did NOT need your help!",
-          "Before we kick them out and open that Lighthouse, battle me right here so I can prove Sunmeadow was a fluke!",
+          `Oh great, you again, ${player}! Wait, how did you already get through the Coastline Way Arch?!`,
+          "Don't get the wrong idea! I had those Stray Crown raiders down in Smuggler's Tidecave totally handled. I did NOT need backup!",
+          "Before we drag that Lighthouse Prism out of there, battle me right here so I can prove Sunmeadow was pure luck!",
         ],
         victoryLines: [
-          "Gah! Seriously?! Fine, I will admit it, your team actually got tough.",
-          "Go tear that Lighthouse Prism out of their hands then! Just know I am still beating Captain Mara to the Tidecrest Badge before you!",
+          "Ugh, seriously?! Okay, fine, I'll say it once: your squad actually got scary good.",
+          "Go rip that Lighthouse Prism out of their hands then! Just don't think I'm letting you beat Captain Mara before me!",
         ],
         defeatLines: [
-          "Hah! Now that is what I am talking about! Back on top where I belong!",
-          "Heal up at Saltpray Post and try catching up to me again!",
+          "Hah! Now THAT'S what I'm talking about! Back on top where I belong!",
+          "Go warm up at Saltpray Post and try catching up to me again!",
         ],
         postDefeatLines: [
-          "Smuggler's Tidecave is straight down the southern path. Take out Lieutenant Trix and do not slow me down!",
+          "Smuggler's Tidecave is right down the southern slope. Knock Lieutenant Trix out of there and don't slow me down!",
           "Once that Prism is back, race you to the top of Captain Mara's Leaning Lighthouse!",
         ],
       };
@@ -1249,124 +1709,124 @@ export function getTrainerStoryScript(
     case "tr_r2_grunt2":
       return {
         introLines: [
-          "Stay back, Institute scout! Smuggler's Tidecave is Stray Crown territory!",
-          "Our skiff is loaded inside, and Lieutenant Trix ordered us to crush any Institute snoops on sight!",
+          "Hey! Back away from Smuggler's Tidecave, Institute scout! This cove is Stray Crown property now!",
+          "Our skiff is loaded, the tide is rising, and Lieutenant Trix told us to toss any snoops right back onto the boardwalk!",
         ],
         victoryLines: [
-          "Ack! How did you tear straight through my squad?!",
-          "Lieutenant Trix! That Institute challenger from the windmill just broke our blockade!",
+          "Ack! How'd you tear through my whole crew so fast?!",
+          "Lieutenant Trix! That kid from the windmill just crashed our sea blockade!",
         ],
         defeatLines: [
           "Back to the boardwalk with you!",
-          "Nobody breaks through the Stray Crown sea watch!",
+          "Nobody slips past the Stray Crown sea watch!",
         ],
         postDefeatLines: [
           "Lieutenant Trix is right inside the tidecave guarding the Lighthouse Prism.",
-          "Good luck getting past her coastal squad.",
+          "Good luck getting past her coastal crew. She's in a real mood today.",
         ],
       };
 
     case "tr_r2_trix":
       return {
         introLines: [
-          `Well, well! If it is not the Institute rookie from the windmill, ${player}!`,
-          "We seized Captain Mara's Lighthouse Prism so nobody opens the Canopy Way Arch before Captain Rook secures the redwoods.",
-          "Our skiff is loaded, the reef is locked down, and my coastal squad does not lose twice. Stand down or get flattened!",
+          `Well, well. Look what the tide dragged in. Our favorite Institute pest from the windmill, ${player}!`,
+          "We grabbed Captain Mara's Lighthouse Prism so nobody wakes the Canopy Way Arch before Captain Rook locks down the redwoods.",
+          "My skiff is loaded, Bram isn't here to spoil my rhythm, and my coastal squad does NOT lose twice. Let's go!",
         ],
         victoryLines: [
-          "Tch! How did you break through my entire coastal crew?!",
-          "Fine, keep the Prism! Bram, untie the skiff, we are heading north for Whispering Canopy!",
-          "Captain Rook is already moving on the redwoods, and he will not be half as forgiving. Trix, out!",
+          "Tch! Again?! How did you cut straight through my whole coastal crew?!",
+          "Fine, keep the shiny rock! Bram, untie the skiff, we're heading north for Whispering Canopy!",
+          "Captain Rook is already moving on the redwoods, kid, and he isn't half as playful as I am. Trix, out!",
         ],
         defeatLines: [
-          "Outclassed! Nobody wrecks a Stray Crown operation twice!",
-          "Regroup at Saltpray Post and come back if you dare!",
+          "Hah! Outclassed! Nobody wrecks a Stray Crown job twice!",
+          "Patch up at Saltpray Post and come back if you dare.",
         ],
         postDefeatLines: [
-          "Take the Lighthouse Prism north to Captain Mara's Leaning Lighthouse.",
-          "Captain Rook is going to hear your name in Whispering Canopy!",
+          "Carry that Lighthouse Prism north to Captain Mara's Leaning Lighthouse.",
+          "Trust me, Captain Rook is going to know your name by the time you hit Whispering Canopy.",
         ],
       };
 
     case "tr_r2_nadia":
       return {
         introLines: [
-          "You tore the Lighthouse Prism straight out of Stray Crown hands! The whole cove respects that!",
-          "Captain Mara still requires every challenger to beat me before climbing onto the Leaning Lighthouse plaza. Ready?",
+          "You pried the Lighthouse Prism straight out of Stray Crown hands? Every sailor in the cove is cheering your name!",
+          "Still, Captain Mara's house rule stands: nobody climbs onto the Leaning Lighthouse plaza without getting past me first. Ready?",
         ],
         victoryLines: [
-          "Clean victory! Your squad has serious power!",
-          "Light both crystal mirror pedestals around the plaza to lock in the beacon and face Captain Mara!",
+          "Clean win! Your squad hits like a breaker wave!",
+          "Align both crystal mirror pedestals around the plaza to ignite the beacon, then head up to Captain Mara!",
         ],
         defeatLines: [
-          "Close! Your team is almost ready to face the Lighthouse.",
-          "Heal up at Saltpray Post and come back for another shot!",
+          "Ooh, close one! Your squad is right on the edge of Lighthouse ready.",
+          "Rest up back at Saltpray Post and take another crack at me!",
         ],
         postDefeatLines: [
-          "Activate both crystal mirror pedestals around the Leaning Lighthouse to fire up the beam!",
-          "Captain Mara is waiting up on the lantern deck, ready to go all out!",
+          "Turn both crystal mirror pedestals around the Leaning Lighthouse to fire up the beam.",
+          "Captain Mara is up on the lantern deck, grinning like a shark and ready to go all out!",
         ],
       };
 
     case "tr_r2_penn":
       return {
         introLines: [
-          "All hands on deck! Welcome aboard the toughest coastal Sanctum in the Wildreach!",
-          "Beat my crew, align the crystal mirror pedestals, and earn your climb!",
+          "All hands on deck! Welcome aboard the crookedest, toughest coastal Sanctum in the Wildreach!",
+          "Get past my crew, line up the crystal mirrors, and earn your climb up the tower!",
         ],
         victoryLines: [
-          "Aye, fierce battling! Up toward the lantern deck you go!",
-          "Make sure both crystal mirrors are glowing to wake Captain Mara's beam!",
+          "Aye, now THAT'S proper deck fighting! Up toward the lantern you go!",
+          "Make sure both crystal mirrors are blazing so Captain Mara's beam locks in!",
         ],
         defeatLines: [
-          "Rough seas! Keep your stance steady and come back swinging!",
-          "Saltpray Post's campfire will patch your squad's HP right up.",
+          "Rough seas today! Keep your knees bent and come back swinging!",
+          "Saltpray Post's campfire will get your crew shipshape in no time.",
         ],
         postDefeatLines: [
-          "Captain Mara's squad hits like an ocean squall. Stay sharp!",
-          "Turn both crystal mirrors to unlock the final battle on the deck!",
+          "Captain Mara's squad hits like an ocean squall. Don't blink up there!",
+          "Align both crystal mirrors to open the final clash on the lantern deck.",
         ],
       };
 
     case "tr_r2_cora":
       return {
         introLines: [
-          "Every navigator reads the storm before it strikes.",
-          "One last mirror beam to align! Show me your squad can steer through rough seas!",
+          "A good navigator reads the storm clouds long before the first drop of rain hits the deck.",
+          "One last mirror beam to line up. Show me your squad can steer through rough water!",
         ],
         victoryLines: [
-          "Clean victory! The lantern deck is wide open!",
-          "Captain Mara is waiting right ahead to test your crew!",
+          "Smooth sailing and sharp timing! The lantern deck is wide open!",
+          "Captain Mara is waiting right ahead. Give her a match she'll brag about for years!",
         ],
         defeatLines: [
-          "Tough run! Chart a sharper strategy and take another shot at the deck.",
-          "You have got real grit!",
+          "Tough run, challenger! Rework your chart and take another shot at the deck.",
+          "You've got real sea grit, I'll give you that.",
         ],
         postDefeatLines: [
-          "Captain Mara does not hold back for anybody!",
-          "Keep Electric and Grass moves ready against her Water Wildlings.",
+          "Captain Mara never pulls punches for anybody, badge or no badge.",
+          "Keep Electric and Grass moves ready for her Water Wildlings.",
         ],
       };
 
     case "tr_r2_mara":
       return {
         introLines: [
-          `Hahaha! Welcome aboard the Leaning Lighthouse, ${player}!`,
-          "You pried my Lighthouse Prism straight out of Stray Crown hands. That takes real nerve!",
-          "Hope your squad brought their sea legs, because my coastal crew hits like a high tide. Let us battle!",
+          `Hahaha! Welcome aboard the Leaning Lighthouse, ${player}! Mind the tilt, it keeps the rookies awake!`,
+          "You walked into Smuggler's Tidecave and ripped my Prism right back from the Stray Crown. That takes real backbone!",
+          "Hope your squad brought their sea legs, because my coastal crew hits like a king tide. Let's battle!",
         ],
         victoryLines: [
-          `What a storm! You cut straight through my strongest crew without flinching, ${player}!`,
-          "Take the Tidecrest Badge and the Canopy Way Key! The northern arch leads straight into the giant redwoods of Whispering Canopy!",
-          "And tell Beacon Town I shipped timber to finish their brand new Ferry Pier in your honor!",
+          `What a storm! You sailed straight through my strongest crew without flinching once, ${player}!`,
+          "Take the Tidecrest Badge and the Canopy Way Key! That northern arch leads straight into the giant redwoods of Whispering Canopy!",
+          "And tell Beacon Town I'm shipping coastal timber through the arch to build them a proper Ferry Pier in your honor!",
         ],
         defeatLines: [
-          "Hahaha, fierce grit, challenger! That was a real battle!",
-          "Regroup by the campfire at Saltpray Post and climb back up whenever you want round two!",
+          "Hahaha, fierce grit, kid! Now THAT'S what I call a lighthouse brawl!",
+          "Catch your breath by the campfire at Saltpray Post and climb right back up for round two!",
         ],
         postDefeatLines: [
-          "With two Frontier Badges blazing, Beacon Town's Ferry Pier is open and the Canopy Way Arch is humming!",
-          "Sharp winds wherever the Veil breaks next, explorer!",
+          "Two Frontier Badges gleaming, Beacon Town's Ferry Pier going up, and the Canopy Way Arch humming! Not a bad week's work!",
+          "Fair winds wherever the Veil parts next, explorer!",
         ],
       };
 
@@ -1374,111 +1834,111 @@ export function getTrainerStoryScript(
     case "tr_r3_ivy":
       return {
         introLines: [
-          "Hold your ropes, climber! The moss trails above Fernhollow climb straight into wild redwood country.",
-          "Beat my canopy squad right here to prove your team can handle the heights!",
+          "Check your knots, climber! Once you step past Fernhollow, the moss roots climb straight into wild redwood sky.",
+          "Nobody heads up my ropes without proving their team won't wobble in the heights!",
         ],
         victoryLines: [
-          `Clean footing and fearless calls, ${player}!`,
-          "You earned clear passage up the roots toward Lantern Boughs!",
+          `Clean footing and fearless calls, ${player}! You move like you were born in the branches.`,
+          "The root trail up to Lantern Boughs is all yours!",
         ],
         defeatLines: [
-          "The redwoods claimed this round! Even veteran climbers slip on wet moss.",
-          "Heal up at Fernhollow Camp behind you and climb right back for a rematch!",
+          "The redwoods took this round! Even veteran climbers slip on wet moss now and then.",
+          "Rest up at Fernhollow Camp right behind you and climb back for a rematch!",
         ],
         postDefeatLines: [
-          "Mushroom Scout Bramble watches the upper rope bridges ahead. Watch out for his Poison and Bug combos!",
-          "Keep your eyes peeled around the mossy roots too. Glowing Firefly Jars hide right beside the ferns.",
+          "Mushroom Scout Bramble watches the upper rope bridges ahead. Watch out for his Poison and Bug tricks!",
+          "Peek around the mossy roots while you hike too. Glowing Firefly Jars love hiding right under the ferns.",
         ],
       };
 
     case "tr_r3_mae":
       return {
         introLines: [
-          "Shhh, step lightly through these western ferns! Rare glowcaps and amber beetles thrive right under these roots.",
-          "Nobody explores my botanical grove without testing their team against my forest specimens first!",
+          "Shhh, step softly through these western ferns. Rare glowcaps and amber beetles nest right beneath these roots.",
+          "If you're going to march through my botanical grove, at least let me study how your team handles my forest specimens!",
         ],
         victoryLines: [
-          "Fascinating synergy! Your Wildlings adapt faster than any grove creature I have studied.",
-          "Check deeper past these western ferns if you are hunting for Sketcher Pip's lost sketchbook!",
+          "Fascinating! Your Wildlings adapt faster than any grove creature in my field ledger.",
+          "Check deeper past these western ferns if you're hunting for Sketcher Pip's lost sketchbook. A cheeky Snapbud ran off that way!",
         ],
         defeatLines: [
           "My canopy specimens held the undergrowth!",
           "Rest up at Fernhollow Camp and bring fresh tactics next time!",
         ],
         postDefeatLines: [
-          "Field note for you: Poison strikes hit both Grass and Fairy Wildlings super hard!",
-          "Keep an eye on Saplet too. Its amber carapace shrugs off careless attacks.",
+          "Quick field note: Poison moves hit both Grass and Fairy Wildlings super hard.",
+          "Watch out for Saplet too. That sticky amber shell shrugs off careless hits.",
         ],
       };
 
     case "tr_r3_bramble":
       return {
         introLines: [
-          "Whoa there, explorer! You are stepping onto the high Lantern Boughs now!",
-          "Prove those two Badges were no fluke by breaking through my spore and lantern squad!",
+          "Whoa there, high flyer! Welcome up to the Lantern Boughs!",
+          "Heard you brought two Badges all the way from the coast. Let's see how they hold up against my spore and lantern squad!",
         ],
         victoryLines: [
-          `Straight through my defense! You really know how to command a squad, ${player}!`,
-          "The hanging bridges ahead are yours, though stay alert! Stray Crown scouts swarmed onto the Lantern Pillars!",
+          `Right through my guard! Okay, those two Badges were definitely no fluke, ${player}!`,
+          "The hanging bridges ahead are clear, though keep your head on a swivel. Stray Crown scouts swarmed onto the Lantern Pillars!",
         ],
         defeatLines: [
           "Tangled right up in canopy mist!",
-          "Patch up at Fernhollow Camp and come back ready to climb!",
+          "Patch up down at Fernhollow Camp and climb back up for round two!",
         ],
         postDefeatLines: [
           "Purple scarves everywhere across the Lantern Pillars east of here.",
-          "Those Stray Crown raiders are draining the bough lanterns. Somebody needs to knock them off the walkways!",
+          "Those Stray Crown raiders are draining the bough lanterns dry. Somebody needs to bounce them off the walkways!",
         ],
       };
 
     case "tr_r3_orlo":
       return {
         introLines: [
-          "Haha, somebody finally found my secret eastern bough perch!",
-          "I travel the entire Wildreach collecting glowing Wildlings. Let us light up these branches with a real clash!",
+          "Haha, someone actually found my secret eastern bough perch! Took me three weeks just to find a spot this glowy!",
+          "I travel the whole Wildreach collecting Wildlings that light up the dark. Let's turn these branches into a lantern show!",
         ],
         victoryLines: [
-          "Blinding brilliance! Your squad outshone my whole lantern collection!",
-          "Grab whatever treasure awaits out on this high perch. You earned it!",
+          "Blinding brilliance! Your squad outshone my entire glowing collection!",
+          "Grab whatever treasure is sitting out on this high perch. You earned it!",
         ],
         defeatLines: [
-          "Dazzled by the glow! My lantern squad never dims!",
+          "Dazzled by the glow! My lantern crew never dims!",
           "Rest up down in Fernhollow and climb back whenever you want another bright clash!",
         ],
         postDefeatLines: [
-          "Canopy secret: Dark moves tear straight through Ghost and Psychic Wildlings in Firefly Hollow!",
-          "Watch out for wild Wispoot floating around the twilight branches too.",
+          "Canopy secret: Dark moves tear right through Ghost and Psychic Wildlings in Firefly Hollow!",
+          "Watch out for wild Wispoot drifting between the twilight branches too.",
         ],
       };
 
     case "tr_r3_grunt3a":
       return {
         introLines: [
-          "Halt right there, Institute snooper! The Lantern Pillars belong to the Stray Crown now!",
-          "Lieutenants Bram and Trix are siphoning the ancient lantern cores for Captain Rook, and you are not taking another step!",
+          "Freeze right there, Institute snooper! The Lantern Pillars belong to the Stray Crown now!",
+          "Lieutenants Bram and Trix are siphoning the ancient lantern cores for Captain Rook, and you're not crossing this bridge!",
         ],
         victoryLines: [
-          "Gah! How do you keep tearing straight through our barricades?!",
-          "Sound the whistle! That Institute troublemaker is storming the pillars!",
+          "Gah! How do you keep wrecking every barricade we build?!",
+          "Blow the whistle! That Institute kid is storming the pillars!",
         ],
         defeatLines: [
           "Heh! Stay down on the mossy floor where rookies belong!",
           "Nobody messes with a Stray Crown sky operation!",
         ],
         postDefeatLines: [
-          "Go ahead then! Our second scout and both Lieutenants will wipe your squad out across the span!",
-          "Captain Rook's plan is already rolling toward Cindersteppe Basin anyway.",
+          "Go on then! Our second guard and both Lieutenants are right across the span!",
+          "Captain Rook's real move is already rolling toward Cindersteppe Basin anyway.",
         ],
       };
 
     case "tr_r3_grunt3b":
       return {
         introLines: [
-          "You got past the first bridge guard? Bad move, kid!",
-          "Bram and Trix evolved their entire crew for this mission, and I am softening your squad up right now!",
+          "You got past the first bridge guard? Big mistake, kid!",
+          "Bram and Trix evolved their entire squad after the coast, and I'm softening your team up right now!",
         ],
         victoryLines: [
-          "No way! My whole canopy patrol wiped out in minutes!",
+          "No way! My whole canopy patrol knocked flat in minutes!",
           "Lieutenants Bram and Trix, the Institute challenger broke through!",
         ],
         defeatLines: [
@@ -1487,125 +1947,125 @@ export function getTrainerStoryScript(
         ],
         postDefeatLines: [
           "Bram and Trix are waiting right past me with Barklynx, Sapfang, Sporemaw, and Glaivewing.",
-          "Hope you brought your strongest team, because they are furious.",
+          "Hope you brought your sharpest squad, because Trix is furious.",
         ],
       };
 
     case "tr_r3_bram_trix3":
       return {
         introLines: [
-          `Trix: Look who crawled up the redwoods, Bram! Our favorite Institute nuisance, ${player}!`,
-          "Bram: Hahaha, perfect timing! We trained non stop after Driftglass Coast, and every Wildling on our belt evolved!",
-          "Trix: Captain Rook needs these Canopy Lantern cores to crack open Cindersteppe Basin. We are NOT losing to you a third time. Attack!",
+          `Trix: Look who climbed all the way up the redwoods, Bram. Our favorite Beacon Town headache, ${player}!`,
+          "Bram: Hahaha, awesome timing! We trained non stop after Driftglass Coast, and EVERY Wildling on our belt evolved!",
+          "Trix: Captain Rook needs these Canopy Lantern cores to crack open Cindersteppe Basin. We are NOT losing to you three times in a row. Attack!",
         ],
         victoryLines: [
-          "Bram: What?! Even our evolved squad could not stop this kid?!",
-          "Trix: Enough! Drop the siphon gear and fall back to Cindersteppe Basin, Bram! Now!",
-          `Trix: Enjoy your glowing redwoods while you can, ${player}. Captain Rook himself is waiting in the mesas ahead, and he shows zero mercy!`,
+          "Bram: Wait, WHAT?! Even our evolved squad couldn't stop this kid?!",
+          "Trix: Enough! Drop the siphon gear and fall back to Cindersteppe Basin, Bram! Move!",
+          `Trix: Enjoy your glowing redwoods while you can, ${player}. Captain Rook is waiting in the mesas ahead, and he shows zero mercy!`,
         ],
         defeatLines: [
           "Bram: Booooom! Payback tastes awesome, rookie!",
-          "Trix: That is what happens when you step to evolved Stray Crown power! Regroup and try again if you dare!",
+          "Trix: That's what evolved Stray Crown power feels like! Regroup and climb back if you dare!",
         ],
         postDefeatLines: [
-          "Bram: Keep your shiny pillars! You only got lucky up here!",
-          "Trix: Quiet, Bram. Move on to the Treetop Ring, explorer. We will settle the final score in Cindersteppe Basin.",
+          "Bram: Keep your shiny pillars! You just got lucky up here!",
+          "Trix: Zip it, Bram. Go on to the Treetop Ring, explorer. We'll settle the score in Cindersteppe Basin.",
         ],
       };
 
     case "tr_r3_rival3":
       return {
         introLines: [
-          `Hold everything in Firefly Hollow, ${player}! Heard you sent Bram and Trix running again!`,
-          "Do not think that makes you the top explorer out of Beacon Town. I hunted the deepest hollows, evolved my strongest partners, and tuned every move!",
-          "Right here under the fireflies, let us see who really deserves to step into the Treetop Ring first!",
+          `Hold up in Firefly Hollow, ${player}! Heard you sent Bram and Trix sprinting off the pillars again.`,
+          "Don't think that automatically makes you Beacon Town's top explorer. I hunted the deepest hollows, evolved my strongest partners, and tuned every move on my belt!",
+          "Right here under the fireflies, let's settle who deserves to walk into the Treetop Ring first!",
         ],
         victoryLines: [
-          "Argh! Again?! You read every switch and countered every surge!",
-          `Alright, ${player}, I will say it out loud. You are a monster of a trainer. Go take down Warden Kael, because I am training twice as hard for Cindersteppe Basin!`,
+          "Argh! Again?! You read every switch before I even called it!",
+          `Alright, ${player}, I'll admit it out loud. You're a monster of a trainer. Go take down Warden Kael, because I'm training twice as hard for Cindersteppe Basin!`,
         ],
         defeatLines: [
           "Hah! Yes! Took the lead right back under the fireflies!",
-          "Heal up your squad and come find me when you can keep pace with an evolved crew!",
+          "Heal up your team and come find me when you can keep pace with an evolved crew!",
         ],
         postDefeatLines: [
           "Bridge Ranger Vance guards the final bridge up to the Treetop Ring just northeast of here.",
-          "Do not lose to Warden Kael after beating me, alright? Make Beacon Town proud!",
+          "Hey, don't lose to Warden Kael after beating me, alright? Make Beacon Town proud!",
         ],
       };
 
     case "tr_r3_vance":
       return {
         introLines: [
-          "Word already reached my bridge that you rescued the Lantern Pillars from the Stray Crown!",
-          "Still, only true high canopy tamers cross onto the Treetop Ring. Prove your nerve against my squad!",
+          "Word already crossed my bridge that you rescued the Lantern Pillars from the Stray Crown!",
+          "Still, the wind up on the Treetop Ring doesn't forgive sloppy calls. Show me your nerve before I let you across!",
         ],
         victoryLines: [
-          `Sharp, decisive, and totally unshaken, ${player}! The high bridge is open!`,
-          "Inside the Treetop Ring, defeat Acrobat Wren, Scout Alder, and Lantern Keeper Moss to earn Warden Kael's trial!",
+          `Sharp, decisive, and totally unshaken, ${player}. The high bridge is open!`,
+          "Inside the Treetop Ring, best Acrobat Wren, Scout Alder, and Lantern Keeper Moss to earn Warden Kael's trial.",
         ],
         defeatLines: [
-          "The high wind knocked your squad off balance!",
-          "Train among the glowing hollows below and challenge my bridge again!",
+          "The high breeze knocked your squad off balance!",
+          "Train among the glowing hollows below and test my bridge again whenever you're set.",
         ],
         postDefeatLines: [
-          "All three Treetop Apprentices must fall before Warden Kael accepts your challenge.",
-          "Keep tonics handy. The air up on the Treetop Ring gets fierce!",
+          "All three Treetop Apprentices have to fall before Warden Kael steps onto the ring.",
+          "Keep tonics ready. The battles up in the redwoods get fierce!",
         ],
       };
 
     case "tr_r3_wren":
       return {
         introLines: [
-          "Welcome to the highest boughs in Whispering Canopy! I am Acrobat Wren of the Treetop Ring!",
-          "Up here, lightning reflexes rule the sky. Try keeping up with my high wire squad!",
+          "Welcome to the highest boughs in Whispering Canopy! I'm Acrobat Wren, and yes, I really do walk the handrail for fun!",
+          "Up here in the clouds, lightning reflexes rule the sky. Try keeping up with my high wire squad!",
         ],
         victoryLines: [
-          "Incredible reflexes! You answered every swoop without missing a beat!",
+          "Whoa, serious reflexes! You answered every swoop without missing a single beat!",
           "Two more Treetop Apprentices stand between you and Warden Kael. Keep soaring!",
         ],
         defeatLines: [
-          "Outpaced on the high wire! Speed wins battles up in the clouds.",
+          "Outpaced on the high wire! Speed wins fights up in the branches.",
           "Catch your breath and come back faster!",
         ],
         postDefeatLines: [
-          "Watch out for Scout Alder's rock hard defense and Lantern Keeper Moss's ghostly ambushes!",
-          "Warden Kael watches every match from the heart of the ring.",
+          "Watch out for Scout Alder's stubborn defense and Lantern Keeper Moss's sneaky ghostly ambushes!",
+          "Warden Kael watches every single clash from the heart of the ring.",
         ],
       };
 
     case "tr_r3_alder":
       return {
         introLines: [
-          "I am Scout Alder. These ancient redwood crowns have stood for a thousand storms.",
-          "Let us see whether your Wildlings can crack the full resilience of the canopy!",
+          "I'm Scout Alder. These ancient redwood crowns have outlasted a thousand storms without cracking.",
+          "Let's see if your Wildlings have the bite to break through canopy resilience!",
         ],
         victoryLines: [
-          "Clean breakthrough! Your tactics tore right past my strongest defense!",
-          "Warden Kael will enjoy testing a challenger with that much poise.",
+          "Clean breakthrough! Your tactics cut straight past my strongest wall!",
+          "Warden Kael is going to enjoy testing a challenger with that much poise.",
         ],
         defeatLines: [
-          "Deep roots never bend to a gust!",
-          "Patch up your squad and test my guard again whenever you are ready.",
+          "Deep roots don't bend to a passing gust!",
+          "Patch up your squad and test my guard again whenever you're ready.",
         ],
         postDefeatLines: [
           "Sanctum tip: Warden Kael's ace Fernwhisk blends Grass and Psychic power. Bug and Dark moves hit it hard!",
-          "Finish every apprentice duel inside the ring to unlock Kael's challenge.",
+          "Clear all three apprentice duels inside the ring to unlock Kael's trial.",
         ],
       };
 
     case "tr_r3_moss":
       return {
         introLines: [
-          "Soft lantern light hides the sharpest shadows of Firefly Hollow. I am Lantern Keeper Moss.",
-          "Face my spirit and spore squad, and show me your resolve does not flicker!",
+          "Warm lantern light casts the sharpest shadows in Firefly Hollow. I am Lantern Keeper Moss.",
+          "Step into my spirit and spore squad, and show me your focus doesn't flicker!",
         ],
         victoryLines: [
-          "Steady as a lighthouse flame! You cut straight through every shadow I summoned!",
+          "Steady as a beacon flame! You cut straight through every shadow I summoned.",
           "The path to Warden Kael stands wide open. Step forward and shine!",
         ],
         defeatLines: [
-          "The twilight mist claimed that match!",
+          "The twilight mist took that round!",
           "Rest beneath the lanterns and step back into the ring with fresh fire.",
         ],
         postDefeatLines: [
@@ -1618,21 +2078,21 @@ export function getTrainerStoryScript(
       return {
         introLines: [
           `Welcome to the Treetop Ring, ${player}. I am Warden Kael, guardian of Whispering Canopy.`,
-          "You drove the Stray Crown off our Lantern Pillars and bested all three of my Treetop Apprentices with true composure.",
-          "Now let the ancient redwoods witness a five strong canopy battle at full height. Show me your light!",
+          "You drove the Stray Crown off our Lantern Pillars and bested all three of my Treetop Apprentices with calm, clear focus.",
+          "Now let the ancient redwoods witness a five strong canopy clash at full height. Show me your light!",
         ],
         victoryLines: [
-          `Magnificent, ${player}! Every lantern in the Treetop Ring blazes brighter for that clash!`,
-          "You have earned the Lantern Badge and the Cinder Way Key! Beyond our northern boughs lies the Cindersteppe Way Arch, leading toward the glowing mesas ahead.",
-          "Carry that Lantern Badge back to Beacon Town's Grand Compass ring too. My builders will raise a tall Lantern Watchtower in your honor!",
+          `Magnificent, ${player}! Every lantern in the Treetop Ring shines brighter after a battle like that!`,
+          "You've earned the Lantern Badge and the Cinder Way Key! Beyond our northern boughs waits the Cindersteppe Way Arch, opening toward the glowing mesas ahead.",
+          "Carry that Lantern Badge back to Beacon Town's Grand Compass ring too. My builders will raise a tall Lantern Watchtower in your name!",
         ],
         defeatLines: [
-          "A bold climb, challenger! Few tamers push my canopy squad that close.",
+          "A bold climb, challenger! Very few explorers push my canopy squad that close.",
           "Rest at Fernhollow Camp, sharpen your counters in Firefly Hollow, and ascend my ring again!",
         ],
         postDefeatLines: [
-          "Three Frontier Badges shine on your coat now, and Whispering Canopy stands safe beneath the lanterns.",
-          "Carry your light back to Beacon Town's Grand Compass and prepare for Cindersteppe Basin!",
+          "Three Frontier Badges gleam on your coat now, and Whispering Canopy rests easy beneath the lanterns.",
+          "Carry your light back to Beacon Town's Grand Compass and get ready for Cindersteppe Basin!",
         ],
       };
 
@@ -1658,9 +2118,9 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
         role: "Field Check In",
         portraitId: "prof_ares",
         lines: [
-          `You are out in uncharted Sunmeadow Valley now, ${player}! We really need your help exploring every trail beyond the wall.`,
-          "Watch for supply chests hidden behind trees and boulders, and remember that campfires heal your squad's HP only. Buy extra Capture Orbs from Pippa or earn them on the trail.",
-          "Push south past Scout Milo, cross Pebblebrook Bridge, and map whatever landmarks or ancient ruins wait deeper in the hills!",
+          `You're officially out in uncharted Sunmeadow Valley now, ${player}! We really need your help exploring every trail beyond the wall.`,
+          "Peek behind trees and boulders for tucked away supply chests, and remember campfires heal your squad's HP only. Grab extra Capture Orbs from Pippa or earn them out on the trail.",
+          "Push south past Scout Milo, cross Pebblebrook Bridge, and map whatever landmarks or old ruins are hiding deeper in the hills!",
         ],
       };
     },
@@ -1680,17 +2140,17 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
       const badgeCount = state.badges.length;
       const statusLine =
         badgeCount > 0
-          ? `Look! ${badgeCount} of the five ancient runes on the Grand Arch already shimmer in answer to your Badges!`
-          : "Five unlit star sockets curve around the ancient stone ring, silent and completely mysterious.";
+          ? `Look! ${badgeCount} of the five ancient runes along the Grand Arch already shimmer in answer to your Badges!`
+          : "Five dark star sockets curve around the stone ring, silent and completely mysterious.";
       const closingLine =
         badgeCount > 0
-          ? "Professor Ares suspects that when all five sockets shine together, this towering arch will open a road straight into the clouds!"
-          : "Professor Ares has been studying these markings for months, hoping explorers out in the valley will uncover whatever ancient power wakes them up!";
+          ? "Professor Ares suspects that once all five sockets shine together, this towering arch will open a road straight into the clouds."
+          : "Professor Ares has been puzzling over these carvings for months, hoping someone out in the valley uncovers what wakes them up.";
       return {
         speaker: "Grand Arch",
         role: "Ancient Monument",
         lines: [
-          "A deep golden hum vibrates through the towering stone arch at the north edge of Beacon Town.",
+          "A low golden hum vibrates through the towering stone arch at the north edge of Beacon Town.",
           statusLine,
           closingLine,
         ],
@@ -1712,8 +2172,8 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
       speaker: "Field Atlas Note",
       role: "Pebble Pond Discovery",
       lines: [
-        "Sunlight glints across the clear blue ripples of Pebble Pond, tucked in western Birchlight Meadow!",
-        "Wild Water Wildlings prowl along these grassy banks, and old mossy logs nearby often hide lost explorer gear.",
+        "Sunlight dances across the clear blue ripples of Pebble Pond, tucked inside western Birchlight Meadow.",
+        "Wild Water Wildlings splash along these grassy banks, and old mossy logs nearby are a classic hiding spot for lost trail gear.",
       ],
     }),
   },
@@ -1734,8 +2194,8 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
         speaker: "Field Atlas Note",
         role: "Pebblebrook Crossing",
         lines: [
-          "Clear mountain water rushes beneath the sturdy stone arches of Pebblebrook Bridge!",
-          `Fresh bootprints race straight across the planks. Looks like ${rival.name} charged ahead toward the eastern hills!`,
+          "Clear mountain water rushes under the sturdy stone arches of Pebblebrook Bridge.",
+          `Fresh bootprints race straight across the planks. Looks like ${rival.name} tore off toward the eastern hills!`,
         ],
       };
     },
@@ -1757,8 +2217,8 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
           speaker: "Field Atlas Note",
           role: "Old Windmill Hill",
           lines: [
-            "The giant wooden sails of Old Miller Hale's windmill spin strong in the valley wind once more!",
-            "With the Stray Crown driven out, the uphill trail north to Sunstone Ridge stands wide open.",
+            "The giant wooden sails of Old Miller Hale's windmill turn strong in the valley breeze once more.",
+            "With the Stray Crown sent packing, the uphill climb north to Sunstone Ridge stands wide open.",
           ],
         };
       }
@@ -1766,8 +2226,8 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
         speaker: "Field Atlas Note",
         role: "Old Windmill Hill",
         lines: [
-          "The tall wooden windmill on the hill has stopped spinning completely, and loud voices echo from the mill yard!",
-          "Those flashes of purple bandana can only mean one thing: the Stray Crown is meddling with Old Miller Hale's mill!",
+          "The tall wooden windmill on the hill has ground to a dead stop, and loud voices echo from the mill yard.",
+          "Flashes of purple bandana can only mean one thing: the Stray Crown is messing with Old Miller Hale's mill!",
         ],
       };
     },
@@ -1787,8 +2247,8 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
       speaker: "Field Atlas Note",
       role: "Sunstone Ridge",
       lines: [
-        "Whoa, look at that golden view from Sunstone Ridge! Wildflowers sway in the breeze above the whole valley.",
-        "Keep an eye out for glowing Sunberries for Camp Cook Bramwell. Strange ancient stone pillars rise further north along the high ridge!",
+        "Whoa, look at that golden view across the whole valley from Sunstone Ridge! Wildflowers lean into the warm mountain wind.",
+        "Watch the rocky ledges for glowing Sunberries for Camp Cook Bramwell. Ancient stone pillars rise further north along the ridge!",
       ],
     }),
   },
@@ -1808,8 +2268,8 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
       role: "The Moss Courtyard",
       portraitId: "warden_rowan",
       lines: [
-        "Halt, young explorer! Few outsiders have ever climbed this high to discover the Moss Courtyard, Sunmeadow's hidden Sanctum.",
-        "I am Warden Rowan, keeper of these ancient stones. Step onto both glowing mossy rune plates beside my apprentices to awaken the path to my central dais!",
+        "Hold there, young explorer. Very few outsiders have ever climbed this high to find the Moss Courtyard, Sunmeadow's hidden Sanctum.",
+        "I am Warden Rowan, keeper of these ancient stones. Step onto both glowing mossy rune plates beside my apprentices to raise the path to my central dais!",
       ],
     }),
   },
@@ -1830,8 +2290,8 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
           speaker: "Coastline Way Arch",
           role: "Ancient Way Arch",
           lines: [
-            "Your Tideglass Way Key chimes softly, and bright turquoise runes ripple up the mossy stone pillars!",
-            "The silver Veil parts ahead, filling the air with salty ocean breeze. Step through to Driftglass Coast!",
+            "Your Tideglass Way Key chimes softly, sending bright turquoise ripples straight up the mossy stone pillars!",
+            "The silver Veil parts ahead, letting in a crisp rush of ocean breeze. Step through to Driftglass Coast!",
           ],
         };
       }
@@ -1842,10 +2302,10 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
         speaker: "Coastline Way Arch",
         role: "Ancient Way Arch",
         lines: [
-          "A towering mossy stone arch stands right at the edge of the shimmering silver Veil, smelling faintly of ocean spray.",
+          "A towering mossy stone arch stands right against the shimmering silver Veil, smelling faintly of salt spray.",
           foundSanctumR1
             ? "Its turquoise runes stay quiet for now. Earn the Sunleaf Badge and Tideglass Way Key from Warden Rowan to wake it up!"
-            : "Its turquoise runes stay quiet for now, sealed tight against the mist. Something hidden in these high ridge ruins must hold the key to waking it up!",
+            : "Its turquoise runes stay dark for now, sealed tight against the mist. Something hidden in these high ridge ruins must hold the key!",
         ],
       };
     },
@@ -1866,8 +2326,8 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
         role: "Frontier Signal",
         portraitId: "prof_ares",
         lines: [
-          `Big signal, ${player}! With your Sunleaf Badge gleaming and eight unique Wildlings in your Field Atlas, the ancient ridge ruins just lit up with starlight!`,
-          "Old frontier legends say the rare woodland guardian Briarstag only reveals itself once to explorers who truly master Sunmeadow Valley.",
+          `Whoa, huge reading on my sensors, ${player}! With your Sunleaf Badge awake and eight unique Wildlings logged in your Field Atlas, the ridge ruins just flared with starlight!`,
+          "Old frontier tales say the rare woodland guardian Briarstag only shows itself once to explorers who truly master Sunmeadow Valley.",
           "Keep your eyes sharp near the sunlit glade shrine on the northern ridge. You might spot glowing starlight antlers!",
         ],
       };
@@ -1891,8 +2351,8 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
         role: "Coastal Discovery",
         portraitId: "prof_ares",
         lines: [
-          `Whoa, you made it through to Driftglass Coast, ${player}! Turquoise tidepools, white sea stacks, and a weathered boardwalk right ahead!`,
-          "Nobody from the Institute has set foot on these sands in a hundred years. Talk to the locals along the shore and uncover what secrets or guardians wait along this coast!",
+          `Whoa, you actually stepped through to Driftglass Coast, ${player}! Turquoise tidepools, white sea stacks, and a weathered boardwalk right ahead!`,
+          "Nobody from the Institute has set foot on these sands in a century. Go chat with the locals along the shore and find out what secrets or guardians are waiting out here!",
         ],
       };
     },
@@ -1910,8 +2370,8 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
       speaker: "Field Atlas Note",
       role: "Sea Stack Causeway",
       lines: [
-        "Wooden bridges and natural stone arches link the tall sea stacks high above the sparkling surf!",
-        "Look out across the waves: Smuggler's Tidecave hides to the south, and the Leaning Lighthouse tilts proudly to the north!",
+        "Weathered timber bridges and natural stone arches hop from sea stack to sea stack high above the sparkling surf.",
+        "Out across the water, Smuggler's Tidecave yawns to the south while the Leaning Lighthouse tilts proudly to the north!",
       ],
     }),
   },
@@ -1930,7 +2390,7 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
           speaker: "Field Atlas Note",
           role: "Smuggler's Tidecave",
           lines: [
-            "The tidecave echoes peacefully now that Lieutenant Trix and her Stray Crown crew sailed off in a hurry!",
+            "The tidecave echoes quietly now that Lieutenant Trix and her Stray Crown crew scrambled out to sea in a hurry.",
             "Time to head north to the Leaning Lighthouse and face Captain Mara!",
           ],
         };
@@ -1939,8 +2399,8 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
         speaker: "Field Atlas Note",
         role: "Smuggler's Tidecave",
         lines: [
-          "Cool sea mist drifts from the echoing cavern, lit by a bright stolen glow deep inside!",
-          "That must be Captain Mara's missing Lighthouse Prism. Watch out for Stray Crown sailors guarding their rogue skiff!",
+          "Cool sea mist rolls out of the echoing cavern, lit from within by a bright stolen beam.",
+          "That's got to be Captain Mara's missing Lighthouse Prism. Watch out for Stray Crown sailors guarding their skiff!",
         ],
       };
     },
@@ -1960,7 +2420,7 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
       portraitId: "warden_mara",
       lines: [
         "Ahoy down there! Welcome to the Leaning Lighthouse, the crookedest Sanctum on the seven seas!",
-        "Align both crystal mirror pedestals around the plaza to spin up my beacon, then come test your sea legs on my deck!",
+        "Line up both crystal mirror pedestals around the plaza to fire up my beacon, then come test your sea legs on my deck!",
       ],
     }),
   },
@@ -1982,8 +2442,8 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
         role: "Canopy Expedition",
         portraitId: "prof_ares",
         lines: [
-          `Whoa, look up, ${player}! Those towering redwoods disappear straight into golden mist! Welcome to Whispering Canopy!`,
-          "Mossroot Floor and Fernhollow Camp sit right ahead. Talk to Keeper Soren and Sketcher Pip, chart the new Ghost, Poison, and Psychic Wildlings, and watch for Stray Crown tracks in the boughs!",
+          `Whoa, tilt your head back, ${player}! Those redwoods shoot straight into golden mist! Welcome to Whispering Canopy!`,
+          "Mossroot Floor and Fernhollow Camp are right ahead. Say hello to Keeper Soren and Sketcher Pip, chart the new Ghost, Poison, and Psychic Wildlings, and watch for Stray Crown tracks up in the boughs!",
         ],
       };
     },
@@ -2003,8 +2463,8 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
           speaker: "Field Atlas Note",
           role: "Lantern Boughs",
           lines: [
-            "Warm golden lanterns sway peacefully along the towering redwood boughs once again!",
-            "With Bram and Trix driven off the Lantern Pillars, the high bridges toward Firefly Hollow stand open.",
+            "Warm amber lanterns sway gently along the massive redwood limbs once again.",
+            "With Bram and Trix chased off the Lantern Pillars, the high bridges toward Firefly Hollow stand wide open.",
           ],
         };
       }
@@ -2012,8 +2472,8 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
         speaker: "Field Atlas Note",
         role: "Lantern Boughs",
         lines: [
-          "Swaying rope bridges weave through gigantic redwood limbs hung with glowing amber lanterns!",
-          "Wait! Flickering sparks shoot off the central Lantern Pillars ahead. Stray Crown scouts in purple scarves are siphoning their power!",
+          "Swaying rope bridges weave between gigantic redwood boughs hung with glowing amber lanterns.",
+          "Hold on! Sparks are snapping off the central Lantern Pillars ahead. Stray Crown scouts in purple scarves are draining their power!",
         ],
       };
     },
@@ -2031,8 +2491,8 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
       speaker: "Field Atlas Note",
       role: "Firefly Hollow",
       lines: [
-        "Thousands of golden fireflies swirl through the misty glade of Firefly Hollow, lighting up rare Barklynx, Hollowoot, and Fernwhisk!",
-        "Far above the hollow floor, the glowing rope span rises straight toward the Treetop Ring!",
+        "Thousands of golden fireflies drift through the misty glade of Firefly Hollow, lighting up rare Barklynx, Hollowoot, and Fernwhisk.",
+        "High above the hollow floor, a glowing rope span climbs straight up to the Treetop Ring!",
       ],
     }),
   },
@@ -2096,9 +2556,9 @@ export function getMilestoneDialogue(
         role: "Field Atlas Update",
         portraitId: "prof_ares",
         lines: [
-          `Clean catch, ${player}! You just logged a brand new Wildling into your Field Atlas!`,
-          "Any Wildling not riding on your active squad stays ready in reserve at Beacon Town's Meadow Pasture.",
-          "Keep hunting the tall grass and building a balanced squad of different elements!",
+          `Clean catch, ${player}! Another brand new Wildling inked straight into your Field Atlas!`,
+          "Any Wildling not riding on your active squad hangs out ready to swap at Beacon Town's Meadow Pasture.",
+          "Keep hunting the tall grass and mixing different types so nobody can catch your team off guard!",
         ],
       };
 
@@ -2108,9 +2568,9 @@ export function getMilestoneDialogue(
         role: "Frontier Report",
         portraitId: "prof_ares",
         lines: [
-          `You recovered the Sunstone Key and sent Bram and Trix running, ${player}!`,
-          "Stop by Old Miller Hale to see the windmill sails spinning again, then climb Sunstone Ridge to explore whatever ancient ruins wait in the high northern hills.",
-          "If Captain Rook's Stray Crown is hunting relics across the Wildreach, we need to map these cliffs before they do!",
+          `You got the Sunstone Key back and sent Bram and Trix running down the hill, ${player}!`,
+          "Swing by Old Miller Hale to hear his sails turning again, then climb Sunstone Ridge and see what old ruins are hiding up north.",
+          "If Captain Rook's Stray Crown is hunting relics across the Wildreach, we need to map those cliffs before they do!",
         ],
       };
 
@@ -2120,9 +2580,9 @@ export function getMilestoneDialogue(
         role: "Sunmeadow Sanctum Warden",
         portraitId: "warden_rowan",
         lines: [
-          `Congratulations, ${player}! You have proven your team and earned both the Sunleaf Badge and the Tideglass Way Key!`,
-          "Carry that Sunleaf Badge back to Beacon Town and set it into the Grand Compass ring in the center of the plaza. That ancient stone circle needs a Warden's badge to wake its first crystal!",
-          "Once you light the Sunleaf crystal on the Grand Compass, the Coastline Way Arch east of here will wake up and open the road to Driftglass Coast!",
+          `Congratulations, ${player}. You've proven your squad and earned both the Sunleaf Badge and the Tideglass Way Key!`,
+          "Carry that Sunleaf Badge back to Beacon Town and set it into the Grand Compass ring in the center of the plaza. That ancient circle needs a Warden's badge to wake its first crystal.",
+          "Once the Sunleaf crystal blazes on the Grand Compass, the Coastline Way Arch east of here will wake up and open the road to Driftglass Coast!",
         ],
       };
 
@@ -2132,9 +2592,9 @@ export function getMilestoneDialogue(
         role: "Lead Field Researcher",
         portraitId: "prof_ares",
         lines: [
-          "The Tideglass Way Key resonates with the ancient stone! Turquoise starlight swirls through the entire arch!",
-          `Whoa, look at that glow, ${player}! The silver Veil just pulled all the way back from an entire uncharted coastline!`,
-          `Step straight through whenever you are ready. Explore Driftglass Coast, beat ${rival.name} to whatever ancient guardian or secret waits by the sea, and report back what you find!`,
+          "The Tideglass Way Key hums against the stone, and bright turquoise starlight sweeps right up the arch!",
+          `Whoa, look at that, ${player}! The silver Veil just peeled all the way back from an entire uncharted coastline!`,
+          `Step through whenever you're ready. Explore Driftglass Coast, beat ${rival.name} to whatever ancient guardian or secret is waiting by the waves, and tell me what you find!`,
         ],
       };
 
@@ -2144,9 +2604,9 @@ export function getMilestoneDialogue(
         role: "Saltpray Post",
         portraitId: "old_sal",
         lines: [
-          `Huzzah, ${player}! You rescued the Lighthouse Prism right out of Smuggler's Tidecave!`,
+          `Huzzah, ${player}! You pulled the Lighthouse Prism right out of Smuggler's Tidecave!`,
           "Lieutenant Trix and Bram scrambled onto their skiff and bolted north toward Whispering Canopy!",
-          "Head up to Lookout Nadia at Lighthouse Point and bring that beam back to Captain Mara!",
+          "Take the good news up to Lookout Nadia at Lighthouse Point and bring that beam back to Captain Mara!",
         ],
       };
 
@@ -2157,8 +2617,8 @@ export function getMilestoneDialogue(
         portraitId: "warden_mara",
         lines: [
           `Three cheers for ${player}! The Tidecrest Badge and the Canopy Way Key are officially yours!`,
-          "Head back to Beacon Town and lock that Tidecrest Badge into the Grand Compass ring! Wait until Professor Ares and the whole town see a second frontier crystal blaze to life!",
-          "As soon as the tide crystal wakes in the plaza, my crew will bring fresh coastal timber through the Way Arch to raise Beacon Town's new Ferry Pier in your honor!",
+          "Carry that Tidecrest Badge back to Beacon Town and lock it into the Grand Compass ring. Wait until Professor Ares and the whole plaza see a second frontier crystal blaze to life!",
+          "The second that tide crystal wakes up, my crew will haul fresh coastal timber through the arch to raise Beacon Town's brand new Ferry Pier in your honor!",
         ],
       };
 
@@ -2168,9 +2628,9 @@ export function getMilestoneDialogue(
         role: "Canopy Sanctum Warden",
         portraitId: "warden_kael",
         lines: [
-          `Well fought atop the redwoods, ${player}! The Lantern Badge and the Cinder Way Key belong to you!`,
-          "Carry that golden Lantern Badge back to Beacon Town and lock it into the Grand Compass ring! Three ancient crystals blazing together will echo across the entire frontier!",
-          "My canopy carpenters are already sending gilded redwood beams back to Beacon Town to raise a grand Lantern Watchtower in your name!",
+          `Well fought above the redwoods, ${player}! The Lantern Badge and the Cinder Way Key belong to you.`,
+          "Carry that golden Lantern Badge back to Beacon Town and lock it into the Grand Compass ring. Three ancient crystals blazing together will echo across the entire frontier!",
+          "My canopy carpenters are already sending gilded redwood beams back to Beacon Town to raise a tall Lantern Watchtower in your name!",
         ],
       };
   }
@@ -2188,9 +2648,9 @@ export function getCompassActivationDialogue(
       role: "Lead Field Researcher",
       portraitId: "prof_ares",
       lines: [
-        `Whoa, ${player}! Look at the Grand Compass! The emerald Sunleaf crystal just shot a beam straight into the sky!`,
-        "So THAT is what those ancient stone sockets were built for! The whole town felt that pulse, and Pippa already strung up garlands and rolled out a brand new Craft Bench in the plaza to celebrate!",
-        `Even better, my Field Atlas is picking up a huge surge from the Coastline Way Arch out past the Moss Courtyard. Your Tideglass Way Key is awake now! Head through the Way Arch to explore Driftglass Coast before ${rival.name} gets too far ahead!`,
+        `Whoa, ${player}! Look up! The emerald Sunleaf crystal just shot a beam straight into the clouds!`,
+        "So THAT is what those ancient sockets were built for! The whole town felt that hum, and Pippa already strung up garlands and rolled out a brand new Craft Bench in the plaza to celebrate!",
+        `Even better, my Field Atlas is picking up a huge surge from the Coastline Way Arch out past the Moss Courtyard. Your Tideglass Way Key is awake now! Go explore Driftglass Coast before ${rival.name} gets too far ahead!`,
       ],
     };
   }
@@ -2200,8 +2660,8 @@ export function getCompassActivationDialogue(
       role: "Lead Field Researcher",
       portraitId: "prof_ares",
       lines: [
-        `Unbelievable, ${player}! Three Grand Compass crystals blazing in harmony! That golden Lantern beam lit up the whole valley sky!`,
-        "Warden Kael's canopy crew kept their promise too. Look at Beacon Town's brand new Lantern Watchtower gleaming beside Survey Hall!",
+        `Unbelievable, ${player}! Three Grand Compass crystals blazing in harmony! That golden Lantern beam lit up the entire valley sky!`,
+        "Warden Kael's canopy crew kept their promise too. Look at Beacon Town's brand new Lantern Watchtower gleaming right beside Survey Hall!",
         `Your Cinder Way Key is already resonating toward the Cindersteppe Way Arch beyond the Treetop Ring. With ${rival.name} and Captain Rook both racing for the mesas, the frontier has never seen an explorer like you!`,
       ],
     };
@@ -2211,9 +2671,9 @@ export function getCompassActivationDialogue(
     role: "Lead Field Researcher",
     portraitId: "prof_ares",
     lines: [
-      `Incredible work, ${player}! A second starlight crystal just blazed turquoise right out of the Grand Compass ring!`,
-      "Captain Mara kept her word too. Her sailors hauled coastal timber straight into Beacon Town and built a brand new Ferry Pier by the plaza!",
-      "Your Canopy Way Key is humming toward the giant redwoods beyond the northern arch. You have already pushed back the Veil farther than any explorer in Beacon Town history!",
+      `Incredible work, ${player}! A second starlight crystal just blazed turquoise straight out of the Grand Compass ring!`,
+      "Captain Mara kept her word too. Her sailors hauled coastal timber right into Beacon Town and built a brand new Ferry Pier by the plaza!",
+      "Your Canopy Way Key is humming toward the giant redwoods beyond the northern arch. You've already pushed back the Veil farther than anyone in Beacon Town history!",
     ],
   };
 }

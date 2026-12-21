@@ -2485,9 +2485,9 @@ export const DAILY_VILLAGER_QUESTS: DailyVillagerQuestDef[] = [
     giverNpcIds: ["camp_cook"],
     giverName: "Camp Cook Bramwell",
     pitchLine:
-      "Nothing warms up Beacon Town like sharp math! Solve 20 math challenges today and I will pack your satchel with Coins and XP Berries.",
+      "Nothing warms up Beacon Town like sharp math! Knock out 20 math solves today and I'll pack your satchel with Coins and XP Berries.",
     completeLine:
-      "Twenty crisp solves in one day! You earned a hearty campfire bonus for your Wildlings!",
+      "Twenty crisp solves in one day! Here's a hearty campfire bonus for your Wildlings!",
     rewardCoins: 45,
     rewardBerries: 2,
   },
@@ -2497,34 +2497,34 @@ export const DAILY_VILLAGER_QUESTS: DailyVillagerQuestDef[] = [
     giverNpcIds: ["prof_ares"],
     giverName: "Professor Ares",
     pitchLine:
-      "Steady focus makes every partner stronger! Reach a 10-answer streak today and report back to Survey Hall for a Field Bonus.",
+      "Steady focus makes every partner sharper! Hit a 10 answer streak today and swing by Survey Hall for a Field Bonus.",
     completeLine:
-      "A 10-answer streak! Remarkable focus, Explorer. Take these Coins and Capture Orbs for the trail!",
+      "Ten in a row! Serious focus out there, Explorer. Take these Coins and Capture Orbs for the trail!",
     rewardCoins: 50,
     rewardOrbs: 3,
   },
   {
     questKey: "speed_8",
-    title: "Quick-Cart Delivery",
+    title: "Quick Cart Delivery",
     giverNpcIds: ["merchant_pippa_town", "merchant_pippa_coast"],
     giverName: "Merchant Pippa",
     pitchLine:
-      "Quick thinking keeps my supply cart rolling! Answer 5 math challenges in under 20 seconds today and I will treat you to a fresh Meadow Tonic!",
+      "Quick thinking keeps my supply cart rolling! Nail 5 math challenges in under 20 seconds today and I'll treat you to a fresh Meadow Tonic!",
     completeLine:
-      "Lightning fast! Here is your Quick-Cart reward from my finest shelf!",
+      "Lightning fast! Here's your Quick Cart bonus straight off my finest shelf!",
     rewardCoins: 40,
     rewardTonics: 1,
     rewardOrbs: 1,
   },
   {
     questKey: "topic_explorer",
-    title: "Four-Trail Sampler",
+    title: "Four Trail Sampler",
     giverNpcIds: ["miller_hale", "old_sal", "camp_cook"],
     giverName: "Old Miller Hale",
     pitchLine:
-      "Curious explorers try every wind that blows! Practice 4 different math topics today and stop by for a special frontier reward.",
+      "Curious explorers catch every wind that blows! Practice 4 different math topics today and stop by for a special frontier reward.",
     completeLine:
-      "Four whole topics in a single day! You have the spirit of a true Frontier Explorer!",
+      "Four whole topics in a single day! Now that's the spirit of a real Frontier Explorer!",
     rewardCoins: 55,
     rewardOrbs: 2,
     rewardBerries: 1,

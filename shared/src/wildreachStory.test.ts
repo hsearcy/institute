@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { normalizeMonsterSave, type MonsterSaveState } from "./monsters";
 import {
+  DAILY_VILLAGER_QUESTS,
   FRIENDLY_NPCS,
   GATE_BARRIERS,
   REGION_PODS,
@@ -16,12 +17,16 @@ import {
 import {
   STORY_DISCOVERY_BEATS,
   findNextStoryDiscoveryBeat,
+  formatQuestRewardSummary,
   getArrivalIntroDialogue,
   getCompassActivationDialogue,
+  getDailyQuestReminderLine,
+  getDailyQuestTurnInDialogue,
   getFirstHuntTutorialDialogue,
   getFriendlyNpcDialogue,
   getGateNoStarterDialogue,
   getMilestoneDialogue,
+  getQuestTurnInDialogue,
   getStarterCeremonyDialogue,
   getTownRivalIntroDialogue,
   getTrainerStoryScript,
@@ -799,5 +804,52 @@ describe("wildreachStory", () => {
     });
     expect(SANCTUM_SWITCHES.find((s) => s.id === "sw_r2_1")).toMatchObject({ x: 124, z: -76 });
     expect(SANCTUM_SWITCHES.find((s) => s.id === "sw_r2_2")).toMatchObject({ x: 144, z: -76 });
+  });
+
+  test("every story quest and daily villager quest has tailored dash-free turn-in dialogue mentioning its reward", () => {
+    const boyState = makeState({
+      name: "Alex",
+      gender: "boy",
+      discoveredSpecies: ["emberfox", "puffowl", "cheeknut", "burrpup", "pipwool"],
+    });
+    const girlState = makeState({
+      name: "Maya",
+      gender: "girl",
+      discoveredSpecies: ["emberfox", "puffowl", "cheeknut", "burrpup", "pipwool"],
+    });
+
+    for (const quest of WILDREACH_QUESTS) {
+      for (const st of [boyState, girlState]) {
+        const payload = getQuestTurnInDialogue(quest.id, st);
+        assertCleanPayload(payload, `turn_in:${quest.id}:${st.gender}`);
+        const expectedReward = formatQuestRewardSummary(quest);
+        expect(payload.lines.join(" "), `${quest.id} mentions reward`).toContain(expectedReward);
+        expect(payload.lines.join(" "), `${quest.id} addresses player`).toContain(st.name);
+        expect(payload.lines.join(" "), `${quest.id} uses bespoke copy`).not.toContain(
+          `Nice work finishing "${quest.title}"`,
+        );
+      }
+    }
+
+    for (const dq of DAILY_VILLAGER_QUESTS) {
+      expect(ANY_DASH.test(dq.title), `daily title ${dq.questKey} has dash`).toBe(false);
+      expect(ANY_DASH.test(dq.pitchLine), `daily pitch ${dq.questKey} has dash`).toBe(false);
+      expect(ANY_DASH.test(dq.completeLine), `daily complete ${dq.questKey} has dash`).toBe(false);
+      const expectedReward = formatQuestRewardSummary(dq);
+      for (const npcId of dq.giverNpcIds) {
+        const turnIn = getDailyQuestTurnInDialogue(dq.questKey, npcId, boyState);
+        assertCleanPayload(turnIn, `daily_turn_in:${dq.questKey}:${npcId}`);
+        expect(turnIn.lines.join(" ")).toContain(expectedReward);
+        expect(turnIn.lines.join(" ")).toContain("Alex");
+
+        for (const prog of [0, 2]) {
+          const reminder = getDailyQuestReminderLine(dq, npcId, prog, 5);
+          expect(ANY_DASH.test(reminder), `daily reminder ${dq.questKey}:${npcId} has dash`).toBe(
+            false,
+          );
+          expect(reminder).toContain(expectedReward);
+        }
+      }
+    }
   });
 });

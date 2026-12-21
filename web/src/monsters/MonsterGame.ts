@@ -407,10 +407,8 @@ export class MonsterGame {
   } | null = null;
   private savedExploreMood: WorldMood = "sunlitMeadow";
   private state: MonsterSaveState | null = null;
-  private dailyQuests: DailyQuestSnapshot = {
-    day: new Date().toISOString().slice(0, 10),
-    quests: [],
-  };
+  private dailyQuestSeq = 0;
+  private dailyQuests: DailyQuestSnapshot = { day: "", quests: [] };
   private activeZoneId: PlayableZoneId = "r1_sunmeadow";
   private zoneLoadSeq = 0;
 
@@ -1501,6 +1499,8 @@ export class MonsterGame {
   private async openProfilePicker() {
     this.victoryMusic = false;
     this.mode = "profile";
+    ++this.dailyQuestSeq;
+    this.dailyQuests = { day: "", quests: [] };
     this.firstHuntTutorial = null;
     this.activeRivalIntro = null;
     this.activeRivalAmbush = null;
@@ -3224,15 +3224,27 @@ export class MonsterGame {
     });
   }
 
+  private checkQuestRollover(now: number) {
+    if (!this.dailyQuests.resetAt || now < this.dailyQuests.resetAt) return;
+    // Clear before awaiting the new board, including on wake from a sleeping tab.
+    this.dailyQuests = { day: "", quests: [] };
+    void this.refreshDailyQuests();
+  }
+
   private async refreshDailyQuests() {
     if (!this.state) return;
+    const { profileId } = this.state;
+    const seq = ++this.dailyQuestSeq;
     const prevDoneKeys = new Set(
       this.dailyQuests.quests.filter((q) => q.done).map((q) => q.key),
     );
-    const hadLoadedBefore = this.dailyQuests.quests.length > 0;
-    const snap = await this.client.fetchDailyQuests(this.state.profileId);
+    const snap = await this.client.fetchDailyQuests(profileId);
+    if (this.disposed || seq !== this.dailyQuestSeq || this.state?.profileId !== profileId) return;
+    const sameBoard = this.dailyQuests.day === snap.day && this.dailyQuests.quests.length > 0;
+    // A fast client clock must not cause a new request every frame.
+    if (snap.resetAt && snap.resetAt <= Date.now()) snap.resetAt = Date.now() + 60_000;
     this.dailyQuests = snap;
-    if (hadLoadedBefore) {
+    if (sameBoard) {
       for (const q of snap.quests) {
         const claimId = dailyQuestClaimId(snap.day, q.key);
         if (q.done && !prevDoneKeys.has(q.key) && !this.state.claimedQuests.includes(claimId)) {
@@ -3249,6 +3261,9 @@ export class MonsterGame {
     }
     this.syncWorldStory();
     this.syncExploreHud();
+    if (this.ui.isQuestJournalOpen() && document.querySelector("[data-quest-journal]")) {
+      this.ui.showQuestJournal(this.state, this.dailyQuests);
+    }
   }
 
   private openIdeaModal() {
@@ -3275,11 +3290,7 @@ export class MonsterGame {
     this.keys.clear();
     this.sound.playUiPop(1.1);
     this.ui.showQuestJournal(this.state, this.dailyQuests);
-    void this.refreshDailyQuests().then(() => {
-      if (this.state && this.ui.isQuestJournalOpen() && document.querySelector("[data-quest-journal]")) {
-        this.ui.showQuestJournal(this.state, this.dailyQuests);
-      }
-    });
+    void this.refreshDailyQuests();
   }
 
   private async openParentDashboard() {
@@ -8128,6 +8139,7 @@ export class MonsterGame {
   }
 
   private updateExplore(dt: number) {
+    this.checkQuestRollover(Date.now());
     if (this.startingForcedBattle) return;
     const safeDt = Math.max(dt, 0.001);
 

@@ -568,7 +568,7 @@ export type WorkshopCoachResponse = z.infer<typeof WorkshopCoachResponseSchema>;
 
 // ---- Rewards (gems / streaks / daily quests / shield) ----------------------
 
-/** A daily quest the kid can complete for bonus gems (refreshes each UTC day). */
+/** A daily quest the kid can complete for bonus gems (refreshes at player midnight). */
 export const QuestSchema = z.object({
   key: z.string(),
   label: z.string(),
@@ -725,6 +725,8 @@ export const StateSchema = z.object({
   bestStreak: z.number().int(),
   shields: z.number().int(),
   quests: z.array(QuestSchema),
+  /** Next midnight in the player timezone, in epoch milliseconds. */
+  questResetAt: z.number().int().optional(),
   /** Sunday–Saturday quest for completing the full daily board on five days. */
   weeklyQuest: QuestSchema,
   /** Today vs his all-time daily record, plus history for the stats graph.

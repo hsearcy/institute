@@ -5857,7 +5857,7 @@ export class OverlayManager {
     }
     modal.appendChild(caseGrid);
 
-    const dayStr = daily?.day ?? new Date().toISOString().slice(0, 10);
+    const dayStr = daily?.day ?? "";
     const dailyEntries = DAILY_VILLAGER_QUESTS.map((dq) => {
       const live = Array.isArray(daily?.quests)
         ? daily.quests.find((q) => q.key === dq.questKey)

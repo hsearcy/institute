@@ -129,6 +129,45 @@ describe("topic-graph tutor flow", () => {
     }
   });
 
+  for (const [date, midnight] of [
+    ["2026-12-20", "2026-12-21T05:00:00Z"], // winter
+    ["2026-03-08", "2026-03-09T04:00:00Z"], // spring forward
+    ["2026-11-01", "2026-11-02T05:00:00Z"], // fall back
+  ]) test(`daily quests follow the record and villager claim day through ${date}`, async () => {
+    const profileId = `quest-night-${date}`;
+    const read = () => call("GET", `/state?profileId=${profileId}`);
+    const solve = (i: number) => call("POST", "/tutor/attempt", {
+      profileId, problemId: `${profileId}-${i}`, skill: "add_within_20",
+      topicId: TOPICS[i % 4].id, correct: true, solveMs: 3000,
+    });
+    try {
+      setSystemTime(new Date(`${date}T22:00:00Z`));
+      for (let i = 0; i < 3; i++) await solve(i);
+      setSystemTime(new Date(Date.parse(midnight) - 1000));
+      await call("POST", "/reward/retry-solve", { profileId, problemId: `${profileId}-retry` });
+      const evening = await read();
+      expect(evening.daily.day).toBe(date);
+      expect(evening.quests.find((q: any) => q.key === "solve_10").progress).toBe(4);
+      await call("POST", "/reward/miss", { profileId });
+      expect((await read()).quests.find((q: any) => q.key === "streak_5").progress).toBe(0);
+      for (let i = 3; i < 19; i++) await solve(i);
+      const night = await read();
+      expect(night.quests.filter((q: any) => q.done).map((q: any) => q.key))
+        .toEqual(expect.arrayContaining(["solve_10", "streak_5", "topic_explorer", "speed_8"]));
+      expect(night.questResetAt).toBe(Date.parse(midnight));
+      setSystemTime(new Date(midnight));
+      const morning = await read();
+      expect(morning.daily.day).not.toBe(date);
+      expect(morning.quests.every((q: any) => !q.done && q.progress === 0)).toBe(true);
+      expect(morning.gems).toBe(night.gems);
+      await solve(19);
+      const fresh = await read();
+      for (const key of ["topic_explorer", "solve_10", "streak_5", "speed_8"]) {
+        expect(fresh.quests.find((q: any) => q.key === key)).toMatchObject({ progress: 1, done: false });
+      }
+    } finally { setSystemTime(); }
+  });
+
   test("daily streak quest starts at zero even when the profile streak carries over", async () => {
     const profileId = "quest-carried-streak";
     const answer = async (i: number) => call("POST", "/tutor/attempt", {

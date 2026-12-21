@@ -73,7 +73,7 @@ import { rescueTopic } from "./rescue.ts";
 import { ttsText, speechSimilarity, transcribe, GARBLE_FLOOR } from "./tts.ts";
 import {
   PLAYER_TIME_ZONE, acknowledgeRecordEvent, dailyProgress, dailyRecordState,
-  ensureDailyRecordSchema, playerDay, recordDailySolve,
+  ensureDailyRecordSchema, playerDay, playerDayWindow, recordDailySolve,
 } from "./dailyRecord.ts";
 import { ensureTopicTimelineSchema, topicTimelineState } from "./topicTimeline.ts";
 
@@ -418,9 +418,7 @@ db.query(`UPDATE topic_mastery SET review_interval_days = 1, review_due_at = ?
 type ProfileStateRow = { gems: number; lifetime_gems: number; streak: number; best_streak: number; shields: number; crazy_coins: number; dimes: number };
 type QuestRow = { quest_key: string; label: string; target: number; progress: number; reward: number; done: number };
 
-const utcDay = () => new Date().toISOString().slice(0, 10);
-
-/** The daily quests, regenerated lazily per UTC day. Keep the legacy keys
+/** The daily quests, regenerated lazily per player day. Keep the legacy keys
  *  for the first three so an in-progress day survives deploys. */
 const QUEST_DEFS = [
   { key: "mine_gems", label: "Earn 50 gems today", target: 50, reward: 25 },
@@ -483,7 +481,7 @@ function creditGems(state: ProfileStateRow, amount: number): void {
 }
 
 /** Ensure today's quest rows exist; return them. */
-function getQuests(profileId: string, day = utcDay()): QuestRow[] {
+function getQuests(profileId: string, day: string): QuestRow[] {
   const existing = db.query(
     `SELECT quest_key, label, target, progress, reward, done FROM quests WHERE profile_id = ? AND day = ?`,
   ).all(profileId, day) as QuestRow[];
@@ -512,14 +510,14 @@ const questView = (rows: QuestRow[]) => rows.map((r) => ({
   progress: r.progress, reward: r.reward, done: !!r.done,
 }));
 
-/** Sunday that owns a UTC calendar day, formatted like the daily quest key. */
+/** Sunday that owns a player calendar day, formatted like the daily quest key. */
 function weekStart(day: string): string {
   const date = new Date(`${day}T00:00:00.000Z`);
   date.setUTCDate(date.getUTCDate() - date.getUTCDay());
   return date.toISOString().slice(0, 10);
 }
 
-function getWeeklyQuest(profileId: string, day = utcDay()): QuestRow {
+function getWeeklyQuest(profileId: string, day: string): QuestRow {
   const week = weekStart(day);
   db.query(
     `INSERT OR IGNORE INTO weekly_quests
@@ -580,7 +578,7 @@ function advanceQuests(
   event: QuestEvent,
 ): { completed: { key: string; label: string; reward: number }[]; allDailiesCrazyCoin: boolean } {
   const completed: { key: string; label: string; reward: number }[] = [];
-  const dayStart = Date.parse(`${day}T00:00:00.000Z`);
+  const { start, end } = playerDayWindow(day);
   const doneBefore = getQuests(profileId, day).filter((r) => r.done).length;
   // "Explore" means ENCOUNTER, not master: count every distinct topic he has
   // ATTEMPTED today, right or wrong. Requiring a first-try-correct answer denied
@@ -588,8 +586,8 @@ function advanceQuests(
   // exploring we want to reward (and recomputed on any attempt, not just wins).
   const distinctTopics = (db.query(
     `SELECT COUNT(DISTINCT topic_id) AS count FROM attempts
-     WHERE profile_id = ? AND topic_id IS NOT NULL AND created_at >= ?`,
-  ).get(profileId, dayStart) as { count: number }).count;
+     WHERE profile_id = ? AND topic_id IS NOT NULL AND created_at >= ? AND created_at < ?`,
+  ).get(profileId, start, end) as { count: number }).count;
 
   for (const r of getQuests(profileId, day)) {
     if (r.done) continue;
@@ -965,7 +963,7 @@ app.route("/rpg", createRpgRoutes(db, applyMiss, (profileId, reward) => {
   const state = getProfileState(profileId);
   state.crazy_coins += reward.bossCrazyCoins ?? 0;
   state.dimes += reward.bossDimes ?? 0;
-  advanceQuests(profileId, utcDay(), state, { firstTry: false, gemsEarned: 0, bossDefeated: true });
+  advanceQuests(profileId, playerDay(Date.now()), state, { firstTry: false, gemsEarned: 0, bossDefeated: true });
   saveProfileState(profileId, state);
 }));
 app.route("/rpg", createRpgEconomyRoutes(db));
@@ -1242,18 +1240,19 @@ app.post("/tutor/branches", nextProblems);
 app.post("/tutor/attempt", async (c) => {
   const body = await c.req.json();
   const { profileId, problemId, skill, correct, solveMs } = body;
+  const now = Date.now();
   const difficulty = typeof body.difficulty === "number" ? body.difficulty : 0.5;
   db.query(
     `INSERT INTO attempts (profile_id, problem_id, skill, topic_id, correct, solve_ms, difficulty, aided, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(profileId, problemId, skill, typeof body.topicId === "string" ? body.topicId : null,
-    correct ? 1 : 0, Math.round(solveMs ?? 0), difficulty, body.aided === true ? 1 : 0, Date.now());
+    correct ? 1 : 0, Math.round(solveMs ?? 0), difficulty, body.aided === true ? 1 : 0, now);
   recordMastery(profileId, skill, !!correct, difficulty);
   if (typeof body.topicId === "string") recordTopicMastery(profileId, body.topicId, !!correct, difficulty);
 
   // ---- Reward state update (one first-try answer) --------------------------
   const state = getProfileState(profileId);
-  const day = utcDay();
+  const day = playerDay(now);
   let gemsEarned = 0;
   let milestone: number | null = null;
   const shieldUsed = false;
@@ -1263,8 +1262,8 @@ app.post("/tutor/attempt", async (c) => {
   // problem id, so a re-posted attempt cannot inflate it — or re-fire the
   // record celebration.
   const daily = correct && typeof problemId === "string" && problemId
-    ? recordDailySolve(db, profileId, problemId, Date.now())
-    : dailyProgress(db, profileId, playerDay(Date.now()), false);
+    ? recordDailySolve(db, profileId, problemId, now)
+    : dailyProgress(db, profileId, day, false);
 
   if (correct) {
     state.streak += 1;
@@ -1320,7 +1319,7 @@ function applyMiss(profileId: string) {
   } else {
     streakLost = state.streak;
     state.streak = 0;
-    resetDailyStreakQuest(profileId, utcDay());
+    resetDailyStreakQuest(profileId, playerDay(Date.now()));
   }
   saveProfileState(profileId, state);
   return {
@@ -1342,13 +1341,14 @@ app.post("/reward/miss", async (c) => {
 app.post("/reward/retry-solve", async (c) => {
   const { profileId, problemId } = await c.req.json();
   const state = getProfileState(profileId);
-  const day = utcDay();
+  const now = Date.now();
+  const day = playerDay(now);
   // He got it right in the end, so it counts toward today's total — once. An
   // older client that doesn't send problemId simply isn't counted (a missing
   // count is recoverable; a double count would fake a record).
   const daily = typeof problemId === "string" && problemId
-    ? recordDailySolve(db, profileId, problemId, Date.now())
-    : dailyProgress(db, profileId, playerDay(Date.now()), false);
+    ? recordDailySolve(db, profileId, problemId, now)
+    : dailyProgress(db, profileId, day, false);
   creditGems(state, 1);
   const { completed: questsCompleted, allDailiesCrazyCoin } = advanceQuests(profileId, day, state, {
     firstTry: false,
@@ -1369,15 +1369,17 @@ app.post("/reward/retry-solve", async (c) => {
 app.get("/state", (c) => {
   const profileId = c.req.query("profileId") ?? "sam";
   const s = getProfileState(profileId);
+  const daily = dailyRecordState(db, profileId, Date.now());
   return c.json({
     gems: s.gems,
     lifetimeGems: s.lifetime_gems,
     streak: s.streak,
     bestStreak: s.best_streak,
     shields: s.shields,
-    quests: questView(getQuests(profileId)),
-    weeklyQuest: questView([getWeeklyQuest(profileId)])[0],
-    daily: dailyRecordState(db, profileId, Date.now()),
+    quests: questView(getQuests(profileId, daily.day)),
+    questResetAt: playerDayWindow(daily.day).end,
+    weeklyQuest: questView([getWeeklyQuest(profileId, daily.day)])[0],
+    daily,
   });
 });
 

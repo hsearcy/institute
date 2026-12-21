@@ -4,9 +4,7 @@
 // TIMEZONE. A day here is the PLAYER's calendar day in an explicitly configured
 // IANA zone (env PLAYER_TZ, default America/New_York), resolved through Intl —
 // never the machine's ambient TZ. A tutor server that boots under TZ=UTC must
-// still roll the day over at his bedtime, not at 7pm. (The daily QUESTS keep
-// their long-standing UTC day; changing that would silently reset an
-// in-progress board, which is not this feature's job.)
+// roll records, quest progress and villager claims over together at local midnight.
 //
 // COUNTING. One row per solved problem, keyed by problem id, so a re-posted
 // attempt, a retry, or a double-tap can never inflate the count.
@@ -80,6 +78,29 @@ export function shiftDay(day: string, delta: number): string {
   const stepped = new Date(Date.UTC(y, m - 1, d) + delta * 24 * 60 * 60 * 1000);
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${stepped.getUTCFullYear()}-${pad(stepped.getUTCMonth() + 1)}-${pad(stepped.getUTCDate())}`;
+}
+
+// Find the first instant of a civil date in PLAYER_TZ. Intl converts from
+// instants, so bracket midnight and bisect rather than assuming a fixed offset
+// or a 24 hour day. Only the active quest window needs to be cached.
+function startOfPlayerDay(day: string): number {
+  const utc = Date.parse(`${day}T00:00:00Z`);
+  let lo = utc - 86_400_000;
+  let hi = utc + 86_400_000;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (playerDay(mid) < day) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+let lastWindow: { day: string; start: number; end: number } | undefined;
+export function playerDayWindow(day: string) {
+  if (lastWindow?.day !== day) {
+    lastWindow = { day, start: startOfPlayerDay(day), end: startOfPlayerDay(shiftDay(day, 1)) };
+  }
+  return lastWindow;
 }
 
 // ---- Schema + migration -----------------------------------------------------

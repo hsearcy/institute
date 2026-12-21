@@ -415,6 +415,7 @@ export interface DailyQuestItem {
 
 export interface DailyQuestSnapshot {
   day: string;
+  resetAt?: number;
   quests: DailyQuestItem[];
 }
 
@@ -553,13 +554,14 @@ export class MathGateClient {
   }
 
   async fetchDailyQuests(profileId: string): Promise<DailyQuestSnapshot> {
-    const fallbackDay = new Date().toISOString().slice(0, 10);
     try {
       const st = await fetchJson<State>(
         `/state?profileId=${encodeURIComponent(profileId)}`,
       );
       this.online = true;
-      const day = st.daily?.day ?? fallbackDay;
+      // Never pair one day's progress with a guessed claim date.
+      if (!st.daily?.day) return { day: "", quests: [] };
+      const day = st.daily.day;
       const quests: DailyQuestItem[] = (st.quests ?? []).map((q) => ({
         key: q.key,
         label: q.label,
@@ -567,9 +569,9 @@ export class MathGateClient {
         target: q.target,
         done: Boolean(q.done),
       }));
-      return { day, quests };
+      return { day, quests, resetAt: st.questResetAt };
     } catch {
-      return { day: fallbackDay, quests: [] };
+      return { day: "", quests: [] };
     }
   }
 

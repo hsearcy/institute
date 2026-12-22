@@ -6,6 +6,8 @@ import {
   PROFILE_SOFT_DELETE_RETENTION_MS,
   TONIC_IDS,
   UseTonicActionSchema,
+  resetFieldPosition,
+  type FieldPosition,
   type UseTonicAction,
   type ShopItemDef,
   buyShopItem,
@@ -363,9 +365,19 @@ function restoreLocalProfile(profileId: string): {
   };
 }
 
+// A gameplay response can arrive after a newer stop or pagehide checkpoint.
+function newerLocalPosition(state: MonsterSaveState) {
+  const cached = readLocalSave(state.profileId);
+  if (cached?.position && cached.positionVisit === state.positionVisit &&
+      cached.position.zoneId === state.currentZoneId && cached.position.seq > (state.position?.seq ?? 0)) {
+    return cached.position;
+  }
+}
+
 function writeLocalSave(state: MonsterSaveState) {
   try {
     const normalized = normalizeMonsterSave(state);
+    normalized.position = newerLocalPosition(normalized) ?? normalized.position;
     localStorage.setItem(`${LOCAL_SAVE_PREFIX}${normalized.profileId}`, JSON.stringify(normalized));
     const list = readLocalProfiles();
     const party = getPartyMonsters(normalized);
@@ -457,7 +469,7 @@ export type MonsterAction =
   | { type: "nickname"; monsterId: string; nickname: string }
   | { type: "set_lead"; monsterId: string }
   | { type: "swap_party"; monsterId: string; slot: number | null }
-  | { type: "heal_campfire" }
+  | { type: "heal_campfire"; blackout?: boolean }
   | {
       type: "award_battle_xp";
       opponent?: BattleOpponent;
@@ -795,6 +807,21 @@ export class MathGateClient {
     }
   }
 
+  savePosition(profileId: string, visit: number, position: FieldPosition) {
+    // Cache synchronously before mobile browsers freeze the page. Never copy
+    // the in-memory party or rewards over a newer save for this explorer.
+    const cached = readLocalSave(profileId);
+    if (cached && cached.currentZoneId === position.zoneId && (cached.positionVisit ?? 0) === visit &&
+        position.seq > (cached.position?.seq ?? 0)) {
+      try {
+        localStorage.setItem(`${LOCAL_SAVE_PREFIX}${profileId}`, JSON.stringify({ ...cached, position }));
+      } catch { /* The server can still save when storage is unavailable. */ }
+    }
+    void fetchJson("/monsters/position", {
+      method: "POST", keepalive: true, body: JSON.stringify({ profileId, visit, position }),
+    }).catch(() => { /* Retry a newer local checkpoint at the next login. */ });
+  }
+
   async loadState(profileId: string): Promise<MonsterSaveState> {
     try {
       const res = await fetchJson<{ state: MonsterSaveState }>(
@@ -802,6 +829,11 @@ export class MathGateClient {
       );
       this.online = true;
       const normalized = normalizeMonsterSave(res.state);
+      const local = newerLocalPosition(normalized);
+      if (local && normalized.starterChosen) {
+        normalized.position = local;
+        this.savePosition(profileId, normalized.positionVisit ?? 0, local);
+      }
       writeLocalSave(normalized);
       return normalized;
     } catch {
@@ -1028,6 +1060,7 @@ export class MathGateClient {
       return {
         state: {
           ...state,
+          ...(action.blackout ? resetFieldPosition(state) : {}),
           monsters: state.monsters.map((m) => ({ ...m, hp: m.maxHp })),
           updatedAt: Date.now(),
         },
@@ -1311,7 +1344,7 @@ export class MathGateClient {
             ? "r2_driftglass"
             : "r1_sunmeadow";
       return {
-        state: { ...state, currentZoneId: zoneId, updatedAt: Date.now() },
+        state: { ...state, ...resetFieldPosition(state), currentZoneId: zoneId, updatedAt: Date.now() },
       };
     }
 

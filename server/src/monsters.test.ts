@@ -17,6 +17,46 @@ import {
 } from "./monsters";
 import { PROFILE_SOFT_DELETE_RETENTION_MS } from "@institute/shared";
 
+test("field position survives actions but cannot rewind travel, blackout or another explorer", async () => {
+  const db = makeTestDb();
+  const routes = createMonsterRoutes(db);
+  const make = (name: string) => createMonsterProfile(db, { name, cloakColor: "sage", gradeBand: "g23" }).profile.profileId;
+  const profileId = make("Scout"), other = make("Ranger");
+  const position = { zoneId: "r1_sunmeadow", x: 6.375, z: 76.25, yaw: 1.25, camYaw: -1.25, seq: 2 } as const;
+  const post = async (changes = {}, visit = 0, id = profileId) => (await routes.request("/position", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ profileId: id, visit, position: { ...position, ...changes } }),
+  })).status;
+  const read = () => getMonsterState(db, profileId);
+  const act = (a: object) => applyMonsterAction(db, ActionSchema.parse({ profileId, ...a })).state;
+  expect(await post()).toBe(409);
+  const initial = act({ type: "pick_starter", speciesId: "emberfox" });
+  expect(await post({ x: 999 })).toBe(400);
+  expect(await post({ z: null })).toBe(400);
+  expect(await post({ zoneId: "r3_canopy" })).toBe(409);
+  expect(await post({ coins: 99999 })).toBe(200);
+  expect(read()).toEqual({ ...initial, position });
+  expect(getMonsterState(db, other).position).toBeUndefined();
+  act({ type: "set_flag", flagId: "a_story_beat" });
+  expect(await post({ x: 0, seq: 1 })).toBe(409);
+  expect(read().position).toEqual(position);
+  expect(read().storyFlags).toContain("a_story_beat");
+  for (const zoneId of ["r2_driftglass", "r3_canopy", "r1_sunmeadow"] as const) {
+    const next = act({ type: "set_zone", zoneId });
+    expect(read().position).toBeUndefined();
+    expect(await post({ zoneId }, next.positionVisit)).toBe(200);
+    expect(read().position).toEqual({ ...position, zoneId });
+  }
+  expect(await post({ seq: 99 })).toBe(409);
+  expect(act({ type: "heal_campfire" }).position).toEqual(position);
+  const prior = read().positionVisit;
+  expect(act({ type: "heal_campfire", blackout: true }).position).toBeUndefined();
+  expect(await post({ seq: 100 }, prior)).toBe(409);
+  expect(await post({}, 0, "never_created")).toBe(409);
+  expect(listMonsterProfiles(db)).toHaveLength(2);
+  db.close();
+});
+
 test("guarded chests award nothing before victory and pay only once after", () => {
   const db = makeTestDb();
   const { profile: { profileId } } = createMonsterProfile(db, {

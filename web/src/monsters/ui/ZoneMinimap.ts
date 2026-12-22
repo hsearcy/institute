@@ -1,4 +1,4 @@
-import { REGION_PODS, type PlayableZoneId } from "@institute/shared";
+import { REGION_PODS, ZONE_BOUNDS, type PlayableZoneId } from "@institute/shared";
 import { terrainHeight } from "../WildreachWorld";
 import type { MapLayout, MapRect } from "./MapViewport";
 
@@ -26,18 +26,7 @@ export interface ZoneMinimapFrame {
   markers: MinimapMarker[];
 }
 
-export interface ZoneBounds {
-  minX: number;
-  maxX: number;
-  minZ: number;
-  maxZ: number;
-}
-
-export const ZONE_BOUNDS: Record<PlayableZoneId, ZoneBounds> = {
-  r1_sunmeadow: { minX: -190, maxX: 260, minZ: -105, maxZ: 315 },
-  r2_driftglass: { minX: -165, maxX: 175, minZ: -125, maxZ: 135 },
-  r3_canopy: { minX: -130, maxX: 130, minZ: -120, maxZ: 120 },
-};
+export { ZONE_BOUNDS, type ZoneBounds } from "@institute/shared";
 
 export const DEFAULT_MINIMAP_WORLD_RADIUS = 115;
 

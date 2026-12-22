@@ -11,6 +11,8 @@ import {
   PROFILE_SOFT_DELETE_RETENTION_MS,
   TONIC_IDS,
   UseTonicActionSchema,
+  FieldPositionSchema,
+  resetFieldPosition,
   buyShopItem,
   useTonic,
   RECIPE_IDS,
@@ -672,6 +674,7 @@ export const ActionSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("heal_campfire"),
+    blackout: z.boolean().optional(),
     profileId: z.string().min(1),
   }),
   z.object({
@@ -949,7 +952,10 @@ export function applyMonsterAction(
     case "heal_campfire": {
       const monsters = state.monsters.map((m) => ({ ...m, hp: m.maxHp }));
       return {
-        state: saveMonsterState(db, { ...state, monsters }),
+        state: saveMonsterState(db, {
+          ...state, monsters,
+          ...(action.blackout ? resetFieldPosition(state) : {}),
+        }),
         meta: { healed: true },
       };
     }
@@ -1202,6 +1208,7 @@ export function applyMonsterAction(
         state: saveMonsterState(db, {
           ...state,
           currentZoneId: action.zoneId,
+          ...resetFieldPosition(state),
         }),
       };
     }
@@ -1335,6 +1342,26 @@ export function createMonsterRoutes(db: Database): Hono {
   routes.get("/state", (c) => {
     const profileId = c.req.query("profileId") || "default";
     return c.json({ state: getMonsterState(db, profileId) });
+  });
+
+  // A delayed pagehide must never undo travel, restore a deleted profile or
+  // replace party and quest changes made while the explorer was walking.
+  const checkpoint = z.object({
+    profileId: z.string().min(1), visit: z.number().int().nonnegative().safe(), position: FieldPositionSchema,
+  });
+  routes.post("/position", async (c) => {
+    const parsed = checkpoint.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ saved: false }, 400);
+    const { profileId, visit, position } = parsed.data;
+    const result = db.query(`
+      UPDATE monster_saves SET state_json = json_set(state_json, '$.position', json(?))
+      WHERE profile_id = ? AND profile_id IN (SELECT profile_id FROM monster_profiles WHERE deleted_at IS NULL)
+        AND json_extract(state_json, '$.starterChosen') = 1
+        AND COALESCE(json_extract(state_json, '$.currentZoneId'), 'r1_sunmeadow') = ?
+        AND COALESCE(json_extract(state_json, '$.positionVisit'), 0) = ?
+        AND COALESCE(json_extract(state_json, '$.position.seq'), 0) < ?
+    `).run(JSON.stringify(position), profileId, position.zoneId, visit, position.seq);
+    return c.json({ saved: result.changes === 1 }, result.changes ? 200 : 409);
   });
 
   routes.post("/action", async (c) => {

@@ -7213,6 +7213,32 @@ export const DeletedMonsterProfileSchema = MonsterProfileSchema.extend({
 });
 export type DeletedMonsterProfile = z.infer<typeof DeletedMonsterProfileSchema>;
 
+const FieldZone = z.enum(["r1_sunmeadow", "r2_driftglass", "r3_canopy"]);
+
+export interface ZoneBounds {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export const ZONE_BOUNDS: Record<z.infer<typeof FieldZone>, ZoneBounds> = {
+  r1_sunmeadow: { minX: -190, maxX: 260, minZ: -105, maxZ: 315 },
+  r2_driftglass: { minX: -165, maxX: 175, minZ: -125, maxZ: 135 },
+  r3_canopy: { minX: -130, maxX: 130, minZ: -120, maxZ: 120 },
+};
+export const FieldPositionSchema = z.object({
+  zoneId: FieldZone,
+  x: z.number().finite(), z: z.number().finite(),
+  yaw: z.number().min(-Math.PI).max(Math.PI),
+  camYaw: z.number().min(-Math.PI).max(Math.PI),
+  seq: z.number().int().positive().safe(),
+}).refine(({ zoneId, x, z }) => {
+  const b = ZONE_BOUNDS[zoneId];
+  return x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ;
+});
+export type FieldPosition = z.infer<typeof FieldPositionSchema>;
+
 export const MonsterSaveStateSchema = z.object({
   profileId: z.string(),
   name: z.string(),
@@ -7242,12 +7268,17 @@ export const MonsterSaveStateSchema = z.object({
     revision: z.number().int().nonnegative(),
   }).optional(),
   claimedQuests: z.array(z.string()).default([]),
-  currentZoneId: z
-    .enum(["r1_sunmeadow", "r2_driftglass", "r3_canopy"])
-    .default("r1_sunmeadow"),
+  currentZoneId: FieldZone.default("r1_sunmeadow"),
+  positionVisit: z.number().int().nonnegative().optional(),
+  position: FieldPositionSchema.optional(),
   updatedAt: z.number().int(),
 });
 export type MonsterSaveState = z.infer<typeof MonsterSaveStateSchema>;
+
+// Travel and defeat start a new visit, even when returning to the same zone.
+export function resetFieldPosition(state: MonsterSaveState) {
+  return { position: undefined, positionVisit: (state.positionVisit ?? 0) + 1 };
+}
 
 function backfillSwappedEarlyMoves(monster: OwnedMonster): OwnedMonster {
   const sp = MONSTER_SPECIES[monster.speciesId];
@@ -7284,6 +7315,8 @@ function backfillSwappedEarlyMoves(monster: OwnedMonster): OwnedMonster {
 export function normalizeMonsterSave(
   raw: Partial<MonsterSaveState> & { profileId: string },
 ): MonsterSaveState {
+  const zone = FieldZone.catch("r1_sunmeadow").parse(raw.currentZoneId);
+  const position = raw.position && FieldPositionSchema.safeParse(raw.position);
   return {
     profileId: raw.profileId,
     name: raw.name ?? (raw.profileId === "default" ? "Explorer" : raw.profileId),
@@ -7316,12 +7349,10 @@ export function normalizeMonsterSave(
     collectedItems: Array.isArray(raw.collectedItems) ? raw.collectedItems : [],
     ...(raw.crafting ? { crafting: raw.crafting } : {}),
     claimedQuests: Array.isArray(raw.claimedQuests) ? raw.claimedQuests : [],
-    currentZoneId:
-      raw.currentZoneId === "r3_canopy"
-        ? "r3_canopy"
-        : raw.currentZoneId === "r2_driftglass"
-          ? "r2_driftglass"
-          : "r1_sunmeadow",
+    currentZoneId: zone,
+    ...(Number.isSafeInteger(raw.positionVisit) && (raw.positionVisit ?? 0) > 0
+      ? { positionVisit: raw.positionVisit } : {}),
+    ...(position?.success && position.data.zoneId === zone ? { position: position.data } : {}),
     updatedAt: typeof raw.updatedAt === "number" ? raw.updatedAt : Date.now(),
   };
 }

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { FieldCheckpoint } from "./FieldCheckpoint";
 import { TackleRecovery } from "./Tackle";
 import { closeStrikeFor, type CloseStrike } from "./CloseStrike";
 import type { StrikeRecovery } from "./StrikeRecovery";
@@ -414,6 +415,7 @@ export class MonsterGame {
   } | null = null;
   private savedExploreMood: WorldMood = "sunlitMeadow";
   private state: MonsterSaveState | null = null;
+  private checkpoint?: FieldCheckpoint;
   private dailyQuestSeq = 0;
   private dailyQuests: DailyQuestSnapshot = { day: "", quests: [] };
   private activeZoneId: PlayableZoneId = "r1_sunmeadow";
@@ -934,10 +936,16 @@ export class MonsterGame {
     this.syncWorldStory();
 
     const defaultSpawn = this.world.getZoneSpawn(zoneId);
-    const sx = spawnOverride?.x ?? defaultSpawn.x;
-    const sz = spawnOverride?.z ?? defaultSpawn.z;
-    const syaw = spawnOverride?.yaw ?? defaultSpawn.yaw;
-    this.tamerPos.set(sx, terrainHeight(sx, sz), sz);
+    const spawn = spawnOverride ?? defaultSpawn;
+    this.tamerPos.set(spawn.x, terrainHeight(spawn.x, spawn.z), spawn.z);
+    // Recheck saved ground against today's terrain and story gates before
+    // placing either actor. Explicit arch and introduction spawns stay intact.
+    if ("zoneId" in spawn) {
+      this.world.resolveWorldPosition(this.tamerPos, 0.55);
+    }
+    const { x: sx, z: sz } = this.tamerPos;
+    this.camLookTarget.set(sx, this.tamerPos.y + 1.35, sz);
+    const syaw = spawn.yaw ?? defaultSpawn.yaw;
     this.tamerYaw = syaw;
     this.partnerPos.set(sx + 1.5, terrainHeight(sx + 1.5, sz + 0.8), sz + 0.8);
     this.partnerYaw = syaw;
@@ -1520,7 +1528,22 @@ export class MonsterGame {
     this.exposureTarget = this.getBaseExposure();
   }
 
+  private fieldPose() {
+    return { x: this.tamerPos.x, z: this.tamerPos.z, yaw: wrapAngle(this.tamerYaw), camYaw: wrapAngle(this.camYaw) };
+  }
+
+  private beginFieldVisit(saveArrival = false) {
+    if (!this.state) return;
+    this.checkpoint = new FieldCheckpoint(this.state, this.fieldPose(),
+      (id, visit, position) => this.client.savePosition(id, visit, position));
+    if (saveArrival) this.checkpoint.flush(performance.now(), true);
+  }
+
+  private flushPosition = () => this.checkpoint?.flush();
+
   private async openProfilePicker() {
+    this.flushPosition();
+    this.checkpoint = undefined;
     this.victoryMusic = false;
     this.mode = "profile";
     ++this.dailyQuestSeq;
@@ -1634,11 +1657,12 @@ export class MonsterGame {
     // facing north toward Professor Ares at Survey Hall!
     await this.loadZone(
       targetZone,
-      hasStarter ? undefined : { x: 0, z: -33, yaw: Math.PI },
+      hasStarter ? st.position : { x: 0, z: -33, yaw: Math.PI },
     );
 
+    this.camYaw = hasStarter ? st.position?.camYaw ?? 0 : 0;
+    this.beginFieldVisit();
     if (!hasStarter) {
-      this.camYaw = 0;
       this.camPitch = 0.28;
       this.camDist = 9.0;
     }
@@ -3423,6 +3447,7 @@ export class MonsterGame {
     });
     this.state = res.state;
     await this.loadZone(zoneId, spawnOverride);
+    this.beginFieldVisit(true);
     if (this.mode !== "explore") {
       await this.enterExploreMode();
     }
@@ -4729,6 +4754,7 @@ export class MonsterGame {
       w.aggroTimer = 0;
     }
 
+    this.flushPosition();
     this.mode = "battle";
     this.syncStudioBounceLight();
     this.ambushTarget = null;
@@ -7074,7 +7100,7 @@ export class MonsterGame {
         subtitle: `You hurried back to the ${campName} Campfire to rest and patch everyone up...`,
         onAtBlack: async () => {
           if (!this.state) return;
-          const healed = await this.client.sendAction(this.state, { type: "heal_campfire" });
+          const healed = await this.client.sendAction(this.state, { type: "heal_campfire", blackout: true });
           this.state = healed.state;
           if (defeatedByTrainerNpc) {
             defeatedByTrainerNpc.aggroCooldown = defeatedByTrainerNpc.trainer?.guardsRoute ? 0 : 12;
@@ -7106,6 +7132,7 @@ export class MonsterGame {
           this.camClearDist = 9.0;
           this.camSnapClear = true;
           this.camLookTarget.set(this.tamerPos.x, this.tamerPos.y + 1.35, this.tamerPos.z);
+          this.beginFieldVisit(true);
         },
       });
 
@@ -7652,6 +7679,7 @@ export class MonsterGame {
     window.addEventListener("blur", this.resetInputs);
     window.addEventListener("resize", this.resetInputs);
     document.addEventListener("visibilitychange", this.resetInputs);
+    window.addEventListener("pagehide", this.flushPosition);
     this.canvas.addEventListener("contextmenu", this.onContextMenu);
     this.canvas.addEventListener("wheel", this.onWheel, { passive: true });
   }
@@ -7940,6 +7968,7 @@ export class MonsterGame {
   };
 
   private resetInputs = () => {
+    if (document.hidden) this.flushPosition();
     this.keys.clear();
     this.dragPointer = null;
     this.ui.touch?.setEnabled(false);
@@ -8145,6 +8174,13 @@ export class MonsterGame {
 
     if (this.mode === "explore") {
       this.updateExplore(dt);
+      if (this.checkpoint && this.state?.starterChosen && this.state.currentZoneId === this.activeZoneId) {
+        if (this.canControlExplorer() && !this.tamerAirborne && !this.exploreCamTransition) {
+          this.checkpoint.track(this.state, this.fieldPose(), nowPerf);
+        } else {
+          this.flushPosition();
+        }
+      }
     } else if (this.mode === "starter") {
       this.updateStarterCamera(dt);
     } else if (this.mode === "battle") {
@@ -10572,6 +10608,7 @@ export class MonsterGame {
   }
 
   dispose() {
+    this.flushPosition();
     ++this.zoneLoadSeq;
     this.disposed = true;
     this.meter?.remove();
@@ -10587,6 +10624,7 @@ export class MonsterGame {
     window.removeEventListener("blur", this.resetInputs);
     window.removeEventListener("resize", this.resetInputs);
     document.removeEventListener("visibilitychange", this.resetInputs);
+    window.removeEventListener("pagehide", this.flushPosition);
     this.canvas.removeEventListener("contextmenu", this.onContextMenu);
     this.canvas.removeEventListener("wheel", this.onWheel);
     this.tamer?.dispose();

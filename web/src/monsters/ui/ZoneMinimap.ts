@@ -1,5 +1,6 @@
 import { REGION_PODS, type PlayableZoneId } from "@institute/shared";
 import { terrainHeight } from "../WildreachWorld";
+import type { MapLayout, MapRect } from "./MapViewport";
 
 export interface MinimapMarker {
   x: number;
@@ -1760,9 +1761,20 @@ const LEGEND_ITEMS: ReadonlyArray<{ kind: MinimapMarker["kind"] | "player"; labe
   { kind: "chest", label: "Chest" },
 ];
 
+export function localMapLayout(cssW: number, cssH: number, zoneId: PlayableZoneId): MapLayout {
+  const x = 10, y = 36;
+  const width = Math.max(1, cssW - 2 * x);
+  const height = Math.max(1, cssH - y - (cssW < 490 ? 58 : 36));
+  const b = ZONE_BOUNDS[zoneId];
+  const aspect = (b.maxX - b.minX) / (b.maxZ - b.minZ);
+  const fitWidth = Math.min(width, height * aspect);
+  return { x, y, width, height, fitWidth, fitHeight: fitWidth / aspect };
+}
+
 export function renderZoneMapToCanvas(
   canvas: HTMLCanvasElement,
   frame: ZoneMinimapFrame,
+  view?: MapRect,
 ): void {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -1811,28 +1823,12 @@ export function renderZoneMapToCanvas(
   ctx.lineWidth = 1;
   ctx.strokeRect(9, 9, cssW - 18, cssH - 18);
 
-  // 2. Compute isotropic map viewport leaving room for title ribbon & bottom legend
-  const headerH = 26;
-  const legendH = 34;
-  const padX = 18;
-  const padTop = 14 + headerH;
-  const padBot = 14 + legendH;
-  const availW = Math.max(80, cssW - padX * 2);
-  const availH = Math.max(80, cssH - padTop - padBot);
-
-  const b = ZONE_BOUNDS[frame.zoneId];
-  const worldW = b.maxX - b.minX;
-  const worldH = b.maxZ - b.minZ;
-  const worldAspect = worldW / worldH;
-
-  let mapW = availW;
-  let mapH = mapW / worldAspect;
-  if (mapH > availH) {
-    mapH = availH;
-    mapW = mapH * worldAspect;
-  }
-  const mapX = Math.round((cssW - mapW) * 0.5);
-  const mapY = Math.round(padTop + (availH - mapH) * 0.5);
+  // Terrain, labels and markers share a projection. The legend stays put.
+  const box = localMapLayout(cssW, cssH, frame.zoneId);
+  const mapW = view?.width ?? box.fitWidth;
+  const mapH = view?.height ?? box.fitHeight;
+  const mapX = view?.x ?? box.x + (box.width - mapW) / 2;
+  const mapY = view?.y ?? box.y + (box.height - mapH) / 2;
 
   const project = (wx: number, wz: number): { x: number; y: number } => {
     const { u, v } = worldToZoneUv(wx, wz, frame.zoneId);
@@ -1848,16 +1844,23 @@ export function renderZoneMapToCanvas(
   ctx.font = `700 ${Math.min(16, Math.max(12, Math.round(cssW * 0.025)))}px "Fredoka", "Nunito", sans-serif`;
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  ctx.fillText(pod.name, mapX, 24);
+  drawCompassRose(ctx, 26, 26, 8);
+  ctx.fillText(pod.name, 43, 23);
+  const nameWidth = ctx.measureText(pod.name).width;
 
   if (frame.areaLabel) {
     ctx.fillStyle = "#6c5a4e";
     ctx.font = `600 ${Math.min(12.5, Math.max(10.5, Math.round(cssW * 0.019)))}px "Nunito", sans-serif`;
     ctx.textAlign = "right";
-    ctx.fillText(frame.areaLabel, mapX + mapW, 24);
+    if (frame.areaLabel !== pod.name && nameWidth + ctx.measureText(frame.areaLabel).width < cssW - 70) {
+      ctx.fillText(frame.areaLabel, cssW - 17, 23);
+    }
   }
 
   // 3. Draw framed terrain map
+  ctx.save();
+  roundRectPath(ctx, box.x, box.y, box.width, box.height, 8);
+  ctx.clip();
   ctx.save();
   ctx.shadowColor = "rgba(56, 43, 35, 0.22)";
   ctx.shadowBlur = 10;
@@ -1896,12 +1899,15 @@ export function renderZoneMapToCanvas(
   ctx.fillRect(mapX, mapY, mapW, mapH);
 
   // 4. Sub-area labels from REGION_PODS[zoneId].subAreas (+ Beacon Town in r1_sunmeadow)
-  const labelFontSize = Math.min(12.5, Math.max(9.5, Math.round(mapW * 0.023)));
+  const labelFontSize = Math.min(18, Math.max(11, Math.round(mapW * 0.02)));
   ctx.font = `700 ${labelFontSize}px "Fredoka", "Nunito", sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.lineJoin = "round";
 
+  const playerPos = project(frame.playerX, frame.playerZ);
+  const occupied = frame.markers.map(m => ({ ...project(m.x, m.z), w: 11, h: 11 }));
+  occupied.push({ ...playerPos, w: 17, h: 17 });
   const subLabels = getZoneMapLabels(frame.zoneId);
   for (let i = 0; i < subLabels.length; i++) {
     const area = subLabels[i]!;
@@ -1910,16 +1916,24 @@ export function renderZoneMapToCanvas(
     const lines =
       area.name.includes(" & ") && mapW < 520 ? area.name.split(" & ").map((s, idx) => (idx === 0 ? `${s} &` : s)) : [area.name];
     const maxLineW = Math.max(...lines.map((line) => ctx.measureText(line).width));
-    const lx = Math.max(
-      mapX + maxLineW * 0.5 + 8,
-      Math.min(mapX + mapW - maxLineW * 0.5 - 8, pos.x),
-    );
+    const left = Math.max(mapX, box.x), right = Math.min(mapX + mapW, box.x + box.width);
+    const top = Math.max(mapY, box.y), bottom = Math.min(mapY + mapH, box.y + box.height);
+    if (pos.x < left || pos.x > right || pos.y < top || pos.y > bottom) continue;
     const lineH = labelFontSize + 2;
     const totalH = lines.length * lineH;
-    const ly = Math.max(
-      mapY + totalH * 0.5 + 8,
-      Math.min(mapY + mapH - totalH * 0.5 - 8, pos.y - 8),
-    );
+    // Keep the whole name visible. Busy landmarks may only have room beside their icons.
+    const w = maxLineW / 2 + 3, h = totalH / 2 + 2;
+    const positions = [
+      [0, -22], [0, 23], [-w - 19, 0], [w + 19, 0], [0, -40], [0, 41], [0, 0],
+      [w + 34, 0], [-w - 34, 0], [-w - 19, 26], [w + 19, -26],
+    ] as const;
+    const label = positions.map(([dx, dy]) => ({
+      x: Math.max(left + w, Math.min(right - w, pos.x + dx)),
+      y: Math.max(top + h, Math.min(bottom - h, pos.y + dy)),
+    })).find(({ x, y }) => !occupied.some(p => Math.abs(p.x - x) < p.w + w && Math.abs(p.y - y) < p.h + h));
+    if (!label) continue;
+    const { x: lx, y: ly } = label;
+    occupied.push({ x: lx, y: ly, w, h });
 
     for (let li = 0; li < lines.length; li++) {
       const yLine = ly + (li - (lines.length - 1) * 0.5) * lineH;
@@ -1943,17 +1957,12 @@ export function renderZoneMapToCanvas(
   }
 
   // 6. Live player directional arrow + subtle locator ring
-  const playerPos = project(frame.playerX, frame.playerZ);
   ctx.strokeStyle = "rgba(31, 168, 184, 0.65)";
   ctx.lineWidth = 1.8;
   ctx.beginPath();
   ctx.arc(playerPos.x, playerPos.y, 12.5 * markerScale, 0, Math.PI * 2);
   ctx.stroke();
   drawPlayerArrow(ctx, playerPos.x, playerPos.y, frame.playerYaw, markerScale * 1.12);
-
-  // Miniature compass rose tucked in the top-left corner of the map
-  const roseR = Math.min(16, Math.max(11, mapW * 0.032));
-  drawCompassRose(ctx, mapX + roseR + 12, mapY + roseR + 18, roseR);
 
   ctx.restore(); // end map clip
 
@@ -1963,44 +1972,26 @@ export function renderZoneMapToCanvas(
   roundRectPath(ctx, mapX, mapY, mapW, mapH, 8);
   ctx.stroke();
 
-  // 7. Bottom Legend Bar
-  const legendY = cssH - 14 - legendH * 0.5;
-  const legendPadX = Math.max(12, mapX);
-  const legendW = Math.min(cssW - 24, Math.max(mapW, cssW - legendPadX * 2));
-  const legendX = (cssW - legendW) * 0.5;
+  ctx.restore(); // end viewport clip
 
-  ctx.fillStyle = "rgba(255, 251, 240, 0.9)";
-  ctx.strokeStyle = "rgba(75, 59, 49, 0.35)";
-  ctx.lineWidth = 1.2;
-  roundRectPath(ctx, legendX, legendY - 13, legendW, 26, 13);
-  ctx.fill();
-  ctx.stroke();
-
-  const legendFont = Math.min(11, Math.max(9, Math.round(legendW / 54)));
-  ctx.font = `700 ${legendFont}px "Nunito", sans-serif`;
+  // Keep every legend entry readable even when the map is a narrow overview.
+  const rows = cssW < 490 ? [LEGEND_ITEMS.slice(0, 4), LEGEND_ITEMS.slice(4)] : [LEGEND_ITEMS];
+  ctx.font = `800 ${cssW < 335 ? 11 : 12}px "Nunito", sans-serif`;
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-
-  const iconPad = 14;
-  const itemWidths = LEGEND_ITEMS.map((item) => iconPad + ctx.measureText(item.label).width);
-  const totalItemsW = itemWidths.reduce((sum, w) => sum + w, 0);
-  const innerPad = 14;
-  const gap =
-    LEGEND_ITEMS.length > 1
-      ? Math.max(4, (legendW - innerPad * 2 - totalItemsW) / (LEGEND_ITEMS.length - 1))
-      : 0;
-  let cursorX = legendX + innerPad;
-  for (let i = 0; i < LEGEND_ITEMS.length; i++) {
-    const item = LEGEND_ITEMS[i]!;
-    if (item.kind === "player") {
-      drawPlayerArrow(ctx, cursorX + 4, legendY, Math.PI / 2, 0.68);
-    } else {
-      drawMarkerIcon(ctx, cursorX + 4, legendY, item.kind, 0.72, pulsePhase);
-    }
-    ctx.fillStyle = "#382b23";
-    ctx.fillText(item.label, cursorX + iconPad, legendY + 0.5);
-    cursorX += itemWidths[i]! + gap;
-  }
+  rows.forEach((row, index) => {
+    const y = box.y + box.height + 13 + index * 22;
+    const widths = row.map(item => 18 + ctx.measureText(item.label).width);
+    const gap = (box.width - widths.reduce((sum, n) => sum + n, 0)) / (row.length + 1);
+    let x = box.x + gap;
+    row.forEach((item, i) => {
+      if (item.kind === "player") drawPlayerArrow(ctx, x + 6, y, Math.PI / 2, 0.78);
+      else drawMarkerIcon(ctx, x + 6, y, item.kind, 0.85, pulsePhase);
+      ctx.fillStyle = "#382b23";
+      ctx.fillText(item.label, x + 18, y);
+      x += widths[i]! + gap;
+    });
+  });
 
   ctx.restore();
 }

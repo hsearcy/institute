@@ -79,10 +79,13 @@ import { SuggestionPanel } from "../../rpg/SuggestionPanel";
 import { renderChoiceIcon, renderProblemVisual } from "./MathVisuals";
 import {
   ZoneMinimap,
+  localMapLayout,
+  worldToZoneUv,
   renderZoneMapToCanvas,
   type MinimapMarker,
   type ZoneMinimapFrame,
 } from "./ZoneMinimap";
+import { mapViewport } from "./MapViewport";
 import { TouchControls, type TouchActions } from "./TouchControls";
 
 export const LAST_PROFILE_STORAGE_KEY = "institute_wilds_last_profile_v1";
@@ -567,6 +570,7 @@ export class OverlayManager {
   private dialogueTypeTimer: ReturnType<typeof setTimeout> | null = null;
   private dialogueKeyHandler: ((e: KeyboardEvent) => void) | null = null;
   private mapLayer: HTMLDivElement;
+  private mapResize?: ResizeObserver;
   private journalLayer: HTMLDivElement;
   private journalCleanup: (() => void) | null = null;
   private journalFilter: "all" | "frontier" | "daily" = "all";
@@ -4626,6 +4630,8 @@ export class OverlayManager {
   }
 
   closeWorldMap() {
+    this.mapResize?.disconnect();
+    this.mapResize = undefined;
     this.mapLayer.classList.add("iw-hidden");
     this.mapLayer.innerHTML = "";
   }
@@ -5371,7 +5377,7 @@ export class OverlayManager {
     this.closeExplorerMenu();
     this.closeQuestJournal();
     this.closeShopModal();
-    this.mapLayer.innerHTML = "";
+    this.closeWorldMap();
     this.mapLayer.classList.remove("iw-hidden");
 
     const turnInsByRegion = new Map<RegionId, string[]>();
@@ -5406,32 +5412,37 @@ export class OverlayManager {
 
     const modal = el("div", "iw-modal iw-map-modal");
     modal.setAttribute("data-world-map", "true");
-    const head = el("div", "iw-party-head");
-    const headLeft = el("div");
-    headLeft.innerHTML = `
-      <div class="iw-brand-badge">${UI_ICONS.map(16)}<span>The Wildreach Atlas · Surrounded by The Veil</span></div>
-      <h2 class="iw-title" style="font-size:24px;">Field Atlas Map</h2>
-    `;
+    const head = el("div", "iw-map-head");
     const closeBtn = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Close");
     closeBtn.type = "button";
     closeBtn.setAttribute("data-close-map", "true");
     closeBtn.onclick = () => this.closeWorldMap();
-    head.append(headLeft, closeBtn);
     modal.appendChild(head);
 
     let activeTab: "local" | "world" = opts?.initialTab ?? "world";
     const tabsBar = el("div", "iw-map-tabs");
     tabsBar.setAttribute("role", "tablist");
-    const localTabBtn = el("button", "iw-map-tab", "Local Area Map") as HTMLButtonElement;
+    const localTabBtn = el("button", "iw-map-tab", "Local Map") as HTMLButtonElement;
     localTabBtn.type = "button";
     localTabBtn.setAttribute("role", "tab");
     localTabBtn.setAttribute("data-map-tab", "local");
-    const worldTabBtn = el("button", "iw-map-tab", "World Atlas & Fast Travel") as HTMLButtonElement;
+    const worldTabBtn = el("button", "iw-map-tab", "World Atlas") as HTMLButtonElement;
     worldTabBtn.type = "button";
     worldTabBtn.setAttribute("role", "tab");
     worldTabBtn.setAttribute("data-map-tab", "world");
     tabsBar.append(localTabBtn, worldTabBtn);
-    modal.appendChild(tabsBar);
+    const tools = el("div", "iw-map-tools");
+    const addTool = (action: string, text: string, label: string, run: () => void) => {
+      const button = el("button", "iw-btn iw-btn-secondary iw-btn-sm", text);
+      button.type = "button";
+      button.dataset.mapZoom = action;
+      button.setAttribute("aria-label", label);
+      button.title = label;
+      button.onclick = run;
+      tools.appendChild(button);
+      return button;
+    };
+    head.append(tabsBar, tools, closeBtn);
 
     // ---- Tab 1: Local Area Map ----
     const localPanel = el("div", "iw-local-map-panel");
@@ -5455,20 +5466,33 @@ export class OverlayManager {
         markers: [],
       };
 
-    const drawLocalMap = () => {
-      renderZoneMapToCanvas(localCanvas, resolvedFrame);
-    };
+    const localView = mapViewport(localCanvas,
+      () => localMapLayout(localCanvas.clientWidth, localCanvas.clientHeight, resolvedFrame.zoneId),
+      rect => renderZoneMapToCanvas(localCanvas, resolvedFrame, rect),
+      worldToZoneUv(resolvedFrame.playerX, resolvedFrame.playerZ, resolvedFrame.zoneId),
+    );
 
     // ---- Tab 2: World Atlas & Fast Travel ----
     const worldPanel = el("div", "iw-world-map-panel");
     worldPanel.setAttribute("data-map-panel", "world");
 
     const board = el("div", "iw-map-board");
+    const worldContent = el("div", "iw-map-content");
+    board.appendChild(worldContent);
+    const worldView = mapViewport(board, () => {
+      const width = board.clientWidth, height = board.clientHeight;
+      return { x: 0, y: 0, width, height, fitWidth: width, fitHeight: height };
+    }, rect => {
+      // Resize the pin coordinate space, not the text and buttons inside it.
+      Object.assign(worldContent.style, {
+        left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.width}px`, height: `${rect.height}px`,
+      });
+    });
     const mapImg = document.createElement("img");
     mapImg.className = "iw-map-art";
     mapImg.src = "/assets/ui/wildreach-world-map.webp";
     mapImg.alt = "Illustrated map of The Wildreach framed by the luminous mist of The Veil";
-    board.appendChild(mapImg);
+    worldContent.appendChild(mapImg);
 
     // Coordinates aligned directly to landmarks on wildreach-world-map.webp,
     // plus Veil cloud cover dimensions for undiscovered frontiers!
@@ -5615,7 +5639,7 @@ export class OverlayManager {
       cloud.style.width = pos.veilW;
       cloud.style.height = pos.veilH;
       cloud.setAttribute("data-veil-cloud", pod.id);
-      board.appendChild(cloud);
+      worldContent.appendChild(cloud);
     }
 
     for (const pod of Object.values(REGION_PODS)) {
@@ -5636,6 +5660,7 @@ export class OverlayManager {
       pin.style.top = pos.y;
       pin.setAttribute("data-map-region", pod.id);
       pin.setAttribute("data-map-revealed", revealed ? "true" : "false");
+      pin.setAttribute("aria-label", revealed ? pod.name : "Uncharted region");
 
       if (revealed) {
         const dotHtml =
@@ -5666,7 +5691,7 @@ export class OverlayManager {
       };
 
       pinEls.set(pod.id, pin);
-      board.appendChild(pin);
+      worldContent.appendChild(pin);
     }
 
     worldPanel.appendChild(board);
@@ -5682,7 +5707,17 @@ export class OverlayManager {
     `;
     worldPanel.appendChild(seams);
 
+    const currentView = () => activeTab === "local" ? localView : worldView;
+    addTool("out", "−", "Zoom out", () => currentView().zoom(1 / 1.5));
+    addTool("in", "+", "Zoom in", () => currentView().zoom(1.5));
+    addTool("fit", "Fit", "Show the whole map", () => currentView().fit());
+    const locate = addTool("you", "You", "Find your explorer", localView.locate);
+    this.mapResize = new ResizeObserver(() => currentView().refresh());
+    this.mapResize.observe(localCanvas);
+    this.mapResize.observe(board);
+
     const applyActiveTab = (tab: "local" | "world") => {
+      currentView().cancel();
       activeTab = tab;
       localTabBtn.classList.toggle("is-active", tab === "local");
       localTabBtn.setAttribute("aria-selected", tab === "local" ? "true" : "false");
@@ -5690,10 +5725,8 @@ export class OverlayManager {
       worldTabBtn.setAttribute("aria-selected", tab === "world" ? "true" : "false");
       localPanel.classList.toggle("iw-hidden", tab !== "local");
       worldPanel.classList.toggle("iw-hidden", tab !== "world");
-      if (tab === "local") {
-        drawLocalMap();
-        requestAnimationFrame(() => drawLocalMap());
-      }
+      locate.classList.toggle("iw-hidden", tab !== "local");
+      currentView().refresh();
     };
 
     localTabBtn.onclick = () => applyActiveTab("local");

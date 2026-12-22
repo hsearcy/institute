@@ -35,6 +35,8 @@ try {
     await page.setViewportSize({width,height});
     await page.evaluate(() => window.encounter());
     const badge = page.locator('[data-guide-type=flying]');
+    assert(await page.locator('.iw-type-link .iw-el-pill').evaluateAll(pills =>
+      pills.every(pill => !getComputedStyle(pill, '::after').content.includes('?'))), 'Type badges should not show question marks');
     assert(await page.locator('.iw-status-name').evaluateAll(ns => ns.every(n => n.scrollWidth <= n.clientWidth)));
     await badge.click();
     assert(await page.evaluate(() => window.ui.isAnyOverlayOpen()));

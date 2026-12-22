@@ -7230,7 +7230,6 @@ body,
 }
 .iw-type-link:hover, .iw-type-link:focus-visible { outline: 2px solid var(--iw-ink); }
 .iw-type-link .iw-el-pill { display: inline-flex; padding-inline: 5px; }
-.iw-type-link .iw-el-pill::after { content: '?'; font-size: 12px; }
 @media (max-width: 950px) {
   .iw-status-head .iw-type-link .iw-el-pill span { display: none; }
   .iw-status-head .iw-type-link svg { width: 15px; height: 15px; }

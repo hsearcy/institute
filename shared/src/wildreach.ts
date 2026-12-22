@@ -2553,6 +2553,14 @@ export function isRegionUnlocked(
   });
 }
 
+// A completed rival encounter moves the story forward even if the explorer lost.
+// Older wins may have only the trainer ID, not the story flag.
+export function rivalHasLeft(id: string, state: { defeatedTrainers: string[]; storyFlags: string[] }): boolean {
+  const rival = TRAINERS.find(t => t.id === id && t.role === "rival");
+  return !!rival && (state.defeatedTrainers.includes(id) ||
+    (!!rival.grantsFlag && state.storyFlags.includes(rival.grantsFlag)));
+}
+
 export function getActiveObjectiveSummary(state: {
   starterChosen?: boolean;
   badges: string[];
@@ -2579,7 +2587,7 @@ export function getActiveObjectiveSummary(state: {
     if (!has("tr_r1_owen")) {
       return { title: "Cross Pebblebrook Creek", detail: "Push south and challenge Bridgekeeper Owen at Pebblebrook Bridge" };
     }
-    if (!has("tr_r1_rival1")) {
+    if (!rivalHasLeft("tr_r1_rival1", state)) {
       return { title: "Rival Ahead!", detail: "Cross Pebblebrook Bridge to face your rival on the eastern bank" };
     }
     if (!flag("r1_mill_cleared")) {
@@ -2628,7 +2636,7 @@ export function getActiveObjectiveSummary(state: {
     if (!has("tr_r2_juno")) {
       return { title: "Sea Stack Causeway", detail: "Battle Sailor Scout Juno across the causeway bridges" };
     }
-    if (!has("tr_r2_rival2")) {
+    if (!rivalHasLeft("tr_r2_rival2", state)) {
       return { title: "Rival on the Causeway!", detail: "Push east across the Sea Stack Causeway to face your rival" };
     }
     if (!flag("r2_prism_recovered")) {
@@ -2692,7 +2700,7 @@ export function getActiveObjectiveSummary(state: {
         detail: "Drive Bram and Trix off the Lantern Pillars in Whispering Canopy",
       };
     }
-    if (!has("tr_r3_rival3")) {
+    if (!rivalHasLeft("tr_r3_rival3", state)) {
       return {
         title: "Rival in Firefly Hollow!",
         detail: "Push into Firefly Hollow to face your rival",

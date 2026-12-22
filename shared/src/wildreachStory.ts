@@ -1449,14 +1449,8 @@ export function getTrainerStoryScript(
           "Turns out some purple scarf raiders called the Stray Crown jammed up the Old Windmill. I'm about to kick them off the hill and take the trail myself.",
           "Figured I'd warm up on your rookie squad first. Let's see if you even figured out how to battle yet!",
         ],
-        victoryLines: [
-          "Wait, what?! Lucky crit, that's all that was! My team wasn't even warmed up!",
-          `Don't get a big head over one fluke, ${player}. Go clear the windmill if you think you're tough, because I'm still reaching whatever ruins hide past the northern ridge first!`,
-        ],
-        defeatLines: [
-          "Hah! Not even close! Told you I'm the best rookie out of Beacon Town!",
-          "Go nap by a campfire and train harder before you try stepping to me again!",
-        ],
+        victoryLines: ["I let you win!", "Quit smiling. See ya, nerd!"],
+        defeatLines: ["Wait, that was your WHOLE team?", "I was just warming up! See ya, nerd!"],
         postDefeatLines: [
           "The Old Windmill is right up the eastern slope. Deal with those Stray Crown clowns if you can handle them.",
           "Don't drag your feet, either. Word is there are ancient ruins up past the northern ridge, and I'm calling dibs first!",
@@ -1693,16 +1687,10 @@ export function getTrainerStoryScript(
         introLines: [
           `Oh great, you again, ${player}! Wait, how did you already get through the Coastline Way Arch?!`,
           "Don't get the wrong idea! I had those Stray Crown raiders down in Smuggler's Tidecave totally handled. I did NOT need backup!",
-          "Before we drag that Lighthouse Prism out of there, battle me right here so I can prove Sunmeadow was pure luck!",
+          "Before we drag that Lighthouse Prism out of there, let me show you what a real explorer can do!",
         ],
-        victoryLines: [
-          "Ugh, seriously?! Okay, fine, I'll say it once: your squad actually got scary good.",
-          "Go rip that Lighthouse Prism out of their hands then! Just don't think I'm letting you beat Captain Mara before me!",
-        ],
-        defeatLines: [
-          "Hah! Now THAT'S what I'm talking about! Back on top where I belong!",
-          "Go warm up at Saltpray Post and try catching up to me again!",
-        ],
+        victoryLines: ["I had sand in my shoe! That one doesn't count.", "Last one to the lighthouse is a rotten egg!"],
+        defeatLines: ["You know what moves faster than you?", "The tide. Later, slowpoke!"],
         postDefeatLines: [
           "Smuggler's Tidecave is right down the southern slope. Knock Lieutenant Trix out of there and don't slow me down!",
           "Once that Prism is back, race you to the top of Captain Mara's Leaning Lighthouse!",
@@ -1983,14 +1971,8 @@ export function getTrainerStoryScript(
           "Don't think that automatically makes you Beacon Town's top explorer. I hunted the deepest hollows, evolved my strongest partners, and tuned every move on my belt!",
           "Right here under the fireflies, let's settle who deserves to walk into the Treetop Ring first!",
         ],
-        victoryLines: [
-          "Argh! Again?! You read every switch before I even called it!",
-          `Alright, ${player}, I'll admit it out loud. You're a monster of a trainer. Go take down Warden Kael, because I'm training twice as hard for Cindersteppe Basin!`,
-        ],
-        defeatLines: [
-          "Hah! Yes! Took the lead right back under the fireflies!",
-          "Heal up your team and come find me when you can keep pace with an evolved crew!",
-        ],
+        victoryLines: ["Fine. You're good. Tell anyone I said that and I'll deny it.", "See ya, nerd!"],
+        defeatLines: ["Did you see that? Even the fireflies are clapping for me!", "Eat my dust!"],
         postDefeatLines: [
           "Bridge Ranger Vance guards the final bridge up to the Treetop Ring just northeast of here.",
           "Hey, don't lose to Warden Kael after beating me, alright? Make Beacon Town proud!",

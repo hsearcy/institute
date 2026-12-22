@@ -832,6 +832,7 @@ export class OverlayManager {
       | "profile"
       | "starter"
       | "explore"
+      | "rivalExit"
       | "battle"
       | "bestiary"
       | "evolution"

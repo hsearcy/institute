@@ -17,6 +17,7 @@ import {
   REGION_PODS,
   SANCTUM_SWITCHES,
   TRAINERS,
+  rivalHasLeft,
   missedRouteGuard,
   routeGuardSpots,
   undefeatedChestGuard,
@@ -512,6 +513,7 @@ export class MonsterGame {
 
   private battle: BattleState | null = null;
   private blackoutInProgress = false;
+  private rivalExit: ((dt: number) => void) | null = null;
   private battleVictoryContinue: (() => void) | null = null;
   private ambushTarget: WildInstance | null = null;
   private ambushLockTimer = 0;
@@ -982,6 +984,7 @@ export class MonsterGame {
     }
     for (const def of TRAINERS) {
       if (def.zoneId !== zoneId) continue;
+      if (def.role === "rival" && this.state && rivalHasLeft(def.id, this.state)) continue;
       const pos = new THREE.Vector3(def.x, terrainHeight(def.x, def.z), def.z);
       const actor = createNpcActor({
         kind: resolveTrainerVisual(def, gender),
@@ -2378,11 +2381,19 @@ export class MonsterGame {
       this.trainerBattleActor.dispose();
       this.trainerBattleActor = null;
     }
-    // Restore trainer NPC back to their overworld spot when battle ends!
     if (this.battle?.trainer) {
       const n = this.battle.trainer.npc;
-      n.actor.anchor.position.copy(n.pos);
-      n.actor.setFacing(n.baseYaw);
+      if (this.rivalExit) {
+        // Remove the encounter from interaction, minimap and visibility passes together.
+        this.rivalExit = null;
+        this.npcWalks = this.npcWalks.filter(w => w.npc !== n);
+        this.npcs = this.npcs.filter(other => other !== n);
+        this.scene.remove(n.actor.anchor);
+        n.actor.dispose();
+      } else {
+        n.actor.anchor.position.copy(n.pos);
+        n.actor.setFacing(n.baseYaw);
+      }
     }
     this.partner?.cancelMelee();
     this.battle?.wild.actor.cancelMelee();
@@ -6990,6 +7001,7 @@ export class MonsterGame {
     const queuedEvolutions = [...(this.battle?.deferredEvolutions ?? [])];
     const defeatedTrainer = trainerCtx;
     if (!defeatedTrainer) this.victoryMusic = false;
+    if (defeatedTrainer?.def.role === "rival") await this.playRivalExit("win");
 
     await this.enterExploreMode();
 
@@ -7011,7 +7023,7 @@ export class MonsterGame {
       this.victoryMusic = false;
       this.syncMusicZone();
     };
-    if (!this.state) return finishCelebration();
+    if (!this.state || defeatedTrainer?.def.role === "rival") return finishCelebration();
     // Show post-battle dialogue & celebrate unlocked gates / Badges right after returning to the world!
     if (defeatedTrainer && this.state) {
       const tName = resolveTrainerName(defeatedTrainer.def, this.state.gender);
@@ -7058,6 +7070,79 @@ export class MonsterGame {
     }
   }
 
+  private async playRivalExit(outcome: "win" | "loss") {
+    const battle = this.battle;
+    if (!battle?.trainer || !this.state || battle.trainer.def.role !== "rival") return;
+    const { def, npc } = battle.trainer;
+    battle.busy = true;
+    this.keys.clear();
+    // Wins already set this flag with the trainer payout. A loss earns no win or loot.
+    if (outcome === "loss" && def.grantsFlag) {
+      const result = await this.client.sendAction(this.state, { type: "set_flag", flagId: def.grantsFlag });
+      if (this.battle !== battle || this.state?.profileId !== result.state.profileId) return;
+      this.state = result.state;
+    }
+    const script = getTrainerStoryScript(def.id, this.state);
+    const speaker = resolveTrainerName(def, this.state.gender);
+    const portraitId = resolveTrainerPortrait(def, this.state.gender);
+    this.ui.setModeVisibility("rivalExit");
+    battle.wild.actor.anchor.visible = false;
+    const actor = npc.actor;
+    actor.anchor.visible = true;
+    actor.setAlert("none");
+    actor.setFacing(this.camYaw);
+    actor.playEmote("taunt");
+
+    // The battle spot shifts with the approach. Prefer a clear sprint across the shot.
+    const start = actor.anchor.position.clone();
+    // Battle staging can put a trainer inside a hidden prop. Walk clear first.
+    this.world.resolveWorldPosition(start, 0.4);
+    const end = start.clone();
+    const probe = start.clone();
+    let best = 0;
+    for (const angle of [0, Math.PI, 0.55, Math.PI - 0.55, -0.55, Math.PI + 0.55]) {
+      const dx = Math.cos(this.camYaw + angle), dz = -Math.sin(this.camYaw + angle);
+      for (let distance = 0.5; distance <= 10; distance += 0.5) {
+        const x = start.x + dx * distance, z = start.z + dz * distance;
+        probe.set(x, terrainHeight(x, z), z);
+        this.world.resolveWorldPosition(probe, 0.4);
+        if (Math.hypot(probe.x - x, probe.z - z) > 0.05) break;
+        if (distance > best) {
+          best = distance;
+          end.copy(probe);
+        }
+      }
+      if (best === 10) break;
+    }
+    const path = [start, end];
+    let waypoint = 0;
+    const focus = actor.anchor.position.clone();
+    focus.y += 0.55;
+    let running = false, dust = 0;
+    await new Promise<void>(finish => {
+      this.rivalExit = dt => {
+        if (!actor.anchor.visible) return; // Hold the shot through the blackout fade.
+        this.camLookTarget.lerp(focus, 1 - Math.exp(-8 * dt));
+        this.positionOrbitCamera(this.camLookTarget, 5.5, 0.24);
+        actor.update(dt, this.elapsed);
+        if (!running) return;
+        dust -= dt;
+        const { done, wpIndex } = this.stepNpcPath(npc, path, waypoint, 8, dt, dust <= 0);
+        waypoint = wpIndex;
+        if (dust <= 0) dust = 0.12;
+        if (done) {
+          actor.anchor.visible = false;
+          finish();
+        }
+      };
+      this.ui.showDialogue({
+        speaker, role: def.title, portraitId, required: true,
+        lines: outcome === "win" ? script?.victoryLines ?? [def.victoryLine] : script?.defeatLines ?? [def.defeatLine],
+        onClose: () => { running = true; },
+      });
+    });
+  }
+
   private async handlePlayerFaint() {
     if (!this.battle || !this.state || this.blackoutInProgress) return;
     const activeBattle = this.battle;
@@ -7094,7 +7179,12 @@ export class MonsterGame {
     const camp = this.getActiveCampfire();
     const campName = camp.label;
 
+    const lostToRival = activeBattle.trainer?.def.role === "rival";
     try {
+      if (lostToRival) {
+        await this.playRivalExit("loss");
+        if (this.battle !== activeBattle) return;
+      }
       await this.ui.showBlackoutSequence({
         title: "Oh no! All of your Wildlings are out of energy!",
         subtitle: `You hurried back to the ${campName} Campfire to rest and patch everyone up...`,
@@ -7139,9 +7229,11 @@ export class MonsterGame {
       this.vfx.spawnHealBurst(this.tamerPos);
       this.sound.playHeal();
 
-      const recoveryTip = defeatedByTrainerName
-        ? `${defeatedByTrainerName} was tough! Try catching another Wildling or training in the tall grass to level up before your rematch.`
-        : `Wild ${defeatedByWildName} packed a punch! Train up your team or bring a Wildling with a type advantage before heading back out.`;
+      const recoveryTip = lostToRival
+        ? `${defeatedByTrainerName} ran ahead. Your team is ready to hit the trail!`
+        : defeatedByTrainerName
+          ? `${defeatedByTrainerName} was tough! Try catching another Wildling or training in the tall grass to level up before your rematch.`
+          : `Wild ${defeatedByWildName} packed a punch! Train up your team or bring a Wildling with a type advantage before heading back out.`;
 
       this.ui.showDialogue({
         speaker: "Campfire Rest",
@@ -7718,7 +7810,12 @@ export class MonsterGame {
     if (this.startingForcedBattle) return;
     this.sound.unlock();
     if (this.isTypingTarget(e.target)) return;
-    if (this.compassActivating || this.blackoutInProgress || this.ui.isBlackoutActive()) return;
+    if (this.compassActivating || this.ui.isBlackoutActive()) return;
+    if (this.rivalExit) {
+      if (this.ui.isDialogueOpen()) this.ui.handleDialogueKeyDown(e);
+      return;
+    }
+    if (this.blackoutInProgress) return;
     const code = e.code;
 
     if (this.ui.isDialogueOpen()) {
@@ -8533,7 +8630,7 @@ export class MonsterGame {
       this.activeZoneId === "r1_sunmeadow" &&
       this.tamerPos.z > -25.2 &&
       !this.state.storyFlags.includes("town_rival_intro_done") &&
-      !this.state.defeatedTrainers.includes("tr_r1_rival1") &&
+      !rivalHasLeft("tr_r1_rival1", this.state) &&
       this.state.badges.length === 0 &&
       !this.activeRivalIntro &&
       !this.firstHuntTutorial &&
@@ -9683,6 +9780,7 @@ export class MonsterGame {
   }
 
   private updateBattle(dt: number, rawDt = dt) {
+    if (this.rivalExit) return this.rivalExit(dt);
     // Keep stationary battle actors strictly flush with live Wildreach terrain (zero floating or sinking)
     if (this.battle) {
       if (this.partner && !this.partner.isMeleeActive()) {

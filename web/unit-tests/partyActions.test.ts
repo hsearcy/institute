@@ -422,6 +422,7 @@ describe("party action paths", () => {
       isExplorerMenuOpen: () => false,
       isWorldMapOpen: () => false,
       isQuestJournalOpen: () => false,
+      isWorkshopPickerOpen: () => false,
       isIdeaOpen: () => false,
       isShopOpen: () => false,
       isPartyOpen: () => false,
@@ -450,6 +451,17 @@ describe("party action paths", () => {
     expect(press("KeyR")).toBe(true);
     expect(triggeredMoves).toEqual(moves.slice(0, 2).map((m) => m.id));
     expect([orbCount, partyOpens, flees]).toEqual([1, 1, 1]);
+
+    // The rival gets a last word before the loss fade. Only dialogue can take input.
+    game.blackoutInProgress = true;
+    game.rivalExit = () => {};
+    game.ui.isDialogueOpen = () => true;
+    game.ui.handleDialogueKeyDown = (e: KeyboardEvent) => e.preventDefault();
+    expect(press("Enter")).toBe(true);
+    game.ui.isDialogueOpen = () => false;
+    expect(press("Digit1")).toBe(false);
+    game.rivalExit = null;
+    game.blackoutInProgress = false;
 
     // Blocked while Math Gate is open
     mathOpen = true;

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { BEACON_WALLS } from "./partyLocation";
 import type { Level } from "./Graphics";
 import { sceneryBatch } from "./Scenery";
+import { attachCameraOcclusionFade, setCameraOcclusionSuspended } from "./CameraOcclusionFade";
 import { createGrandCompassVfx, compassOffset } from "./GrandCompassVfx";
 import { wayArchMaterial } from "./WayArchPortal";
 import { atmosphere } from "./Atmosphere";
@@ -1831,6 +1832,7 @@ function lodge(zone: Zone, x: number, z: number, yaw: number, roof: number, hall
           if (!(mesh instanceof THREE.Mesh) || !(mesh.material instanceof THREE.MeshStandardMaterial)) return;
           if (!mesh.material.emissiveMap) return;
           const panes = mesh.material = mesh.material.clone();
+          attachCameraOcclusionFade(panes);
           zone.cleanup.push(() => panes.dispose());
           zone.ticks.push(() => {
             panes.emissiveIntensity = .88 + art.dusk.value * (2.9 + .14 * sin(art.wind.value * 3 + z));
@@ -2639,6 +2641,7 @@ function saltpray(zone: Zone) {
       totalEmissiveRadiance += vec3(.02,.69,.83)*(.06+light*.36);`,
       );
   };
+  attachCameraOcclusionFade(wetStone);
   zone.cleanup.push(() => wetStone.dispose());
   for (const s of [-1, 1])
     for (let i = 0; i < 17; i++) {
@@ -3865,6 +3868,7 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
   const art = createArt(),
     envPropsGroup = new THREE.Group(),
     studioStageGroup = makeStudio();
+  for (const mat of [art.wood, art.leaf, art.stone, art.paint, art.lit]) attachCameraOcclusionFade(mat);
   const air = new THREE.Group();
   scene.add(air);
   const weather = atmosphere(air, randomStream(779));
@@ -4306,12 +4310,14 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
     const target = renderer.getRenderTarget(),
       auto = renderer.shadowMap.autoUpdate,
       xr = renderer.xr.enabled;
+    setCameraOcclusionSuspended(true);
     try {
       renderer.shadowMap.autoUpdate = renderer.xr.enabled = false;
       zone.ground.visible = zone.water.visible = false;
       renderer.setRenderTarget(art.reflection);
       renderer.render(scene, mirror);
     } finally {
+      setCameraOcclusionSuspended(false);
       zone.ground.visible = zone.water.visible = true;
       renderer.setRenderTarget(target);
       renderer.shadowMap.autoUpdate = auto;

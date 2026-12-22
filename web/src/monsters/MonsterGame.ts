@@ -94,6 +94,7 @@ import {
   type WorldMood,
 } from "./WildreachWorld";
 import { enqueueWorldMount } from "./WorldGlbLoader";
+import { setCameraOcclusionFrame } from "./CameraOcclusionFade";
 import { createNpcActor, type NpcActor } from "./NpcActor";
 import {
   castStyleForVfx,
@@ -371,6 +372,12 @@ export class MonsterGame {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
+  private readonly occlusionFrame = {
+    active: false, camPos: new THREE.Vector3(),
+    targetA: new THREE.Vector3(), targetB: new THREE.Vector3(), targetC: new THREE.Vector3(),
+    nearInner: 0, nearOuter: 0, corridorRadius: 0, corridorSoftness: 0,
+    minVisibility: 0, floorYCutoff: 0, tEndMax: 0,
+  };
   private world: WildreachWorldHandle;
   private post: PostProcessHandle;
   private vfx: ElementalVfxSystem;
@@ -8029,6 +8036,34 @@ export class MonsterGame {
 
   // ---- Per-Frame Update Loop ----
 
+  private updateCameraOcclusion() {
+    const frame = this.occlusionFrame;
+    const { targetA, targetB, targetC } = frame;
+    const battle = this.mode === "battle" && this.battle;
+    frame.camPos = this.camera.position;
+    frame.active = this.mode === "explore" || !!battle;
+    if (battle) {
+      if (this.partner) this.partner.getWorldCenter(targetA);
+      else targetA.set(this.partnerPos.x, this.partnerPos.y + 0.85, this.partnerPos.z);
+      battle.wild.actor.getWorldCenter(targetB);
+      targetC.addVectors(targetA, targetB).multiplyScalar(0.5);
+      frame.floorYCutoff = Math.min(targetA.y, targetB.y) - 0.85;
+    } else if (this.mode === "explore") {
+      targetA.set(this.tamerPos.x, this.tamerPos.y + 1.15, this.tamerPos.z);
+      if (this.partner) targetB.set(this.partnerPos.x, this.partnerPos.y + 0.75, this.partnerPos.z);
+      else targetB.copy(targetA);
+      targetC.copy(targetA);
+      frame.floorYCutoff = this.tamerPos.y + 0.12;
+    }
+    frame.nearInner = battle ? 1.45 : 1.2;
+    frame.nearOuter = battle ? 2.85 : 2.35;
+    frame.corridorRadius = battle ? 1.85 : 1.35;
+    frame.corridorSoftness = battle ? 1.35 : 1.1;
+    frame.minVisibility = battle ? 0.13 : 0.18;
+    frame.tEndMax = battle ? 0.90 : 0.88;
+    setCameraOcclusionFrame(frame);
+  }
+
   private loop = () => {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
@@ -8129,6 +8164,7 @@ export class MonsterGame {
     }
 
     const inWorld = this.mode === "explore" || this.mode === "battle";
+    this.updateCameraOcclusion();
     this.world.prepareScenery(this.camera, inWorld && this.graphics.level !== "low");
     if (inWorld && this.graphics.level !== "low") {
       const prevAutoReset = this.renderer.info.autoReset;

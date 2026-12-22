@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { attachCameraOcclusionFade, shouldApplyCameraOcclusionToWorldGlb } from "./CameraOcclusionFade";
 
 const gltfLoader = new GLTFLoader();
 const templateCache = new Map<string, Promise<THREE.Group | null>>();
@@ -146,6 +147,7 @@ export function loadWorldGlbTemplate(url: string): Promise<THREE.Group | null> {
         const root = new THREE.Group();
         root.name = `glb_tpl_${url}`;
         const scene = gltf.scene;
+        const fade = shouldApplyCameraOcclusionToWorldGlb(url);
         scene.updateMatrixWorld(true);
 
         // Remove any dynamic PointLights that could trigger GPU shader recompiles
@@ -161,6 +163,7 @@ export function loadWorldGlbTemplate(url: string): Promise<THREE.Group | null> {
             mesh.receiveShadow = true;
             const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
             for (const m of mats) {
+              if (m && fade) attachCameraOcclusionFade(m);
               if (m && "envMapIntensity" in m) {
                 (m as THREE.MeshStandardMaterial).envMapIntensity = 0.65;
               }

@@ -16,6 +16,7 @@ import {
   type RecipeId,
   WILDREACH_QUESTS,
   applyMonsterXp,
+  xpBerryAmount,
   createOwnedMonster,
   evolveMonster,
   getPartyMonsters,
@@ -1148,12 +1149,14 @@ export class MathGateClient {
     if (type === "use_berry" && state.xpBerries > 0) {
       let leveledUp = false;
       let newLevel = 1;
+      let xpGain = 0;
       let learnedMoves: MonsterMove[] = [];
       let pendingMovesToLearn: MonsterMove[] = [];
       let pendingEvolution: PendingEvolution | null = null;
       const monsters = state.monsters.map((m) => {
         if (m.id !== action.monsterId) return m;
-        const r = applyMonsterXp(m, 35);
+        xpGain = xpBerryAmount(m.level);
+        const r = applyMonsterXp(m, xpGain);
         leveledUp = r.leveledUp;
         newLevel = r.newLevel;
         learnedMoves = r.learnedMoves;
@@ -1166,6 +1169,7 @@ export class MathGateClient {
       return {
         state: { ...state, xpBerries: state.xpBerries - 1, monsters, updatedAt: Date.now() },
         meta: {
+          xpGain,
           leveledUp,
           newLevel,
           learnedMoves,

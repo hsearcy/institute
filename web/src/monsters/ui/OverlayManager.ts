@@ -37,6 +37,7 @@ import {
   monsterDisplayName,
   monsterStatsForLevel,
   monsterXpForNextLevel,
+  xpBerryAmount,
   type CloakColorId,
   type GradeBand,
   type MonsterElement,
@@ -1942,7 +1943,7 @@ export class OverlayManager {
         if (state.xpBerries > 0) {
           const berryBtn = el("button", "iw-btn iw-btn-teal iw-btn-sm");
           berryBtn.type = "button";
-          berryBtn.innerHTML = `${UI_ICONS.berry(14)}<span>+35 XP</span>`;
+          berryBtn.innerHTML = `${UI_ICONS.berry(14)}<span>+${xpBerryAmount(mon.level)} XP</span>`;
           berryBtn.onclick = () => this.cb.onFeedBerryFromParty(mon.id);
           actRow.appendChild(berryBtn);
         }
@@ -4585,7 +4586,7 @@ export class OverlayManager {
       if (state.xpBerries > 0) {
         const berryBtn = el("button", "iw-btn iw-btn-teal");
         berryBtn.type = "button";
-        berryBtn.innerHTML = `${UI_ICONS.berry(18)}<span>Feed XP Berry (+22 XP · ${state.xpBerries} left)</span>`;
+        berryBtn.innerHTML = `${UI_ICONS.berry(18)}<span>Feed XP Berry (+${xpBerryAmount(active.level)} XP · ${state.xpBerries} left)</span>`;
         berryBtn.onclick = () => this.cb.onBestiaryAction("feedBerry", active);
         right.appendChild(berryBtn);
       }

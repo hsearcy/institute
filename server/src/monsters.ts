@@ -39,6 +39,8 @@ import {
   type MonsterSaveState,
   type MonsterSpeciesId,
   applyBattleXpSplit,
+  battleXpReward,
+  xpBerryAmount,
   type PendingEvolution,
   type PlayerGender,
 } from "@institute/shared";
@@ -845,12 +847,22 @@ export function applyMonsterAction(
         },
       );
 
-      // Lead partner also gets a friendly +10 XP for teamwork!
+      // Lead partner also gets a friendly teamwork XP bonus scaled to the caught Wildling!
       let leveledUp = false;
       let leadPendingEvolution: PendingEvolution | null = null;
       const updatedMonsters = state.monsters.map((m) => {
         if (m.inParty && m.partySlot === 0) {
-          const r = applyMonsterXp(m, 10);
+          const catchXp = Math.max(
+            15,
+            Math.round(
+              battleXpReward(
+                { speciesId: action.speciesId, level: action.level },
+                false,
+                m.level,
+              ) * 0.4,
+            ),
+          );
+          const r = applyMonsterXp(m, catchXp);
           if (r.leveledUp) {
             leveledUp = true;
             leadPendingEvolution = getPendingEvolution(r.monster);
@@ -1040,12 +1052,14 @@ export function applyMonsterAction(
       if (state.xpBerries <= 0) return { state, meta: { empty: true } };
       let leveledUp = false;
       let newLevel = 1;
+      let xpGain = 0;
       let learnedMoves: MonsterMove[] = [];
       let pendingMovesToLearn: MonsterMove[] = [];
       let pendingEvolution: PendingEvolution | null = null;
       const monsters = state.monsters.map((m) => {
         if (m.id !== action.monsterId) return m;
-        const r = applyMonsterXp(m, 35);
+        xpGain = xpBerryAmount(m.level);
+        const r = applyMonsterXp(m, xpGain);
         leveledUp = r.leveledUp;
         newLevel = r.newLevel;
         learnedMoves = r.learnedMoves;
@@ -1063,6 +1077,7 @@ export function applyMonsterAction(
       return {
         state: next,
         meta: {
+          xpGain,
           leveledUp,
           newLevel,
           learnedMoves,

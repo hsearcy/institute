@@ -254,11 +254,14 @@ test("Whispering Canopy has dense wilderness coverage, safe Fernhollow Outpost c
     }
   }
 
-  // Fierce Canopy natives can roll territorial temperament
+  // Fierce Canopy natives can roll territorial temperament and non-water natives rotate on repeat visits
   const mossroot = canopySites.find(s => s.id === "mossroot-0")!;
   const fierce = rollWild(mossroot, undefined, () => 0.05);
   expect(fierce.speciesId).toBe("barkit");
   expect(fierce.temperament).toBe("territorial");
+  const rolls = Array.from({ length: 100 }, (_, i) => (i + 0.5) / 100);
+  expect(rolls.every(r => rollWild(mossroot, "barkit", () => r).speciesId !== "barkit")).toBe(true);
+  expect(rolls.every(r => rollWild(mossroot, "snapbud", () => r).speciesId !== "snapbud")).toBe(true);
 });
 
 test("each Warden checks only their own apprentices and honors existing victories", () => {

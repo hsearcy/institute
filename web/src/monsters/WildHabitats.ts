@@ -56,13 +56,6 @@ const WATER_SPECIALISTS = new Set<MonsterSpeciesId>([
   "tuskip",
   "inklet",
   "knuckrill",
-  "barkit",
-  "barklynx",
-  "hollowoot",
-  "saplet",
-  "sapfang",
-  "snapbud",
-  "sporemaw",
 ]);
 
 export function isInSafeSettlement(zoneId: PlayableZoneId, x: number, z: number): boolean {

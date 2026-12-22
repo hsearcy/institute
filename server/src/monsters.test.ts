@@ -88,13 +88,15 @@ test("KO awards scale each conscious participant independently and persist", () 
   const fields = { profileId, leadMonsterId, participantIds: [junior, leadMonsterId],
     opponent: { speciesId: "puffowl", level: 5 } };
   const result = applyMonsterAction(db, ActionSchema.parse({ ...fields, type: "award_battle_xp" }));
+  // Classic split: 2 active participants each get ceil(pool / 2) (junior L4: ceil(200/2)=100; lead L12: ceil(100/2)=50).
   expect((result.meta?.xpAwards as BattleXpAwardEntry[]).map(a => a.xpGain)).toEqual([100, 50]);
   expect(result.meta?.perMonsterXp).toBe(50);
   expect(getMonsterState(db, profileId).monsters[1].xp).toBe(50);
   for (const type of ["battle_victory", "defeat_trainer", "award_battle_xp"]) {
     const win = applyMonsterAction(db, ActionSchema.parse({ ...fields, type, trainerId: "tr_r1_milo",
       opponent: { speciesId: "nighttalon", level: 99 }, participantIds: [leadMonsterId] }));
-    expect(win.meta?.perMonsterXp).toBe(type === "battle_victory" ? 1700 : 2550);
+    // leadMonsterId is L12 vs L99 nighttalon -> +50% catch-up bonus on base 1700 (wild) / 2550 (trainer).
+    expect(win.meta?.perMonsterXp).toBe(type === "battle_victory" ? 2550 : 3825);
   }
   db.close();
 });
@@ -808,7 +810,7 @@ describe("server monsters persistence & multi-kid profiles", () => {
     });
     const allyId = caught.state.monsters[1].id;
 
-    // 1) Backward-compatible battle_victory without participantIds
+    // 1) Backward-compatible battle_victory without participantIds (only active lead earns XP; bench ally gets 0)
     const soloWin = applyMonsterAction(db, {
       type: "battle_victory",
       profileId: profile.profileId,
@@ -819,9 +821,10 @@ describe("server monsters persistence & multi-kid profiles", () => {
     expect(soloWin.state.battlesWon).toBe(1);
     expect(soloWin.meta?.perMonsterXp).toBe(30);
     const soloAwards = soloWin.meta?.xpAwards as BattleXpAwardEntry[];
-    expect(soloAwards.length).toBe(1);
-    expect(soloAwards[0].monsterId).toBe(leadId);
-    expect(soloAwards[0].xpGain).toBe(30);
+    expect(soloAwards.map((a) => ({ id: a.monsterId, xp: a.xpGain }))).toEqual([
+      { id: leadId, xp: 30 },
+    ]);
+    expect(soloWin.state.monsters.find((m) => m.id === allyId)!.xp).toBe(0);
 
     // 2) Multi-participant battle_victory where ally (Lv. 15 -> 16+) hits pendingEvolution independently of lead
     const duoWin = applyMonsterAction(db, {
@@ -834,6 +837,7 @@ describe("server monsters persistence & multi-kid profiles", () => {
       partyHp: { [leadId]: 20, [allyId]: 30 },
     });
     expect(duoWin.state.battlesWon).toBe(2);
+    // Classic split across 2 active participants -> ceil(1650 / 2) = 825
     expect(duoWin.meta?.perMonsterXp).toBe(825);
     const duoAwards = duoWin.meta?.xpAwards as BattleXpAwardEntry[];
     expect(duoAwards.map((a) => a.monsterId)).toEqual([leadId, allyId]);
@@ -887,6 +891,7 @@ describe("server monsters persistence & multi-kid profiles", () => {
     });
     expect(trainerSplit.state.battlesWon).toBe(4);
     expect(trainerSplit.state.defeatedTrainers).toContain("tr_r1_jasper");
+    // Classic split across 2 active participants -> ceil(99 / 2) = 50
     expect(trainerSplit.meta?.perMonsterXp).toBe(50);
     expect(
       (trainerSplit.meta?.xpAwards as BattleXpAwardEntry[]).map((a) => ({

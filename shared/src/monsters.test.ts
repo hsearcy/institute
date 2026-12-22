@@ -31,7 +31,7 @@ describe("monsters catalog & combat math", () => {
     }
     expect([1, 5, 7, 8, 9, 10, 11, 12, 99].map(level =>
       battleXpReward({ speciesId: "puffowl", level: 5 }, true, level),
-    )).toEqual([200, 200, 200, 180, 160, 140, 120, 100, 100]);
+    )).toEqual([240, 200, 200, 180, 160, 140, 120, 100, 100]);
     for (const speciesId of MONSTER_SPECIES_IDS) {
       let previous = 0;
       for (let level = 1; level <= 99; level++) {
@@ -81,7 +81,7 @@ describe("monsters catalog & combat math", () => {
     const base = calculateMoveDamage(hit);
     const counter = calculateMoveDamage({ ...hit, isWild: true, isTrainerOpponent: true, streak: 2 });
     expect(counter).toEqual(base);
-    expect(calculateMoveDamage({ ...hit, isWild: true }).damage).toBe(16);
+    expect(calculateMoveDamage({ ...hit, isWild: true }).damage).toBe(18);
     expect(calculateMoveDamage({ ...hit, streak: 2 }).isCrit).toBe(true);
   });
 
@@ -95,6 +95,42 @@ describe("monsters catalog & combat math", () => {
       expect(sp.moves[0].learnLevel).toBe(1);
       expect(sp.moves[sp.moves.length - 1].learnLevel).toBe(54);
       expect(sp.modelPath).toBe(`/assets/monsters/${id}.glb`);
+
+      // Damaging moves strictly increase in power as higher-level moves unlock
+      const dmgMoves = sp.moves.filter(
+        (m) => (m.category ?? "damage") === "damage" && m.power > 0,
+      );
+      for (let i = 1; i < dmgMoves.length; i++) {
+        expect(dmgMoves[i].power).toBeGreaterThan(dmgMoves[i - 1].power);
+      }
+
+      // Every species' L54 ULT move carries a cohesive secondary effect
+      const ult = sp.moves.find((m) => m.badgeTag === "ULT");
+      expect(ult?.effect).toBeDefined();
+
+      // Every non-Normal species unlocks a STAB damaging attack by Lv 5
+      if (sp.element !== "normal") {
+        const firstStab = dmgMoves.find(
+          (m) => m.element === sp.element || m.element === sp.secondaryElement,
+        );
+        expect(firstStab).toBeDefined();
+        expect(firstStab!.learnLevel ?? 1).toBeLessThanOrEqual(5);
+      }
+
+      // Evolution moves match their pre-evolution's level threshold and no legacy tags remain
+      if (sp.evolvesTo) {
+        const target = MONSTER_SPECIES[sp.evolvesTo.speciesId];
+        for (const mv of target.moves.filter((m) => m.learnOnEvolve)) {
+          expect(mv.learnLevel ?? 1).toBe(sp.evolvesTo.level);
+        }
+      }
+      for (const mv of sp.moves) {
+        expect(mv.badgeTag).not.toBe("FIRST");
+        expect(mv.badgeTag).not.toBe("ZAP");
+        if (mv.effect?.status) expect(mv.badgeTag).toBeDefined();
+        expect(mv.name).not.toMatch(/[-–—]/);
+        expect(mv.description).not.toMatch(/[-–—]/);
+      }
     }
     // Verify all newer Wildlings (including Area 3 Canopy species) use dash-free kid-facing copy
     const newIds = [
@@ -299,6 +335,11 @@ describe("monsters catalog & combat math", () => {
     expect(evoRes.monster.maxHp).toBeGreaterThan(fox16.maxHp);
     // Preserves previously known Stage 1 moves and offers/learns signature evolution move
     expect(getActiveMonsterMoves(evoRes.monster).length).toBe(4);
+    // Retained move IDs resolve to the evolved species' own stronger variant
+    const retainedScratch = getActiveMonsterMoves(evoRes.monster).find((m) => m.id === "scratch");
+    expect(retainedScratch?.power).toBe(
+      MONSTER_SPECIES.flarefang.moves.find((m) => m.id === "scratch")!.power,
+    );
     const sigLearnedOrPending = [
       ...evoRes.learnedMoves,
       ...evoRes.pendingMovesToLearn,
@@ -458,8 +499,8 @@ describe("monsters catalog & combat math", () => {
     // Lv 8+ with a free slot missing the Lv 5 move gets it inserted before Lv 8 move
     expect(nFox8.knownMoveIds).toEqual(["scratch", "ember_lob", "tail_glow"]);
 
-    // Unswapped tank and 4-move higher-level Wildlings are untouched
-    expect(nDew6.knownMoveIds).toEqual(["bubble_pop", "shell_curl"]);
+    // Dewshell's swapped Lv 5/8 moves upgrade pre-swap Lv 6 saves to Bubble Jet; 4-move higher-level Wildlings stay untouched
+    expect(nDew6.knownMoveIds).toEqual(["bubble_pop", "bubble_jet"]);
     expect(nFox16.knownMoveIds).toEqual(["scratch", "tail_glow", "quick_dash", "flame_dash"]);
 
     // Idempotent across repeated normalizations

@@ -65,6 +65,7 @@ import {
   monsterDisplayName,
   monsterStatsForLevel,
   monsterXpForNextLevel,
+  xpBerryAmount,
   resolveTrainerName,
   resolveTrainerPortrait,
   resolveTrainerVisual,
@@ -275,14 +276,18 @@ function applyBoosts(
       ? (foeName ? "wildAtkStage" : "playerAtkStage")
       : (foeName ? "wildDefStage" : "playerDefStage");
     const before = battle[key];
-    const after = Math.min(4, Math.max(-2, before + delta));
+    const after = Math.min(4, Math.max(-3, before + delta));
     const label = (foeName ? `${foeName}'s ` : "") + (stat === "atk" ? "Attack" : "Defense");
     if (after === before) {
-      notes.push(`${label} is already at max!`);
+      notes.push(delta > 0 ? `${label} is already at max!` : `${label} cannot go lower!`);
       continue;
     }
     battle[key] = after;
-    notes.push(after - before >= 2 ? `${label} rose sharply!` : `${label} rose!`);
+    const diff = after - before;
+    if (diff >= 2) notes.push(`${label} rose sharply!`);
+    else if (diff > 0) notes.push(`${label} rose!`);
+    else if (diff <= -2) notes.push(`${label} fell sharply!`);
+    else notes.push(`${label} fell!`);
     onGain?.(stat);
   }
 }
@@ -306,6 +311,7 @@ interface BattleState {
   wildDefStage: number;
   playerStatus?: MonsterStatusKind;
   wildStatus?: MonsterStatusKind;
+  quickGuard?: boolean;
   pendingCounterTimer?: number;
   trainer?: TrainerBattleContext;
   tutorialLock?: "attack_only" | "orb_only" | null;
@@ -2666,6 +2672,8 @@ export class MonsterGame {
 
   private async feedBerryFromParty(monsterId: string) {
     if (!this.state || this.state.xpBerries <= 0) return;
+    const preMon = this.state.monsters.find((m) => m.id === monsterId);
+    const expectedXp = xpBerryAmount(preMon?.level ?? 1);
     const res = await this.client.sendAction(this.state, {
       type: "use_berry",
       monsterId,
@@ -2686,7 +2694,8 @@ export class MonsterGame {
       }
     } else {
       this.sound.playMathCorrect(2);
-      this.ui.toast(`Yum! +35 XP!`);
+      const gainedXp = Number(res.meta?.xpGain ?? expectedXp);
+      this.ui.toast(`Yum! +${gainedXp} XP!`);
     }
     this.syncExploreHud();
     if (pendingMoves.length > 0 && updated) {
@@ -3831,6 +3840,32 @@ export class MonsterGame {
           lines: [
             "Ahoy, explorer! My five strong Tidecrest crew doesn't take challengers lightly!",
             `Before you step onto my deck, ${missing.join(", and ")}. Then let's clash!`,
+          ],
+        });
+        return;
+      }
+    }
+    if (def.id === "tr_r3_kael") {
+      const charted = this.state.discoveredSpecies.length;
+      const missing: string[] = [];
+      if (remaining.length > 0) {
+        missing.push(
+          `defeat ${remaining.map((t) => resolveTrainerName(t, this.state!.gender)).join(" and ")} inside the Treetop Ring`,
+        );
+      }
+      if (charted < 15) {
+        missing.push(`chart at least 15 unique Wildlings in your Field Atlas (you have ${charted}/15)`);
+      }
+      if (missing.length > 0) {
+        this.sound.playUiPop(1.0);
+        npc.actor.playEmote("wave");
+        this.ui.showDialogue({
+          speaker: name,
+          role: def.title,
+          portraitId,
+          lines: [
+            "Welcome to the Treetop Ring, challenger. My Canopy Sanctum squad tests only seasoned explorers.",
+            `Before our Lantern Badge trial, ${missing.join(", and ")}. Climb back strong!`,
           ],
         });
         return;
@@ -5525,6 +5560,7 @@ export class MonsterGame {
     const pBadges: string[] = [];
     if (this.battle.playerAtkStage > 0) pBadges.push(`ATK+${this.battle.playerAtkStage}`);
     if (this.battle.playerDefStage > 0) pBadges.push(`DEF+${this.battle.playerDefStage}`);
+    if (this.battle.quickGuard) pBadges.push("GUARD");
     if (this.battle.playerStatus === "burn") pBadges.push("BURN");
     if (this.battle.playerStatus === "paralyze") pBadges.push("PARA");
     const wBadges: string[] = [];
@@ -5736,6 +5772,15 @@ export class MonsterGame {
 
   private executePlayerAttack(player: OwnedMonster, move: MonsterMove) {
     if (!this.battle || !this.state) return;
+    // Paralyzed player Wildlings have a gentle 20% chance to stiffen and skip their turn.
+    if (this.battle.playerStatus === "paralyze" && Math.random() < 0.2) {
+      this.sound.playStatus("paralyze");
+      this.battle.statusText = `${monsterDisplayName(player)} stiffened from paralysis and could not move!`;
+      this.renderBattleHud();
+      this.battle.pendingCounterTimer = 1.25;
+      return;
+    }
+
     const wild = this.battle.wild;
     const heavy = move.slot === "power";
     const category = move.category ?? "damage";
@@ -5754,6 +5799,10 @@ export class MonsterGame {
           onTrigger: () => {
             if (!this.battle || !this.state) return;
             const notes: string[] = [];
+            if (eff?.priority && eff.priority > 0) {
+              this.battle.quickGuard = true;
+              notes.push("Quick Guard ready!");
+            }
             applyBoosts(this.battle, eff, notes, undefined, (stat) => {
               this.sound.playBuff(stat);
               this.vfx.spawnHealBurst(this.partnerPos);
@@ -5875,6 +5924,10 @@ export class MonsterGame {
         }
       }
       if (eff?.target === "self") applyBoosts(this.battle, eff, extraNotes);
+      if (eff?.priority && eff.priority > 0) {
+        this.battle.quickGuard = true;
+        extraNotes.push("Quick Guard ready!");
+      }
       if (
         eff?.status &&
         this.battle.wildHp > 0 &&
@@ -5883,12 +5936,6 @@ export class MonsterGame {
       ) {
         this.battle.wildStatus = eff.status;
         extraNotes.push(eff.status === "burn" ? "Foe was burned!" : "Foe is paralyzed!");
-      }
-      // End-of-turn burn chip on burned wildling
-      if (this.battle.wildHp > 0 && this.battle.wildStatus === "burn") {
-        const burnDmg = Math.max(2, Math.round(this.battle.wildMaxHp * 0.08));
-        this.battle.wildHp = Math.max(0, this.battle.wildHp - burnDmg);
-        extraNotes.push(`Burn dealt ${burnDmg}!`);
       }
       this.battle.statusText = `Hit for ${calc.damage} damage! ${[bonusNote, ...extraNotes].filter(Boolean).join(" ")}`;
       this.renderBattleHud();
@@ -6021,6 +6068,125 @@ export class MonsterGame {
     }
   }
 
+  private pickEnemyMove(
+    battle: BattleState,
+    player: OwnedMonster,
+    wildMoves: MonsterMove[],
+  ): MonsterMove {
+    const hpRatio = battle.wildHp / Math.max(1, battle.wildMaxHp);
+    const viable = wildMoves.filter((m) => {
+      const cat = m.category ?? "damage";
+      const eff = m.effect;
+      if (cat === "damage" && m.power > 0) return true;
+      if (eff?.healRatio && hpRatio > 0.8) return false;
+      if (eff?.status && eff.target === "enemy" && battle.playerStatus) return false;
+      if (eff?.target === "self" && (eff.atkStageDelta || eff.defStageDelta)) {
+        const atkFull = !eff.atkStageDelta || battle.wildAtkStage >= 3;
+        const defFull = !eff.defStageDelta || battle.wildDefStage >= 3;
+        if (atkFull && defFull && !eff.healRatio) return false;
+      }
+      return true;
+    });
+    const candidates = viable.length > 0 ? viable : wildMoves;
+    const dmgMoves = candidates.filter((m) => (m.category ?? "damage") === "damage" && m.power > 0);
+    const supportMoves = candidates.filter((m) => (m.category ?? "damage") !== "damage" || m.power <= 0);
+
+    const role = battle.trainer?.def.role;
+    const smartChance =
+      role === "warden" || role === "rival"
+        ? 0.75
+        : battle.trainer
+          ? 0.6
+          : 0.35;
+
+    const urgentHeal = hpRatio < 0.45 && supportMoves.find((m) => Boolean(m.effect?.healRatio));
+    if (urgentHeal && Math.random() < smartChance * 0.6) {
+      return urgentHeal;
+    }
+
+    if (dmgMoves.length > 0 && Math.random() < smartChance) {
+      let bestMove = dmgMoves[0];
+      let bestScore = -1;
+      for (const m of dmgMoves) {
+        const est = calculateMoveDamage({
+          attackerSpeciesId: battle.wild.spec.speciesId,
+          attackerLevel: battle.wild.spec.level,
+          defenderSpeciesId: player.speciesId,
+          defenderLevel: player.level,
+          move: m,
+          isWild: true,
+          isTrainerOpponent: Boolean(battle.trainer),
+          attackerAtkStage: battle.wildAtkStage,
+          defenderDefStage: battle.playerDefStage,
+          attackerBurned: battle.wildStatus === "burn",
+        });
+        let score = est.damage;
+        if (est.effectiveness === "super") score *= 1.15;
+        if (m.effect?.drainRatio && hpRatio < 0.85) score += 2;
+        if (m.effect?.status && !battle.playerStatus) score += 1.5;
+        if (
+          m.effect?.target === "self" &&
+          ((m.effect.atkStageDelta && battle.wildAtkStage < 3) ||
+            (m.effect.defStageDelta && battle.wildDefStage < 3))
+        ) {
+          score += 1.5;
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          bestMove = m;
+        }
+      }
+      return bestMove;
+    }
+
+    const pool = dmgMoves.length > 0 && Math.random() < 0.75 ? dmgMoves : candidates;
+    return pool[Math.floor(Math.random() * pool.length)] ?? wildMoves[0];
+  }
+
+  private applyEndOfTurnBurn(battle: BattleState): {
+    notes: string[];
+    wildFainted: boolean;
+    playerFainted: boolean;
+  } {
+    const notes: string[] = [];
+    let wildFainted = false;
+    let playerFainted = false;
+
+    if (battle.wildStatus === "burn" && battle.wildHp > 0) {
+      const minTutorialHp = battle.tutorialLock === "attack_only" ? 1 : 0;
+      const burnDmg = Math.max(2, Math.round(battle.wildMaxHp * 0.08));
+      const nextWildHp = Math.max(minTutorialHp, battle.wildHp - burnDmg);
+      const dealt = battle.wildHp - nextWildHp;
+      battle.wildHp = nextWildHp;
+      if (dealt > 0) {
+        const foeName = MONSTER_SPECIES[battle.wild.spec.speciesId].name;
+        notes.push(`${foeName} took ${dealt} burn damage!`);
+      }
+      if (battle.wildHp <= 0) wildFainted = true;
+    }
+
+    if (this.state && battle.playerStatus === "burn") {
+      const curPlayer = this.getBattlePlayer();
+      if (curPlayer && curPlayer.hp > 0) {
+        const burnDmg = Math.max(2, Math.round(curPlayer.maxHp * 0.06));
+        const nextPlayerHp = Math.max(0, curPlayer.hp - burnDmg);
+        const dealt = curPlayer.hp - nextPlayerHp;
+        this.state = {
+          ...this.state,
+          monsters: this.state.monsters.map((m) =>
+            m.id === curPlayer.id ? { ...m, hp: nextPlayerHp } : m,
+          ),
+        };
+        if (dealt > 0) {
+          notes.push(`${monsterDisplayName(curPlayer)} took ${dealt} burn damage!`);
+        }
+        if (nextPlayerHp <= 0) playerFainted = true;
+      }
+    }
+
+    return { notes, wildFainted, playerFainted };
+  }
+
   private executeWildCounterattack() {
     if (!this.battle || !this.state || this.battle.wildHp <= 0) return;
     const player = this.getBattlePlayer();
@@ -6034,25 +6200,44 @@ export class MonsterGame {
     const yourTurnPrompt = isTrainerBattle
       ? "Your turn! Pick a move!"
       : "Your turn! Pick a move or toss a Capture Orb!";
+    const hadQuickGuard = Boolean(activeBattle.quickGuard);
+    activeBattle.quickGuard = false;
+
+    const finishEndOfTurn = (
+      baseText: string,
+      delayMs: number,
+      recovery?: TackleRecovery | CloseStrike,
+    ) => {
+      const burn = this.applyEndOfTurnBurn(activeBattle);
+      activeBattle.statusText = [baseText, ...burn.notes].filter(Boolean).join(" ").trim();
+      this.renderBattleHud();
+
+      if (burn.wildFainted) {
+        this.afterImpact(recovery, 1150, () => {
+          if (this.battle === activeBattle) void this.handleBattleVictory();
+        });
+      } else if (burn.playerFainted) {
+        this.afterImpact(recovery, 1550, () => {
+          if (this.battle === activeBattle) void this.handlePlayerFaint();
+        });
+      } else {
+        this.afterImpact(recovery, delayMs, () => {
+          if (this.battle !== activeBattle) return;
+          activeBattle.busy = false;
+          activeBattle.statusText = yourTurnPrompt;
+          this.renderBattleHud();
+        });
+      }
+    };
 
     // Paralyzed foes have a 30% chance to skip their turn with a static crackle!
     if (activeBattle.wildStatus === "paralyze" && Math.random() < 0.3) {
-      activeBattle.statusText = `${foeLabel} is paralyzed and could not move!`;
-      this.renderBattleHud();
-      window.setTimeout(() => {
-        if (this.battle !== activeBattle) return;
-        activeBattle.busy = false;
-        activeBattle.statusText = yourTurnPrompt;
-        this.renderBattleHud();
-      }, 1750);
+      finishEndOfTurn(`${foeLabel} is paralyzed and could not move!`, 1750);
       return;
     }
 
     const wildMoves = getMonsterMoves(wild.spec.speciesId, wild.spec.level);
-    const dmgMoves = wildMoves.filter((m) => (m.category ?? "damage") === "damage" && m.power > 0);
-    // Prefer attacking moves ~75% of the time so wild fights stay snappy and exciting!
-    const pool = dmgMoves.length > 0 && Math.random() < 0.78 ? dmgMoves : wildMoves;
-    const wildMove = pool[Math.floor(Math.random() * pool.length)] ?? wildMoves[0];
+    const wildMove = this.pickEnemyMove(activeBattle, player, wildMoves);
     const heavy = wildMove.slot === "power";
     const wildCategory = wildMove.category ?? "damage";
     const wildEff = wildMove.effect;
@@ -6082,14 +6267,7 @@ export class MonsterGame {
                 : `${monsterDisplayName(player)} was burned!`,
             );
           }
-          activeBattle.statusText = `${foeLabel} used ${wildMove.name}! ${notes.join(" ")}`.trim();
-          this.renderBattleHud();
-          window.setTimeout(() => {
-            if (this.battle !== activeBattle) return;
-            activeBattle.busy = false;
-            activeBattle.statusText = yourTurnPrompt;
-            this.renderBattleHud();
-          }, 2150);
+          finishEndOfTurn(`${foeLabel} used ${wildMove.name}! ${notes.join(" ")}`.trim(), 2150);
         },
       });
       return;
@@ -6138,6 +6316,9 @@ export class MonsterGame {
         hitStyle: wildChoreo.hitStyleOverride ?? hitStyleForVfx(wildMove.vfx),
         flashHex: wildChoreo.palette.core,
       });
+      const guardedDamage = hadQuickGuard
+        ? Math.max(1, Math.round(calc.damage * 0.8))
+        : calc.damage;
       this.triggerBattleImpactFeel({
         planted: Boolean(tackle || closeStrike),
         attackerPos: wild.pos,
@@ -6148,37 +6329,67 @@ export class MonsterGame {
         heavy,
         isCrit: calc.isCrit,
         effectiveness: calc.effectiveness,
-        damage: calc.damage,
+        damage: guardedDamage,
         side: "player",
       });
-      const nextHp = Math.max(0, player.hp - calc.damage);
+      const nextHp = Math.max(0, player.hp - guardedDamage);
       this.state = {
         ...this.state,
         monsters: this.state.monsters.map((m) =>
           m.id === player.id ? { ...m, hp: nextHp } : m,
         ),
       };
+      const extraNotes: string[] = [];
+      if (hadQuickGuard) {
+        extraNotes.push("Quick Guard softened the blow!");
+      }
+      if (wildEff?.drainRatio && guardedDamage > 0) {
+        const drained = Math.max(2, Math.round(guardedDamage * wildEff.drainRatio));
+        const beforeWildHp = activeBattle.wildHp;
+        activeBattle.wildHp = Math.min(activeBattle.wildMaxHp, beforeWildHp + drained);
+        const actualDrained = activeBattle.wildHp - beforeWildHp;
+        if (actualDrained > 0) {
+          this.vfx.spawnHealBurst(wild.pos);
+          extraNotes.push(`${wildSp.name} drained ${actualDrained} HP!`);
+        }
+      }
+      if (wildEff?.target === "self") {
+        applyBoosts(activeBattle, wildEff, extraNotes, wildSp.name);
+      }
+      if (
+        wildEff?.status &&
+        nextHp > 0 &&
+        !activeBattle.playerStatus &&
+        Math.random() < (wildEff.statusChance ?? 0.3) * 0.65
+      ) {
+        activeBattle.playerStatus = wildEff.status;
+        this.sound.playStatus(wildEff.status);
+        extraNotes.push(
+          wildEff.status === "burn"
+            ? `${monsterDisplayName(player)} was burned!`
+            : `${monsterDisplayName(player)} is paralyzed!`,
+        );
+      }
       const effNote =
         calc.effectiveness === "super"
           ? " Super effective!"
           : calc.effectiveness === "resist"
             ? " Not very effective."
             : "";
-      activeBattle.statusText = `${foeLabel} used ${wildMove.name}! ${monsterDisplayName(player)} took ${calc.damage} damage!${effNote}`;
-      this.renderBattleHud();
+      const hitSummary = [
+        `${foeLabel} used ${wildMove.name}! ${monsterDisplayName(player)} took ${guardedDamage} damage!${effNote}`,
+        ...extraNotes,
+      ].join(" ");
 
       if (nextHp <= 0) {
+        activeBattle.statusText = hitSummary;
+        this.renderBattleHud();
         this.afterImpact(tackle ?? closeStrike, 1550, () => {
           if (this.battle !== activeBattle) return;
           void this.handlePlayerFaint();
         });
       } else {
-        this.afterImpact(tackle ?? closeStrike, 1950, () => {
-          if (this.battle !== activeBattle) return;
-          activeBattle.busy = false;
-          activeBattle.statusText = yourTurnPrompt;
-          this.renderBattleHud();
-        });
+        finishEndOfTurn(hitSummary, 1950, tackle ?? closeStrike);
       }
     };
 
@@ -6430,6 +6641,7 @@ export class MonsterGame {
     battle.playerAtkStage = 0;
     battle.playerDefStage = 0;
     battle.playerStatus = undefined;
+    battle.quickGuard = false;
     battle.statusText = `Go, ${monsterDisplayName(incoming)}!`;
     this.renderBattleHud();
     await this.ensureLeadPartnerActor(monsterId);
@@ -6811,7 +7023,11 @@ export class MonsterGame {
       this.sound.playLevelUp();
     }
 
-    if (opts.waitForContinue || isSplit || learnedMoves.length > 0) {
+    const hasMultiParticipant =
+      "participantIds" in opts.action &&
+      Array.isArray(opts.action.participantIds) &&
+      opts.action.participantIds.length >= 2;
+    if (opts.waitForContinue || hasMultiParticipant || learnedMoves.length > 0) {
       await new Promise<void>((resolve) => {
         let done = false;
         const finish = () => {
@@ -6966,6 +7182,7 @@ export class MonsterGame {
     activeBattle.playerAtkStage = 0;
     activeBattle.playerDefStage = 0;
     activeBattle.playerStatus = undefined;
+    activeBattle.quickGuard = false;
 
     this.ui.setBattleVictoryBanner({
       title: `Go, ${monsterDisplayName(incoming)}!`,
@@ -7046,6 +7263,7 @@ export class MonsterGame {
         this.battle.wildAtkStage = 0;
         this.battle.wildDefStage = 0;
         this.battle.wildStatus = undefined;
+        this.battle.quickGuard = false;
 
         await this.sendOutNextTrainerMember(tr, trainerName, wild.pos.clone(), wild.yaw);
         return;
@@ -7510,6 +7728,7 @@ export class MonsterGame {
       return;
     }
     if (kind === "feedBerry") {
+      const expectedXp = xpBerryAmount(mon.level);
       const res = await this.client.sendAction(this.state, {
         type: "use_berry",
         monsterId: mon.id,
@@ -7528,9 +7747,10 @@ export class MonsterGame {
         this.sound.playLevelUp();
         await this.ui.showLearnedMoves(updated, learned);
       } else {
+        const gainedXp = Number(res.meta?.xpGain ?? expectedXp);
         this.ui.toast(res.meta?.leveledUp
           ? `${monsterDisplayName(updated)} leveled up to Lv ${updated.level}!`
-          : `Yum! ${monsterDisplayName(updated)} gained +35 XP!`);
+          : `Yum! ${monsterDisplayName(updated)} gained +${gainedXp} XP!`);
       }
       if (pendingMoves.length > 0 && this.state) {
         await this.promptPendingMovesToLearn(updated.id, pendingMoves);

@@ -774,7 +774,7 @@ export async function createCreatureActor(
               "#include <begin_vertex>",
               `#include <begin_vertex>
                vBindPos = position;
-               vBindNormal = normalize(normal);`,
+               vBindNormal = length(normal) > 1e-5 ? normalize(normal) : vec3(0.0, 1.0, 0.0);`,
             );
 
           shader.fragmentShader =
@@ -826,7 +826,7 @@ export async function createCreatureActor(
                float frontMask = smoothstep(-0.68, -0.32, p.z) * (1.0 - smoothstep(0.55, 0.85, p.z));
 
                // Organic fur-tuft feathered perimeter across r in [0.74, 1.06] so lid melts into real cheek & brow fur
-               float ang = atan(p.y, p.x);
+               float ang = r2 > 1e-6 ? atan(p.y, p.x) : 0.0;
                float furEdgeJitter =
                  0.024 * sin(ang * 9.0 + vBindPos.x * 36.0) +
                  0.014 * cos(ang * 13.0 - vBindPos.y * 42.0);

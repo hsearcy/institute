@@ -16,3 +16,15 @@ Non-negotiable checklist for every Wildling:
 3. Pack every production GLB with `python3 poc/inkwell-target/pack-glb-webp.py poc/inkwell-target/assets/<id>.glb web/public/assets/monsters/<id>.glb` so all 4 PBR maps use `EXT_texture_webp` (never ship raw PNG-embedded GLBs).
 4. Paint **1:1 3/4 bust portraits** (Nintendo Ivory & Elemental Enamel style on warm pastel radial backdrops — never full-body on flat grey) and export to 256×256 WebP at `web/public/assets/portraits/<id>.webp`.
 5. Keep all kid-facing copy 100% dash-free (zero `-`, `–`, or `—`), verified with `bun test server/src/nodashes.test.ts`, plus `bun run --cwd web build`.
+
+## Mandatory World Prop & Environment Asset Workflow
+
+Whenever creating, redesigning, or polishing 3D world props, landmarks, gates, pedestals, buildings, or scenery for *Institute: The Wildreach*, you **MUST** read and follow:
+
+- **Skill:** `.agents/skills/world-asset-pipeline/SKILL.md`
+
+Non-negotiable checklist for every world prop:
+1. Never build hero landmarks, gates, sanctum pedestals, arches, or architectural pieces out of crude Three.js primitive boxes/cylinders/toruses.
+2. Sculpt iteratively using **Astra 6.3** (`codex exec -m gpt-6.3-astra`) in `poc/inkwell-target/sculpts/<id>.js` as a single-material, instancing-ready PBR mesh (`--tex 1024`, `--tris 6500–9000`), grounded at `y = 0`, with **at least 2–3 visual self-critique passes** inspecting `poc/inkwell-target/renders/<id>-studio.png`.
+3. Pack every production GLB with `python3 poc/inkwell-target/pack-glb-webp.py poc/inkwell-target/assets/<id>.glb web/public/assets/world/<id>.glb` (`EXT_texture_webp` on all 4 PBR maps — never ship raw PNG-embedded GLBs).
+4. Wire into `web/src/monsters/WildreachWorld.ts` using GPU instancing (`glb(...)`) or `spawnWorldGlbInstance(...)` with **zero extra `THREE.PointLight`s**, and visually review renders before committing.

@@ -36,10 +36,11 @@ export function setCameraOcclusionFrame(frame: CameraOcclusionFrame): void {
   uniforms.uOccTargetA.value.copy(frame.targetA);
   uniforms.uOccTargetB.value.copy(frame.targetB ?? frame.targetA);
   uniforms.uOccTargetC.value.copy(frame.targetC ?? frame.targetA);
-  uniforms.uOccParams.value.set(
-    frame.nearInner ?? 1.2, frame.nearOuter ?? 2.35,
-    frame.corridorRadius ?? 1.35, frame.corridorSoftness ?? 1.1,
-  );
+  const nearInner = frame.nearInner ?? 1.2;
+  const nearOuter = Math.max(nearInner + 0.01, frame.nearOuter ?? 2.35);
+  const corridorRadius = frame.corridorRadius ?? 1.35;
+  const corridorSoftness = Math.max(0.01, frame.corridorSoftness ?? 1.1);
+  uniforms.uOccParams.value.set(nearInner, nearOuter, corridorRadius, corridorSoftness);
   uniforms.uOccSettings.value.set(
     active && !suspended ? 1 : 0, frame.minVisibility ?? 0.18, floorCutoff(frame), frame.tEndMax ?? 0.88,
   );
@@ -51,7 +52,7 @@ export function setCameraOcclusionSuspended(value: boolean): void {
 }
 
 export function shouldApplyCameraOcclusionToWorldGlb(url: string): boolean {
-  return !/(?:^|\/)(?:grand-compass-plaza|field-atlas-plaza)\.glb$/i.test(url.split(/[?#]/, 1)[0]);
+  return !/(?:^|\/)(?:grand-compass-plaza|field-atlas-plaza|coastal-compass-dais)\.glb$/i.test(url.split(/[?#]/, 1)[0]);
 }
 
 const { smoothstep } = THREE.MathUtils;

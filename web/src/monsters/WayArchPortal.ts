@@ -84,7 +84,7 @@ export function wayArchMaterial(kind: keyof typeof palettes, time: THREE.IUnifor
       }
       float compass(vec2 u, float radius) {
         float r = length(u);
-        float a = atan(u.y,u.x) + .072*time;
+        float a = (r > 1e-5 ? atan(u.y, u.x) : 0.0) + .072*time;
         float arc = abs(sin(4.*a));
         float ring = abs(r-radius);
         float aa = max(.002, fwidth(r));
@@ -101,7 +101,7 @@ export function wayArchMaterial(kind: keyof typeof palettes, time: THREE.IUnifor
       }
       void main() {
         // The rim stays on the stone. Deeper layers move farther with the view.
-        vec2 drift = normalize(ray).xy;
+        vec2 drift = (length(ray) > 1e-5 ? normalize(ray) : vec3(0.0, 0.0, 1.0)).xy;
         vec2 deep = p + drift*.46;
         vec2 nearUV = p + drift*.095;
         float wall = 1. - length(vec2(p.x, max(0.,p.y-.43)));

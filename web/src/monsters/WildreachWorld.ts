@@ -13,12 +13,14 @@ import {
   BADGE_ORDER,
   CRAFT_BENCH,
   FRIENDLY_NPCS,
+  PROGRESSION_GATES,
   REGION_PODS,
   SANCTUM_SWITCHES,
   TRAINERS,
   WAY_ARCHES,
   WORLD_COLLECTIBLES,
   isCompassBadgeActivated,
+  isProgressionGateOpen,
   type PlayableZoneId,
 } from "@institute/shared";
 import {
@@ -161,6 +163,7 @@ function treasures(zone: PlayableZoneId): WorldChest[] {
             ["Smuggler's Hoard", 142, 78],
             ["Keeper's Cache", 152, -98],
             ["Driftglass Overlook", 146, 6],
+            ["South Stack Cache", 44, 62],
           ]
         : [
             ["Fernhollow Root Cache", -104, 52],
@@ -169,6 +172,7 @@ function treasures(zone: PlayableZoneId): WorldChest[] {
             ["Eastbough Canopy Chest", 80, 42],
             ["Lantern Hollow Trunk", 56, -8],
             ["Firefly Sanctum Hoard", 44, -84],
+            ["Mossveil Shrine Cache", -98, -86],
           ];
   return places.map(([label, x, z], i) => ({
     id: zone + "_chest_" + (i + 1),
@@ -646,21 +650,22 @@ function createArt() {
       }
       void main(){
         vec3 d=normalize(ray);
-        float h=max(0.,d.y);
+        float h=max(1e-5,d.y);
         vec3 sky=mix(haze,zenith,smoothstep(0.,.83,pow(h,.65)));
         vec2 p=d.xz*3./(.12+h)+time*.014;
         float n=noise(p)+.36*noise(p*2.5)+.15*noise(p*6.);
         vec3 clouds=mix(mix(zenith,haze,.68),cloudTint,smoothstep(.76,1.13,n));
         sky=mix(sky,clouds,smoothstep(.73,.82,n)*smoothstep(.01,.18,h));
         float sunVis=smoothstep(-.14,.10,sunDir.y);
-        float sunDot=max(dot(d,normalize(sunDir)),0.);
+        float sunDot=max(1e-5,dot(d,normalize(sunDir)));
         vec3 sunCol=mix(vec3(1.,.90,.66),vec3(1.,.58,.28),dusk);
         sky+=sunVis*sunCol*(.46*pow(sunDot,14.)+2.1*smoothstep(.9972,.9988,sunDot));
         float moonVis=smoothstep(-.12,.14,moonDir.y);
-        float moonDot=max(dot(d,normalize(moonDir)),0.);
+        float moonDot=max(1e-5,dot(d,normalize(moonDir)));
         sky+=moonVis*vec3(.86,.92,1.)*(.22*pow(moonDot,18.)+1.65*smoothstep(.9982,.9992,moonDot));
         if(starAlpha>0.01){
-          vec2 su=vec2(atan(d.x,d.z)*95.,asin(clamp(d.y,-1.,1.))*95.);
+          float starAz=(abs(d.x)+abs(d.z)>1e-5)?atan(d.x,d.z):0.;
+          vec2 su=vec2(starAz*95.,asin(clamp(d.y,-1.,1.))*95.);
           vec2 si=floor(su), sf=fract(su)-.5;
           float sh=hash(si);
           vec2 j=vec2(hash(si+11.7)-.5,hash(si+27.3)-.5)*.45;
@@ -732,7 +737,8 @@ function createArt() {
           c=mix(c,vec3(.009,.135,.24),smoothstep(.12,.48,shore)*.83);
           c+=vec3(.42,.88,.93)*glint*smoothstep(.1,.35,shore);
         }
-        float skim=1.-clamp(normalize(cameraPosition-world).y,0.,1.);
+        vec3 toCam=cameraPosition-world;
+        float skim=1.-clamp(toCam.y/max(length(toCam),1e-4),0.,1.);
         c=mix(c,haze,skim*skim*.32);
         float flash=smoothstep(.80,.94,wave)*smoothstep(-.3,.65,sin(p.x*1.9+p.y+time));
         c+=vec3(1.7,1.48,.82)*flash;
@@ -2411,7 +2417,7 @@ const COASTAL_ARCHES = [
 
 function saltpray(zone: Zone) {
   const {
-    kit: { box, line, round, part, at, moving, halo, glb },
+    kit: { box, line, round, part, moving, halo, glb },
     height,
     art,
     story,
@@ -2706,16 +2712,22 @@ function saltpray(zone: Zone) {
     loot.position.y = prismY + 0.12 * sin(t * 2);
   });
 
-  // Stone headland climb steps framing Lookout Nadia's lighthouse gate around (120, -34)
-  for (const s of [-1, 1])
-    at(120 + s * 3.8, 0, -28, 0, () => {
-      for (let i = 0; i < 10; i++) box(stone, 0, height(120, -28 - i * 1.2) - 0.02, -i * 1.2, 1.38, 0.26, 1.15, art.stone);
+  // Frame the lighthouse gate without narrowing the headland trail.
+  for (const s of [-1, 1]) {
+    const lampX = 120 + s * 5.8;
+    const pillarX = 120 + s * 6.8;
+    glb("/assets/world/town-lamppost.glb", {
+      x: lampX, y: height(lampX, -36) - 0.02, z: -36, yaw: -s * PI / 2, targetHeight: 3.6,
     });
+    glb("/assets/world/ruin-pillar.glb", {
+      x: pillarX, y: height(pillarX, -42) - 0.08, z: -42, targetHeight: 3.8,
+    });
+  }
 }
 
 function lighthouse(zone: Zone) {
   const {
-    kit: { round, part, ring, box, line, halo, moving },
+    kit: { round, part, ring, box, line, halo, moving, glb },
     art,
     block,
     ticks,
@@ -2732,12 +2744,9 @@ function lighthouse(zone: Zone) {
   const lens: XYZ = [lhX - 0.97, base + 12.64, lhZ - 0.25];
   const alignMirrors: Array<() => void> = [];
   block(lhX, lhZ, 3.85);
-  round(stone, daisX, height(daisX, daisZ) - 0.09, daisZ, 4.4, 0.32, art.stone, "disc");
-  ring(gold, daisX, height(daisX, daisZ) + 0.08, daisZ, 4.0);
-  for (let i = 0; i < 26; i++) {
-    const a = i * 0.208;
-    box(stone, lhX + 3.29 * sin(a), base + i * 0.05, lhZ + 3.29 * cos(a), 0.89, 0.22, 1.6, art.stone, 0, a);
-  }
+  glb("/assets/world/coastal-compass-dais.glb", {
+    x: daisX, y: height(daisX, daisZ) - 0.24, z: daisZ, yaw: 0, targetWidth: 9, targetHeight: 0.92,
+  });
   const lhFallback = moving("leaning_lighthouse_body", lhX, base, lhZ, () => {
     round(stone, 0, 0.42, 0, 3.14, 1.68);
     for (let i = 0; i < 6; i++) {
@@ -2805,14 +2814,19 @@ function lighthouse(zone: Zone) {
   story.push((p) => (sweep.visible = mirrors.every((s) => p.storyFlags.includes(s.flagId))));
   for (const { x, z, id, flagId } of mirrors) {
     const y = height(x, z);
-    round(stone, x, y + 0.65, z, 0.73, 1.3, art.stone, "taper");
-    ring(gold, x, y + 1.29, z, 0.59);
-    const mirror = moving(id, x, y + 2.22, z, () => {
-      ring(gold, 0, 0, 0, 0.91, art.paint, true);
-      part("gem", art.paint, 0x61cddd, 0, 0, 0, 0.81, 0.89, 0.24);
+    const mirror = moving(id, x, y - 0.04, z, () => {});
+    block(x, z, 0.95);
+    void spawnWorldGlbInstance("/assets/world/lighthouse-mirror-pedestal.glb", {
+      x: 0, y: 0, z: 0, targetHeight: 3.15,
+    }).then((model) => {
+      if (!model) return;
+      enqueueWorldMount(() => {
+        if (mirror.parent) mirror.add(model);
+      });
     });
-    const beam = moving(flagId, x, y + 2.22, z, () => {
-      const target: XYZ = [dome[0] - x, dome[1] - y - 2.22, dome[2] - z];
+    const beamY = y + 2.30;
+    const beam = moving(flagId, x, beamY, z, () => {
+      const target: XYZ = [dome[0] - x, dome[1] - beamY, dome[2] - z];
       line(0x58ffff, [0, 0, 0], target, 0.27, art.beam);
       line(0xffea8d, [0, 0, 0], target, 0.056, art.jewel);
       halo(0x6fffff, 0, 0, 0, 3.45);
@@ -2910,6 +2924,10 @@ const CANOPY_REDWOODS: readonly (readonly [number, number, number, number])[] = 
   [-26, 66, 2.6, 25],
   [-86, 22, 3.1, 30],
   [-82, -32, 2.9, 27],
+  [-106, -54, 2.9, 28],
+  [-62, -94, 3.0, 29],
+  [-96, -24, 2.8, 27],
+  [-44, -76, 2.7, 26],
   [-38, -24, 3.0, 29],
   [-16, -68, 2.8, 27],
   [2, 46, 2.7, 26],
@@ -3136,7 +3154,7 @@ function canopyZone(zone: Zone, root: THREE.Group) {
     }
   }
 
-  // 1. Place all 20 colossal ancient redwoods across the forest
+  // 1. Place the colossal ancient redwoods across the forest
   for (const [rx, rz, rad, h] of CANOPY_REDWOODS) {
     giantRedwood(rx, rz, rad, h);
   }
@@ -3192,8 +3210,28 @@ function canopyZone(zone: Zone, root: THREE.Group) {
     });
   }
 
+  // Leave the pulley and the path through Mossveil Shrine clear.
+  zone.reserved.push({ x: -82, z: -72, r: 8 });
+  const shrineYaw = PI / 4;
+  glb("/assets/world/root-shrine-arch.glb", {
+    x: -82, y: height(-82, -72) - 0.12, z: -72, yaw: shrineYaw, targetHeight: 7.4,
+  });
+  for (const dx of [-3.2, 3.2]) {
+    block(-82 + dx * cos(shrineYaw), -72 - dx * sin(shrineYaw), 1.1);
+  }
+  for (const [x, z] of [[-74, -64], [-88, -60]]) {
+    glb("/assets/world/lantern-pillar.glb", {
+      x, y: height(x, z) - 0.05, z, yaw: shrineYaw, targetHeight: 4.8,
+    });
+    block(x, z, 0.85);
+  }
+
   // Bioluminescent turquoise & amber mushroom clusters across Mossroot Floor & under bridges
   for (const [mx, mz, cnt, hFlag] of [
+    [-86, -68, 5, true],
+    [-72, -56, 5, true],
+    [-92, -80, 5, true],
+    [-56, -42, 5, true],
     [-84, 84, 5, true],
     [-60, 56, 6, true],
     [-40, 66, 5, false],
@@ -3715,6 +3753,31 @@ function buildZone(
   } else {
     canopyZone(zone, root);
   }
+  for (const gate of PROGRESSION_GATES.filter((g) => g.zoneId === id)) {
+    const { x, z } = gate;
+    const gateNode = kit.moving(`progression_gate_${gate.id}`, x, zone.height(x, z) - 0.04, z, () => {
+      kit.halo(gold, 0, 1.55, 0, 2.2);
+    });
+    const facingYaw = gate.yaw + (gate.approachSign === -1 ? PI : 0);
+    gateNode.rotation.y = facingYaw;
+    // Follow the cross slope so the downhill post meets the ground on Windmill Hill.
+    const dx = gate.halfWidth * cos(facingYaw);
+    const dz = -gate.halfWidth * sin(facingYaw);
+    const rise = zone.height(x + dx, z + dz) - zone.height(x - dx, z - dz);
+    void spawnWorldGlbInstance("/assets/world/route-barrier-gate.glb", {
+      x: 0, y: 0, z: 0, targetHeight: 2.65,
+      roll: Math.atan2(rise, gate.halfWidth * 2),
+      scaleMul: [(gate.halfWidth * 2) / 6.4, 1, 1],
+    }).then((model) => {
+      if (!model) return;
+      enqueueWorldMount(() => {
+        if (gateNode.parent) gateNode.add(model);
+      });
+    });
+    zone.story.push((p) => {
+      gateNode.visible = !isProgressionGateOpen(gate, p);
+    });
+  }
   for (const camp of campfires) fire(zone, camp);
   ways(zone);
   pickups(zone, chests);
@@ -3802,6 +3865,7 @@ function areaName(x: number, z: number, id: PlayableZoneId) {
   if (id === CANOPY) {
     if (hypot(x + 86, z - 74) <= 22) return "Fernhollow Outpost";
     if (hypot(x - 82, z + 76) <= 24 || hypot(x - 98, z + 92) <= 13) return "The Treetop Ring";
+    if (hypot(x + 82, z + 72) <= 28) return "Mossveil Shrine";
     if (x >= 26 && z <= -34) return "Firefly Hollow";
     if (x >= 4 && z > -34 && z <= 56) return "Lantern Boughs";
     return "Mossroot Floor";

@@ -66,3 +66,67 @@ test("rival rounds the open doors before turning into the center lane", () => {
     }
   }
 });
+
+test("rivals stay hidden until staged for an ambush and hide again after sprinting away", () => {
+  const game = fixture();
+  game.activeZoneId = "r1_sunmeadow";
+  game.wilds = [];
+  game.pastureActors = [];
+  game.npcWalks = [];
+  game.activeRivalIntro = null;
+  game.activeRivalAmbush = null;
+  game.stagedRivalNpc = null;
+  game.battle = null;
+
+  const rivalNpc = {
+    id: "tr_r1_rival1",
+    kind: "trainer",
+    trainer: { id: "tr_r1_rival1", role: "rival", displayName: { boy: "Flint", girl: "Briar" } },
+    pos: new Vector3(74, 0, 142),
+    baseYaw: -Math.PI * 0.5,
+    actor: {
+      anchor: { position: new Vector3(74, 0, 142), visible: true },
+      setFacing() {},
+      setWalking() {},
+    },
+  };
+  const regularNpc = {
+    id: "tr_r1_owen",
+    kind: "trainer",
+    trainer: { id: "tr_r1_owen", role: "gatekeeper", displayName: "Bridgekeeper Owen" },
+    pos: new Vector3(53, 0, 139.5),
+    baseYaw: 0,
+    actor: {
+      anchor: { position: new Vector3(53, 0, 139.5), visible: false },
+      setFacing() {},
+      setWalking() {},
+    },
+  };
+  game.npcs = [rivalNpc, regularNpc];
+
+  // Unstaged rival must remain hidden in overworld while regular trainers show normally
+  MonsterGame.prototype["setOverworldActorsVisible"].call(game, true);
+  expect(rivalNpc.actor.anchor.visible).toBe(false);
+  expect(regularNpc.actor.anchor.visible).toBe(true);
+
+  // Staged rival stays visible during ambush / intro dialogue, then hides once unstaged
+  game.stagedRivalNpc = rivalNpc;
+  MonsterGame.prototype["setOverworldActorsVisible"].call(game, true);
+  expect(rivalNpc.actor.anchor.visible).toBe(true);
+  game.stagedRivalNpc = null;
+  MonsterGame.prototype["setOverworldActorsVisible"].call(game, true);
+  expect(rivalNpc.actor.anchor.visible).toBe(false);
+
+  // Ambush spawn distances stage ~13-15u ahead in all 3 zones
+  game.tamerPos.set(74, 0, 142);
+  const r1Spawn = game.getRivalAmbushSpawn("tr_r1_rival1", "r1_sunmeadow");
+  expect(Math.hypot(r1Spawn.x - 74, r1Spawn.z - 142)).toBeCloseTo(15, 1);
+
+  game.tamerPos.set(85, 0, 6);
+  const r2Spawn = game.getRivalAmbushSpawn("tr_r2_rival2", "r2_driftglass");
+  expect(Math.hypot(r2Spawn.x - 85, r2Spawn.z - 6)).toBeCloseTo(15, 1);
+
+  game.tamerPos.set(42, 0, -26);
+  const r3Spawn = game.getRivalAmbushSpawn("tr_r3_rival3", "r3_canopy");
+  expect(Math.hypot(r3Spawn.x - 42, r3Spawn.z + 26)).toBeCloseTo(13.5, 1);
+});

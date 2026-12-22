@@ -919,7 +919,7 @@ export const TRAINERS: TrainerDef[] = [
     guardsRoute: { destination: "tr_r2_trix", location: "on the Sea Stack Causeway" },
     lineOfSightRadius: 5.2,
     introLine: "Hold steady, challenger! Prove your team can survive the windswept causeway!",
-    victoryLine: "Rock solid! Your rival is waiting just ahead at the overlook, fired up for a fight.",
+    victoryLine: "Rock solid! Your rival just tore past here toward the eastern headland, fired up for a fight.",
     defeatLine: "The squall took that round! Regroup at Saltpray Post and come back swinging.",
     postDefeatLine: "Smuggler's Tidecave is south of the overlook. Stray Crown raiders were spotted slipping down there.",
     team: [
@@ -1188,6 +1188,30 @@ export const TRAINERS: TrainerDef[] = [
       { speciesId: "loomcap", level: 33 },
     ],
     rewardCoins: 165,
+  },
+  {
+    id: "tr_r3_orin",
+    zoneId: "r3_canopy",
+    regionId: "r3_canopy",
+    subAreaId: "r3_floor",
+    role: "optional",
+    displayName: "Twilight Tracker Orin",
+    title: "Mossveil Hollow Tracker",
+    visualKind: "hiker",
+    portraitId: "ranger_vance",
+    x: -66,
+    z: -48,
+    yaw: 0.75,
+    introLine: "Few explorers ever wander this deep into Mossveil Hollow! Show me if your squad can track a twilight ambush!",
+    victoryLine: "Steady nerve under the tall roots! Follow the moss glow northwest and you will uncover the ancient Mossveil Root Shrine.",
+    defeatLine: "The twilight ferns hid my squad well! Patch up at Fernhollow Camp and track back north anytime.",
+    postDefeatLine: "The ancient Mossveil Root Shrine rests just northwest of here. Keep your eyes open for a heavy wooden pulley left among the roots!",
+    team: [
+      { speciesId: "barkit", level: 32 },
+      { speciesId: "wispoot", level: 33 },
+      { speciesId: "gliderin", level: 34 },
+    ],
+    rewardCoins: 185,
   },
   {
     id: "tr_r3_bramble",
@@ -1875,7 +1899,387 @@ export const WORLD_COLLECTIBLES: WorldCollectibleDef[] = [
     colorHex: "#a86b3a",
     kind: "satchel",
   },
+  // Progression Gate Key Collectibles
+  {
+    id: "col_r1_bridge_crank",
+    itemId: "r1_bridge_crank",
+    label: "Pebblebrook Bridge Crank",
+    zoneId: "r1_sunmeadow",
+    x: -136,
+    z: 236,
+    colorHex: "#f0b429",
+    kind: "crystal",
+  },
+  {
+    id: "col_r1_windmill_key",
+    itemId: "r1_windmill_key",
+    label: "Windmill Padlock Key",
+    zoneId: "r1_sunmeadow",
+    x: 172,
+    z: 248,
+    colorHex: "#f59e0b",
+    kind: "crystal",
+  },
+  {
+    id: "col_r2_pier_key_north",
+    itemId: "r2_pier_key",
+    label: "North Dunes Chain Key",
+    zoneId: "r2_driftglass",
+    x: -56,
+    z: -74,
+    colorHex: "#38bdf8",
+    kind: "crystal",
+  },
+  {
+    id: "col_r2_pier_key_south",
+    itemId: "r2_pier_key",
+    label: "Coral Strand Chain Key",
+    zoneId: "r2_driftglass",
+    x: -56,
+    z: 86,
+    colorHex: "#38bdf8",
+    kind: "crystal",
+  },
+  {
+    id: "col_r2_causeway_key",
+    itemId: "r2_causeway_key",
+    label: "Gull Roost Signal Key",
+    zoneId: "r2_driftglass",
+    x: 74,
+    z: -50,
+    colorHex: "#2dd4bf",
+    kind: "crystal",
+  },
+  {
+    id: "col_r3_bridge_pulley",
+    itemId: "r3_bridge_pulley",
+    label: "Redwood Rope Pulley",
+    zoneId: "r3_canopy",
+    x: -82,
+    z: -72,
+    colorHex: "#a3e635",
+    kind: "crystal",
+  },
+  {
+    id: "col_r3_lantern_core",
+    itemId: "r3_lantern_core",
+    label: "Eastbough Lantern Core",
+    zoneId: "r3_canopy",
+    x: 80,
+    z: 42,
+    colorHex: "#fbbf24",
+    kind: "crystal",
+  },
 ];
+
+export interface ProgressionGateDef {
+  id: string;
+  zoneId: PlayableZoneId;
+  label: string;
+  x: number;
+  z: number;
+  /** Facing orientation in radians. Gate bar spans local X (cos(yaw), -sin(yaw)); blocks along local Z (sin(yaw), cos(yaw)). */
+  yaw: number;
+  halfWidth: number;
+  blockDepth: number;
+  /** Which side of local Z (+1 or -1) is the approach side before the gate. */
+  approachSign?: 1 | -1;
+  requiredCollectibles: string[];
+  requiredFlags?: string[];
+  autoBypassTrainers?: string[];
+  autoBypassFlags?: string[];
+  autoBypassBadges?: BadgeId[];
+  gatedTrainers?: string[];
+  gatedSwitches?: string[];
+  lockedSpeaker: string;
+  lockedRole: string;
+  lockedPortraitId?: NpcPortraitId;
+  lockedLines: string[];
+  unlockedBanner: string;
+}
+
+export type ProgressionGateState = Pick<
+  MonsterSaveState,
+  "collectedItems" | "storyFlags" | "defeatedTrainers" | "badges"
+>;
+
+export const PROGRESSION_GATES: ProgressionGateDef[] = [
+  {
+    id: "gate_r1_bridge",
+    zoneId: "r1_sunmeadow",
+    label: "Pebblebrook Bridge Gate",
+    x: 47.5,
+    z: 142,
+    yaw: Math.PI / 2,
+    halfWidth: 4.0,
+    blockDepth: 1.8,
+    approachSign: -1,
+    requiredCollectibles: ["col_r1_bridge_crank"],
+    autoBypassTrainers: ["tr_r1_owen", "tr_r1_rival1", "tr_r1_bram_trix", "tr_r1_rowan"],
+    autoBypassBadges: ["badge_sunleaf"],
+    gatedTrainers: ["tr_r1_owen", "tr_r1_rival1"],
+    lockedSpeaker: "Bridgekeeper Owen",
+    lockedRole: "Pebblebrook Guardian",
+    lockedPortraitId: "bridgekeeper_owen",
+    lockedLines: [
+      "Hold up, explorer! The heavy barrier gate across Pebblebrook Bridge is locked tight and nobody can cross east right now.",
+      "A cheeky thief swiped the Pebblebrook Bridge Crank and bolted deep into the Southwest Woods past Hollow Tracker Finn. Track it down and bring it back to crank this gate open!",
+    ],
+    unlockedBanner:
+      "You found the Pebblebrook Bridge Crank! The Pebblebrook Bridge Gate is now unlocked so you can cross east across the river!",
+  },
+  {
+    id: "gate_r1_windmill",
+    zoneId: "r1_sunmeadow",
+    label: "Old Windmill Padlock Gate",
+    x: 150,
+    z: 105,
+    yaw: Math.PI / 2,
+    halfWidth: 4.5,
+    blockDepth: 1.8,
+    approachSign: -1,
+    requiredCollectibles: ["col_r1_windmill_key"],
+    autoBypassTrainers: ["tr_r1_bram_trix", "tr_r1_rowan"],
+    autoBypassFlags: ["r1_mill_cleared"],
+    autoBypassBadges: ["badge_sunleaf"],
+    gatedTrainers: ["tr_r1_grunt1", "tr_r1_bram_trix", "tr_r1_cole"],
+    lockedSpeaker: "Bram & Trix",
+    lockedRole: "Stray Crown Lieutenants",
+    lockedPortraitId: "stray_duo",
+    lockedLines: [
+      "Hahaha! Nice try, Institute rookie! We chained the Old Windmill gate shut from the inside!",
+      "We tossed the Windmill Padlock Key far south onto the Far South Bluffs past Bluff Scout Kira. Good luck hiking all the way down there to fetch it!",
+    ],
+    unlockedBanner:
+      "You found the Windmill Padlock Key! The Old Windmill Padlock Gate is now unlocked, and Bram & Trix have nowhere left to hide!",
+  },
+  {
+    id: "gate_r2_pier",
+    zoneId: "r2_driftglass",
+    label: "Shellwind Pier Chain Gate",
+    x: -10.5,
+    z: 6,
+    yaw: Math.PI / 2,
+    halfWidth: 4.2,
+    blockDepth: 1.8,
+    approachSign: -1,
+    requiredCollectibles: ["col_r2_pier_key_north", "col_r2_pier_key_south"],
+    autoBypassTrainers: ["tr_r2_juno", "tr_r2_rival2", "tr_r2_trix", "tr_r2_mara"],
+    autoBypassBadges: ["badge_tidecrest"],
+    gatedTrainers: ["tr_r2_sammy", "tr_r2_juno"],
+    lockedSpeaker: "Ferryman Old Sal",
+    lockedRole: "Saltpray Post",
+    lockedPortraitId: "old_sal",
+    lockedLines: [
+      "Steady there, sailor! The storm chains across the Main Fishing Pier take two Harbor Chain Keys to unlock.",
+      "One key washed north into the Sea Glass Dunes past Beachcomber Leo, and the other landed south on Coral Strand. Search both ends of Shellwind Beach!",
+    ],
+    unlockedBanner:
+      "Both Harbor Chain Keys clicked home! The Shellwind Pier Chain Gate is now open onto the Sea Stack Causeway!",
+  },
+  {
+    id: "gate_r2_tidecave",
+    zoneId: "r2_driftglass",
+    label: "Smuggler's Tidecave Harbor Gate",
+    x: 118,
+    z: 54,
+    yaw: 0,
+    halfWidth: 5.0,
+    blockDepth: 1.8,
+    approachSign: -1,
+    requiredCollectibles: ["col_r2_causeway_key"],
+    autoBypassTrainers: ["tr_r2_trix", "tr_r2_mara"],
+    autoBypassFlags: ["r2_prism_recovered"],
+    autoBypassBadges: ["badge_tidecrest"],
+    gatedTrainers: ["tr_r2_grunt2", "tr_r2_trix"],
+    lockedSpeaker: "Stray Crown Sailor",
+    lockedRole: "Stray Crown",
+    lockedPortraitId: "stray_grunt",
+    lockedLines: [
+      "Heh! Nobody slips into Smuggler's Tidecave while our harbor gate is locked tight!",
+      "Lieutenant Trix stashed the Gull Roost Signal Key out on the northern Sea Stack past Tide Watcher Eli. Bet you cannot pry it off Gull Roost!",
+    ],
+    unlockedBanner:
+      "You recovered the Gull Roost Signal Key! The Smuggler's Tidecave Harbor Gate is now unlocked!",
+  },
+  {
+    id: "gate_r2_lighthouse",
+    zoneId: "r2_driftglass",
+    label: "Leaning Lighthouse Beacon Gate",
+    x: 120,
+    z: -38,
+    yaw: 0,
+    halfWidth: 5.2,
+    blockDepth: 1.8,
+    approachSign: 1,
+    requiredCollectibles: [],
+    requiredFlags: ["r2_prism_recovered"],
+    autoBypassTrainers: ["tr_r2_mara"],
+    autoBypassBadges: ["badge_tidecrest"],
+    gatedTrainers: ["tr_r2_nadia", "tr_r2_penn", "tr_r2_cora", "tr_r2_mara"],
+    gatedSwitches: ["sw_r2_1", "sw_r2_2"],
+    lockedSpeaker: "Lookout Nadia",
+    lockedRole: "Lighthouse Keeper",
+    lockedPortraitId: "lookout_nadia",
+    lockedLines: [
+      "Welcome to Lighthouse Point, explorer! Feel free to rest up at the Lighthouse Point Campfire just west of these steps.",
+      "Captain Mara's Leaning Lighthouse Sanctum stays sealed while the beacon is dark. Head south to Smuggler's Tidecave and recover the stolen Lighthouse Prism first!",
+    ],
+    unlockedBanner:
+      "With the Lighthouse Prism recovered, the Leaning Lighthouse Beacon Gate stands open!",
+  },
+  {
+    id: "gate_r3_bridge",
+    zoneId: "r3_canopy",
+    label: "Mossroot Rope Bridge Gate",
+    x: -5.5,
+    z: 29.8,
+    yaw: Math.atan2(16, -6),
+    halfWidth: 3.6,
+    blockDepth: 1.8,
+    approachSign: -1,
+    requiredCollectibles: ["col_r3_bridge_pulley"],
+    autoBypassTrainers: ["tr_r3_bramble", "tr_r3_bram_trix3", "tr_r3_rival3", "tr_r3_vance", "tr_r3_kael"],
+    autoBypassBadges: ["badge_lantern"],
+    gatedTrainers: ["tr_r3_bramble"],
+    lockedSpeaker: "Mushroom Scout Bramble",
+    lockedRole: "Lantern Bough Scout",
+    lockedPortraitId: "scout_bramble",
+    lockedLines: [
+      "Whoa there, climber! The barrier gate locking the first suspended rope bridge will not budge without its missing Redwood Rope Pulley!",
+      "Last I heard, it was carried deep into Northwest Mossveil Hollow past Botanist Mae and the Hollow Redwood Log. Find it at the ancient root shrine!",
+    ],
+    unlockedBanner:
+      "You found the Redwood Rope Pulley! The Mossroot Rope Bridge is now unlocked up to Lantern Boughs!",
+  },
+  {
+    id: "gate_r3_ramp",
+    zoneId: "r3_canopy",
+    label: "Grand Canopy Ramp Gate",
+    x: 60.5,
+    z: -54.5,
+    yaw: Math.atan2(11, -11),
+    halfWidth: 4.4,
+    blockDepth: 1.8,
+    approachSign: -1,
+    requiredCollectibles: ["col_r3_lantern_core"],
+    autoBypassTrainers: ["tr_r3_vance", "tr_r3_kael"],
+    autoBypassBadges: ["badge_lantern"],
+    gatedTrainers: ["tr_r3_vance", "tr_r3_wren", "tr_r3_alder", "tr_r3_moss", "tr_r3_kael"],
+    lockedSpeaker: "Bridge Ranger Vance",
+    lockedRole: "Treetop Bridge Guard",
+    lockedPortraitId: "ranger_vance",
+    lockedLines: [
+      "Hold steady at the base of the Grand Canopy Ramp! The guide lanterns up to The Treetop Ring went dim without their power crystal.",
+      "Climb out across the eastern skybridge to Eastbough Deck past Lantern Collector Orlo and bring back the Eastbough Lantern Core!",
+    ],
+    unlockedBanner:
+      "You found the Eastbough Lantern Core! The Grand Canopy Ramp up to The Treetop Ring is now unlocked!",
+  },
+];
+
+export function isProgressionGateOpen(
+  gate: ProgressionGateDef,
+  state: ProgressionGateState,
+): boolean {
+  if (gate.autoBypassBadges?.some((b) => state.badges.includes(b))) {
+    return true;
+  }
+  if (gate.autoBypassFlags?.some((f) => state.storyFlags.includes(f))) {
+    return true;
+  }
+  if (gate.autoBypassTrainers?.some((t) => state.defeatedTrainers.includes(t))) {
+    return true;
+  }
+  const collectiblesOk = gate.requiredCollectibles.every((id) =>
+    state.collectedItems.includes(id),
+  );
+  const flagsOk = (gate.requiredFlags ?? []).every((f) =>
+    state.storyFlags.includes(f),
+  );
+  return collectiblesOk && flagsOk;
+}
+
+export function findBlockingProgressionGate(
+  zoneId: PlayableZoneId,
+  x: number,
+  z: number,
+  state: ProgressionGateState,
+  pad = 0.55,
+): ProgressionGateDef | null {
+  for (const gate of PROGRESSION_GATES) {
+    if (gate.zoneId !== zoneId) continue;
+    if (isProgressionGateOpen(gate, state)) continue;
+    const dx = x - gate.x;
+    const dz = z - gate.z;
+    const c = Math.cos(gate.yaw);
+    const s = Math.sin(gate.yaw);
+    const localX = dx * c - dz * s;
+    const localZ = dx * s + dz * c;
+    if (Math.abs(localX) <= gate.halfWidth + pad && Math.abs(localZ) <= gate.blockDepth) {
+      return gate;
+    }
+  }
+  return null;
+}
+
+export function projectOutOfProgressionGate(
+  gate: ProgressionGateDef,
+  x: number,
+  z: number,
+  margin = 0.14,
+  prevX?: number,
+  prevZ?: number,
+): { x: number; z: number } {
+  const c = Math.cos(gate.yaw);
+  const s = Math.sin(gate.yaw);
+  const dx = x - gate.x;
+  const dz = z - gate.z;
+  const localX = dx * c - dz * s;
+  const localZ = dx * s + dz * c;
+
+  let side: 1 | -1 = gate.approachSign ?? (localZ >= 0 ? 1 : -1);
+  if (typeof prevX === "number" && typeof prevZ === "number") {
+    const prevLocalZ = (prevX - gate.x) * s + (prevZ - gate.z) * c;
+    if (Math.abs(prevLocalZ) > gate.blockDepth) {
+      side = prevLocalZ >= 0 ? 1 : -1;
+    }
+  }
+
+  const targetLocalZ = side * (gate.blockDepth + margin);
+  return {
+    x: gate.x + localX * c + targetLocalZ * s,
+    z: gate.z - localX * s + targetLocalZ * c,
+  };
+}
+
+export function findLockedGateForTrainer(
+  trainerId: string,
+  state: ProgressionGateState,
+): ProgressionGateDef | null {
+  for (const gate of PROGRESSION_GATES) {
+    if (!gate.gatedTrainers?.includes(trainerId)) continue;
+    if (!isProgressionGateOpen(gate, state)) return gate;
+  }
+  return null;
+}
+
+export function findLockedGateForSwitch(
+  switchId: string,
+  state: ProgressionGateState,
+): ProgressionGateDef | null {
+  for (const gate of PROGRESSION_GATES) {
+    if (!gate.gatedSwitches?.includes(switchId)) continue;
+    if (!isProgressionGateOpen(gate, state)) return gate;
+  }
+  return null;
+}
+
+export function findGatesUsingCollectible(collectibleId: string): ProgressionGateDef[] {
+  return PROGRESSION_GATES.filter((gate) =>
+    gate.requiredCollectibles.includes(collectibleId),
+  );
+}
 
 export interface SanctumSwitchDef {
   id: string;

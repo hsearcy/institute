@@ -1650,7 +1650,7 @@ export function getTrainerStoryScript(
         ],
         victoryLines: [
           "Rock solid! You didn't budge an inch out here.",
-          `Heads up: ${rival.name} is pacing around the overlook just ahead, looking super fired up!`,
+          `Heads up: ${rival.name} just tore past here toward the eastern headland looking super fired up!`,
         ],
         defeatLines: [
           "The squall took that round! Even old sailors regroup after a heavy wave.",
@@ -1859,6 +1859,26 @@ export function getTrainerStoryScript(
         postDefeatLines: [
           "Quick field note: Poison moves hit both Grass and Fairy Wildlings super hard.",
           "Watch out for Saplet too. That sticky amber shell shrugs off careless hits.",
+        ],
+      };
+
+    case "tr_r3_orin":
+      return {
+        introLines: [
+          "Quiet footsteps in deep twilight moss. Not many explorers ever follow the roots this far northwest into Mossveil Hollow!",
+          "My canopy trackers love testing teams that stray off the main rope trail. Show me how your squad handles the deep woods!",
+        ],
+        victoryLines: [
+          `Sharp eyes and fearless calls, ${player}! Your Wildlings cut straight through the hollow mist.`,
+          "Keep pushing northwest toward the glowing roots and you will find the ancient Mossveil Root Shrine.",
+        ],
+        defeatLines: [
+          "The deep redwood shadows took this round!",
+          "Rest up at Fernhollow Camp and hike back into Mossveil Hollow whenever you want a rematch.",
+        ],
+        postDefeatLines: [
+          "The ancient Mossveil Root Shrine sits just northwest of my post, glowing soft emerald beneath the roots.",
+          "Heard someone left a heavy Redwood Rope Pulley resting right beside the shrine stones!",
         ],
       };
 
@@ -2348,7 +2368,7 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
     zoneId: "r2_driftglass",
     trigger: {
       kind: "area",
-      areaLabel: "Sea Stack Causeway",
+      areaLabel: "Pier & Sea Stack Causeway",
       requiresStarter: true,
     },
     build: () => ({
@@ -2357,6 +2377,26 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
       lines: [
         "Weathered timber bridges and natural stone arches hop from sea stack to sea stack high above the sparkling surf.",
         "Out across the water, Smuggler's Tidecave yawns to the south while the Leaning Lighthouse tilts proudly to the north!",
+      ],
+    }),
+  },
+  {
+    id: "beat_r2_headland_fork",
+    flagId: "story_beat_headland_fork",
+    zoneId: "r2_driftglass",
+    trigger: {
+      kind: "near",
+      x: 116,
+      z: 6,
+      radius: 20,
+      requiresStarter: true,
+    },
+    build: () => ({
+      speaker: "Field Atlas Note",
+      role: "Eastern Headland",
+      lines: [
+        "Fresh sea wind sweeps across the Eastern Headland where the cliff trail splits north and south.",
+        "Head south toward Smuggler's Tidecave to recover Captain Mara's stolen Lighthouse Prism, or swing north to rest up at the Lighthouse Point Campfire!",
       ],
     }),
   },
@@ -2395,8 +2435,10 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
     flagId: "story_beat_leaning_lighthouse",
     zoneId: "r2_driftglass",
     trigger: {
-      kind: "area",
-      areaLabel: "The Leaning Lighthouse",
+      kind: "near",
+      x: 132,
+      z: -74,
+      radius: 22,
       requiresStarter: true,
     },
     build: () => ({
@@ -2432,6 +2474,26 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
         ],
       };
     },
+  },
+  {
+    id: "beat_r3_mossveil_shrine",
+    flagId: "story_beat_mossveil_shrine",
+    zoneId: "r3_canopy",
+    trigger: {
+      kind: "near",
+      x: -82,
+      z: -72,
+      radius: 24,
+      requiresStarter: true,
+    },
+    build: () => ({
+      speaker: "Field Atlas Note",
+      role: "Mossveil Root Shrine",
+      lines: [
+        "Ancient emerald moss drapes over carved stone roots in this quiet northwest glade, framing the hidden Mossveil Root Shrine.",
+        "Soft twilight light glints off a sturdy wooden pulley tucked beside the shrine stones, just what the Mossroot rope bridge needs!",
+      ],
+    }),
   },
   {
     id: "beat_r3_lantern_boughs",
@@ -2478,6 +2540,27 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
       lines: [
         "Thousands of golden fireflies drift through the misty glade of Firefly Hollow, lighting up rare Barklynx, Hollowoot, and Fernwhisk.",
         "High above the hollow floor, a glowing rope span climbs straight up to the Treetop Ring!",
+      ],
+    }),
+  },
+  {
+    id: "beat_r3_treetop_ring",
+    flagId: "story_beat_treetop_ring",
+    zoneId: "r3_canopy",
+    trigger: {
+      kind: "near",
+      x: 82,
+      z: -76,
+      radius: 22,
+      requiresStarter: true,
+    },
+    build: () => ({
+      speaker: "Warden Kael",
+      role: "The Treetop Ring",
+      portraitId: "warden_kael",
+      lines: [
+        "Welcome to the crown of the redwoods, challenger. You have climbed all the way to The Treetop Ring, Whispering Canopy's high Sanctum.",
+        "Best Acrobat Wren, Scout Alder, and Lantern Keeper Moss around this ring, then step to the center to face my full canopy squad!",
       ],
     }),
   },

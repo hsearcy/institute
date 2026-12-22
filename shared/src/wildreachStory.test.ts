@@ -376,7 +376,7 @@ describe("wildreachStory", () => {
       zoneId: "r2_driftglass",
       x: 38,
       z: 6,
-      areaLabel: "Sea Stack Causeway",
+      areaLabel: "Pier & Sea Stack Causeway",
     });
     expect(causeway?.beat.id).toBe("beat_r2_causeway");
 
@@ -461,7 +461,7 @@ describe("wildreachStory", () => {
     );
 
     const r3Trainers = TRAINERS.filter((t) => t.zoneId === "r3_canopy");
-    expect(r3Trainers.length).toBe(13);
+    expect(r3Trainers.length).toBe(14);
     for (const t of r3Trainers) {
       const nameStr = typeof t.displayName === "string" ? t.displayName : `${t.displayName.boy} ${t.displayName.girl}`;
       for (const s of [nameStr, t.title, t.introLine, t.victoryLine, t.defeatLine, t.postDefeatLine]) {
@@ -483,7 +483,7 @@ describe("wildreachStory", () => {
     ).toEqual([]);
 
     const r3Collectibles = WORLD_COLLECTIBLES.filter((c) => c.zoneId === "r3_canopy");
-    expect(r3Collectibles.length).toBe(5);
+    expect(r3Collectibles.length).toBe(7);
     for (const c of r3Collectibles) {
       expect(ANY_DASH.test(c.label), `r3 collectible ${c.id} has dash`).toBe(false);
     }

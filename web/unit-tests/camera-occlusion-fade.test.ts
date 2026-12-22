@@ -69,8 +69,8 @@ test("depth fades back before the subject and stays opaque beyond either end", (
   close(visibility(v(-4, 2.4, -5.8), angled), 1);
 });
 
-test("only the two walkable plazas are excluded from world props", () => {
-  for (const name of ["grand-compass-plaza", "field-atlas-plaza"]) {
+test("only the walkable plazas and dais are excluded from world props", () => {
+  for (const name of ["grand-compass-plaza", "field-atlas-plaza", "coastal-compass-dais"]) {
     assert(!shouldApplyCameraOcclusionToWorldGlb(`/assets/world/${name}.glb?v=2#mesh`));
     assert(!shouldApplyCameraOcclusionToWorldGlb(`${name}.glb`));
   }

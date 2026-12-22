@@ -165,23 +165,34 @@ const PainterlyGradeShader = {
       return dot(max(c, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722));
     }
 
+    vec3 safeRgb(vec3 c) {
+      return vec3(
+        (c.r >= 0.0 && c.r < 1e4) ? c.r : 0.0,
+        (c.g >= 0.0 && c.g < 1e4) ? c.g : 0.0,
+        (c.b >= 0.0 && c.b < 1e4) ? c.b : 0.0
+      );
+    }
+
+    vec3 safeSample(vec2 uv) {
+      return safeRgb(texture2D(tDiffuse, uv).rgb);
+    }
+
     void main() {
-      vec4 texel = texture2D(tDiffuse, vUv);
-      vec3 col = max(texel.rgb, vec3(0.0));
+      vec3 col = safeSample(vUv);
 
       // 0. Subpixel edge-gradient clamped FXAA-lite silhouette anti-aliasing micro-pass:
       // Smooths high-contrast silhouette jaggedness on fur ears, pine needles, and grass tips
       // while preserving crisp interior fur & stone brushwork via directional coherence clamping!
       if (uEdgeAaStrength > 0.001) {
         vec2 px = uTexelSize;
-        vec3 cN  = max(texture2D(tDiffuse, vUv + vec2( 0.0,  -px.y)).rgb, vec3(0.0));
-        vec3 cS  = max(texture2D(tDiffuse, vUv + vec2( 0.0,   px.y)).rgb, vec3(0.0));
-        vec3 cW  = max(texture2D(tDiffuse, vUv + vec2(-px.x,  0.0 )).rgb, vec3(0.0));
-        vec3 cE  = max(texture2D(tDiffuse, vUv + vec2( px.x,  0.0 )).rgb, vec3(0.0));
-        vec3 cNW = max(texture2D(tDiffuse, vUv + vec2(-px.x, -px.y)).rgb, vec3(0.0));
-        vec3 cNE = max(texture2D(tDiffuse, vUv + vec2( px.x, -px.y)).rgb, vec3(0.0));
-        vec3 cSW = max(texture2D(tDiffuse, vUv + vec2(-px.x,  px.y)).rgb, vec3(0.0));
-        vec3 cSE = max(texture2D(tDiffuse, vUv + vec2( px.x,  px.y)).rgb, vec3(0.0));
+        vec3 cN  = safeSample(vUv + vec2( 0.0,  -px.y));
+        vec3 cS  = safeSample(vUv + vec2( 0.0,   px.y));
+        vec3 cW  = safeSample(vUv + vec2(-px.x,  0.0 ));
+        vec3 cE  = safeSample(vUv + vec2( px.x,  0.0 ));
+        vec3 cNW = safeSample(vUv + vec2(-px.x, -px.y));
+        vec3 cNE = safeSample(vUv + vec2( px.x, -px.y));
+        vec3 cSW = safeSample(vUv + vec2(-px.x,  px.y));
+        vec3 cSE = safeSample(vUv + vec2( px.x,  px.y));
 
         float lM  = getLuma(col);
         float lN  = getLuma(cN);
@@ -215,12 +226,12 @@ const PainterlyGradeShader = {
           float rcpDirMin = 1.0 / (min(abs(dirRaw.x), abs(dirRaw.y)) + dirReduce);
           vec2 dir = clamp(dirRaw * rcpDirMin, vec2(-2.6), vec2(2.6)) * px;
 
-          vec3 innerA = max(texture2D(tDiffuse, vUv + dir * 0.20).rgb, vec3(0.0));
-          vec3 innerB = max(texture2D(tDiffuse, vUv - dir * 0.20).rgb, vec3(0.0));
+          vec3 innerA = safeSample(vUv + dir * 0.20);
+          vec3 innerB = safeSample(vUv - dir * 0.20);
           vec3 rgbA = (innerA + innerB) * 0.5;
 
-          vec3 outerA = max(texture2D(tDiffuse, vUv + dir * 0.50).rgb, vec3(0.0));
-          vec3 outerB = max(texture2D(tDiffuse, vUv - dir * 0.50).rgb, vec3(0.0));
+          vec3 outerA = safeSample(vUv + dir * 0.50);
+          vec3 outerB = safeSample(vUv - dir * 0.50);
           vec3 rgbB = rgbA * 0.5 + (outerA + outerB) * 0.25;
 
           float lumaB = getLuma(rgbB);
@@ -309,7 +320,7 @@ const PainterlyGradeShader = {
       float vigAmount = clamp(uVignette + uImpactPulse * 0.10, 0.0, 0.55);
       col = mix(col, col * uVignetteColor, vig * vigAmount);
 
-      gl_FragColor = vec4(clamp(col, 0.0, 1.0), texel.a);
+      gl_FragColor = vec4(clamp(safeRgb(col), 0.0, 1.0), 1.0);
     }
   `,
 };
@@ -393,6 +404,31 @@ export function createPostProcess(
     activePreset.bloomRadius,
     activePreset.bloomThreshold,
   );
+  // Prevent any stray NaN/Inf HDR pixel from poisoning all 5 Gaussian bloom mip levels
+  // and blacking out the entire viewport!
+  bloomPass.materialHighPassFilter.fragmentShader =
+    bloomPass.materialHighPassFilter.fragmentShader.replace(
+      "vec4 texel = texture2D( tDiffuse, vUv );",
+      `vec4 texel = texture2D( tDiffuse, vUv );
+      texel = vec4(
+        (texel.r >= 0.0 && texel.r < 1e4) ? min(texel.r, 16.0) : 0.0,
+        (texel.g >= 0.0 && texel.g < 1e4) ? min(texel.g, 16.0) : 0.0,
+        (texel.b >= 0.0 && texel.b < 1e4) ? min(texel.b, 16.0) : 0.0,
+        1.0
+      );`,
+    );
+  bloomPass.materialHighPassFilter.needsUpdate = true;
+  bloomPass.compositeMaterial.fragmentShader =
+    bloomPass.compositeMaterial.fragmentShader.replace(
+      "float bloomAlpha = max( bloom.r, max( bloom.g, bloom.b ) );",
+      `bloom = vec3(
+        (bloom.r >= 0.0 && bloom.r < 1e4) ? min(bloom.r, 16.0) : 0.0,
+        (bloom.g >= 0.0 && bloom.g < 1e4) ? min(bloom.g, 16.0) : 0.0,
+        (bloom.b >= 0.0 && bloom.b < 1e4) ? min(bloom.b, 16.0) : 0.0
+      );
+      float bloomAlpha = clamp( max( bloom.r, max( bloom.g, bloom.b ) ), 0.0, 1.0 );`,
+    );
+  bloomPass.compositeMaterial.needsUpdate = true;
   composer.addPass(bloomPass);
 
   const outputPass = new OutputPass();

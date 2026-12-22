@@ -25,6 +25,11 @@ import {
   WAY_ARCHES,
   WILDREACH_QUESTS,
   WORLD_COLLECTIBLES,
+  findBlockingProgressionGate,
+  findGatesUsingCollectible,
+  findLockedGateForSwitch,
+  findLockedGateForTrainer,
+  projectOutOfProgressionGate,
   CRAFT_BENCH,
   RECIPES,
   WINS_PER_BUNDLE,
@@ -497,6 +502,7 @@ export class MonsterGame {
     wpIndex: number;
     dustTimer: number;
   } | null = null;
+  private stagedRivalNpc: WorldNpcInstance | null = null;
   private npcWalks: Array<{
     npc: WorldNpcInstance;
     waypoints: THREE.Vector3[];
@@ -864,6 +870,10 @@ export class MonsterGame {
     }
     this.wilds = [];
     this.pendingSites.clear();
+    this.activeRivalIntro = null;
+    this.activeRivalAmbush = null;
+    this.stagedRivalNpc = null;
+    this.npcWalks = [];
     for (const n of this.npcs) {
       this.scene.remove(n.actor.anchor);
       n.actor.dispose();
@@ -905,7 +915,7 @@ export class MonsterGame {
     for (const n of this.npcs) {
       if (n.kind === "trainer" && n.trainer) {
         const defeated = defeatedTrainers.includes(n.trainer.id);
-        n.actor.setAlert(defeated ? "none" : "battle");
+        n.actor.setAlert(defeated || n.trainer.role === "rival" ? "none" : "battle");
       } else if (n.kind === "friendly" && n.friendly && st) {
         const needsStarter =
           n.friendly.id === "prof_ares" &&
@@ -991,7 +1001,7 @@ export class MonsterGame {
         position: pos,
         yaw: def.yaw,
       });
-      actor.anchor.visible = this.mode === "explore";
+      actor.anchor.visible = this.mode === "explore" && def.role !== "rival";
       this.scene.add(actor.anchor);
       this.npcs.push({
         id: def.id,
@@ -2166,6 +2176,7 @@ export class MonsterGame {
     const stopX = THREE.MathUtils.clamp(this.tamerPos.x + 0.45, -1, 1);
     const stopZ = Math.max(this.tamerPos.z + 3.2, -21.2);
     rivalNpc.actor.anchor.position.set(startX, terrainHeight(startX, startZ), startZ);
+    rivalNpc.actor.anchor.visible = true;
     rivalNpc.actor.setFacing(Math.atan2(cornerX - startX, cornerZ - startZ));
     rivalNpc.actor.setWalking(false);
 
@@ -2306,6 +2317,54 @@ export class MonsterGame {
     });
   }
 
+  private isRivalAmbushActor(npc: WorldNpcInstance): boolean {
+    return npc.kind === "trainer" && npc.trainer?.role === "rival";
+  }
+
+  private isRivalCurrentlyStaged(npc: WorldNpcInstance): boolean {
+    if (this.activeRivalIntro?.rivalNpc === npc) return true;
+    if (this.activeRivalAmbush?.rivalNpc === npc) return true;
+    if (this.stagedRivalNpc === npc) return true;
+    if (this.battle?.trainer?.npc === npc) return true;
+    if (this.npcWalks.some((w) => w.npc === npc)) return true;
+    return false;
+  }
+
+  private getRivalAmbushSpawn(
+    trainerId: string,
+    zoneId: PlayableZoneId,
+  ): THREE.Vector3 {
+    const primaryTarget =
+      trainerId === "tr_r1_rival1"
+        ? { x: 102, z: 134 }
+        : trainerId === "tr_r2_rival2"
+          ? { x: 112, z: 8 }
+          : { x: 52, z: -46 };
+    const fallbackTarget =
+      trainerId === "tr_r1_rival1"
+        ? { x: 114, z: 112 }
+        : trainerId === "tr_r2_rival2"
+          ? { x: 108, z: -12 }
+          : { x: 34, z: -24 };
+    let dx = primaryTarget.x - this.tamerPos.x;
+    let dz = primaryTarget.z - this.tamerPos.z;
+    let dist = Math.hypot(dx, dz);
+    if (dist < 10.5) {
+      dx = fallbackTarget.x - this.tamerPos.x;
+      dz = fallbackTarget.z - this.tamerPos.z;
+      dist = Math.hypot(dx, dz);
+    }
+    if (dist < 1e-3) {
+      dx = Math.sin(this.tamerYaw);
+      dz = Math.cos(this.tamerYaw);
+      dist = 1;
+    }
+    const spawnDist = trainerId === "tr_r3_rival3" ? 13.5 : 15.0;
+    const sx = this.tamerPos.x + (dx / dist) * spawnDist;
+    const sz = this.tamerPos.z + (dz / dist) * spawnDist;
+    return new THREE.Vector3(sx, terrainHeight(sx, sz, zoneId), sz);
+  }
+
   private setOverworldActorsVisible(visible: boolean) {
     if (this.tamer) this.tamer.anchor.visible = visible;
     if (this.partner) this.partner.anchor.visible = visible;
@@ -2315,7 +2374,9 @@ export class MonsterGame {
       w.actor.anchor.visible = visible && w.active && guardianReady;
     }
     for (const n of this.npcs) {
-      n.actor.anchor.visible = visible;
+      n.actor.anchor.visible = this.isRivalAmbushActor(n)
+        ? visible && this.isRivalCurrentlyStaged(n)
+        : visible;
     }
     for (const p of this.pastureActors) {
       p.actor.anchor.visible = visible;
@@ -2383,6 +2444,9 @@ export class MonsterGame {
     }
     if (this.battle?.trainer) {
       const n = this.battle.trainer.npc;
+      if (this.stagedRivalNpc === n) {
+        this.stagedRivalNpc = null;
+      }
       if (this.rivalExit) {
         // Remove the encounter from interaction, minimap and visibility passes together.
         this.rivalExit = null;
@@ -3193,12 +3257,12 @@ export class MonsterGame {
     for (const n of this.npcs) {
       if (n.kind === "trainer" && n.trainer) {
         if (defeated.includes(n.trainer.id)) continue;
+        // Rivals ambush by surprise instead of waiting visibly on the radar
+        if (n.trainer.role === "rival") continue;
         const kind: MinimapMarker["kind"] =
           n.trainer.role === "warden"
             ? "warden"
-            : n.trainer.role === "rival"
-              ? "rival"
-              : "trainer";
+            : "trainer";
         const label = st
           ? resolveTrainerName(n.trainer, st.gender)
           : typeof n.trainer.displayName === "string"
@@ -3683,6 +3747,19 @@ export class MonsterGame {
       return;
     }
 
+    const lockedGate = findLockedGateForTrainer(def.id, this.state);
+    if (lockedGate) {
+      this.sound.playUiPop(0.95);
+      npc.actor.playEmote("taunt");
+      this.ui.showDialogue({
+        speaker: lockedGate.lockedSpeaker,
+        role: lockedGate.lockedRole,
+        portraitId: lockedGate.lockedPortraitId,
+        lines: lockedGate.lockedLines,
+      });
+      return;
+    }
+
     const missed = missedRouteGuard(def.id, this.state.defeatedTrainers);
     if (missed?.guardsRoute) {
       const guardName = resolveTrainerName(missed, this.state.gender);
@@ -3768,7 +3845,11 @@ export class MonsterGame {
       npc.actor.playEmote("taunt");
     }
 
-    if (def.guardsRoute || (def.guardedChestId && !this.state.chestsOpened.includes(def.guardedChestId))) {
+    if (
+      def.guardsRoute ||
+      (def.role === "rival" && fromSight) ||
+      (def.guardedChestId && !this.state.chestsOpened.includes(def.guardedChestId))
+    ) {
       this.tamerVel.set(0, 0, 0);
       this.ui.showDialogue({
         speaker: name,
@@ -3783,6 +3864,12 @@ export class MonsterGame {
             await this.startTrainerBattle(def, npc);
           } finally {
             this.startingForcedBattle = false;
+            if (this.mode !== "battle" && this.stagedRivalNpc === npc) {
+              this.stagedRivalNpc = null;
+              npc.actor.anchor.visible = false;
+              npc.actor.anchor.position.copy(npc.pos);
+              npc.actor.setFacing(npc.baseYaw);
+            }
           }
         },
       });
@@ -3820,12 +3907,13 @@ export class MonsterGame {
     const firstMember = def.team[0];
     const sp = MONSTER_SPECIES[firstMember.speciesId];
 
-    // Place trainer's first Wildling neatly between the trainer and the player
-    const toPlayerX = this.tamerPos.x - npc.pos.x;
-    const toPlayerZ = this.tamerPos.z - npc.pos.z;
+    // Place trainer's first Wildling neatly between the trainer's live position and the player
+    const npcPos = npc.actor.anchor.position;
+    const toPlayerX = this.tamerPos.x - npcPos.x;
+    const toPlayerZ = this.tamerPos.z - npcPos.z;
     const d = Math.hypot(toPlayerX, toPlayerZ) || 1;
-    const ox = npc.pos.x + (toPlayerX / d) * Math.min(2.2, d * 0.45);
-    const oz = npc.pos.z + (toPlayerZ / d) * Math.min(2.2, d * 0.45);
+    const ox = npcPos.x + (toPlayerX / d) * Math.min(2.2, d * 0.45);
+    const oz = npcPos.z + (toPlayerZ / d) * Math.min(2.2, d * 0.45);
     const oppPos = new THREE.Vector3(ox, terrainHeight(ox, oz), oz);
 
     if (this.trainerBattleActor) {
@@ -3876,6 +3964,18 @@ export class MonsterGame {
 
   private async activateSanctumSwitch(sw: SanctumSwitchDef) {
     if (!this.state || this.state.storyFlags.includes(sw.flagId)) return;
+    const lockedGate = findLockedGateForSwitch(sw.id, this.state);
+    if (lockedGate) {
+      this.keys.clear();
+      this.sound.playUiPop(0.95);
+      this.ui.showDialogue({
+        speaker: lockedGate.lockedSpeaker,
+        role: lockedGate.lockedRole,
+        portraitId: lockedGate.lockedPortraitId,
+        lines: lockedGate.lockedLines,
+      });
+      return;
+    }
     const res = await this.client.sendAction(this.state, {
       type: "set_flag",
       flagId: sw.flagId,
@@ -3928,6 +4028,26 @@ export class MonsterGame {
     const matchingQuest = WILDREACH_QUESTS.find(
       (q) => q.objective.kind === "collect_item" && q.objective.itemId === col.itemId,
     );
+    const linkedGates = findGatesUsingCollectible(col.id);
+    const gateFeedbackLines: string[] = [];
+    for (const gate of linkedGates) {
+      const total = gate.requiredCollectibles.length;
+      const have = gate.requiredCollectibles.filter((id) =>
+        this.state!.collectedItems.includes(id),
+      ).length;
+      if (have >= total) {
+        gateFeedbackLines.push(gate.unlockedBanner);
+      } else if (gate.id === "gate_r2_pier") {
+        gateFeedbackLines.push(
+          `${have} of ${total} Harbor Chain Keys found! Search the other end of Shellwind Beach for the second key!`,
+        );
+      } else {
+        gateFeedbackLines.push(
+          `${have} of ${total} keys found for ${gate.label}! Keep exploring to find the rest!`,
+        );
+      }
+    }
+
     if (matchingQuest) {
       const prog = this.ui.getQuestProgress(matchingQuest, this.state);
       const turnIn = getNpcTurnInInfo(matchingQuest.giverNpcId);
@@ -3939,6 +4059,7 @@ export class MonsterGame {
           lines: [
             `You found ${col.label} (${prog.current} of ${prog.target})! That completes "${matchingQuest.title}"!`,
             `Head back to ${turnIn.shortLocation} and talk to ${turnIn.npcName} to turn it in and claim your reward!`,
+            ...gateFeedbackLines,
           ],
         });
       } else if (!prog.complete) {
@@ -3950,6 +4071,7 @@ export class MonsterGame {
           lines: [
             `You found ${col.label}! (${prog.current} of ${prog.target} collected for "${matchingQuest.title}")`,
             `Search the area for ${remaining} more, then bring them back to ${turnIn.npcName} in ${turnIn.shortLocation}!`,
+            ...gateFeedbackLines,
           ],
         });
       } else {
@@ -3959,9 +4081,21 @@ export class MonsterGame {
           portraitId: turnIn.portraitId,
           lines: [
             `You picked up ${col.label}! Bring it back to ${turnIn.npcName} in ${turnIn.shortLocation}.`,
+            ...gateFeedbackLines,
           ],
         });
       }
+    } else if (linkedGates.length > 0) {
+      const firstGate = linkedGates[0]!;
+      this.ui.showDialogue({
+        speaker: col.label,
+        role: firstGate.label,
+        portraitId: firstGate.lockedPortraitId,
+        lines: [
+          `You picked up ${col.label}!`,
+          ...gateFeedbackLines,
+        ],
+      });
     } else {
       this.ui.showDialogue({
         speaker: col.label,
@@ -7194,6 +7328,11 @@ export class MonsterGame {
           this.state = healed.state;
           if (defeatedByTrainerNpc) {
             defeatedByTrainerNpc.aggroCooldown = defeatedByTrainerNpc.trainer?.guardsRoute ? 0 : 12;
+            if (defeatedByTrainerNpc.trainer?.role === "rival") {
+              this.stagedRivalNpc = null;
+              this.activeRivalAmbush = null;
+              defeatedByTrainerNpc.aggroCooldown = 4;
+            }
           }
           defeatedByWild.aggroState = "idle";
           defeatedByWild.aggroTimer = 0;
@@ -8452,6 +8591,8 @@ export class MonsterGame {
     }
 
     // Unified production locomotion & collision step (identical to QA verification suite!)
+    const prevTamerX = this.tamerPos.x;
+    const prevTamerZ = this.tamerPos.z;
     const actualSpeed = this.firstHuntTutorial?.stage === "walking_to_wild"
       ? this.stepFirstHuntWalk(dt)
       : this.stepExploreLocomotion(
@@ -8481,6 +8622,42 @@ export class MonsterGame {
           portraitId: gateBlock.portraitId ?? "prof_ares",
           lines: gateBlock.lines,
         });
+      }
+    }
+
+    // Exploration-driven progression gates across Zone 1, Zone 2, and Zone 3
+    if (this.state && hasStarter) {
+      const blockingGate = findBlockingProgressionGate(
+        this.activeZoneId,
+        this.tamerPos.x,
+        this.tamerPos.z,
+        this.state,
+        0.55,
+      );
+      if (blockingGate) {
+        const pushed = projectOutOfProgressionGate(
+          blockingGate,
+          this.tamerPos.x,
+          this.tamerPos.z,
+          0.14,
+          prevTamerX,
+          prevTamerZ,
+        );
+        this.tamerPos.x = pushed.x;
+        this.tamerPos.z = pushed.z;
+        this.tamerPos.y = terrainHeight(this.tamerPos.x, this.tamerPos.z, this.activeZoneId);
+        this.tamerVel.set(0, 0, 0);
+        if (this.gateGuardCooldown <= 0 && !this.ui.isDialogueOpen()) {
+          this.gateGuardCooldown = 2.8;
+          this.keys.clear();
+          this.sound.playUiPop(0.95);
+          this.ui.showDialogue({
+            speaker: blockingGate.lockedSpeaker,
+            role: blockingGate.lockedRole,
+            portraitId: blockingGate.lockedPortraitId,
+            lines: blockingGate.lockedLines,
+          });
+        }
       }
     }
 
@@ -8561,6 +8738,7 @@ export class MonsterGame {
                 ],
                 8.4,
                 () => {
+                  rivalNpc.actor.anchor.visible = false;
                   rivalNpc.actor.anchor.position.copy(rivalNpc.pos);
                   rivalNpc.actor.setFacing(rivalNpc.baseYaw);
                 },
@@ -8603,7 +8781,7 @@ export class MonsterGame {
           cut.rivalNpc,
           cut.waypoints,
           cut.wpIndex,
-          9.4,
+          9.8,
           dt,
           emitDust,
         );
@@ -9254,37 +9432,48 @@ export class MonsterGame {
     let rivalAmbushNpc: WorldNpcInstance | null = null;
     for (const n of this.npcs) {
       if (n.aggroCooldown > 0) n.aggroCooldown = Math.max(0, n.aggroCooldown - dt);
-      n.actor.update(dt, this.elapsed, this.tamerPos);
+      if (n.actor.anchor.visible) {
+        n.actor.update(dt, this.elapsed, this.tamerPos);
+      }
 
       if (
         !overlayBlocking &&
+        !this.activeRivalAmbush &&
+        !this.activeRivalIntro &&
+        !this.stagedRivalNpc &&
         !sightAggroNpc &&
         !rivalAmbushNpc &&
         n.kind === "trainer" &&
         n.trainer &&
         n.aggroCooldown <= 0 &&
         this.state &&
-        !this.state.defeatedTrainers.includes(n.trainer.id)
+        !this.state.defeatedTrainers.includes(n.trainer.id) &&
+        !findLockedGateForTrainer(n.trainer.id, this.state)
       ) {
         const dx = this.tamerPos.x - n.pos.x;
         const dz = this.tamerPos.z - n.pos.z;
         const dist = Math.hypot(dx, dz);
 
-        // Rivals trigger unavoidable Pokemon-style '!' sprint-up ambushes at key route choke points!
-        if (n.trainer.role === "rival" && hasStarter) {
+        // Rivals stay hidden until you hit their route choke point, then burst out for a surprise ambush!
+        if (n.trainer.role === "rival" && hasStarter && !rivalHasLeft(n.trainer.id, this.state)) {
           const inR1Choke =
             n.trainer.id === "tr_r1_rival1" &&
             this.activeZoneId === "r1_sunmeadow" &&
-            ((this.tamerPos.x >= 56 && this.tamerPos.z >= 75) || dist < 17.5);
+            ((this.tamerPos.x >= 72 && this.tamerPos.z >= 75) ||
+              (this.tamerPos.x >= 68 && dist < 12));
           const inR2Choke =
             n.trainer.id === "tr_r2_rival2" &&
             this.activeZoneId === "r2_driftglass" &&
-            ((this.tamerPos.x >= 72 && Math.abs(this.tamerPos.z - 6) <= 18) ||
-              dist < 17.5);
+            ((this.tamerPos.x >= 84 && Math.abs(this.tamerPos.z - 6) <= 22) ||
+              (this.tamerPos.x >= 80 && dist < 12));
           const inR3Choke =
             n.trainer.id === "tr_r3_rival3" &&
             this.activeZoneId === "r3_canopy" &&
-            dist < 16.5;
+            (dist < 13.5 ||
+              (this.tamerPos.x >= 28 &&
+                this.tamerPos.x <= 56 &&
+                this.tamerPos.z <= -24 &&
+                this.tamerPos.z >= -44));
           if (inR1Choke || inR2Choke || inR3Choke) {
             rivalAmbushNpc = n;
           }
@@ -9314,24 +9503,29 @@ export class MonsterGame {
       this.keys.clear();
       this.tamerVel.set(0, 0, 0);
       this.sound.playUiPop(1.52);
+      const spawnPos = this.getRivalAmbushSpawn(
+        rivalAmbushNpc.trainer!.id,
+        this.activeZoneId,
+      );
       const rPos = rivalAmbushNpc.actor.anchor.position;
+      rPos.copy(spawnPos);
+      rivalAmbushNpc.actor.anchor.visible = true;
+      rivalAmbushNpc.actor.setWalking(false);
+      this.stagedRivalNpc = rivalAmbushNpc;
       const toPlayerX = this.tamerPos.x - rPos.x;
       const toPlayerZ = this.tamerPos.z - rPos.z;
       const toPlayerDist = Math.max(0.01, Math.hypot(toPlayerX, toPlayerZ));
-      // If somehow far away across the valley, stage the rival 11u away in the player's line of approach
-      if (toPlayerDist > 16) {
-        const sx = this.tamerPos.x - (toPlayerX / toPlayerDist) * 11.5;
-        const sz = this.tamerPos.z - (toPlayerZ / toPlayerDist) * 11.5;
-        rPos.set(sx, terrainHeight(sx, sz), sz);
-      }
-      const stopDist = Math.min(2.5, Math.max(1.8, toPlayerDist - 0.4));
+      rivalAmbushNpc.actor.setFacing(Math.atan2(toPlayerX, toPlayerZ));
+      const stopDist = Math.min(2.5, Math.max(1.9, toPlayerDist - 0.4));
       const stopX = this.tamerPos.x - (toPlayerX / toPlayerDist) * stopDist;
       const stopZ = this.tamerPos.z - (toPlayerZ / toPlayerDist) * stopDist;
       this.activeRivalAmbush = {
         phase: "alert",
         elapsed: 0,
         rivalNpc: rivalAmbushNpc,
-        waypoints: [new THREE.Vector3(stopX, terrainHeight(stopX, stopZ), stopZ)],
+        waypoints: [
+          new THREE.Vector3(stopX, terrainHeight(stopX, stopZ, this.activeZoneId), stopZ),
+        ],
         wpIndex: 0,
         dustTimer: 0,
       };
@@ -9465,7 +9659,9 @@ export class MonsterGame {
     let nearNpc: WorldNpcInstance | null = null;
     let nearNpcDist = 3.8;
     for (const n of this.npcs) {
-      const d = Math.hypot(this.tamerPos.x - n.pos.x, this.tamerPos.z - n.pos.z);
+      if (!n.actor.anchor.visible) continue;
+      const p = n.actor.anchor.position;
+      const d = Math.hypot(this.tamerPos.x - p.x, this.tamerPos.z - p.z);
       if (d < nearNpcDist) {
         nearNpcDist = d;
         nearNpc = n;
@@ -9753,7 +9949,9 @@ export class MonsterGame {
         }
       }
       for (const n of this.npcs) {
-        if (n !== cer.aresNpc) n.actor.update(dt, this.elapsed, this.tamerPos);
+        if (n !== cer.aresNpc && n.actor.anchor.visible) {
+          n.actor.update(dt, this.elapsed, this.tamerPos);
+        }
       }
 
       const focusEntry =
@@ -10666,6 +10864,11 @@ export class MonsterGame {
   async startTrainerBattleForQa(trainerId: string): Promise<boolean> {
     const npc = this.npcs.find((n) => n.id === trainerId && n.kind === "trainer" && n.trainer);
     if (!npc || !npc.trainer) return false;
+    if (npc.trainer.role === "rival") {
+      npc.actor.anchor.position.copy(npc.pos);
+      npc.actor.anchor.visible = true;
+      this.stagedRivalNpc = npc;
+    }
     this.teleportForQa(npc.pos.x, npc.pos.z + 3.2);
     await this.startTrainerBattle(npc.trainer, npc);
     return true;

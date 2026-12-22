@@ -141,6 +141,14 @@ export function getZoneMapLabels(
         z: 74,
       });
     }
+    if (!labels.some((l) => l.id === "r3_mossveil_shrine")) {
+      labels.push({
+        id: "r3_mossveil_shrine",
+        name: "Mossveil Shrine",
+        x: -82,
+        z: -72,
+      });
+    }
   }
   return labels;
 }
@@ -291,6 +299,12 @@ const CANOPY_TRAILS: readonly (readonly Point2[])[] = [
     [-46, 62],
     [-30, 74],
     [-18, 86],
+  ],
+  [
+    [-64, -2],
+    [-70, -24],
+    [-66, -48],
+    [-82, -72],
   ],
 ];
 

@@ -3,6 +3,8 @@
    Warm ivory badges, crisp ink outlines, tactile enamel bevels, painted portraits.
    ========================================================================== */
 
+@import "./touch-controls.css";
+
 :root {
   --iw-font-display: "Fredoka", ui-rounded, "SF Pro Rounded", "Trebuchet MS", "Segoe UI", sans-serif;
   --iw-font-body: "Nunito", ui-rounded, "SF Pro Rounded", "Segoe UI", system-ui, sans-serif;

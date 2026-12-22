@@ -306,6 +306,7 @@ export function getTownRivalIntroDialogue(
 export function getFirstHuntTutorialDialogue(
   state: MonsterSaveState,
   stage: "lead_out" | "caught",
+  touch = false,
 ): StoryDialoguePayload {
   const player = getPlayerName(state);
   const rival = getRivalTokens(state.gender);
@@ -317,7 +318,9 @@ export function getFirstHuntTutorialDialogue(
       portraitId: "prof_ares",
       lines: [
         `Alright, ${player}, welcome to the edge of Sunmeadow Valley. Breathe it in, then keep your eyes on the grass right ahead.`,
-        "See that wild Puffowl ruffling its feathers out there? Lock onto it and hit [F] to launch your first ambush strike!",
+        touch
+          ? "See that wild Puffowl ruffling its feathers? When we get close, tap Attack to surprise it!"
+          : "See that wild Puffowl ruffling its feathers out there? Lock onto it and hit [F] to launch your first ambush strike!",
         "Soften it up in battle, then toss a Capture Orb while you've got the opening. Let's see how you handle a real wild catch!",
       ],
     };

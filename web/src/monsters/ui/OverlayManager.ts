@@ -83,6 +83,7 @@ import {
   type MinimapMarker,
   type ZoneMinimapFrame,
 } from "./ZoneMinimap";
+import { TouchControls, type TouchActions } from "./TouchControls";
 
 export const LAST_PROFILE_STORAGE_KEY = "institute_wilds_last_profile_v1";
 
@@ -306,6 +307,7 @@ export interface ExploreWorldHudInfo {
 }
 
 export interface OverlayCallbacks {
+  touch?: TouchActions;
   onSelectProfile: (profileId: string) => void;
   onCreateProfile: (input: {
     name: string;
@@ -539,6 +541,7 @@ export class OverlayManager {
   private toastTimer: number | null = null;
   private aimBadgeEl: HTMLDivElement;
 
+  readonly touch?: TouchControls;
   private exploreLayer: HTMLDivElement;
   private zoneMinimap: ZoneMinimap;
   private lastMinimapFrame: ZoneMinimapFrame | null = null;
@@ -693,6 +696,16 @@ export class OverlayManager {
     this.zoneMinimap.setVisible(false);
 
     this.exploreLayer.append(topbar, this.zoneMinimap.el, bottomWrap, controls);
+    if (this.cb.touch && window.matchMedia("(any-pointer: coarse)").matches) {
+      this.touch = new TouchControls(this.exploreLayer, this.cb.touch, UI_ICONS.orb(29));
+      // With a thumb on the stick the second touch may never generate a click.
+      this.promptChip.onpointerdown = e => {
+        if (e.pointerType === "touch" && !e.isPrimary) {
+          e.preventDefault();
+          this.cb.onContextPromptClick();
+        }
+      };
+    }
     this.root.appendChild(this.exploreLayer);
 
     this.starterLayer = el("div", "iw-starter-hud iw-hidden");
@@ -821,6 +834,7 @@ export class OverlayManager {
       | "workshop",
   ) {
     this.exploreLayer.classList.toggle("iw-hidden", mode !== "explore");
+    if (mode !== "explore") this.touch?.setEnabled(false);
     this.zoneMinimap.setVisible(mode === "explore");
     this.starterLayer.classList.toggle("iw-hidden", mode !== "starter");
     this.battleLayer.classList.toggle("iw-hidden", mode !== "battle");
@@ -835,6 +849,7 @@ export class OverlayManager {
   }
 
   dispose() {
+    this.touch?.setEnabled(false);
     this.zoneMinimap.dispose();
     if (this.toastTimer !== null) {
       window.clearTimeout(this.toastTimer);
@@ -1727,7 +1742,8 @@ export class OverlayManager {
     }
 
     if (contextPrompt) {
-      this.promptChip.innerHTML = formatContextPromptHtml(contextPrompt);
+      if (this.touch) this.promptChip.textContent = contextPrompt.replace(/^\[E\] /, "");
+      else this.promptChip.innerHTML = formatContextPromptHtml(contextPrompt);
       this.promptChip.classList.remove("iw-hidden");
     } else {
       this.promptChip.classList.add("iw-hidden");
@@ -3397,7 +3413,7 @@ export class OverlayManager {
         const fracBox = el("div", "iw-fraction-input");
         const numInput = el("input", "iw-fraction-box") as HTMLInputElement;
         numInput.type = "text";
-        numInput.inputMode = "numeric";
+        numInput.inputMode = this.touch ? "none" : "numeric";
         numInput.autocomplete = "off";
         numInput.placeholder = "?";
         numInput.maxLength = 3;
@@ -3408,7 +3424,7 @@ export class OverlayManager {
 
         const denInput = el("input", "iw-fraction-box") as HTMLInputElement;
         denInput.type = "text";
-        denInput.inputMode = "numeric";
+        denInput.inputMode = this.touch ? "none" : "numeric";
         denInput.autocomplete = "off";
         denInput.placeholder = "?";
         denInput.maxLength = 3;
@@ -3563,7 +3579,7 @@ export class OverlayManager {
         const timeBox = el("div", "iw-time-input");
         const hourInput = el("input", "iw-time-box") as HTMLInputElement;
         hourInput.type = "text";
-        hourInput.inputMode = "numeric";
+        hourInput.inputMode = this.touch ? "none" : "numeric";
         hourInput.autocomplete = "off";
         hourInput.placeholder = "H";
         hourInput.maxLength = 2;
@@ -3574,7 +3590,7 @@ export class OverlayManager {
 
         const minInput = el("input", "iw-time-box") as HTMLInputElement;
         minInput.type = "text";
-        minInput.inputMode = "numeric";
+        minInput.inputMode = this.touch ? "none" : "numeric";
         minInput.autocomplete = "off";
         minInput.placeholder = "MM";
         minInput.maxLength = 2;
@@ -3753,7 +3769,7 @@ export class OverlayManager {
       const inputRow = el("div", "iw-math-input-row");
       const input = el("input", "iw-math-answer") as HTMLInputElement;
       input.type = "text";
-      input.inputMode = allowDecimal ? "decimal" : "numeric";
+      input.inputMode = this.touch ? "none" : allowDecimal ? "decimal" : "numeric";
       input.autocomplete = "off";
       input.placeholder = "?";
       input.maxLength = maxLen;
@@ -4162,7 +4178,7 @@ export class OverlayManager {
         modal.append(input, saveBtn);
       }
 
-      window.setTimeout(() => input.focus(), 40);
+      if (!this.touch) window.setTimeout(() => input.focus(), 40);
     };
 
     renderNicknameStep();

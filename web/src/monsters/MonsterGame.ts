@@ -554,7 +554,8 @@ export class MonsterGame {
 
   // Input state
   private keys = new Set<string>();
-  private dragging = false;
+  private dragPointer: number | null = null;
+  private get dragging() { return this.dragPointer !== null; }
   private dragStartX = 0;
   private dragStartY = 0;
   private dragMoved = false;
@@ -693,7 +694,23 @@ export class MonsterGame {
       onBattleSwap: (mid) => void this.triggerBattleSwap(mid),
       onBattleOpenParty: () => this.openBattlePartyPicker(false),
       onBattleRun: () => void this.fleeBattle(),
-      onContextPromptClick: () => this.contextAction?.run(),
+      onContextPromptClick: () => {
+        if (this.canControlExplorer() && !this.sneakAiming) this.contextAction?.run();
+      },
+      touch: {
+        canPlay: () => this.canControlExplorer(),
+        jump: () => this.jump(),
+        aim: () => {
+          if (!this.state?.starterChosen || this.isAwaitingFirstHuntTutorial() || this.sneakAiming) return false;
+          this.sound.unlock();
+          this.sneakAiming = true;
+          return true;
+        },
+        endAim: released => {
+          if (released && this.sneakAiming) this.releaseSneakThrow();
+          else this.cancelSneakAim();
+        },
+      },
       getParentDashboardUrl: () => this.client.getParentDashboardUrl(),
     });
 
@@ -1625,8 +1642,12 @@ export class MonsterGame {
         speaker: "Beacon Town",
         role: "Explorer Guide",
         lines: [
-          "Welcome to Beacon Town! Use W, A, S and D to walk. Use the arrow keys to look around.",
-          "See a yellow ? above someone’s head? They have something important to tell you. Walk up and press E to talk.",
+          this.ui.touch
+            ? "Welcome to Beacon Town! Drag the stick to walk. Push it to the edge to run. Swipe the world to look around."
+            : "Welcome to Beacon Town! Use W, A, S and D to walk. Use the arrow keys to look around.",
+          this.ui.touch
+            ? "See a yellow ? above someone’s head? They have something important to tell you. Walk up and tap Talk."
+            : "See a yellow ? above someone’s head? They have something important to tell you. Walk up and press E to talk.",
           "Look to the left of the big round map. Go talk to Professor Ares there to choose your first Wildling!",
         ],
         onClose: () => {
@@ -2191,7 +2212,8 @@ export class MonsterGame {
     tutWild.target.copy(tutWild.pos);
     this.sneakAiming = false;
     this.sneakTarget = null;
-    this.dragging = false;
+    this.dragPointer = null;
+    this.ui.touch?.setEnabled(false);
     this.contextAction = null;
     tutWild.actor.anchor.visible = true;
     tutWild.waitTimer = 60;
@@ -2241,7 +2263,7 @@ export class MonsterGame {
       targetWildId: tutWild.spec.id,
       aresNpc: null,
     };
-    const leadOut = getFirstHuntTutorialDialogue(this.state, "lead_out");
+    const leadOut = getFirstHuntTutorialDialogue(this.state, "lead_out", Boolean(this.ui.touch));
     this.ui.showDialogue({
       speaker: leadOut.speaker,
       role: leadOut.role ?? "Head of the Institute Frontier Survey",
@@ -3986,7 +4008,7 @@ export class MonsterGame {
         role: "Sleeping Way Arch",
         lines: [
           `Your ${badge.name} hums near the carved stone, but its crystal has not been awakened yet!`,
-          `Return to Beacon Town and press E at the Grand Compass ring in the plaza to set the ${badge.name} into place and open this Way Arch!`,
+          `Return to Beacon Town and activate the Grand Compass in the plaza to set the ${badge.name} into place and open this Way Arch!`,
         ],
       });
     } else if (arch.unlockRequiresBadgeId && !unlocked) {
@@ -7618,6 +7640,11 @@ export class MonsterGame {
     this.canvas.addEventListener("pointerdown", this.onPointerDown);
     window.addEventListener("pointermove", this.onPointerMove);
     window.addEventListener("pointerup", this.onPointerUp);
+    this.canvas.addEventListener("pointercancel", this.cancelDrag);
+    this.canvas.addEventListener("lostpointercapture", this.cancelDrag);
+    window.addEventListener("blur", this.resetInputs);
+    window.addEventListener("resize", this.resetInputs);
+    document.addEventListener("visibilitychange", this.resetInputs);
     this.canvas.addEventListener("contextmenu", this.onContextMenu);
     this.canvas.addEventListener("wheel", this.onWheel, { passive: true });
   }
@@ -7800,12 +7827,8 @@ export class MonsterGame {
         }
         return;
       }
-      if (code === "Space" && !this.tamerAirborne) {
-        this.tamerAirborne = true;
-        this.tamerJumpVel = 6.2;
-        const surf = this.detectSurface(this.tamerPos.x, this.tamerPos.z);
-        this.vfx.spawnDustPuff(this.tamerPos, this.surfacePuffColor(surf));
-        this.sound.playJump();
+      if (code === "Space") {
+        this.jump();
       } else if (code === "KeyF") {
         if (this.isAwaitingFirstHuntTutorial()) return;
         const target = this.findBestWildCombatTarget(13.5);
@@ -7842,6 +7865,15 @@ export class MonsterGame {
     }
   };
 
+  private jump() {
+    if (this.tamerAirborne) return;
+    this.tamerAirborne = true;
+    this.tamerJumpVel = 6.2;
+    const surf = this.detectSurface(this.tamerPos.x, this.tamerPos.z);
+    this.vfx.spawnDustPuff(this.tamerPos, this.surfacePuffColor(surf));
+    this.sound.playJump();
+  }
+
   private onKeyUp = (e: KeyboardEvent) => {
     this.keys.delete(e.code);
     if (e.code === "KeyQ" && this.sneakAiming) {
@@ -7862,17 +7894,20 @@ export class MonsterGame {
       this.sneakAiming = true;
       return;
     }
-    this.dragging = true;
+    if (this.dragging) return;
+    this.dragPointer = e.pointerId;
+    this.canvas.setPointerCapture(e.pointerId);
     this.dragMoved = false;
     this.dragStartX = e.clientX;
     this.dragStartY = e.clientY;
   };
 
   private onPointerMove = (e: PointerEvent) => {
-    if (!this.dragging) return;
+    if (this.dragPointer !== e.pointerId) return;
     const dx = e.clientX - this.dragStartX;
     const dy = e.clientY - this.dragStartY;
-    if (Math.hypot(dx, dy) > 4) {
+    if (!this.dragMoved) {
+      if (Math.hypot(dx, dy) <= (e.pointerType === "touch" ? 7 : 4)) return;
       this.dragMoved = true;
       this.battleCamTransition = null;
       this.exploreCamTransition = null;
@@ -7888,9 +7923,20 @@ export class MonsterGame {
       this.releaseSneakThrow();
       return;
     }
-    const wasClick = this.dragging && !this.dragMoved;
-    this.dragging = false;
-    if (wasClick) this.handleCanvasClick(e.clientX, e.clientY);
+    if (this.dragPointer !== e.pointerId) return;
+    this.dragPointer = null;
+    if (!this.dragMoved) this.handleCanvasClick(e.clientX, e.clientY);
+  };
+
+  private cancelDrag = (e: PointerEvent) => {
+    if (this.dragPointer === e.pointerId) this.dragPointer = null;
+  };
+
+  private resetInputs = () => {
+    this.keys.clear();
+    this.dragPointer = null;
+    this.ui.touch?.setEnabled(false);
+    if (this.sneakAiming) this.cancelSneakAim();
   };
 
   private onWheel = (e: WheelEvent) => {
@@ -7930,6 +7976,7 @@ export class MonsterGame {
       !this.ui.isAnyOverlayOpen()
     ) {
       if (this.firstHuntTutorial?.stage === "walking_to_wild") return;
+      if (this.sneakAiming || this.sneakBusy || this.ambushTarget) return;
       // Click nearby NPC or Trainer to talk / challenge
       for (const n of this.npcs) {
         if (!n.actor.anchor.visible) continue;
@@ -7963,16 +8010,20 @@ export class MonsterGame {
     }
   }
 
-  private releaseSneakThrow() {
+  private cancelSneakAim() {
     this.sneakAiming = false;
     this.vfx.hideAimArc();
     this.ui.setAimIndicator(false);
-    const target = this.sneakTarget;
     this.sneakTarget = null;
+  }
+
+  private releaseSneakThrow() {
+    const target = this.sneakTarget;
+    this.cancelSneakAim();
     if (target && target.active) {
       void this.executeSneakThrow(target);
     } else {
-      this.ui.toast("Move a little closer to a wild creature while aiming [Q]!");
+      this.ui.toast("Move a little closer to the Wildling while aiming!");
     }
   }
 
@@ -8138,9 +8189,27 @@ export class MonsterGame {
     return 0xb5c989;
   }
 
+  private canControlExplorer() {
+    return this.mode === "explore" && !this.startingForcedBattle && !this.ambushTarget &&
+      !this.sneakBusy && !this.exploreInputBlocked();
+  }
+
+  private exploreInputBlocked() {
+    return Boolean(this.compassActivating) ||
+      this.placementActive ||
+      this.ui.isMathGateOpen() ||
+      this.ui.isAnyOverlayOpen() ||
+      Boolean(this.activeRivalIntro) ||
+      Boolean(this.activeRivalAmbush) ||
+      Boolean(this.firstHuntTutorial);
+  }
+
   private updateExplore(dt: number) {
     this.checkQuestRollover(Date.now());
-    if (this.startingForcedBattle) return;
+    if (this.startingForcedBattle) {
+      this.ui.touch?.setEnabled(false);
+      return;
+    }
     const safeDt = Math.max(dt, 0.001);
 
     // Use the same simulation clock as the world so a slow frame cannot skip the pulse.
@@ -8162,15 +8231,13 @@ export class MonsterGame {
     // 1. Tamer WASD + Sprint + Jump locomotion with post-collision velocity derivation
     let inX = 0;
     let inZ = 0;
-    const overlayBlocking =
-      Boolean(this.compassActivating) ||
-      this.placementActive ||
-      this.ui.isMathGateOpen() ||
-      this.ui.isAnyOverlayOpen() ||
-      Boolean(this.activeRivalIntro) ||
-      Boolean(this.activeRivalAmbush) ||
-      Boolean(this.firstHuntTutorial);
+    const overlayBlocking = this.exploreInputBlocked();
+    const stick = this.ui.touch;
+    stick?.setEnabled(!overlayBlocking && !this.ambushTarget && !this.sneakBusy,
+      Boolean(this.state?.starterChosen) && !this.isAwaitingFirstHuntTutorial());
     if (!overlayBlocking) {
+      inX = stick?.x ?? 0;
+      inZ = stick?.z ?? 0;
       if (this.keys.has("KeyW")) inZ -= 1;
       if (this.keys.has("KeyS")) inZ += 1;
       if (this.keys.has("KeyA")) inX -= 1;
@@ -8192,7 +8259,7 @@ export class MonsterGame {
     }
 
     const moving = inX !== 0 || inZ !== 0;
-    const sprinting = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight");
+    const sprinting = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight") || Boolean(stick?.sprint);
     const maxSpd = sprinting ? 7.6 : 4.9;
     let turnRate = 0;
     let worldInputX = 0;
@@ -8455,7 +8522,7 @@ export class MonsterGame {
           ares.actor.playEmote("cheer");
           if (this.state) {
             this.faceNpcInDialogue(ares);
-            const leadOut = getFirstHuntTutorialDialogue(this.state, "lead_out");
+            const leadOut = getFirstHuntTutorialDialogue(this.state, "lead_out", Boolean(this.ui.touch));
             this.ui.showDialogue({
               speaker: leadOut.speaker,
               role: leadOut.role ?? "Head of the Institute Frontier Survey",
@@ -8484,7 +8551,7 @@ export class MonsterGame {
           );
           this.ui.setExploreTutorialOverlay({
             keyLabel: "F",
-            title: "Press F to Attack!",
+            title: this.ui.touch ? "Tap to Attack!" : "Press F to Attack!",
             subtitle: `Ambush Wild ${MONSTER_SPECIES[tutWild.spec.speciesId].name} to start your first capture`,
             onClick: () => {
               if (tutWild.active) this.launchOverworldAmbush(tutWild);
@@ -9205,7 +9272,7 @@ export class MonsterGame {
           this.tamerPos.z + Math.cos(this.tamerYaw) * 6.5,
         );
         this.vfx.showAimArc(from, fwd, false);
-        this.ui.setAimIndicator(true, "Aiming Capture Orb: Move closer to a wild Wildling!");
+        this.ui.setAimIndicator(true, "Move closer to a Wildling!");
       }
     }
 
@@ -9355,7 +9422,9 @@ export class MonsterGame {
       const sp = MONSTER_SPECIES[combatWild.spec.speciesId];
       const target = combatWild;
       nextCtx = {
-        label: `[F] / Click: Strike Wild ${sp.name} (Lv ${target.spec.level}) into Battle · Hold [Q] Sneak Orb`,
+        label: this.ui.touch
+          ? `Attack ${sp.name} · Lv ${target.spec.level}`
+          : `[F] / Click: Strike Wild ${sp.name} (Lv ${target.spec.level}) into Battle · Hold [Q] Sneak Orb`,
         run: () => this.launchOverworldAmbush(target),
       };
     }
@@ -10477,6 +10546,11 @@ export class MonsterGame {
     this.canvas.removeEventListener("pointerdown", this.onPointerDown);
     window.removeEventListener("pointermove", this.onPointerMove);
     window.removeEventListener("pointerup", this.onPointerUp);
+    this.canvas.removeEventListener("pointercancel", this.cancelDrag);
+    this.canvas.removeEventListener("lostpointercapture", this.cancelDrag);
+    window.removeEventListener("blur", this.resetInputs);
+    window.removeEventListener("resize", this.resetInputs);
+    document.removeEventListener("visibilitychange", this.resetInputs);
     this.canvas.removeEventListener("contextmenu", this.onContextMenu);
     this.canvas.removeEventListener("wheel", this.onWheel);
     this.tamer?.dispose();

@@ -5100,6 +5100,7 @@ export class OverlayManager {
         opts.portraitId !== "stray_duo" &&
         isRightSide);
     const hasPortrait = Boolean(opts.portraitId);
+    const isDuoPortrait = opts.portraitId === "stray_duo";
     const reducedMotion =
       typeof window !== "undefined" &&
       typeof window.matchMedia === "function" &&
@@ -5126,6 +5127,7 @@ export class OverlayManager {
           isWarmTheme ? "is-warm" : "is-teal",
           hasChoices ? "is-choice" : "",
           hasPortrait ? "has-portrait" : "no-portrait",
+          isDuoPortrait ? "is-duo" : "",
           firstRender && !reducedMotion ? "is-entering" : "",
         ]
           .filter(Boolean)

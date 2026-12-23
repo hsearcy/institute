@@ -2087,19 +2087,18 @@ function populateWilds(zone: Zone) {
           shadow(x, y, z, h * 0.34);
           block(x, z, 0.74);
         } else if (patch < -0.56) {
-          // Snow-dusted alpine granite boulders
+          // Scattered alpine basalt & glacier crystal outcrops (native H = 4.14m)
           species.add(1);
-          const r = 0.85 + rng() * 1.35;
-          kit.glb("/assets/world/cliff-rock.glb", {
+          const h = 1.9 + rng() * 1.85;
+          kit.glb("/assets/world/glacier-crystal-cluster.glb", {
             x,
-            y: y - 0.12,
+            y: y - 0.08,
             z,
             yaw: i * 1.67,
-            targetHeight: r * 1.55,
-            color: i % 2 ? 0x9ab3cc : 0x7a95b0,
+            targetHeight: h,
           });
-          shadow(x, y, z, r * 1.15);
-          block(x, z, r * 0.92);
+          shadow(x, y, z, h * 0.44);
+          block(x, z, 0.92);
         } else if (i % 5 === 0) {
           // Scattered faceted glacier crystal clusters (native H = 4.14m)
           species.add(2);
@@ -4365,13 +4364,8 @@ function canopyZone(zone: Zone, root: THREE.Group) {
 
 // Scenic terracotta canyon arches framing Zone 4 trails (outer pillar colliders added cleanly after wilds).
 const CINDER_ARCHES: readonly (readonly [number, number, number, number])[] = [
-  [-54, 58, 0.36, 13.5],
-  [-68, 10, 0.04, 13.5],
-  [-84, -62, 0.12, 13.5],
-  [18, 24, 1.48, 13.5],
-  [46, 34, 0.95, 13.5],
-  [44, -26, 0.05, 14.0],
-  [82, 16, 1.32, 13.5],
+  [-84, -62, 0.12, 13.5], // Sun Mesa Shrine entrance
+  [18, 24, 1.48, 13.5], // Amber Gorge entrance past Gorge Span Bridge
 ];
 
 const CINDER_BUTTES: readonly (readonly [number, number, number, number])[] = [
@@ -5072,13 +5066,7 @@ function cinderZone(zone: Zone, root: THREE.Group) {
 
 // Scenic Astra 6.3 Frostspire Ice Arches framing Zone 5 alpine passes (63.85% inner walkable clearance; outer pillar colliders added cleanly after wilds).
 const FROST_ARCHES: readonly (readonly [number, number, number, number])[] = [
-  [-54, 58, 0.36, 13.5],
-  [-68, 10, 0.04, 13.5],
-  [-84, -62, 0.12, 13.5],
-  [18, 24, 1.48, 13.5],
-  [46, 34, 0.95, 13.5],
-  [30, -14, 0.04, 13.5],
-  [82, 16, 1.32, 13.5],
+  [-84, -62, 0.12, 13.5], // NW Starlight Shrine entrance
 ];
 
 const FROST_PEAKS: readonly (readonly [number, number, number, number])[] = [

@@ -273,6 +273,21 @@ export const ELEMENT_THEMES: Record<MonsterElement, ElementTheme> = {
     portraitRing: "#d65a96",
     portraitTint: "#fdf0f6",
   },
+  ice: {
+    label: "ICE",
+    pillBg: "#5ec2f2",
+    pillBorder: "#237fb5",
+    pillText: "#0c2d48",
+    btnTop: "#8be0ff",
+    btnBottom: "#46afe6",
+    btnShadow: "#1e6b9e",
+    btnRing: "#e0f8ff",
+    powerTop: "#64d2ff",
+    powerBottom: "#258fd4",
+    powerShadow: "#145687",
+    portraitRing: "#5ec2f2",
+    portraitTint: "#eefaff",
+  },
 };
 
 export function elementIconSvg(element: MonsterElement, size = 16): string {
@@ -310,6 +325,8 @@ export function elementIconSvg(element: MonsterElement, size = 16): string {
       return `<svg ${s}><path d="M12 3.2c-3.4 4.2-6 7.4-6 11a6 6 0 1 0 12 0c0-3.6-2.6-6.8-6-11Z" fill="currentColor"/><circle cx="10" cy="14.4" r="1.5" fill="#f8e8ff"/><circle cx="14.2" cy="12.2" r="1.1" fill="#f8e8ff"/></svg>`;
     case "psychic":
       return `<svg ${s}><path d="M2.8 12c2.4-4 5.6-6 9.2-6s6.8 2 9.2 6c-2.4 4-5.6 6-9.2 6s-6.8-2-9.2-6Z" fill="currentColor"/><circle cx="12" cy="12" r="3.2" fill="#ffeaf4"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/></svg>`;
+    case "ice":
+      return `<svg ${s}><path d="M12 2.4v19.2M3.7 7.2l16.6 9.6M20.3 7.2 3.7 16.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M9.6 4.4 12 6.6l2.4-2.2M9.6 19.6 12 17.4l2.4 2.2M5.2 10.6 7.8 9.6 6.8 7M18.8 13.4 16.2 14.4l1 2.6M17.2 7 16.2 9.6l2.6 1M6.8 17l1-2.6-2.6-1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.2" fill="#f0fcff" stroke="currentColor" stroke-width="1.4"/></svg>`;
   }
 }
 

@@ -23,8 +23,8 @@ const close = (actual: number, expected: number, eps = 1e-6) => {
 };
 
 describe("ZoneMinimap coordinate projection (north-up)", () => {
-  test("maps zone bounds corners accurately for all 4 playable zones", () => {
-    for (const zoneId of ["r1_sunmeadow", "r2_driftglass", "r3_canopy", "r4_cindersteppe"] as const) {
+  test("maps zone bounds corners accurately for all 5 playable zones", () => {
+    for (const zoneId of ["r1_sunmeadow", "r2_driftglass", "r3_canopy", "r4_cindersteppe", "r5_frostspire"] as const) {
       const b = ZONE_BOUNDS[zoneId];
       // Northwest corner (-X, -Z) -> (0, 0)
       const nw = worldToZoneUv(b.minX, b.minZ, zoneId);
@@ -122,6 +122,23 @@ describe("ZoneMinimap coordinate projection (north-up)", () => {
     assert.ok(sunMesa.v < redrock.v, "Sun Mesa Shrine should be north of Redrock Outpost");
     assert.ok(basaltRidge.v > amberGorge.v, "Basalt Ridge should be south of Amber Gorge");
     assert.ok(frostspireArch.v < obsidianForge.v && obsidianForge.v < amberGorge.v);
+  });
+
+  test("places Frostspire Peaks landmarks in accurate cardinal positions and uses world radius 95", () => {
+    assert.equal(getMinimapWorldRadius("r5_frostspire"), 95);
+    assert.deepEqual(ZONE_BOUNDS.r5_frostspire, { minX: -135, maxX: 135, minZ: -125, maxZ: 125 });
+
+    const glacierWatch = worldToZoneUv(-90, 74, "r5_frostspire");
+    const starlightShrine = worldToZoneUv(-84, -74, "r5_frostspire");
+    const crystalGorge = worldToZoneUv(36, 12, "r5_frostspire");
+    const icicleOverlook = worldToZoneUv(78, 54, "r5_frostspire");
+    const observatory = worldToZoneUv(84, -78, "r5_frostspire");
+    const skyboundArch = worldToZoneUv(102, -94, "r5_frostspire");
+
+    assert.ok(glacierWatch.u < crystalGorge.u && crystalGorge.u < observatory.u && observatory.u < skyboundArch.u);
+    assert.ok(starlightShrine.v < glacierWatch.v, "Starlight Shrine should be north of Glacier Watch Outpost");
+    assert.ok(icicleOverlook.v > crystalGorge.v, "Icicle Overlook should be south of Crystal Gorge");
+    assert.ok(skyboundArch.v < observatory.v && observatory.v < crystalGorge.v);
   });
 
   test("projects cardinal offsets accurately on the player-centered minimap", () => {
@@ -237,7 +254,7 @@ describe("ZoneMinimap sub-area labels and headless rendering safety", () => {
       "r2_driftglass map labels must include The Leaning Lighthouse",
     );
 
-    for (const zoneId of ["r1_sunmeadow", "r2_driftglass", "r3_canopy", "r4_cindersteppe"] as const) {
+    for (const zoneId of ["r1_sunmeadow", "r2_driftglass", "r3_canopy", "r4_cindersteppe", "r5_frostspire"] as const) {
       const labels = getZoneMapLabels(zoneId);
       assert.ok(labels.length > 0, `Zone ${zoneId} should have map labels`);
       for (const label of labels) {
@@ -367,5 +384,24 @@ describe("ZoneMinimap sub-area labels and headless rendering safety", () => {
     renderZoneMapToCanvas(mockCanvas, cinderFrame);
     assert.ok(drawnTexts.includes("Cindersteppe Basin"), "should draw Cindersteppe Basin zone title");
     assert.ok(drawnTexts.includes("Redrock Outpost"), "should draw Redrock Outpost label");
+
+    drawnTexts.length = 0;
+    const frostFrame: ZoneMinimapFrame = {
+      zoneId: "r5_frostspire",
+      playerX: -88,
+      playerZ: 76,
+      playerYaw: 0.7,
+      areaLabel: "Glacier Watch Outpost",
+      markers: [
+        { x: -84, z: 70, kind: "campfire", label: "Glacier Watch Outpost" },
+        { x: 24, z: 24, kind: "campfire", label: "Crystal Gorge" },
+        { x: 54, z: -46, kind: "campfire", label: "Aurora Observatory Approach" },
+        { x: 84, z: -78, kind: "warden" },
+        { x: 102, z: -94, kind: "wayarch" },
+      ],
+    };
+    renderZoneMapToCanvas(mockCanvas, frostFrame);
+    assert.ok(drawnTexts.includes("Frostspire Peaks"), "should draw Frostspire Peaks zone title");
+    assert.ok(drawnTexts.includes("Glacier Watch Outpost"), "should draw Glacier Watch Outpost label");
   });
 });

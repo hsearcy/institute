@@ -162,6 +162,7 @@ const palette = {
   electric: [0x343579, 0x69dfff, 0xf3ffff],
   water: [0x062f46, 0x079ebd, 0xc6ffff],
   crystal: [0x100934, 0x8835db, 0xffeeff],
+  ice: [0x10335c, 0x5ec2f2, 0xf2fdff],
   wind: [0x534229, 0x9fb876, 0xffda89],
   starlight: [0x171743, 0x0dbaa8, 0xffe496],
 };
@@ -634,6 +635,7 @@ export function createElementalVfx(
     if (vfx === "bubble" || vfx === "wave") return "water";
     if (vfx === "lightning" || vfx === "sparkburst") return "electric";
     if (vfx === "shards" || vfx === "crystalburst") return "crystal";
+    if (vfx === "frost" || vfx === "iceburst") return "ice";
     if (
       vfx === "gust" ||
       vfx === "windburst" ||
@@ -801,7 +803,7 @@ export function createElementalVfx(
           "crystal",
           "wind",
           "starlight",
-        ].indexOf(element),
+        ].indexOf(element === "ice" ? "crystal" : element),
       );
       m.renderOrder = -1;
       track((t) => {
@@ -2265,13 +2267,14 @@ export function createElementalVfx(
       vfx === "fireball" ||
       vfx === "lightning" ||
       vfx === "crystalburst" ||
+      vfx === "iceburst" ||
       vfx === "starlight";
     const trailLength = direct && !radialImpact ? Math.hypot(travelDirX, travelDirZ) : 0;
     const wake = {
       dirX: travelDirX,
       dirZ: travelDirZ,
-      element: el,
-      tintHex: el === "water" ? 0x98efff : el === "starlight" ? 0xc0faff : colors[1],
+      element: el === "ice" ? ("crystal" as const) : el,
+      tintHex: el === "water" ? 0x98efff : el === "ice" ? 0x8ce8ff : el === "starlight" ? 0xc0faff : colors[1],
     };
     let struck = false;
     track((t) => {
@@ -2302,6 +2305,7 @@ export function createElementalVfx(
         worldHooks.triggerGrassBlast(base, 1.85, { ...wake, radial: radialImpact, trailLength });
         if (el === "fire" || el === "electric")
           worldHooks.stampScorch(base.x, base.z, 1.43);
+        if (el === "ice") worldHooks.stampFrost(base.x, base.z, 1.38);
         if (el === "nature") worldHooks.stampNature(base.x, base.z, 0.91);
       }
     });
@@ -3295,6 +3299,89 @@ export function createElementalVfx(
         );
       spray("chip", burst ? 9 : 19);
     }
+    function frostAttack(burst: boolean) {
+      if (burst) {
+        // Crystalline glacial eruption ring around target + frosted step trail
+        for (let i = 0; i < 6; i++) {
+          const a = cameraAngle + (i * tau) / 6 + 0.32;
+          const p = ahead(a, 0.7 + 0.34 * rand(i + 4));
+          for (let j = 0; j < 2; j++) {
+            const m = mesh("gem", cuts[(i + j) % 3]);
+            m.position.copy(p).add(polar(a + 0.72, j * 0.16));
+            m.rotation.set(
+              0.24 * sin(a),
+              -a,
+              -0.16 - 0.32 * rand(i + 11) - j * 0.28,
+              "YXZ",
+            );
+            track((t) => {
+              const u = sat((t - 0.3 - (i % 4) * 0.032 - j * 0.045) * 7.5);
+              const height =
+                [1.15, 2.05, 1.48, 1.76, 1.24, 1.62][i] *
+                (1 - 0.48 * front(a)) *
+                (1 - 0.52 * j);
+              const w = (0.64 + rand(i + 19) * 0.58) * (1 - 0.48 * j);
+              m.scale
+                .set(w, height, w)
+                .multiplyScalar(u * (1 - 0.56 * sat((t - 0.74) * 4)));
+              show(m, tail(t) * u);
+            });
+          }
+        }
+        for (let i = 0; i < 8; i++) {
+          const p = floor(
+            path((i + 1) / 9).add(polar(PI / 2 - yaw, 0.22 * sin(i * 2.1))),
+          );
+          const start = i * 0.048;
+          fx.disc(p, 0.58, start, 0.48, 0.82);
+          const spire = mesh("gem", cuts[i % 3]);
+          spire.position.copy(p);
+          spire.rotation.z = 0.48 * sin(i * 3.1);
+          track((t) => {
+            const size = sat((t - start) * 11) * sat((start + 0.46 - t) * 4);
+            spire.scale
+              .set(0.56, 0.46 + 0.48 * rand(i + 3), 0.58)
+              .multiplyScalar(size);
+            show(spire, size);
+          });
+        }
+      } else {
+        // Swift volley of faceted glacial ice spears streaking toward target
+        for (let i = 0; i < 6; i++) {
+          const m = mesh("gem", cuts[i % 3]);
+          const fly = (u: number) =>
+            path(u, [0.58, 0.22, 1.12, 0.42, 0.88, 0.68][i]).add(
+              polar(PI * 0.5 - yaw, sin(u * PI) * 0.62 * sin(i * 3.4)),
+            );
+          track((t) => {
+            const delay = i * 0.042,
+              u = sat((t - delay) / (hit - delay));
+            const p = fly(u),
+              axis = fly(u + 0.01)
+                .sub(p)
+                .normalize();
+            m.position.copy(p);
+            m.quaternion.setFromUnitVectors(new V(0, 1, 0), axis);
+            m.rotateY(t * (5 + 8 * rand(i)) + i);
+            m.scale
+              .set(0.28 + 0.28 * rand(i), 0.72 + 0.64 * rand(i + 2), 0.28 + 0.26 * rand(i + 6))
+              .multiplyScalar(sat((hit - t) * 25));
+            show(m, u > 0 && u < 1 ? 1 : 0);
+          });
+        }
+      }
+      // Crisp glacial frost mist & sparkling ice-star shatter
+      for (let i = 0; i < 9; i++)
+        puff(
+          ahead(i * 2.2, 0.88),
+          hit - 0.08 + rand(i) * 0.08,
+          0.56,
+          0xbcf0ff,
+          burst ? 0.92 : 0.45,
+        );
+      spray("chip", burst ? 12 : 16);
+      spray("star", burst ? 14 : 9);
+    }
     function foliageAttack(roots: boolean) {
       if (!roots) {
         const band = mesh(
@@ -3610,6 +3697,10 @@ export function createElementalVfx(
       case "crystalburst":
       case "shards":
         gems(vfx === "crystalburst");
+        break;
+      case "iceburst":
+      case "frost":
+        frostAttack(vfx === "iceburst");
         break;
       case "leafstorm":
       case "vines":

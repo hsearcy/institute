@@ -46,6 +46,7 @@ export const ELEMENT_PALETTES: Record<MonsterElement, MovePalette> = {
   psychic: { primary: 0xff6ec7, secondary: 0x8f34cc, core: 0xffe6f7 },
   ghost: { primary: 0x8b7aff, secondary: 0x3b267d, core: 0xe4e0ff },
   fighting: { primary: 0xff8c42, secondary: 0xc23822, core: 0xfff1d4 },
+  ice: { primary: 0x5ec2f2, secondary: 0x1d6ea8, core: 0xf2fdff },
 };
 
 const DEFAULT_PALETTE: MovePalette = ELEMENT_PALETTES.normal;

@@ -51,6 +51,13 @@ const TERRITORIAL_WILD_SPECIES = new Set<MonsterSpeciesId>([
   "clangor",
   "miragynx",
   "scorpire",
+  "snowtusk",
+  "frosthide",
+  "frostcrest",
+  "glaciadon",
+  "emperime",
+  "rimeshade",
+  "mirrormink",
 ]);
 
 const WATER_SPECIALISTS = new Set<MonsterSpeciesId>([
@@ -104,6 +111,14 @@ export function isInSafeSettlement(
       z <= 89 + margin
     );
   }
+  if (zoneId === "r5_frostspire") {
+    return (
+      x >= -110 - margin &&
+      x <= -70 + margin &&
+      z >= 57 - margin &&
+      z <= 89 + margin
+    );
+  }
   return false;
 }
 
@@ -139,6 +154,7 @@ export const SCRIPTED: Record<PlayableZoneId, WildSpawnSpec[]> = {
   r2_driftglass: [],
   r3_canopy: [],
   r4_cindersteppe: [],
+  r5_frostspire: [],
 };
 
 const bank = { puffowl: 5, burrpup: 5, nappaw: 4, pipwool: 4, cheeknut: 3, mallowbun: 1 };
@@ -301,6 +317,37 @@ export const HABITATS: Record<PlayableZoneId, HabitatSite[]> = {
     // Obsidian Forge Approach & Volcanic Rim (Stage 2 + rare encounters; Stage 3 finals reserved for Trainers & Forge!)
     ...sites("forge", 45, 49, { coalback: 6, ashwing: 6, clangor: 6, flarefang: 5, brimhorn: 4, miragynx: 3, scorpire: 3, cindermole: 2, clinket: 2 }, [
       [52, -38, 6.5], [92, -46, 7.0], [58, -86, 7.0],
+      [74, -112, 7.5], [116, -78, 7.5], [120, -112, 7.0],
+    ]),
+  ],
+  r5_frostspire: [
+    // Glacier Watch Outskirts (SW & South alpine snowfields cleanly outside Glacier Watch Outpost's walled perimeter)
+    ...sites("glacierwatch", 45, 48, { snowdle: 6, snowtusk: 6, snowyn: 6, pebblit: 3, galeblade: 3, prismite: 3, mirrormink: 1 }, [
+      [-124, 108, 7.5], [-124, 46, 7.5], [-82, 110, 8.0], [-54, 78, 7.5], [-60, 44, 7.5],
+      [-46, 108, 8.0], [-28, 60, 7.5], [-10, 108, 8.0], [-10, 72, 7.5], [-14, 40, 7.0],
+    ]),
+    // Mirrorlake Pass & Starlight Ridge (West & NW frozen slopes leading to NW Starlight Shrine)
+    ...sites("mirrorlake", 46, 49, { snowdle: 5, snowtusk: 5, snowyn: 5, frostcrest: 3, frosthide: 3, aurorane: 3, mirrormink: 2, rimeshade: 1, prismite: 3, galeblade: 2 }, [
+      [-122, 14, 8.0], [-122, -24, 8.0], [-122, -64, 8.0], [-120, -104, 8.0],
+      [-86, 22, 8.0], [-84, -18, 7.5], [-86, -54, 7.5], [-84, -104, 8.0],
+      [-46, 16, 8.0], [-46, -24, 8.0], [-46, -64, 8.0], [-44, -104, 8.0],
+      [-12, -2, 7.5], [-12, -44, 8.0], [-12, -88, 8.0],
+    ]),
+    // SE Icicle Overlook & South Crystal Gorge snow basins
+    ...sites("icicleoverlook", 48, 51, { frostcrest: 5, frosthide: 5, snowdle: 4, snowtusk: 4, aurorane: 4, rimeshade: 3, mirrormink: 2, clangor: 3, gritclaw: 2 }, [
+      [22, 106, 8.0], [22, 66, 8.0], [22, 34, 7.0],
+      [56, 106, 8.0], [56, 70, 8.0], [54, 34, 7.5],
+      [90, 104, 8.0], [96, 68, 7.5], [122, 98, 8.0], [122, 56, 8.0],
+    ]),
+    // Crystal Gorge Rim & East Glacier Spires
+    ...sites("crystalgorge", 49, 52, { frostcrest: 5, frosthide: 5, aurorane: 5, mirrormink: 3, rimeshade: 3, hollowoot: 3, clangor: 3, mothwick: 2, voltkit: 2 }, [
+      [22, -10, 7.0], [22, -48, 8.0], [20, -90, 8.0], [22, -114, 7.5],
+      [58, -110, 8.0], [56, 12, 7.0], [84, 24, 7.5], [116, 22, 7.5],
+      [84, -12, 7.5], [118, -10, 8.0], [118, -48, 8.0],
+    ]),
+    // Aurora Observatory Approach & Alpine Summit Rim (Stage 2 + rares; Stage 3 finals reserved for Trainers & Observatory!)
+    ...sites("observatoryrim", 50, 53, { frostcrest: 6, frosthide: 6, aurorane: 6, mirrormink: 4, rimeshade: 4, hollowoot: 3, clangor: 3, snowyn: 2, snowdle: 2 }, [
+      [42, -74, 7.5], [52, -38, 6.5], [92, -46, 7.0], [58, -86, 7.0],
       [74, -112, 7.5], [116, -78, 7.5], [120, -112, 7.0],
     ]),
   ],

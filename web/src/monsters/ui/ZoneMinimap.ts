@@ -34,6 +34,7 @@ export function getMinimapWorldRadius(zoneId: PlayableZoneId): number {
   if (zoneId === "r2_driftglass") return 105;
   if (zoneId === "r3_canopy") return 95;
   if (zoneId === "r4_cindersteppe") return 95;
+  if (zoneId === "r5_frostspire") return 95;
   return DEFAULT_MINIMAP_WORLD_RADIUS;
 }
 
@@ -186,6 +187,46 @@ export function getZoneMapLabels(
       labels.push({
         id: "r4_frostspire_arch",
         name: "Frostspire Way Arch",
+        x: 102,
+        z: -94,
+      });
+    }
+  } else if (zoneId === "r5_frostspire") {
+    if (labels.length === 0) {
+      labels.push(
+        { id: "r5_outpost", name: "Glacier Watch Outpost", x: -90, z: 74 },
+        { id: "r5_mirrorlake", name: "Mirrorlake Pass", x: -56, z: 0 },
+        { id: "r5_glacier", name: "Crystal Gorge", x: 36, z: 12 },
+        { id: "r5_sanctum", name: "The Aurora Observatory", x: 84, z: -78 },
+      );
+    } else if (!labels.some((l) => l.name.toLowerCase().includes("glacier watch"))) {
+      labels.unshift({
+        id: "r5_outpost",
+        name: "Glacier Watch Outpost",
+        x: -90,
+        z: 74,
+      });
+    }
+    if (!labels.some((l) => l.id === "r5_starlight_shrine")) {
+      labels.push({
+        id: "r5_starlight_shrine",
+        name: "Starlight Shrine",
+        x: -84,
+        z: -74,
+      });
+    }
+    if (!labels.some((l) => l.id === "r5_icicle_overlook")) {
+      labels.push({
+        id: "r5_icicle_overlook",
+        name: "Icicle Overlook",
+        x: 78,
+        z: 54,
+      });
+    }
+    if (!labels.some((l) => l.id === "r5_skybound_arch")) {
+      labels.push({
+        id: "r5_skybound_arch",
+        name: "Skybound Way Arch",
         x: 102,
         z: -94,
       });
@@ -448,6 +489,64 @@ const CINDER_MESA_BUTTES: readonly (readonly [number, number, number])[] = [
   [26, -86, 7.2],
 ];
 
+// Frostspire Peaks (r5_frostspire) alpine trails & snow-capped granite peaks
+const FROST_TRAILS: readonly (readonly Point2[])[] = [
+  [
+    [-102, 82],
+    [-88, 76],
+    [-84, 70],
+    [-64, 62],
+    [-42, 54],
+    [-22, 42],
+    [-9.5, 28],
+    [-4, 28],
+    [14, 23.5],
+    [24, 24],
+    [26, 6],
+    [38, -6],
+    [52, -16],
+    [30, -16],
+    [30, -24],
+    [42, -36],
+    [54, -46],
+    [62, -56],
+    [67, -61],
+    [84, -78],
+    [102, -94],
+  ],
+  [
+    [-64, 62],
+    [-68, 32],
+    [-68, 12],
+    [-66, -24],
+    [-76, -50],
+    [-84, -74],
+  ],
+  [
+    [24, 24],
+    [44, 34],
+    [68, 46],
+    [82, 58],
+  ],
+  [
+    [44, 34],
+    [68, 22],
+    [96, 12],
+  ],
+];
+
+const FROST_PEAKS: readonly (readonly [number, number, number])[] = [
+  [-110, 20, 7.2],
+  [-110, -42, 7.8],
+  [-48, -42, 6.4],
+  [-24, -84, 7.0],
+  [-22, 88, 6.2],
+  [26, 84, 6.8],
+  [104, 86, 7.4],
+  [106, -38, 6.2],
+  [26, -86, 6.8],
+];
+
 // ---------- Terrain Backing Canvas Cache ----------
 
 const TERRAIN_TEX_LONG_EDGE = 304;
@@ -538,12 +637,13 @@ function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
   const isCoast = zoneId === "r2_driftglass";
   const isCanopy = zoneId === "r3_canopy";
   const isCinder = zoneId === "r4_cindersteppe";
-  const isDryLand = isCanopy || isCinder;
+  const isFrost = zoneId === "r5_frostspire";
+  const isDryLand = isCanopy || isCinder || isFrost;
   const contourThresholds = isCoast
     ? [1.25, 1.85, 2.35]
     : isCanopy
       ? [1.15, 1.85, 2.35, 2.95]
-      : isCinder
+      : isCinder || isFrost
         ? [1.2, 1.8, 2.35, 3.05]
         : [1.05, 1.8, 2.45, 3.05];
 
@@ -620,6 +720,37 @@ function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
           const riftGlow = Math.max(0, 1 - Math.abs(wx - 4) / 3.6);
           [r, g, bl] = mixRgb(r, g, bl, 245, 112, 42, riftGlow * 0.72);
         }
+      } else if (isFrost) {
+        // Frostspire Peaks: sunlit snowfields -> glacial Mirrorlake ice -> blue-slate alpine peaks & aurora observatory sheen.
+        const wx = b.minX + ((px + 0.5) / texW) * worldW;
+        const wz = b.minZ + ((py + 0.5) / texH) * worldH;
+        const mirrorIce = Math.max(0, 1 - Math.hypot((wx + 34) / 22, (wz - 22) / 18));
+        const obsAura = Math.max(0, 1 - Math.hypot((wx - 84) / 36, (wz + 78) / 36));
+        const shrineAura = Math.max(0, 1 - Math.hypot((wx + 84) / 26, (wz + 74) / 26));
+        if (h < 1.35) {
+          const snowT = Math.max(0, Math.min(1, (h - 0.55) / 0.8));
+          [r, g, bl] = mixRgb(208, 232, 246, 228, 242, 252, snowT);
+        } else if (h <= 2.3) {
+          const slopeT = (h - 1.35) / 0.95;
+          [r, g, bl] = mixRgb(228, 242, 252, 196, 220, 238, slopeT);
+        } else {
+          const highT = Math.min(1, (h - 2.3) / 1.2);
+          [r, g, bl] = mixRgb(186, 212, 234, 132, 164, 194, highT);
+        }
+        if (mirrorIce > 0) {
+          [r, g, bl] = mixRgb(r, g, bl, 124, 210, 242, mirrorIce * 0.65);
+        }
+        if (shrineAura > 0) {
+          [r, g, bl] = mixRgb(r, g, bl, 152, 234, 232, shrineAura * 0.42);
+        }
+        if (obsAura > 0) {
+          [r, g, bl] = mixRgb(r, g, bl, 126, 218, 224, obsAura * 0.45);
+        }
+        // Subtle glacier-cyan crevasse line along x ≈ 4
+        if (Math.abs(wx - 4) < 3.6 && Math.abs(wz - 26) > 4.2) {
+          const crevGlow = Math.max(0, 1 - Math.abs(wx - 4) / 3.6);
+          [r, g, bl] = mixRgb(r, g, bl, 76, 186, 235, crevGlow * 0.72);
+        }
       } else if (isCanopy) {
         // Whispering Canopy: deep emerald moss forest floor -> sunlit boughs -> twilight-gold Treetop Ring.
         const wx = b.minX + ((px + 0.5) / texW) * worldW;
@@ -686,9 +817,9 @@ function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
             r,
             g,
             bl,
-            isCanopy ? 44 : isCinder ? 112 : 96,
-            isCanopy ? 72 : isCinder ? 54 : 78,
-            isCanopy ? 54 : isCinder ? 36 : 56,
+            isCanopy ? 44 : isCinder ? 112 : isFrost ? 74 : 96,
+            isCanopy ? 72 : isCinder ? 54 : isFrost ? 110 : 78,
+            isCanopy ? 54 : isCinder ? 36 : isFrost ? 146 : 56,
             0.28,
           );
         }
@@ -1263,6 +1394,198 @@ function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
       const [px, py] = toPx(bx, bz);
       ctx.fillStyle = "#ffae3d";
       ctx.strokeStyle = "#4d2310";
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.arc(px, py, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else if (zoneId === "r5_frostspire") {
+    // 1. Snow-packed alpine trails across Frostspire Peaks.
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    for (const trail of FROST_TRAILS) {
+      ctx.beginPath();
+      for (let i = 0; i < trail.length; i++) {
+        const [px, py] = toPx(trail[i]![0], trail[i]![1]);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.strokeStyle = "rgba(64, 96, 132, 0.42)";
+      ctx.lineWidth = Math.max(2.6, 5.2 * scaleX);
+      ctx.stroke();
+
+      ctx.strokeStyle = "rgba(242, 250, 255, 0.92)";
+      ctx.lineWidth = Math.max(1.5, 3.0 * scaleX);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 2. Sculpted snow-capped granite crags across the mountain basin.
+    ctx.save();
+    for (const [mx, mz, rad] of FROST_PEAKS) {
+      const [px, py] = toPx(mx, mz);
+      const pr = Math.max(3.4, rad * scaleX);
+      ctx.fillStyle = "rgba(92, 118, 148, 0.56)";
+      ctx.strokeStyle = "rgba(52, 74, 102, 0.72)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(px, py, pr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "rgba(238, 248, 255, 0.86)";
+      ctx.beginPath();
+      ctx.arc(px - pr * 0.1, py - pr * 0.1, pr * 0.52, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 3. Glacier Watch Outpost walled alpine settlement: x in [-110, -70], z in [57, 89], East Gate at x = -70, z in [61.5, 70.5].
+    const [gwX, gwY] = toPx(-110, 57);
+    const [gwX2, gwY2] = toPx(-70, 89);
+    ctx.fillStyle = "rgba(214, 232, 246, 0.78)";
+    ctx.fillRect(gwX, gwY, gwX2 - gwX, gwY2 - gwY);
+    const [, gwGateTop] = toPx(-70, 61.5);
+    const [, gwGateBot] = toPx(-70, 70.5);
+    ctx.strokeStyle = "#3b5675";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(gwX2, gwGateTop);
+    ctx.lineTo(gwX2, gwY);
+    ctx.lineTo(gwX, gwY);
+    ctx.lineTo(gwX, gwY2);
+    ctx.lineTo(gwX2, gwY2);
+    ctx.lineTo(gwX2, gwGateBot);
+    ctx.stroke();
+
+    // 4. NW Starlight Shrine glacier-crystal circle at (-84, -74).
+    const [smX, smY] = toPx(-84, -74);
+    const smR = Math.max(5.2, 9.5 * scaleX);
+    ctx.fillStyle = "rgba(98, 245, 223, 0.32)";
+    ctx.strokeStyle = "#2b7fa8";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(smX, smY, smR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 5. Mirrorlake Icebridge spanning the frozen crevasse from (-5.5, 28.4) to (14, 23.5).
+    const [ib0x, ib0y] = toPx(-5.5, 28.4);
+    const [ib1x, ib1y] = toPx(14, 23.5);
+    const ibThick = Math.max(4.0, 6.4 * scaleX);
+    ctx.lineCap = "butt";
+    ctx.strokeStyle = "#2f4a66";
+    ctx.lineWidth = ibThick + 1.8;
+    ctx.beginPath();
+    ctx.moveTo(ib0x, ib0y);
+    ctx.lineTo(ib1x, ib1y);
+    ctx.stroke();
+    ctx.strokeStyle = "#9fd8f5";
+    ctx.lineWidth = ibThick - 0.5;
+    ctx.beginPath();
+    ctx.moveTo(ib0x, ib0y);
+    ctx.lineTo(ib1x, ib1y);
+    ctx.stroke();
+
+    // 6. Crystal Glacier Pass barrier line along z = -24 (west & east of gate_r5_glacier at x = 30).
+    const [gwl0x, gwlY] = toPx(4, -24);
+    const [gwl1x] = toPx(25, -24);
+    const [gwr0x] = toPx(35, -24);
+    const [gwr1x] = toPx(135, -24);
+    ctx.strokeStyle = "rgba(56, 92, 128, 0.72)";
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(gwl0x, gwlY);
+    ctx.lineTo(gwl1x, gwlY);
+    ctx.moveTo(gwr0x, gwlY);
+    ctx.lineTo(gwr1x, gwlY);
+    ctx.stroke();
+
+    // 7. Grand Observatory Ramp, Aurora Observatory circular dome arena (84, -78) & Skybound Way Arch terrace (102, -94).
+    const [or0x, or0y] = toPx(60, -54);
+    const [or1x, or1y] = toPx(72, -66);
+    ctx.strokeStyle = "#2b3f57";
+    ctx.lineWidth = Math.max(5.2, 8.6 * scaleX);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(or0x, or0y);
+    ctx.lineTo(or1x, or1y);
+    ctx.stroke();
+    ctx.strokeStyle = "#85a6c7";
+    ctx.lineWidth = Math.max(3.6, 6.6 * scaleX);
+    ctx.beginPath();
+    ctx.moveTo(or0x, or0y);
+    ctx.lineTo(or1x, or1y);
+    ctx.stroke();
+
+    // NE skybridge to Skybound Way Arch terrace
+    const [sa0x, sa0y] = toPx(92, -85);
+    const [sa1x, sa1y] = toPx(102, -94);
+    ctx.strokeStyle = "#2b3f57";
+    ctx.lineWidth = Math.max(4.4, 6.8 * scaleX);
+    ctx.beginPath();
+    ctx.moveTo(sa0x, sa0y);
+    ctx.lineTo(sa1x, sa1y);
+    ctx.stroke();
+    ctx.strokeStyle = "#85a6c7";
+    ctx.lineWidth = Math.max(3.0, 5.2 * scaleX);
+    ctx.beginPath();
+    ctx.moveTo(sa0x, sa0y);
+    ctx.lineTo(sa1x, sa1y);
+    ctx.stroke();
+
+    const [stX, stY] = toPx(102, -94);
+    const stR = Math.max(5.5, 8.8 * scaleX);
+    ctx.fillStyle = "#6e8cad";
+    ctx.strokeStyle = "#2b3f57";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(stX, stY, stR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // The Aurora Observatory circular frost-slate & starlight arena
+    const [aoX, aoY] = toPx(84, -78);
+    const aoR = Math.max(12.5, 20 * scaleX);
+    ctx.fillStyle = "rgba(98, 245, 223, 0.24)";
+    ctx.beginPath();
+    ctx.arc(aoX, aoY, aoR + 3.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#4d6785";
+    ctx.strokeStyle = "#23354a";
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.arc(aoX, aoY, aoR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = "#62d8f5";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(aoX, aoY, aoR * 0.72, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Glowing Aurora Observatory Dome astrolabe centerpiece
+    const [dmX, dmY] = toPx(84.5, -85.5);
+    ctx.fillStyle = "rgba(110, 244, 232, 0.76)";
+    ctx.strokeStyle = "#e8faff";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(dmX, dmY, Math.max(3.2, 3.8 * scaleX), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Pair of glowing Aurora Prism switch markers
+    for (const [bx, bz] of [
+      [72, -88],
+      [94, -68],
+    ] as const) {
+      const [px, py] = toPx(bx, bz);
+      ctx.fillStyle = "#7cf7e4";
+      ctx.strokeStyle = "#1c4a6b";
       ctx.lineWidth = 0.9;
       ctx.beginPath();
       ctx.arc(px, py, 2.2, 0, Math.PI * 2);
@@ -2017,7 +2340,9 @@ export class ZoneMinimap {
           ? "#2b5740"
           : frame.zoneId === "r4_cindersteppe"
             ? "#9c4b2c"
-            : "#6c8f58";
+            : frame.zoneId === "r5_frostspire"
+              ? "#5a8db5"
+              : "#6c8f58";
     ctx.fillRect(0, 0, size, size);
 
     // Draw cached painterly terrain backing aligned to player center
@@ -2227,7 +2552,9 @@ export function renderZoneMapToCanvas(
         ? "#2b5740"
         : frame.zoneId === "r4_cindersteppe"
           ? "#9c4b2c"
-          : "#7ca864";
+          : frame.zoneId === "r5_frostspire"
+            ? "#5a8db5"
+            : "#7ca864";
   roundRectPath(ctx, mapX, mapY, mapW, mapH, 8);
   ctx.fill();
   ctx.restore();

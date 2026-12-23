@@ -2,3 +2,13 @@
 html, body, #app { width: 100%; height: 100%; overflow: hidden; background: #1a1430; }
 body { font-family: system-ui, sans-serif; }
 #game-canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+.iw-el-pill[data-element="ice"],
+.el-ice {
+  --el-bg: #5ec2f2;
+  --el-border: #237fb5;
+  --el-text: #0c2d48;
+  background: linear-gradient(180deg, #86dcff 0%, #5ec2f2 100%);
+  border-color: #237fb5;
+  color: #0c2d48;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.72), 0 1px 4px rgba(35, 127, 181, 0.25);
+}

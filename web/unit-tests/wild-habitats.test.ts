@@ -333,6 +333,69 @@ test("Cindersteppe Basin has dense wilderness coverage, safe Redrock Outpost cle
   expect(rolls.every(r => rollWild(redrock, "cindermole", () => r).speciesId !== "cindermole")).toBe(true);
 });
 
+test("Frostspire Peaks has dense wilderness coverage, safe Glacier Watch Outpost clearance, native Stage 1-2/rare Ice species, and excludes Stage 3 finals", () => {
+  expect(SCRIPTED.r5_frostspire).toEqual([]);
+  expect(isInSafeSettlement("r5_frostspire", -90, 74)).toBe(true);
+  expect(isInSafeSettlement("r5_frostspire", -88, 76)).toBe(true);
+  expect(isInSafeSettlement("r5_frostspire", -84, 70)).toBe(true);
+  expect(isInSafeSettlement("r5_frostspire", -80, 66)).toBe(true);
+  expect(isInSafeSettlement("r5_frostspire", -56, 78)).toBe(false);
+  expect(isInSafeSettlement("r5_frostspire", 24, 24)).toBe(false);
+
+  const frostSites = HABITATS.r5_frostspire;
+  expect(frostSites.length).toBeGreaterThanOrEqual(48);
+  expect(frostSites.length).toBeLessThanOrEqual(56);
+
+  for (const site of frostSites) {
+    expect(isInSafeSettlement("r5_frostspire", site.x, site.z, 2.0)).toBe(false);
+    expect(terrainHeight(site.x, site.z, "r5_frostspire")).toBeGreaterThanOrEqual(0.15);
+    expect(site.x).toBeGreaterThanOrEqual(-130);
+    expect(site.x).toBeLessThanOrEqual(130);
+    expect(site.z).toBeGreaterThanOrEqual(-120);
+    expect(site.z).toBeLessThanOrEqual(120);
+  }
+
+  const nearestDist = (x: number, z: number) =>
+    frostSites.reduce((best, s) => Math.min(best, Math.hypot(x - s.x, z - s.z)), Infinity);
+
+  let worstFrostDist = 0;
+  for (let x = -130; x <= 130; x += 5) {
+    for (let z = -120; z <= 120; z += 5) {
+      if (isInSafeSettlement("r5_frostspire", x, z)) continue;
+      const d = nearestDist(x, z);
+      if (d > worstFrostDist) worstFrostDist = d;
+    }
+  }
+  expect(worstFrostDist).toBeLessThanOrEqual(34);
+
+  const frostSpecies = new Set(frostSites.flatMap(s => Object.keys(s.weights)));
+  for (const native of [
+    "snowdle",
+    "frostcrest",
+    "snowtusk",
+    "frosthide",
+    "snowyn",
+    "aurorane",
+    "mirrormink",
+    "rimeshade",
+  ]) {
+    expect(frostSpecies.has(native)).toBe(true);
+  }
+  // Keep Stage 3 finals out of regular wild spawns (trainers & Aurora Observatory only!)
+  for (const stage3 of ["emperime", "glaciadon", "borealux"]) {
+    expect(frostSpecies.has(stage3)).toBe(false);
+  }
+
+  for (const site of frostSites) {
+    expect(site.min).toBeGreaterThanOrEqual(45);
+    expect(site.max).toBeLessThanOrEqual(53);
+  }
+
+  const glacier = frostSites.find(s => s.id === "glacierwatch-0")!;
+  const rolls = Array.from({ length: 100 }, (_, i) => (i + 0.5) / 100);
+  expect(rolls.every(r => rollWild(glacier, "snowdle", () => r).speciesId !== "snowdle")).toBe(true);
+});
+
 test("each Warden checks only their own apprentices and honors existing victories", () => {
   for (const [leader, a, b] of [["tr_r1_rowan", "tr_r1_fern", "tr_r1_jasper"], ["tr_r2_mara", "tr_r2_penn", "tr_r2_cora"]]) {
     expect(remainingApprentices(leader, []).map(t => t.id)).toEqual([a, b]);
@@ -350,4 +413,13 @@ test("each Warden checks only their own apprentices and honors existing victorie
     "tr_r4_flintsmith",
   ]);
   expect(remainingApprentices("tr_r4_torin", ["tr_r4_ember", "tr_r4_flintsmith", "tr_r4_kora"])).toEqual([]);
+  expect(remainingApprentices("tr_r5_astrid", []).map(t => t.id)).toEqual([
+    "tr_r5_lyra",
+    "tr_r5_orion",
+    "tr_r5_nova",
+  ]);
+  expect(remainingApprentices("tr_r5_astrid", ["tr_r5_lyra", "tr_r5_nova"]).map(t => t.id)).toEqual([
+    "tr_r5_orion",
+  ]);
+  expect(remainingApprentices("tr_r5_astrid", ["tr_r5_lyra", "tr_r5_orion", "tr_r5_nova"])).toEqual([]);
 });

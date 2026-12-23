@@ -119,11 +119,13 @@ const VALLEY = "r1_sunmeadow";
 const COAST = "r2_driftglass";
 const CANOPY = "r3_canopy";
 const CINDER = "r4_cindersteppe";
+const FROST = "r5_frostspire";
 const bounds: Record<PlayableZoneId, [number, number, number, number]> = {
   [VALLEY]: [-190, 260, -105, 315],
   [COAST]: [-165, 175, -125, 135],
   [CANOPY]: [-130, 130, -120, 120],
   [CINDER]: [-135, 135, -125, 125],
+  [FROST]: [-135, 135, -125, 125],
 };
 let activeZone: PlayableZoneId = VALLEY;
 const stoneLift = [0, 0];
@@ -146,6 +148,11 @@ const camps: Record<PlayableZoneId, WorldCampfire[]> = {
     { id: "camp_redrock", label: "Redrock Outpost", x: -84, z: 70 },
     { id: "camp_amber_gorge", label: "Amber Gorge", x: 24, z: 24 },
     { id: "camp_forge_approach", label: "Obsidian Forge Approach", x: 54, z: -46 },
+  ],
+  [FROST]: [
+    { id: "camp_glacier_watch", label: "Glacier Watch Outpost", x: -84, z: 70 },
+    { id: "camp_crystal_gorge", label: "Crystal Gorge", x: 24, z: 24 },
+    { id: "camp_observatory_approach", label: "Aurora Observatory Approach", x: 54, z: -46 },
   ],
 };
 
@@ -182,15 +189,25 @@ function treasures(zone: PlayableZoneId): WorldChest[] {
               ["Firefly Sanctum Hoard", 44, -84],
               ["Mossveil Shrine Cache", -98, -86],
             ]
-          : [
-              ["Redrock Outpost Cache", -108, 50],
-              ["Sun Mesa Shrine Hoard", -104, -88],
-              ["Southwest Canyon Stash", -42, 92],
-              ["Basalt Ridge Cache", 94, 72],
-              ["Amber Gorge Excavations", 56, -6],
-              ["East Rim Spire Cache", 112, 20],
-              ["Obsidian Forge Rim Chest", 44, -84],
-            ];
+          : zone === CINDER
+            ? [
+                ["Redrock Outpost Cache", -108, 50],
+                ["Sun Mesa Shrine Hoard", -104, -88],
+                ["Southwest Canyon Stash", -42, 92],
+                ["Basalt Ridge Cache", 94, 72],
+                ["Amber Gorge Excavations", 56, -6],
+                ["East Rim Spire Cache", 112, 20],
+                ["Obsidian Forge Rim Chest", 44, -84],
+              ]
+            : [
+                ["Glacier Watch Cache", -108, 50],
+                ["Starlight Shrine Hoard", -104, -88],
+                ["Snowdrift Basin Stash", -42, 92],
+                ["Icicle Overlook Cache", 94, 72],
+                ["Crystal Gorge Ice Chest", 64, -8],
+                ["East Glacier Spire Cache", 112, 20],
+                ["Observatory Rim Chest", 44, -84],
+              ];
   return places.map(([label, x, z], i) => ({
     id: zone + "_chest_" + (i + 1),
     label,
@@ -489,6 +506,78 @@ function onCinderBridge(x: number, z: number, pad = 0): boolean {
   return false;
 }
 
+function frostFloor(x: number, z: number) {
+  const rise =
+    0.88 +
+    0.22 * sin(0.048 * x + 0.5) * cos(0.052 * z - 0.3) +
+    0.14 * sin(0.08 * z - 0.045 * x);
+  const outpost = 1 - smoothstep(hypot(x + 90, z - 74), 18, 34);
+  const mirrorlake = 1 - smoothstep(hypot((x + 34) / 22, (z - 22) / 18), 0.42, 1.15);
+  const starlightShrine = 1 - smoothstep(hypot(x + 84, z + 74), 14, 28);
+  const gorgeShelf = smoothstep(x, 6, 26);
+  const icicleOverlook = 1 - smoothstep(hypot(x - 78, z - 54), 14, 28);
+  const eastSpire = 1 - smoothstep(hypot(x - 98, z - 14), 12, 24);
+  const obsApproach = 1 - smoothstep(hypot(x - 52, z + 44), 12, 24);
+  const obsPad = 1 - smoothstep(hypot(x - 84, z + 78), 20.5, 29.0);
+  const archPad = 1 - smoothstep(hypot(x - 102, z + 94), 9.5, 18);
+  const archBridge = 1 - smoothstep(segmentInfo(x, z, 92, -85, 102, -94).dist, 4.0, 7.2);
+
+  let y = lerp(rise, 0.72, outpost);
+  y = lerp(y, 0.58, mirrorlake * 0.78);
+  y = lerp(y, 1.98, starlightShrine);
+  y = lerp(y, 1.64 + 0.12 * sin(0.05 * x) * cos(0.06 * z), gorgeShelf);
+  y = lerp(y, 2.36, icicleOverlook);
+  y = lerp(y, 2.24, eastSpire);
+  y = lerp(y, 1.86, obsApproach * 0.88);
+
+  // Shallow frozen crevasse dipping smoothly beneath the Mirrorlake Icebridge along x ≈ 4
+  const crevasse = 1 - smoothstep(hypot((x - 4) / 6.5, (z - 26) / 14), 0.35, 1.15);
+  y = lerp(y, 0.56, crevasse * 0.85);
+
+  // Grand Observatory Ramp ascending smoothly from (58, -52) up to The Aurora Observatory rim (72, -66)
+  const ramp = segmentInfo(x, z, 58, -52, 72, -66);
+  const rampMask = 1 - smoothstep(ramp.dist, 4.8, 8.2);
+  const rampY = lerp(1.86, 3.45, smoothstep(ramp.t, 0, 1));
+  y = lerp(y, rampY, rampMask);
+
+  y = lerp(y, 3.45, max(obsPad * (1 - rampMask * 0.5), archPad, archBridge));
+  return y;
+}
+
+const FROST_BRIDGE_SPECS = [
+  { x0: -5.5, z0: 28.375, x1: 14, z1: 23.5, halfW: 3.2, arch: 0.34 },
+] as const;
+
+const frostBridges = FROST_BRIDGE_SPECS.map((b) => ({
+  ...b,
+  y0: frostFloor(b.x0, b.z0),
+  y1: frostFloor(b.x1, b.z1),
+  len: hypot(b.x1 - b.x0, b.z1 - b.z0),
+}));
+
+function frostBridgeHeight(x: number, z: number): number | null {
+  for (const b of frostBridges) {
+    const dx = b.x1 - b.x0;
+    const dz = b.z1 - b.z0;
+    const proj = ((x - b.x0) * dx + (z - b.z0) * dz) / (b.len * b.len);
+    if (proj < 0 || proj > 1) continue;
+    const px = b.x0 + dx * proj;
+    const pz = b.z0 + dz * proj;
+    if (hypot(x - px, z - pz) <= b.halfW) {
+      return lerp(b.y0, b.y1, proj) + b.arch * sin(PI * proj);
+    }
+  }
+  return null;
+}
+
+function onFrostBridge(x: number, z: number, pad = 0): boolean {
+  for (const b of frostBridges) {
+    const { dist } = segmentInfo(x, z, b.x0, b.z0, b.x1, b.z1);
+    if (dist <= b.halfW + pad) return true;
+  }
+  return false;
+}
+
 const plazaFloor = 0.35;
 const compassPlaza = { z: -52, radius: 5.55 };
 const atlasPlaza = { z: -40, radius: 5.4 };
@@ -508,6 +597,11 @@ export function terrainHeight(x: number, z: number, zoneId: PlayableZoneId = act
     const bridge = cinderBridgeHeight(x, z);
     if (bridge !== null) return bridge;
     return cinderFloor(x, z);
+  }
+  if (zoneId === FROST) {
+    const bridge = frostBridgeHeight(x, z);
+    if (bridge !== null) return bridge;
+    return frostFloor(x, z);
   }
   if (abs(x) < compassPlaza.radius && z < -34 && z > -58) {
     const plaza = z < -46 ? compassPlaza : atlasPlaza;
@@ -745,6 +839,57 @@ function canopyTrailDistance(x: number, z: number) {
 }
 function cinderTrailDistance(x: number, z: number) {
   return pathDistance(x, z, cinderTrails);
+}
+const frostTrails: Point[][] = [
+  // Main Alpine Route: Cindersteppe Way Arch -> Glacier Watch Outpost -> Bjorn -> Halvor -> Mirrorlake Icebridge -> Crystal Gorge Camp -> Ice Camp -> Glacier Pass Gate -> Rival -> Observatory Approach -> Aurora Observatory -> Skybound Way Arch
+  [
+    [-102, 82],
+    [-88, 76],
+    [-84, 70],
+    [-64, 62],
+    [-42, 54],
+    [-22, 42],
+    [-9.5, 28],
+    [-4, 28],
+    [14, 23.5],
+    [24, 24],
+    [26, 6],
+    [38, -6],
+    [52, -16],
+    [30, -16],
+    [30, -24],
+    [42, -36],
+    [54, -46],
+    [62, -56],
+    [67, -61],
+    [84, -78],
+    [102, -94],
+  ],
+  // West Mirrorlake Pass Loop to Ingrid & NW Starlight Shrine
+  [
+    [-64, 62],
+    [-68, 32],
+    [-68, 12],
+    [-66, -24],
+    [-76, -50],
+    [-84, -74],
+  ],
+  // SE Icicle Overlook Trail from Crystal Gorge Camp to Nils & Glacier Key
+  [
+    [24, 24],
+    [44, 34],
+    [68, 46],
+    [82, 58],
+  ],
+  // East Glacier Spire Spur
+  [
+    [44, 34],
+    [68, 22],
+    [96, 12],
+  ],
+];
+function frostTrailDistance(x: number, z: number) {
+  return pathDistance(x, z, frostTrails);
 }
 
 function randomStream(seed: number) {
@@ -1062,14 +1207,15 @@ function landscape(zoneId: PlayableZoneId, art: Art, parent: THREE.Group) {
   const coast = zoneId === COAST;
   const canopy = zoneId === CANOPY;
   const cinder = zoneId === CINDER;
-  const floor = coast ? coastFloor : canopy ? canopyFloor : cinder ? cinderFloor : valleyFloor;
-  const cx = coast ? 5 : canopy || cinder ? 0 : 35;
-  const cz = coast ? 5 : canopy || cinder ? 0 : 105;
+  const frost = zoneId === FROST;
+  const floor = coast ? coastFloor : canopy ? canopyFloor : cinder ? cinderFloor : frost ? frostFloor : valleyFloor;
+  const cx = coast ? 5 : canopy || cinder || frost ? 0 : 35;
+  const cz = coast ? 5 : canopy || cinder || frost ? 0 : 105;
   const land = coast
     ? new THREE.PlaneGeometry(380, 300, 190, 150).rotateX(-PI / 2).translate(cx, 0, cz)
     : canopy
       ? new THREE.PlaneGeometry(290, 270, 145, 135).rotateX(-PI / 2)
-      : cinder
+      : cinder || frost
         ? new THREE.PlaneGeometry(300, 280, 150, 140).rotateX(-PI / 2)
         : new THREE.PlaneGeometry(480, 450, 240, 225).rotateX(-PI / 2).translate(cx, 0, cz);
   const pos = land.attributes.position;
@@ -1077,9 +1223,9 @@ function landscape(zoneId: PlayableZoneId, art: Art, parent: THREE.Group) {
   const depths = new Float32Array(pos.count);
   const color = new THREE.Color(),
     sand = new THREE.Color(0xffd08a),
-    path = new THREE.Color(canopy ? 0x916742 : cinder ? 0xf0c282 : 0xdfaa67);
-  const green = new THREE.Color(coast ? 0x90d98a : canopy ? 0x4f9749 : cinder ? 0xd97d46 : 0xa7d548),
-    bluegrass = new THREE.Color(coast ? 0x32847c : canopy ? 0x206141 : cinder ? 0xb45735 : 0x288562),
+    path = new THREE.Color(canopy ? 0x916742 : cinder ? 0xf0c282 : frost ? 0xbfd4e6 : 0xdfaa67);
+  const green = new THREE.Color(coast ? 0x90d98a : canopy ? 0x4f9749 : cinder ? 0xd97d46 : frost ? 0xebf5fc : 0xa7d548),
+    bluegrass = new THREE.Color(coast ? 0x32847c : canopy ? 0x206141 : cinder ? 0xb45735 : frost ? 0xcce2f2 : 0x288562),
     wheat = new THREE.Color(0xfac555), mossBed = new THREE.Color(0x3c9869);
   const chalk = new THREE.Color(0xcabfa8),
     cliff = new THREE.Color(0xcf7949);
@@ -1090,8 +1236,12 @@ function landscape(zoneId: PlayableZoneId, art: Art, parent: THREE.Group) {
     amberDust = new THREE.Color(0xeba63e),
     basalt = new THREE.Color(0x4b3b40),
     emberCrack = new THREE.Color(0xf26c24);
+  const glacierIce = new THREE.Color(0x88d4f2),
+    alpineSlate = new THREE.Color(0x627a96),
+    auroraSnow = new THREE.Color(0x9cebd8),
+    crevasseCyan = new THREE.Color(0x4abae8);
   const rng = randomStream(831);
-  const sea = canopy || cinder ? null : land.clone();
+  const sea = canopy || cinder || frost ? null : land.clone();
   art.water.uniforms.valley.value = zoneId === VALLEY;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i),
@@ -1134,6 +1284,19 @@ function landscape(zoneId: PlayableZoneId, art: Art, parent: THREE.Group) {
       color.lerp(basalt, basaltMask * (0.68 + 0.22 * (1 - mottling)));
       color.lerp(emberCrack, riftMask * (0.55 + 0.35 * mottling));
       color.lerp(path, 1 - smoothstep(cinderTrailDistance(x, z) + 0.48 * mottling, 1.9, 3.8));
+    } else if (frost) {
+      const mirrorIce = 1 - smoothstep(hypot((x + 34) / 22, (z - 22) / 18), 0.38, 1.1);
+      const ridgeSlate = smoothstep(y, 1.65, 2.55);
+      const auroraSheen = max(
+        1 - smoothstep(hypot((x - 84) / 34, (z + 78) / 34), 0.35, 1.2),
+        (1 - smoothstep(hypot((x + 84) / 24, (z + 74) / 24), 0.35, 1.2)) * 0.72,
+      );
+      const crevasseMask = (1 - smoothstep(abs(x - 4), 0.8, 3.8)) * smoothstep(abs(z - 26), 2.5, 6.5);
+      color.lerp(glacierIce, mirrorIce * (0.62 + 0.25 * mottling));
+      color.lerp(alpineSlate, ridgeSlate * (0.34 + 0.24 * (1 - mottling)));
+      color.lerp(auroraSnow, auroraSheen * (0.34 + 0.28 * mottling));
+      color.lerp(crevasseCyan, crevasseMask * (0.55 + 0.35 * mottling));
+      color.lerp(path, 1 - smoothstep(frostTrailDistance(x, z) + 0.48 * mottling, 1.9, 3.8));
     } else if (canopy) {
       const hollowGlow = 1 - smoothstep(hypot((x - 62) / 48, (z + 62) / 46), 0.55, 1.3);
       const boughLift = smoothstep(y, 1.6, 2.6);
@@ -1195,8 +1358,75 @@ function landscape(zoneId: PlayableZoneId, art: Art, parent: THREE.Group) {
     addCanopyPerimeter(parent, art);
   } else if (cinder) {
     addCinderPerimeter(parent, art);
+  } else if (frost) {
+    addFrostPerimeter(parent, art);
   }
   return { water, ground };
+}
+
+// Towering snow-capped alpine granite peaks + cool aurora-cyan mist Veil ringing Frostspire Peaks (no ocean border).
+function addFrostPerimeter(parent: THREE.Group, art: Art) {
+  const n = 160,
+    rng = randomStream(739);
+  const ridge = new THREE.PlaneGeometry(1, 1, n, 8);
+  const pos = ridge.attributes.position,
+    colors = new Float32Array(pos.count * 3);
+  const base = [0x4b627d, 0x3b506c],
+    peak = [0xe8f5ff, 0xf4fbff];
+  const halfW = 142,
+    halfD = 132;
+  for (let i = 0; i <= n; i++) {
+    const a = (i * TAU) / n,
+      dx = sin(a),
+      dz = cos(a);
+    const edge = 1 / max(abs(dx) / halfW, abs(dz) / halfD);
+    for (let j = 0; j <= 8; j++) {
+      const k = i + (n + 1) * j,
+        layer = min(1, Math.floor(j / 4));
+      const f = j % 4,
+        noise = i === 0 || i === n ? 0.5 : rng();
+      // Sharp jagged alpine spire silhouette
+      const spireWave = abs(sin(a * 13 + layer * 0.7)) * 0.85 + 0.45 * abs(cos(a * 25 - layer));
+      const r = edge + j * 10.5 + noise * 2.4;
+      const h = (17 + layer * 18) * (0.72 + 0.45 * spireWave + 0.16 * noise);
+      pos.setXYZ(k, dx * r, f === 0 ? -2 : h * [0, 0.56, 1, 0.62][f], dz * r);
+      new THREE.Color(base[layer])
+        .lerp(new THREE.Color(peak[layer]), f === 2 ? 0.78 + noise * 0.22 : f === 1 ? 0.32 : noise * 0.2)
+        .toArray(colors, k * 3);
+      ridge.attributes.uv.setXY(k, i / 6, j / 2);
+    }
+  }
+  ridge.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  ridge.computeVertexNormals();
+  parent.add(new THREE.Mesh(ridge, art.ground));
+
+  // Cool translucent alpine glacier mist Veil hugging the outer snow peaks (single draw call)
+  const veilGeo = new THREE.CylinderGeometry(174, 180, 26, 48, 1, true);
+  const veilPos = veilGeo.attributes.position;
+  const veilCol = new Float32Array(veilPos.count * 4);
+  for (let i = 0; i < veilPos.count; i++) {
+    const vx = veilPos.getX(i),
+      vy = veilPos.getY(i),
+      vz = veilPos.getZ(i);
+    const scale = 1 / max(abs(vx) / 144, abs(vz) / 134);
+    veilPos.setXYZ(i, vx * scale, vy + 10, vz * scale);
+    const topFade = vy > 0 ? 0.0 : 0.28;
+    veilCol[i * 4] = 0.56;
+    veilCol[i * 4 + 1] = 0.82;
+    veilCol[i * 4 + 2] = 0.96;
+    veilCol[i * 4 + 3] = topFade;
+  }
+  veilGeo.setAttribute("color", new THREE.BufferAttribute(veilCol, 4));
+  const veilMat = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.BackSide,
+  });
+  veilGeo.addEventListener("dispose", () => veilMat.dispose());
+  const veilMesh = new THREE.Mesh(veilGeo, veilMat);
+  veilMesh.name = "Frostspire Alpine Mist Veil";
+  parent.add(veilMesh);
 }
 
 // Layered terracotta mesa canyon walls + warm sunset-ochre haze Veil ringing Cindersteppe Basin (no ocean border).
@@ -1644,6 +1874,7 @@ function populateWilds(zone: Zone) {
   const coast = id === COAST;
   const canopy = id === CANOPY;
   const cinder = id === CINDER;
+  const frost = id === FROST;
   const near = (x: number, z: number, r: number, list: Circle[]) =>
     list.some((p) => (x - p.x) ** 2 + (z - p.z) ** 2 < (p.r + r) ** 2);
   const species = new Set<number>();
@@ -1703,8 +1934,8 @@ function populateWilds(zone: Zone) {
       }
   }
   const [left, right, north, south] = bounds[id];
-  const totalSamples = coast ? 22000 : canopy ? 26000 : cinder ? 22000 : 54000;
-  const largeLimit = coast ? 1500 : canopy ? 1750 : cinder ? 1450 : 2500;
+  const totalSamples = coast ? 22000 : canopy ? 26000 : cinder || frost ? 22000 : 54000;
+  const largeLimit = coast ? 1500 : canopy ? 1750 : cinder || frost ? 1450 : 2500;
   for (let i = 0; i < totalSamples; i++) {
     const x = lerp(left, right, rng()),
       z = lerp(north, south, rng()),
@@ -1744,6 +1975,26 @@ function populateWilds(zone: Zone) {
         segmentInfo(x, z, 92, -85, 102, -94).dist < 6.0 ||
         abs(x - 4) < 5.0 ||
         cinderTrailDistance(x, z) < (large ? 4.6 : 2.3)
+      )
+        continue;
+    } else if (frost) {
+      if (
+        onFrostBridge(x, z, large ? 3.0 : 1.2) ||
+        hypot(x + 90, z - 74) < (large ? 23 : 16) ||
+        hypot(x + 84, z + 74) < (large ? 14 : 9) ||
+        hypot(x - 24, z - 24) < 9.5 ||
+        hypot(x - 38, z + 6) < 9.0 ||
+        hypot(x - 52, z + 16) < 10.5 ||
+        hypot(x - 82, z - 58) < 9.0 ||
+        hypot(x - 96, z - 12) < 9.0 ||
+        hypot(x - 54, z + 46) < 9.5 ||
+        hypot(x - 84, z + 78) < 23.5 ||
+        hypot(x - 102, z + 94) < 12.5 ||
+        segmentInfo(x, z, 60, -54, 72, -66).dist < 7.2 ||
+        segmentInfo(x, z, 92, -85, 102, -94).dist < 6.0 ||
+        abs(x - 4) < 5.0 ||
+        (x >= 4 && abs(z + 24) < 4.5) ||
+        frostTrailDistance(x, z) < (large ? 4.6 : 2.3)
       )
         continue;
     } else if (canopy) {
@@ -1821,6 +2072,48 @@ function populateWilds(zone: Zone) {
           shadow(x, y, z, h * 0.42);
           block(x, z, 0.88);
         }
+      } else if (frost) {
+        if (patch > 0.16) {
+          // GPU-instanced snow-laden alpine spruce/pine forest (native H = 6.80m)
+          species.add(0);
+          const h = 5.6 + rng() * 3.0;
+          kit.glb("/assets/world/snow-pine-cluster.glb", {
+            x,
+            y: y - 0.08,
+            z,
+            yaw: rng() * TAU,
+            targetHeight: h,
+          });
+          shadow(x, y, z, h * 0.34);
+          block(x, z, 0.74);
+        } else if (patch < -0.56) {
+          // Snow-dusted alpine granite boulders
+          species.add(1);
+          const r = 0.85 + rng() * 1.35;
+          kit.glb("/assets/world/cliff-rock.glb", {
+            x,
+            y: y - 0.12,
+            z,
+            yaw: i * 1.67,
+            targetHeight: r * 1.55,
+            color: i % 2 ? 0x9ab3cc : 0x7a95b0,
+          });
+          shadow(x, y, z, r * 1.15);
+          block(x, z, r * 0.92);
+        } else if (i % 5 === 0) {
+          // Scattered faceted glacier crystal clusters (native H = 4.14m)
+          species.add(2);
+          const h = 2.1 + rng() * 1.75;
+          kit.glb("/assets/world/glacier-crystal-cluster.glb", {
+            x,
+            y: y - 0.06,
+            z,
+            yaw: rng() * TAU,
+            targetHeight: h,
+          });
+          shadow(x, y, z, h * 0.42);
+          block(x, z, 0.86);
+        }
       } else if (patch > (canopy ? 0.12 : 0.45) && (!coast || x < -54 || x > 96 || abs(z) > 62)) {
         const treeKind = coast ? 2 : canopy ? (i % 4 === 0 ? 0 : 2) : i % 3;
         const treeScale = canopy ? 0.92 + rng() * 0.72 : 0.78 + rng() * 0.65;
@@ -1846,8 +2139,8 @@ function populateWilds(zone: Zone) {
           targetHeight: (canopy ? 1.12 : 0.95) + rng() * 0.48,
         });
       }
-    } else if (patch > (cinder ? -0.25 : -0.88)) {
-      const s = (canopy ? 0.68 : cinder ? 0.46 : 0.55) + rng() * (cinder ? 0.45 : 0.8);
+    } else if (patch > (cinder || frost ? -0.25 : -0.88)) {
+      const s = (canopy ? 0.68 : cinder || frost ? 0.44 : 0.55) + rng() * (cinder || frost ? 0.42 : 0.8);
       part(
         "grass",
         art.grass,
@@ -1857,13 +2150,17 @@ function populateWilds(zone: Zone) {
             ? i % 3
               ? 0xc89a4a
               : 0xa6743c
-            : canopy
+            : frost
               ? i % 3
-                ? 0x357d4b
-                : 0x529b4d
-              : i % 3
-                ? 0x95ba47
-                : 0x5f9f47,
+                ? 0xc8e4f5
+                : 0x8bb6cf
+              : canopy
+                ? i % 3
+                  ? 0x357d4b
+                  : 0x529b4d
+                : i % 3
+                  ? 0x95ba47
+                  : 0x5f9f47,
         x,
         y - 0.035,
         z,
@@ -1878,7 +2175,7 @@ function populateWilds(zone: Zone) {
         const capCol = i % 18 === 0 ? 0xffcb57 : 0x44f5d2;
         part("post", art.paint, ivory, x, y + 0.14, z, 0.06, 0.28, 0.06);
         part("rock", art.jewel, capCol, x, y + 0.3, z, 0.2, 0.12, 0.2, 0, i);
-      } else if (!canopy && !cinder && patch > 0.84 && i % 4 === 0) {
+      } else if (!canopy && !cinder && !frost && patch > 0.84 && i % 4 === 0) {
         const c = [0xfff6ce, 0xffb934, 0xff8175, 0xbda5ff][(i / 4) % 4];
         for (let j = 0; j < 3; j++) {
           const a = i + j * 2.1;
@@ -4772,6 +5069,754 @@ function cinderZone(zone: Zone, root: THREE.Group) {
     moteMat.dispose();
   });
 }
+
+// Scenic Astra 6.3 Frostspire Ice Arches framing Zone 5 alpine passes (63.85% inner walkable clearance; outer pillar colliders added cleanly after wilds).
+const FROST_ARCHES: readonly (readonly [number, number, number, number])[] = [
+  [-54, 58, 0.36, 13.5],
+  [-68, 10, 0.04, 13.5],
+  [-84, -62, 0.12, 13.5],
+  [18, 24, 1.48, 13.5],
+  [46, 34, 0.95, 13.5],
+  [30, -14, 0.04, 13.5],
+  [82, 16, 1.32, 13.5],
+];
+
+const FROST_PEAKS: readonly (readonly [number, number, number, number])[] = [
+  [-110, 20, 7.2, 13.0],
+  [-110, -42, 7.8, 14.2],
+  [-48, -42, 6.4, 12.0],
+  [-24, -84, 7.0, 13.2],
+  [-22, 88, 6.2, 11.5],
+  [26, 84, 6.8, 12.6],
+  [104, 86, 7.4, 13.8],
+  [106, -38, 6.2, 12.8],
+  [26, -86, 6.8, 12.8],
+];
+
+function frostZone(zone: Zone, root: THREE.Group) {
+  const {
+    art,
+    kit: { at, box, round, ring, line, part, halo, moving, shadow, glb },
+    height,
+    block,
+    story,
+    ticks,
+    rng,
+  } = zone;
+
+  const slateDark = 0x3b4d63;
+  const slateMid = 0x5c7591;
+  const frostStone = 0x9cb8d4;
+  const snowWhite = 0xedf7ff;
+  const iceCyan = 0x5ec2f2;
+  const auroraTeal = 0x62f5df;
+  const starViolet = 0xc2b0ff;
+  const plankFrost = 0x7c93ab;
+  const plankWarm = 0x8f6f54;
+
+  function alpineTent(x: number, z: number, yaw: number, canvasCol: number) {
+    const y = height(x, z);
+    at(x, y, z, yaw, () => {
+      shadow(0, 0, 0, 2.6, 2.2);
+      for (const s of [-1, 1]) {
+        line(timber, [-1.55, 0, s * 1.35], [0, 2.55, s * 1.35], 0.1);
+        line(timber, [1.55, 0, s * 1.35], [0, 2.55, s * 1.35], 0.1);
+      }
+      line(timber, [0, 2.55, -1.5], [0, 2.55, 1.5], 0.11);
+      box(canvasCol, -0.82, 1.28, 0, 0.14, 2.75, 2.85, art.paint, -0.56);
+      box(canvasCol, 0.82, 1.28, 0, 0.14, 2.75, 2.85, art.paint, 0.56);
+      box(0x30455e, 0, 1.05, -1.34, 2.35, 2.0, 0.14, art.paint);
+      box(snowWhite, 0, 0.08, 0.2, 2.2, 0.12, 2.4, art.wood);
+      lantern(zone, 0, 2.08, 1.48, auroraTeal);
+    });
+    block(x, z, 1.8);
+  }
+
+  function iceFissure(x: number, z: number, yaw: number, len = 4.2) {
+    const y = frostFloor(x, z);
+    at(x, y, z, yaw, () => {
+      // Frosted glacier rock rim framing a luminous aurora-cyan ice fissure (emissive only, zero PointLights!)
+      box(slateDark, 0, 0.08, 0, 1.45, 0.24, len + 0.6, art.stone);
+      box(iceCyan, 0, 0.16, 0, 0.58, 0.16, len, art.jewel);
+      box(auroraTeal, 0, 0.21, 0, 0.24, 0.12, len * 0.82, art.jewel);
+    });
+    const glow = halo(iceCyan, x, y + 0.55, z, 2.8);
+    ticks.push((_, t) => {
+      glow.scale.setScalar(art.reduced.matches ? 2.8 : 2.8 + 0.35 * sin(t * 2.4 + x * 0.4 + z * 0.3));
+    });
+  }
+
+  function alpineCrag(x: number, z: number, r: number, h: number) {
+    const y = frostFloor(x, z);
+    shadow(x, y, z, r * 1.45);
+    // Layered blue-slate alpine spire crowned in drifted snow
+    round(slateDark, x, y + h * 0.22, z, r, h * 0.48, art.stone, "taper");
+    round(slateMid, x, y + h * 0.56, z, r * 0.78, h * 0.38, art.stone, "taper");
+    round(snowWhite, x, y + h * 0.82, z, r * 0.56, h * 0.26, art.stone, "taper");
+    for (let i = 0; i < 4; i++) {
+      const a = (i * TAU) / 4 + x * 0.13;
+      glb("/assets/world/cliff-rock.glb", {
+        x: x + cos(a) * (r * 0.6),
+        y: y - 0.18,
+        z: z + sin(a) * (r * 0.6),
+        yaw: a,
+        targetHeight: h * 0.44,
+        color: i % 2 ? 0x8ea9c4 : 0x6f8ba8,
+      });
+    }
+    block(x, z, r * 0.92);
+  }
+
+  // 1. Towering Snow-Capped Alpine Crags across Frostspire Peaks
+  for (const [mx, mz, r, h] of FROST_PEAKS) {
+    alpineCrag(mx, mz, r, h);
+  }
+
+  // 2. Sub-Area 1: Glacier Watch Outpost (SW, walled alpine settlement x in [-110, -70], z in [57, 89])
+  const gwPlazaY = height(-84, 70);
+  const gwPavers = [0xc2d5e6, 0xd4e4f2, 0xb0c6db, 0xe0edf7, 0xa8bfd4];
+  for (let row = -8; row <= 8; row++) {
+    for (let col = -7; col <= 7; col++) {
+      const dx = col * 1.22 + (row & 1) * 0.61;
+      const dz = row * 0.9;
+      const r = hypot(dx, dz);
+      if (r > 7.8) continue;
+      const tint = r > 7.0 || abs(r - 2.8) < 0.42 ? 0x5c7591 : gwPavers[(col + 2 * row + 25) % 5];
+      box(tint, -84 + dx, gwPlazaY - 0.036, 70 + dz, 1.16, 0.11, 0.84, art.stone);
+    }
+  }
+  for (let x = -78; x <= -68; x += 0.9) {
+    const z = lerp(68.5, 66, (x + 78) / 10);
+    box(sin(x * 7) > 0 ? 0xa9c0d6 : 0xcbdced, x, height(x, z) - 0.036, z, 0.84, 0.11, 4.6, art.stone);
+  }
+
+  lodge(zone, -96, 65, 0.65, 0x3b76a8, false);
+  alpineTent(-79, 82, -2.4, 0x3b86a8);
+  alpineTent(-101, 74, 1.25, 0x5c68a6);
+  cart(zone, -76, 74);
+  for (const [cx, cz] of [
+    [-91, 72],
+    [-89, 73],
+    [-79, 77],
+    [-96, 77],
+  ]) {
+    crate(zone, cx, height(cx, cz), cz);
+    block(cx, cz, 0.58);
+  }
+
+  // 4-sided snow-dusted alpine stone outpost walls enclosing x in [-110, -70], z in [57, 89]
+  // with a wide arched East Outpost Gate opening at x = -70, z in [61.5, 70.5]
+  const addGlacierWallSpan = (x0: number, z0: number, x1: number, z1: number, outwardYaw: number) => {
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    const len = hypot(dx, dz);
+    if (len < 1.2) return;
+    const steps = Math.max(1, Math.round(len / 4.4));
+    const segLen = len / steps;
+    for (let i = 0; i < steps; i++) {
+      const t = (i + 0.5) / steps;
+      const wx = x0 + dx * t;
+      const wz = z0 + dz * t;
+      const wy = height(wx, wz);
+      glb("/assets/world/town-wall-segment.glb", {
+        x: wx,
+        y: wy - 0.08,
+        z: wz,
+        yaw: outwardYaw,
+        targetWidth: segLen + 0.16,
+        targetHeight: 3.65,
+        color: 0x9bb4cc,
+      });
+      const cCount = Math.max(2, Math.ceil(segLen / 1.45));
+      for (let c = 0; c < cCount; c++) {
+        const ct = (i + (c + 0.5) / cCount) / steps;
+        block(x0 + dx * ct, z0 + dz * ct, 0.9);
+      }
+    }
+  };
+  addGlacierWallSpan(-110, 57, -70, 57, PI); // North outpost wall
+  addGlacierWallSpan(-110, 89, -70, 89, 0); // South outpost wall
+  addGlacierWallSpan(-110, 57, -110, 89, -PI / 2); // West outpost wall
+  addGlacierWallSpan(-70, 57, -70, 61.5, PI / 2); // East wall north of gate
+  addGlacierWallSpan(-70, 70.5, -70, 89, PI / 2); // East wall south of gate
+
+  // 4 glowing corner watch-lantern pillars on Glacier Watch Outpost's frost-slate wall corners
+  for (const [lx, lz, lyaw] of [
+    [-110, 57, PI * 0.75],
+    [-70, 57, -PI * 0.75],
+    [-110, 89, PI * 0.25],
+    [-70, 89, -PI * 0.25],
+  ]) {
+    const ly = height(lx, lz);
+    glb("/assets/world/lantern-pillar.glb", {
+      x: lx,
+      y: ly - 0.05,
+      z: lz,
+      yaw: lyaw,
+      targetHeight: 5.2,
+    });
+    halo(auroraTeal, lx, ly + 4.2, lz, 2.2);
+    block(lx, lz, 0.95);
+  }
+
+  // Grand Glacier Watch Outpost East Gatehouse Archway at (-70, 66) using Astra 6.3 frostspire-ice-arch.glb
+  // Packed dims: W 10.400 x H 6.240 x D 3.000, walkable inner clearance = 63.85% (~8.81m clear at targetWidth 13.8!)
+  const ogx = -70;
+  const ogz = 66;
+  const ogy = height(ogx, ogz);
+  glb("/assets/world/frostspire-ice-arch.glb", {
+    x: ogx,
+    y: ogy - 0.12,
+    z: ogz,
+    yaw: PI / 2,
+    targetWidth: 13.8,
+    targetHeight: 8.3,
+  });
+  for (const s of [-1, 1]) {
+    const pz = ogz + s * 4.85;
+    glb("/assets/world/lantern-pillar.glb", {
+      x: ogx + 0.65,
+      y: ogy - 0.05,
+      z: pz,
+      yaw: PI / 2,
+      targetHeight: 4.8,
+    });
+    halo(auroraTeal, ogx + 0.65, ogy + 3.9, pz, 2.2);
+    block(ogx, pz, 1.15);
+  }
+
+  // 3. NW Starlight Shrine (-84, -74) holding col_r5_ice_crank
+  zone.reserved.push({ x: -84, z: -74, r: 9.5 });
+  const smY = height(-84, -74);
+  round(slateMid, -84, smY - 0.08, -74, 6.2, 0.24, art.stone, "disc");
+  ring(auroraTeal, -84, smY + 0.06, -74, 5.4, art.jewel);
+  for (let i = 0; i < 6; i++) {
+    const a = (i * TAU) / 6 + 0.22;
+    const cx = -84 + cos(a) * 8.4;
+    const cz = -74 + sin(a) * 8.4;
+    // Leave southern trail entrance open through the Frostspire Ice Arch at (-84, -62)!
+    if (cz > -68 && abs(cx + 84) < 4.5) continue;
+    glb("/assets/world/glacier-crystal-cluster.glb", {
+      x: cx,
+      y: height(cx, cz) - 0.08,
+      z: cz,
+      yaw: a,
+      targetHeight: 4.4 + (i % 2) * 1.1,
+    });
+    halo(iceCyan, cx, height(cx, cz) + 3.0, cz, 2.6);
+    block(cx, cz, 1.15);
+  }
+  for (const [lx, lz] of [
+    [-77, -67],
+    [-91, -67],
+  ]) {
+    glb("/assets/world/lantern-pillar.glb", {
+      x: lx,
+      y: height(lx, lz) - 0.05,
+      z: lz,
+      yaw: 0,
+      targetHeight: 4.6,
+    });
+    halo(auroraTeal, lx, height(lx, lz) + 3.7, lz, 2.0);
+    block(lx, lz, 0.8);
+  }
+
+  // 4. Mirrorlake Icebridge & Physically Sealed Crevasse Barrier for gate_r5_icebridge (-4, 28)
+  for (const b of frostBridges) {
+    const dx = b.x1 - b.x0;
+    const dz = b.z1 - b.z0;
+    const ux = dx / b.len;
+    const uz = dz / b.len;
+    const rx = -uz;
+    const rz = ux;
+    const bYaw = Math.atan2(dx, dz);
+    const steps = Math.max(14, Math.round(b.len * 1.4));
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const px = b.x0 + dx * t;
+      const pz = b.z0 + dz * t;
+      const py = lerp(b.y0, b.y1, t) + b.arch * sin(PI * t);
+      box(
+        i % 3 === 0 ? plankWarm : plankFrost,
+        px,
+        py - 0.12,
+        pz,
+        b.halfW * 2.04,
+        0.22,
+        b.len / steps + 0.1,
+        art.stone,
+        0,
+        bYaw,
+      );
+      if (i % 4 === 0 || i === steps) {
+        for (const side of [-1, 1]) {
+          const sx = px + rx * side * (b.halfW + 0.16);
+          const sz = pz + rz * side * (b.halfW + 0.16);
+          round(slateMid, sx, py + 0.65, sz, 0.18, 1.65, art.stone);
+          if (i === 0 || i === steps || i === Math.floor(steps / 2)) {
+            lantern(zone, sx, py + 1.5, sz, auroraTeal);
+          }
+        }
+      }
+      if (i < steps) {
+        const nt = (i + 1) / steps;
+        const nx = b.x0 + dx * nt;
+        const nz = b.z0 + dz * nt;
+        const ny = lerp(b.y0, b.y1, nt) + b.arch * sin(PI * nt);
+        for (const side of [-1, 1]) {
+          const off = side * (b.halfW + 0.16);
+          line(
+            frostStone,
+            [px + rx * off, py + 1.2, pz + rz * off],
+            [nx + rx * off, ny + 1.2, nz + rz * off],
+            0.06,
+            art.stone,
+          );
+        }
+      }
+      // Side rail colliders strictly outside the walkable bridge deck
+      if (i >= 2 && i <= steps - 2 && i % 2 === 0) {
+        for (const side of [-1, 1]) {
+          block(px + rx * side * (b.halfW + 0.45), pz + rz * side * (b.halfW + 0.45), 0.35);
+        }
+      }
+    }
+  }
+
+  // Luminous glacier ice fissures tucked along the crevasse north & south of Mirrorlake Icebridge
+  for (const [vx, vz, vyaw] of [
+    [4, 26, 0.08],
+    [4.2, 16, -0.14],
+    [3.8, -12, 0.12],
+    [4.1, -46, -0.08],
+    [3.9, 44, 0.15],
+    [4.0, 76, -0.1],
+    [72, -52, 0.65],
+    [98, -64, -0.5],
+    [68, -94, 0.45],
+  ]) {
+    iceFissure(vx, vz, vyaw, 4.4);
+  }
+
+  // Full north-Veil-to-south-Veil glacier boulder ridge along x ≈ 4 open ONLY across Mirrorlake Icebridge plugged by gate_r5_icebridge (-4, 28)
+  zone.reserved.push({ x: -4, z: 28, r: 5.8 }, { x: -9.5, z: 28, r: 4.2 }, { x: 14, z: 23.5, r: 4.5 });
+  boulderBarrier(
+    zone,
+    [
+      [-5.0, 24.0],
+      [-1.5, 16],
+      [4, 6],
+      [4, -125],
+    ],
+    "/assets/world/cliff-rock.glb",
+    { step: 1.6, colliderRadius: 1.35, minH: 2.8, maxH: 4.6, color: 0x8eaac4 },
+  );
+  boulderBarrier(
+    zone,
+    [
+      [-3.0, 32.0],
+      [1.0, 40],
+      [4, 50],
+      [4, 125],
+    ],
+    "/assets/world/cliff-rock.glb",
+    { step: 1.6, colliderRadius: 1.35, minH: 2.8, maxH: 4.6, color: 0x8eaac4 },
+  );
+
+  // 5. Sub-Area 2: Crystal Gorge, Stray Crown Ice Camp & Physically Sealed Glacier Wall for gate_r5_glacier (30, -24)
+  // Spans continuously from Mirrorlake Crevasse (4, -24) -> west gate post (25.0, -24) [gate_r5_glacier (30, -24)] (35.0, -24) -> East Veil (135, -24).
+  // Leaves Crystal Gorge Camp (24, 24), SE Icicle Overlook (82, 58), Stray Crown Ice Camp (52, -16) & col_r5_star_lens (56, -18) reachable BEFORE unlock,
+  // while sealing tr_r5_rival5 (42, -36), camp_observatory_approach (54, -46) & The Aurora Observatory cleanly behind gate_r5_glacier!
+  zone.reserved.push(
+    { x: 30, z: -24, r: 6.2 },
+    { x: 26, z: 6, r: 4.2 },
+    { x: 38, z: -6, r: 4.5 },
+    { x: 52, z: -16, r: 5.0 },
+    { x: 56, z: -18, r: 4.0 },
+  );
+  boulderBarrier(
+    zone,
+    [
+      [4, -24],
+      [20, -24],
+    ],
+    "/assets/world/cliff-rock.glb",
+    { step: 1.6, colliderRadius: 1.35, minH: 2.7, maxH: 4.4, color: 0x89a6c2 },
+  );
+  fencePolyline(zone, [
+    [19.5, -24],
+    [25.0, -24],
+  ]);
+  fencePolyline(zone, [
+    [35.0, -24],
+    [52, -24],
+  ]);
+  boulderBarrier(
+    zone,
+    [
+      [52, -24],
+      [84, -24],
+      [112, -24],
+      [135, -24],
+    ],
+    "/assets/world/cliff-rock.glb",
+    { step: 1.6, colliderRadius: 1.35, minH: 2.8, maxH: 4.5, color: 0x89a6c2 },
+  );
+
+  // Stray Crown Ice Camp expedition crates & banners around Bram & Trix (52, -16) — banners vanish once r5_camp_cleared!
+  const iceCampBanners = moving("Frostspire Stray Crown Banners", 0, 0, 0, () => {
+    for (const [bx, bz] of [
+      [33, -3],
+      [44, -9],
+      [46, -15],
+      [59, -15],
+    ]) {
+      banner(zone, bx, height(bx, bz) + 2.4, bz);
+    }
+  });
+  story.push((p) => {
+    iceCampBanners.visible = !p.storyFlags.includes("r5_camp_cleared");
+  });
+  for (const [cx, cz] of [
+    [32, -9],
+    [34, -10],
+    [47, -12],
+    [60, -19],
+    [50, -11],
+  ]) {
+    crate(zone, cx, height(cx, cz), cz);
+    block(cx, cz, 0.6);
+  }
+  // Subtle luminous ice ring framing the stolen Aurora Star Lens at (56, -18)
+  ring(auroraTeal, 56, height(56, -18) + 0.05, -18, 2.2, art.jewel);
+
+  // Hero Astra 6.3 Glacier Crystal Clusters across Crystal Gorge, SE Icicle Overlook & Observatory Approach
+  for (const [ax, az, ah] of [
+    [20, -14, 5.0],
+    [62, -2, 4.8],
+    [66, -17, 5.4],
+    [16, 14, 4.2],
+    [34, 24, 4.4],
+    [76, 62, 5.2],
+    [88, 54, 4.8],
+    [92, 6, 5.2],
+    [102, 16, 5.6],
+    [60, -34, 4.5],
+  ]) {
+    const ay = height(ax, az);
+    glb("/assets/world/glacier-crystal-cluster.glb", {
+      x: ax,
+      y: ay - 0.08,
+      z: az,
+      yaw: ax * 0.29 + az * 0.17,
+      targetHeight: ah,
+    });
+    halo(iceCyan, ax, ay + ah * 0.66, az, 2.8);
+    block(ax, az, 1.15);
+  }
+
+  // Scenic Astra 6.3 Frostspire Ice Arches spanning alpine passes (inner clearance 63.85%!)
+  for (const [ax, az, ayaw, aw] of FROST_ARCHES) {
+    const ay = height(ax, az);
+    glb("/assets/world/frostspire-ice-arch.glb", {
+      x: ax,
+      y: ay - 0.12,
+      z: az,
+      yaw: ayaw,
+      targetWidth: aw,
+    });
+    for (const dx of [-aw * 0.4, aw * 0.4]) {
+      zone.reserved.push({ x: ax + dx * cos(ayaw), z: az - dx * sin(ayaw), r: 2.5 });
+    }
+  }
+
+  // 6. Sub-Area 3: Grand Observatory Ramp, The Aurora Observatory (84, -78, r=20) & NE Skybound Way Arch Terrace (102, -94)
+  const rampSteps = 18;
+  const rampYaw = Math.atan2(12, -12);
+  const rampRx = cos(rampYaw),
+    rampRz = -sin(rampYaw);
+  for (let i = 0; i <= rampSteps; i++) {
+    const t = i / rampSteps;
+    const px = lerp(60, 72, t);
+    const pz = lerp(-54, -66, t);
+    const py = height(px, pz);
+    box(i % 2 ? slateMid : slateDark, px, py - 0.12, pz, 8.2, 0.24, 1.05, art.stone, 0, rampYaw);
+    if (i % 5 === 0) {
+      for (const s of [-1, 1]) {
+        const lx = px + rampRx * s * 4.35;
+        const lz = pz + rampRz * s * 4.35;
+        glb("/assets/world/lantern-pillar.glb", {
+          x: lx,
+          y: py - 0.05,
+          z: lz,
+          yaw: rampYaw,
+          targetHeight: 3.4,
+        });
+        halo(auroraTeal, lx, py + 2.8, lz, 1.9);
+      }
+    }
+  }
+
+  // Physically Sealed Observatory Ramp + Continuous Aurora Observatory Rim (r=20.3) + NE Skybound Arch Terrace (r=9.6) Balustrades
+  // so gate_r5_observatory (62, -56) is the SOLE entrance onto The Aurora Observatory!
+  zone.reserved.push(
+    { x: 62, z: -56, r: 5.8 },
+    { x: 64, z: -58, r: 4.5 },
+    { x: 84, z: -78, r: 5.2 },
+    { x: 102, z: -94, r: 5.0 },
+  );
+  const obsCx = 84,
+    obsCz = -78,
+    obsRimR = 20.3;
+  const obsArc = (a0: number, a1: number, steps: number): Array<[number, number]> =>
+    Array.from({ length: steps + 1 }, (_, k) => {
+      const a = lerp(a0, a1, k / steps);
+      return [obsCx + cos(a) * obsRimR, obsCz + sin(a) * obsRimR];
+    });
+  const archCx = 102,
+    archCz = -94,
+    archTerraceR = 9.6;
+  const archOuterArc = (a0: number, a1: number, steps: number): Array<[number, number]> =>
+    Array.from({ length: steps + 1 }, (_, k) => {
+      const a = lerp(a0, a1, k / steps);
+      return [archCx + cos(a) * archTerraceR, archCz + sin(a) * archTerraceR];
+    });
+  fencePolyline(zone, [
+    [58.9, -59.1],
+    ...obsArc(2.574, TAU - 0.9, 28),
+    ...archOuterArc(2.788, 2.042 + TAU, 18),
+    ...obsArc(TAU - 0.553, TAU + 2.138, 28),
+    [65.1, -52.9],
+  ]);
+
+  // The Aurora Observatory circular carved frost-slate & starlight-brass floor centered at (84, -78)
+  const obsY = height(obsCx, obsCz);
+  const obsR = 20.0;
+  round(slateDark, obsCx, obsY - 0.48, obsCz, obsR + 0.7, 0.88, art.stone, "disc");
+  round(slateMid, obsCx, obsY - 0.08, obsCz, obsR, 0.16, art.stone, "disc");
+  ring(gold, obsCx, obsY + 0.03, obsCz, obsR - 0.9, art.paint);
+  ring(iceCyan, obsCx, obsY + 0.04, obsCz, 10.6, art.jewel);
+  ring(gold, obsCx, obsY + 0.04, obsCz, 5.2, art.paint);
+  for (let i = 0; i < 8; i++) {
+    const a = (i * PI) / 4;
+    box(
+      i % 2 === 0 ? iceCyan : slateDark,
+      obsCx + cos(a) * 13.5,
+      obsY + 0.015,
+      obsCz + sin(a) * 13.5,
+      11.0,
+      0.05,
+      i % 2 === 0 ? 0.26 : 0.5,
+      i % 2 === 0 ? art.jewel : art.stone,
+      0,
+      -a,
+    );
+  }
+  // 6 Observatory Perimeter Lantern Pillars flanking the Sanctum rim
+  for (const a of [0.18, 1.02, 1.72, 3.05, 3.88, 4.7]) {
+    const px = obsCx + cos(a) * 18.6;
+    const pz = obsCz + sin(a) * 18.6;
+    glb("/assets/world/lantern-pillar.glb", {
+      x: px,
+      y: obsY - 0.05,
+      z: pz,
+      yaw: a,
+      targetHeight: 4.8,
+    });
+    halo(auroraTeal, px, obsY + 4.0, pz, 2.4);
+  }
+
+  // Hero Centerpiece: Astra 6.3 Aurora Observatory Dome (packed W 5.825 x H 6.741 x D 5.825) behind Warden Astrid (84, -78) at (84.5, -85.5)
+  const domeX = 84.5,
+    domeZ = -85.5;
+  const domeFinialPos: XYZ = [domeX, obsY + 6.95, domeZ];
+  glb("/assets/world/aurora-observatory-dome.glb", {
+    x: domeX,
+    y: obsY - 0.04,
+    z: domeZ,
+    yaw: -0.78,
+    targetHeight: 7.4,
+  });
+  block(domeX, domeZ, 3.25);
+  const domeGlow = halo(auroraTeal, domeX, obsY + 6.6, domeZ, 5.2);
+  const domeFlare = moving("Aurora Observatory Dome Flare", domeX, obsY + 7.2, domeZ, () => {
+    halo(auroraTeal, 0, 0, 0, 11.2);
+    halo(starViolet, 0, 0.8, 0, 7.4, true);
+  });
+  ticks.push((_, t) => {
+    domeGlow.scale.setScalar(art.reduced.matches ? 5.2 : 5.2 + 0.42 * sin(t * 2.1));
+  });
+
+  // 2 Aurora Prism Sanctum Switches at (72, -88) & (94, -68) using Astra 6.3 starfrost-prism-pedestal.glb (packed W 2.206 x H 3.058 x D 2.206)
+  const obsSwitches = SANCTUM_SWITCHES.filter((s) => s.zoneId === FROST);
+  const prismSpecs =
+    obsSwitches.length > 0
+      ? obsSwitches.map((s) => ({ id: s.id, x: s.x, z: s.z, flagId: s.flagId }))
+      : [
+          { id: "sw_r5_1", x: 72, z: -88, flagId: "prism_r5_1" },
+          { id: "sw_r5_2", x: 94, z: -68, flagId: "prism_r5_2" },
+        ];
+  story.push((p) => {
+    domeFlare.visible = prismSpecs.every((spec) => p.storyFlags.includes(spec.flagId));
+  });
+  prismSpecs.forEach(({ x, z, id, flagId }, idx) => {
+    const y = height(x, z);
+    const faceYaw = Math.atan2(domeX - x, domeZ - z);
+    glb("/assets/world/starfrost-prism-pedestal.glb", {
+      x,
+      y: y - 0.04,
+      z,
+      yaw: faceYaw,
+      targetHeight: 3.15,
+    });
+    block(x, z, 1.05);
+    const crystalY = y + 2.65;
+    const prismCore = moving(id, x, crystalY, z, () => {
+      ring(gold, 0, 0, 0, 0.44, art.paint, true);
+      part("gem", art.jewel, auroraTeal, 0, 0, 0, 0.24, 0.42, 0.24);
+      halo(iceCyan, 0, 0, 0, 2.8);
+    });
+    const auroraBeam = moving(`${id}_beam`, x, crystalY, z, () => {
+      const target: XYZ = [domeFinialPos[0] - x, domeFinialPos[1] - crystalY, domeFinialPos[2] - z];
+      line(auroraTeal, [0, 0, 0], target, 0.24, art.beam);
+      line(0xe8fdff, [0, 0, 0], target, 0.065, art.jewel);
+      halo(starViolet, 0, 0, 0, 4.4);
+    });
+    story.push((p) => (auroraBeam.visible = p.storyFlags.includes(flagId)));
+    ticks.push((_, t) => {
+      prismCore.rotation.y = t * (auroraBeam.visible ? 2.4 : 0.7) + idx;
+      prismCore.position.y = crystalY + 0.1 * sin(t * 2.6 + idx);
+    });
+  });
+
+  // NE frost-slate skybridge & circular Skybound Way Arch terrace at (102, -94)
+  const archTerraceY = height(archCx, archCz);
+  round(slateDark, archCx, archTerraceY - 0.26, archCz, 8.8, 0.46, art.stone, "disc");
+  round(slateMid, archCx, archTerraceY - 0.06, archCz, 8.4, 0.14, art.stone, "disc");
+  ring(gold, archCx, archTerraceY + 0.03, archCz, 7.8, art.paint);
+  const archSkyYaw = Math.atan2(archCx - 92, archCz + 85);
+  for (let i = 0; i <= 12; i++) {
+    const t = i / 12;
+    const px = lerp(92, archCx, t);
+    const pz = lerp(-85, archCz, t);
+    box(i % 2 ? slateMid : slateDark, px, archTerraceY - 0.08, pz, 6.4, 0.22, 1.05, art.stone, 0, archSkyYaw);
+  }
+
+  // 7. Shimmering Aurora Borealis Sky Curtains arching over Frostspire Peaks (1 GPU draw call, zero PointLights!)
+  const auroraGeo = new THREE.PlaneGeometry(240, 42, 64, 10);
+  const aPos = auroraGeo.attributes.position;
+  for (let i = 0; i < aPos.count; i++) {
+    const u = aPos.getX(i) / 120;
+    const v = aPos.getY(i);
+    const arcX = u * 125;
+    const arcZ = -112 + u * u * 56 + sin(u * 3.8) * 16;
+    const arcY = 48 + v + cos(u * 2.5) * 6;
+    aPos.setXYZ(i, arcX, arcY, arcZ);
+  }
+  const auroraMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    uniforms: { time: art.wind, dusk: art.dusk },
+    vertexShader: `
+      uniform float time;
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vec3 p = position;
+        p.z += sin(uv.x * 12.0 + time * 0.42) * 5.2 + cos(uv.x * 23.0 - time * 0.3) * 2.4;
+        p.y += sin(uv.x * 7.5 - time * 0.35) * 2.2;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      }`,
+    fragmentShader: `
+      uniform float time, dusk;
+      varying vec2 vUv;
+      void main() {
+        float bands = 0.52 + 0.48 * sin(vUv.x * 26.0 + time * 0.55 + sin(vUv.x * 9.0 - time * 0.25) * 2.2);
+        float streak = 0.55 + 0.45 * sin(vUv.x * 58.0 - time * 0.72);
+        float vMask = smoothstep(0.0, 0.24, vUv.y) * (1.0 - smoothstep(0.45, 1.0, vUv.y));
+        float hMask = smoothstep(0.0, 0.14, vUv.x) * (1.0 - smoothstep(0.86, 1.0, vUv.x));
+        vec3 emerald = vec3(0.24, 0.96, 0.78);
+        vec3 cyan = vec3(0.36, 0.78, 1.0);
+        vec3 violet = vec3(0.66, 0.48, 1.0);
+        vec3 col = mix(emerald, cyan, smoothstep(0.25, 0.65, vUv.y));
+        col = mix(col, violet, smoothstep(0.6, 0.98, vUv.y));
+        float alpha = vMask * hMask * bands * streak * (0.26 + 0.36 * dusk);
+        gl_FragColor = vec4(col, alpha);
+      }`,
+  });
+  const auroraCurtain = new THREE.Mesh(auroraGeo, auroraMat);
+  auroraCurtain.name = "Frostspire Aurora Curtain";
+  auroraCurtain.frustumCulled = false;
+  root.add(auroraCurtain);
+
+  // 8. Drifting crystalline snowflakes & starfrost motes (1 GPU draw call, zero extra PointLights!)
+  const snowCount = 190;
+  const sSeeds = new Float32Array(snowCount * 3);
+  const sPos = new Float32Array(snowCount * 3);
+  for (let i = 0; i < snowCount; i++) {
+    const isAuroraSpark = i < 48;
+    const mx = isAuroraSpark ? 56 + rng() * 58 : -124 + rng() * 248;
+    const mz = isAuroraSpark ? -106 + rng() * 58 : -114 + rng() * 228;
+    const my = height(mx, mz) + 0.8 + rng() * (isAuroraSpark ? 7.2 : 11.5);
+    sPos[i * 3] = mx;
+    sPos[i * 3 + 1] = my;
+    sPos[i * 3 + 2] = mz;
+    sSeeds[i * 3] = rng() * TAU;
+    sSeeds[i * 3 + 1] = 0.55 + rng() * 1.1;
+    sSeeds[i * 3 + 2] = isAuroraSpark ? 1.0 : 0.0;
+  }
+  const snowGeo = new THREE.BufferGeometry();
+  snowGeo.setAttribute("position", new THREE.BufferAttribute(sPos, 3));
+  snowGeo.setAttribute("aSeed", new THREE.BufferAttribute(sSeeds, 3));
+  const snowMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: { time: art.wind, dusk: art.dusk },
+    vertexShader: `
+      attribute vec3 aSeed;
+      uniform float time, dusk;
+      varying float vBlink;
+      varying float vKind;
+      void main() {
+        vec3 p = position;
+        float ph = aSeed.x + time * aSeed.y;
+        p.x += sin(ph * 0.6) * 1.6;
+        p.y += aSeed.z > 0.5
+          ? sin(ph * 0.85) * 0.85
+          : 5.5 - mod(time * 1.15 * aSeed.y + aSeed.x * 2.0, 10.5);
+        p.z += cos(ph * 0.52) * 1.4;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp((66.0 + 34.0 * aSeed.z + 22.0 * dusk) / max(1.5, -mv.z), 2.5, 14.0);
+        vBlink = (0.52 + 0.48 * sin(ph * 1.9)) * (0.72 + 0.28 * dusk);
+        vKind = aSeed.z;
+      }`,
+    fragmentShader: `
+      varying float vBlink;
+      varying float vKind;
+      void main() {
+        vec2 d = gl_PointCoord - 0.5;
+        float r2 = dot(d, d);
+        if (r2 > 0.25) discard;
+        float core = exp(-r2 * 20.0);
+        vec3 col = mix(vec3(0.88, 0.96, 1.0), vec3(0.42, 0.96, 0.92), vKind);
+        gl_FragColor = vec4(col * (1.1 + core * 0.85), core * vBlink);
+      }`,
+  });
+  const snowMotes = new THREE.Points(snowGeo, snowMat);
+  snowMotes.name = "Frostspire Snowflakes";
+  snowMotes.frustumCulled = false;
+  root.add(snowMotes);
+  zone.cleanup.push(() => {
+    auroraGeo.dispose();
+    auroraMat.dispose();
+    snowGeo.dispose();
+    snowMat.dispose();
+  });
+}
 function ways(zone: Zone) {
   const {
     id,
@@ -4991,9 +6036,13 @@ function buildZone(
     .map((p) => ({ x: p.x, z: p.z, r: 1.55 }));
   const pod = REGION_PODS[id];
   const spawnX =
-    (id === CANOPY || id === CINDER) && pod.spawnX === 0 && pod.spawnZ === 0 ? -88 : pod.spawnX;
+    (id === CANOPY || id === CINDER || id === FROST) && pod.spawnX === 0 && pod.spawnZ === 0
+      ? -88
+      : pod.spawnX;
   const spawnZ =
-    (id === CANOPY || id === CINDER) && pod.spawnX === 0 && pod.spawnZ === 0 ? 76 : pod.spawnZ;
+    (id === CANOPY || id === CINDER || id === FROST) && pod.spawnX === 0 && pod.spawnZ === 0
+      ? 76
+      : pod.spawnZ;
   reserved.push({ x: spawnX, z: spawnZ, r: 3 });
   for (const { x, z } of [...chests, ...campfires]) reserved.push({ x, z, r: 2.8 });
   const zone: Zone = {
@@ -5002,7 +6051,9 @@ function buildZone(
     art,
     colliders,
     reserved,
-    rng: randomStream(id === VALLEY ? 129 : id === COAST ? 768 : id === CANOPY ? 943 : 1123),
+    rng: randomStream(
+      id === VALLEY ? 129 : id === COAST ? 768 : id === CANOPY ? 943 : id === CINDER ? 1123 : 1381,
+    ),
     height: (x, z) => terrainHeight(x, z, id),
     block: (x, z, r) => colliders.push({ x, z, r }),
     story: [],
@@ -5026,8 +6077,10 @@ function buildZone(
     lighthouse(zone);
   } else if (id === CANOPY) {
     canopyZone(zone, root);
-  } else {
+  } else if (id === CINDER) {
     cinderZone(zone, root);
+  } else {
+    frostZone(zone, root);
   }
   for (const gate of PROGRESSION_GATES.filter((g) => g.zoneId === id)) {
     const { x, z } = gate;
@@ -5067,11 +6120,15 @@ function buildZone(
     for (const [ax, az, yaw, aw] of CINDER_ARCHES) {
       for (const dx of [-aw * 0.4, aw * 0.4]) zone.block(ax + dx * cos(yaw), az - dx * sin(yaw), 1.55);
     }
+  } else if (id === FROST) {
+    for (const [ax, az, yaw, aw] of FROST_ARCHES) {
+      for (const dx of [-aw * 0.41, aw * 0.41]) zone.block(ax + dx * cos(yaw), az - dx * sin(yaw), 1.45);
+    }
   }
   const groveTriangles = kit.finish();
   // Separate seed: visual density must never advance the world-generation RNG.
   const flowers =
-    id === CANOPY || id === CINDER
+    id === CANOPY || id === CINDER || id === FROST
       ? () => {}
       : wayside(root, art.grass, id === COAST, randomStream(412), (x, z) => {
           if (id === COAST) {
@@ -5092,7 +6149,7 @@ function buildZone(
           return y;
         });
   const details =
-    id === CANOPY || id === CINDER
+    id === CANOPY || id === CINDER || id === FROST
       ? () => {}
       : fieldDetails(root, id === COAST, zone.height, creek, art.ripples);
   // Add solid banks after tree generation so scenery elsewhere doesn't move.
@@ -5157,6 +6214,14 @@ function areaName(x: number, z: number, id: PlayableZoneId) {
     if (x >= 52 && z >= 26) return "Basalt Ridge";
     if (x >= 4) return "Amber Gorge";
     return "Terracotta Mesas";
+  }
+  if (id === FROST) {
+    if (hypot(x + 90, z - 74) <= 24) return "Glacier Watch Outpost";
+    if (hypot(x - 84, z + 78) <= 25 || hypot(x - 102, z + 94) <= 14) return "The Aurora Observatory";
+    if (hypot(x + 84, z + 74) <= 24) return "Starlight Shrine";
+    if (x >= 52 && z >= 26) return "Icicle Overlook";
+    if (x >= 4) return "Crystal Gorge";
+    return "Mirrorlake Pass";
   }
   if (x >= -162 && x <= -84 && z >= -34 && z <= 42) return "Saltpray Post";
   if (x < -10) return "Shellwind Beach";
@@ -5254,6 +6319,7 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
     [COAST]: treasures(COAST),
     [CANOPY]: treasures(CANOPY),
     [CINDER]: treasures(CINDER),
+    [FROST]: treasures(FROST),
   };
   let zone: ReturnType<typeof buildZone>;
   let current: PlayableZoneId = VALLEY;
@@ -5422,9 +6488,11 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
   const morningMist = new THREE.Color(0x689ca4),
     seaMist = new THREE.Color(0x70c1cc),
     canopyMist = new THREE.Color(0x3a6f5e),
-    cinderMist = new THREE.Color(0xc97b52);
+    cinderMist = new THREE.Color(0xc97b52),
+    frostMist = new THREE.Color(0x8ec8ea);
   const sunlight = new THREE.Color(0xffc775),
     cinderSun = new THREE.Color(0xffa95a),
+    frostSun = new THREE.Color(0xdcf3ff),
     skyBounce = new THREE.Color(0x7ecaff);
   function applyDayNight() {
     if (mood === "slateStudio") return;
@@ -5483,19 +6551,34 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
     const coast = current === COAST;
     const canopy = current === CANOPY;
     const cinder = current === CINDER;
-    const mistColor = coast ? seaMist : canopy ? canopyMist : cinder ? cinderMist : morningMist;
+    const frost = current === FROST;
+    const mistColor = coast
+      ? seaMist
+      : canopy
+        ? canopyMist
+        : cinder
+          ? cinderMist
+          : frost
+            ? frostMist
+            : morningMist;
     fog.color.lerp(
       mistColor,
-      day * (canopy ? 0.64 + 0.2 * curSunsetFactor : cinder ? 0.58 + 0.26 * curSunsetFactor : 0.58 + 0.26 * curSunsetFactor),
+      day * (canopy ? 0.64 + 0.2 * curSunsetFactor : frost ? 0.52 + 0.2 * curSunsetFactor : 0.58 + 0.26 * curSunsetFactor),
     );
-    fog.density += (coast ? .0048 : canopy ? .0062 : cinder ? .0054 : .0068) + .0025 * curSunsetFactor;
-    sun.color.lerp(cinder ? cinderSun : sunlight, day * (coast ? .24 : canopy ? .52 : cinder ? .56 : .46));
+    fog.density += (coast ? .0048 : canopy ? .0062 : cinder ? .0054 : frost ? .0049 : .0068) + .0025 * curSunsetFactor;
+    sun.color.lerp(
+      cinder ? cinderSun : frost ? frostSun : sunlight,
+      day * (coast ? .24 : canopy ? .52 : cinder ? .56 : frost ? .38 : .46),
+    );
     sun.intensity *= 1 + day * (.12 + .37 * curSunsetFactor);
     if (cinder) {
       art.haze.value.lerp(cinderMist, day * 0.42);
       hemi.groundColor.lerp(cinderMist, day * 0.48);
+    } else if (frost) {
+      art.haze.value.lerp(frostMist, day * 0.36);
+      hemi.groundColor.lerp(frostMist, day * 0.52);
     }
-    hemi.color.lerp(skyBounce, day * (canopy ? .34 : cinder ? .24 : .56));
+    hemi.color.lerp(skyBounce, day * (canopy ? .34 : cinder ? .24 : frost ? .48 : .56));
     hemi.intensity *= 1 - .16 * day;
     ambient.intensity *= 1 - .48 * day;
     fill.intensity *= 1 - .29 * day;
@@ -5544,7 +6627,7 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
   }
   function getZoneSpawn(id: PlayableZoneId) {
     const pod = REGION_PODS[id === VALLEY ? "beacon_town" : id];
-    if (id === CANOPY || id === CINDER) {
+    if (id === CANOPY || id === CINDER || id === FROST) {
       const hasSpawn = pod.spawnX !== 0 || pod.spawnZ !== 0;
       return { x: hasSpawn ? pod.spawnX : -88, z: hasSpawn ? pod.spawnZ : 76, yaw: 0.7 };
     }

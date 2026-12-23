@@ -343,7 +343,82 @@ test("Cindersteppe Basin story locations, chests, Gorge Span bridge, and Obsidia
   assert(terrainHeight(102, -94, "r4_cindersteppe") > 3.3);
 });
 
-test("all 10 progression gates are physically unbypassable when locked and passable when unlocked (real BFS audit)", () => {
+test("Frostspire Peaks story locations, chests, Mirrorlake Icebridge, and Aurora Observatory have dry, walkable ground", () => {
+  const frostPoints: Array<[string, number, number]> = [
+    ["spawn", -88, 76],
+    ["arch_r5_to_r4", -102, 82],
+    ["arch_r5_to_r6", 102, -94],
+    ["camp_glacier_watch", -84, 70],
+    ["camp_crystal_gorge", 24, 24],
+    ["camp_observatory_approach", 54, -46],
+    ["npc_astronomer_soren", -80, 66],
+    ["npc_guide_freya", -86, 62],
+    ["tr_r5_bjorn", -42, 54],
+    ["tr_r5_ingrid", -66, -24],
+    ["tr_r5_halvor", -9.5, 28],
+    ["tr_r5_nils", 68, 46],
+    ["tr_r5_grunt5a", 26, 6],
+    ["tr_r5_grunt5b", 38, -6],
+    ["tr_r5_bram_trix_5", 52, -16],
+    ["tr_r5_rival5", 42, -36],
+    ["tr_r5_valen", 64, -58],
+    ["tr_r5_lyra", 70, -70],
+    ["tr_r5_orion", 88, -66],
+    ["tr_r5_nova", 76, -88],
+    ["tr_r5_astrid", 84, -78],
+    ["col_r5_ice_crank", -84, -74],
+    ["col_r5_glacier_key", 82, 58],
+    ["col_r5_star_lens", 56, -18],
+    ["sw_r5_1", 72, -88],
+    ["sw_r5_2", 94, -68],
+    ["chest_1", -108, 50],
+    ["chest_2", -104, -88],
+    ["chest_3", -42, 92],
+    ["chest_4", 94, 72],
+    ["chest_5", 64, -8],
+    ["chest_6", 112, 20],
+    ["chest_7", 44, -84],
+  ];
+
+  for (const [label, x, z] of frostPoints) {
+    const y = terrainHeight(x, z, "r5_frostspire");
+    const slope = terrainSlope(x, z, "r5_frostspire");
+    assert(y >= 0.15, `Frostspire point ${label} (${x}, ${z}) height ${y} < 0.15`);
+    assert(slope < 0.4, `Frostspire point ${label} (${x}, ${z}) slope ${slope} >= 0.4`);
+  }
+
+  // Entire playable alpine snowfield stays dry
+  for (let x = -135; x <= 135; x += 10) {
+    for (let z = -125; z <= 125; z += 10) {
+      assert(terrainHeight(x, z, "r5_frostspire") >= 0.15, `Frostspire floor dry at (${x}, ${z})`);
+    }
+  }
+
+  // Mirrorlake Icebridge and Grand Observatory Ramp transition smoothly step-by-step
+  const spans: Array<[string, number, number, number, number]> = [
+    ["mirrorlake_icebridge", -5.5, 28.375, 14, 23.5],
+    ["aurora_observatory_ramp", 60, -54, 72, -66],
+  ];
+  for (const [name, x0, z0, x1, z1] of spans) {
+    const steps = 32;
+    let prevY = terrainHeight(x0, z0, "r5_frostspire");
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const x = x0 + (x1 - x0) * t;
+      const z = z0 + (z1 - z0) * t;
+      const y = terrainHeight(x, z, "r5_frostspire");
+      assert(y >= 0.15, `${name} step ${i} dry`);
+      assert(Math.abs(y - prevY) < 0.12, `${name} step ${i} smooth delta=${Math.abs(y - prevY)}`);
+      prevY = y;
+    }
+  }
+
+  // The Aurora Observatory plateau & Skybound Way Arch terrace sit elevated at ~3.45m
+  assert(terrainHeight(84, -78, "r5_frostspire") > 3.3);
+  assert(terrainHeight(102, -94, "r5_frostspire") > 3.3);
+});
+
+test("all 13 progression gates are physically unbypassable when locked and passable when unlocked (real BFS audit)", () => {
   const prevWindow = (globalThis as any).window;
   const prevDocument = (globalThis as any).document;
   const noop = () => {};
@@ -377,6 +452,7 @@ test("all 10 progression gates are physically unbypassable when locked and passa
       r2_driftglass: [-165, 175, -125, 135],
       r3_canopy: [-130, 130, -120, 120],
       r4_cindersteppe: [-135, 135, -125, 125],
+      r5_frostspire: [-135, 135, -125, 125],
     };
 
     const zoneCollidersCache = new Map<
@@ -599,6 +675,37 @@ test("all 10 progression gates are physically unbypassable when locked and passa
           collectedItems: ["col_r4_gorge_winch", "col_r4_quarry_seal"],
         },
       },
+      {
+        gateId: "gate_r5_icebridge",
+        zoneId: "r5_frostspire",
+        start: [-84, 70],
+        goal: [24, 24],
+        preState: { badges: [], storyFlags: [], defeatedTrainers: [], collectedItems: [] },
+      },
+      {
+        gateId: "gate_r5_glacier",
+        zoneId: "r5_frostspire",
+        start: [24, 24],
+        goal: [42, -36],
+        preState: {
+          badges: [],
+          storyFlags: [],
+          defeatedTrainers: [],
+          collectedItems: ["col_r5_ice_crank"],
+        },
+      },
+      {
+        gateId: "gate_r5_observatory",
+        zoneId: "r5_frostspire",
+        start: [54, -46],
+        goal: [84, -78],
+        preState: {
+          badges: [],
+          storyFlags: [],
+          defeatedTrainers: [],
+          collectedItems: ["col_r5_ice_crank", "col_r5_glacier_key"],
+        },
+      },
     ];
 
     for (const c of cases) {
@@ -663,6 +770,43 @@ test("all 10 progression gates are physically unbypassable when locked and passa
       collectedItems: ["col_r4_gorge_winch", "col_r4_quarry_seal", "col_r4_forge_igniter"],
     };
     assert.equal(canWalkBetween("r4_cindersteppe", [54, -46], [102, -94], postForgeState), true, "Frostspire Way Arch opens after gate_r4_forge unlocks");
+
+    // Zone 5 topological & Glacier Watch Outpost walled enclosure guarantees:
+    assert.equal(canWalkBetween("r5_frostspire", [-88, 76], [-54, 78], emptyState), true, "Glacier Watch Outpost exits cleanly through East Gate");
+    assert.equal(canWalkBetween("r5_frostspire", [-88, 76], [-108, 50], emptyState), true, "Glacier Watch Cache reachable around north wall");
+    assert.equal(canWalkBetween("r5_frostspire", [-88, 76], [-84, -74], emptyState), true, "NW Starlight Shrine reachable from Glacier Watch Outpost");
+
+    const preGlacierState: ProgressionGateState = {
+      badges: [],
+      storyFlags: [],
+      defeatedTrainers: [],
+      collectedItems: ["col_r5_ice_crank"],
+    };
+    assert.equal(canWalkBetween("r5_frostspire", [24, 24], [82, 58], preGlacierState), true, "SE Icicle Overlook reachable before glacier gate unlocks");
+    assert.equal(canWalkBetween("r5_frostspire", [24, 24], [52, -16], preGlacierState), true, "Stray Crown Ice Camp reachable before glacier gate unlocks");
+    assert.equal(canWalkBetween("r5_frostspire", [24, 24], [56, -18], preGlacierState), true, "Aurora Star Lens collectible reachable before glacier gate unlocks");
+    assert.equal(canWalkBetween("r5_frostspire", [24, 24], [42, -36], preGlacierState), false, "tr_r5_rival5 sealed before gate_r5_glacier unlocks");
+    assert.equal(canWalkBetween("r5_frostspire", [24, 24], [54, -46], preGlacierState), false, "camp_observatory_approach sealed before gate_r5_glacier unlocks");
+
+    const postGlacierState: ProgressionGateState = {
+      badges: [],
+      storyFlags: [],
+      defeatedTrainers: [],
+      collectedItems: ["col_r5_ice_crank", "col_r5_glacier_key"],
+    };
+    assert.equal(canWalkBetween("r5_frostspire", [24, 24], [42, -36], postGlacierState), true, "tr_r5_rival5 opens after gate_r5_glacier unlocks");
+    assert.equal(canWalkBetween("r5_frostspire", [24, 24], [54, -46], postGlacierState), true, "camp_observatory_approach opens after gate_r5_glacier unlocks");
+    assert.equal(canWalkBetween("r5_frostspire", [54, -46], [102, -94], postGlacierState), false, "Skybound Way Arch sealed behind gate_r5_observatory");
+
+    const postObservatoryState: ProgressionGateState = {
+      badges: [],
+      storyFlags: ["r5_camp_cleared"],
+      defeatedTrainers: [],
+      collectedItems: ["col_r5_ice_crank", "col_r5_glacier_key", "col_r5_star_lens"],
+    };
+    assert.equal(canWalkBetween("r5_frostspire", [54, -46], [102, -94], postObservatoryState), true, "Skybound Way Arch opens after gate_r5_observatory unlocks");
+    assert.equal(canWalkBetween("r5_frostspire", [84, -78], [74, -86], postObservatoryState), true, "West Aurora Prism switch reachable inside Observatory");
+    assert.equal(canWalkBetween("r5_frostspire", [84, -78], [92, -70], postObservatoryState), true, "East Aurora Prism switch reachable inside Observatory");
   } finally {
     (globalThis as any).window = prevWindow;
     (globalThis as any).document = prevDocument;

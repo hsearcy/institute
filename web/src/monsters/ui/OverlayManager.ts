@@ -392,7 +392,7 @@ function hpClass(ratio: number): string {
 
 function elementPillHtml(element: MonsterElement, iconSize = 12): string {
   const th = ELEMENT_THEMES[element];
-  return `<span class="iw-el-pill" style="--el-bg:${th.pillBg};--el-border:${th.pillBorder};--el-text:${th.pillText};">${elementIconSvg(element, iconSize)}<span>${ELEMENT_LABELS[element]}</span></span>`;
+  return `<span class="iw-el-pill" data-element="${element}" style="--el-bg:${th.pillBg};--el-border:${th.pillBorder};--el-text:${th.pillText};">${elementIconSvg(element, iconSize)}<span>${ELEMENT_LABELS[element]}</span></span>`;
 }
 
 function speciesElementsHtml(speciesId: MonsterSpeciesId, iconSize = 11, interactive = true): string {
@@ -5047,7 +5047,7 @@ export class OverlayManager {
     // Gently accent up to two iconic Wildreach terms per line so storybook prose pops without clutter
     let hits = 0;
     const keyTerms =
-      /\b(Sunmeadow Valley|Beacon Town|Driftglass Coast|Survey Hall|South Gate|North Gate|Grand Compass|Field Atlas|The Veil|Whispering Mill|Leaning Lighthouse|Stray Crown|Sunleaf Badge|Tidecrest Badge|Capture Orbs?|Wildlings?|Warden Rowan|Warden Mara|Professor Ares|Sanctum)\b/g;
+      /\b(Sunmeadow Valley|Beacon Town|Driftglass Coast|Whispering Canopy|Cindersteppe Basin|Frostspire Peaks|Glacier Watch Outpost|Mirrorlake Pass|Crystal Gorge|Aurora Observatory|Starfall Citadel|Survey Hall|South Gate|North Gate|Grand Compass|Field Atlas|The Veil|Whispering Mill|Leaning Lighthouse|Stray Crown|Sunleaf Badge|Tidecrest Badge|Lantern Badge|Emberstone Badge|Starfrost Badge|Capture Orbs?|Wildlings?|Warden Rowan|Warden Mara|Warden Kael|Forgemaster Torin|Warden Astrid|Professor Ares|Sanctum)\b/g;
     return escaped.replace(keyTerms, (match) => {
       if (hits >= 2) return match;
       hits += 1;
@@ -5080,6 +5080,9 @@ export class OverlayManager {
       "forgemaster_torin",
       "prospector_dara",
       "smith_tavi",
+      "warden_astrid",
+      "astronomer_soren",
+      "guide_freya",
     ]);
     const warmThemePortraits = new Set<NpcPortraitId>([
       "rival_flint",
@@ -5530,13 +5533,15 @@ export class OverlayManager {
     };
 
     let selectedId: RegionId =
-      state.currentZoneId === "r4_cindersteppe"
-        ? "r4_cindersteppe"
-        : state.currentZoneId === "r3_canopy"
-          ? "r3_canopy"
-          : state.currentZoneId === "r2_driftglass"
-            ? "r2_driftglass"
-            : "beacon_town";
+      state.currentZoneId === "r5_frostspire"
+        ? "r5_frostspire"
+        : state.currentZoneId === "r4_cindersteppe"
+          ? "r4_cindersteppe"
+          : state.currentZoneId === "r3_canopy"
+            ? "r3_canopy"
+            : state.currentZoneId === "r2_driftglass"
+              ? "r2_driftglass"
+              : "beacon_town";
 
     const detailBar = el("div", "iw-map-detail");
     const pinEls = new Map<string, HTMLButtonElement>();
@@ -5589,21 +5594,25 @@ export class OverlayManager {
           : "";
 
       const targetZone: PlayableZoneId =
-        pod.id === "r4_cindersteppe"
-          ? "r4_cindersteppe"
-          : pod.id === "r3_canopy"
-            ? "r3_canopy"
-            : pod.id === "r2_driftglass"
-              ? "r2_driftglass"
-              : "r1_sunmeadow";
+        pod.id === "r5_frostspire"
+          ? "r5_frostspire"
+          : pod.id === "r4_cindersteppe"
+            ? "r4_cindersteppe"
+            : pod.id === "r3_canopy"
+              ? "r3_canopy"
+              : pod.id === "r2_driftglass"
+                ? "r2_driftglass"
+                : "r1_sunmeadow";
       const homeHubName =
-        targetZone === "r4_cindersteppe"
-          ? "Redrock Outpost"
-          : targetZone === "r3_canopy"
-            ? "Fernhollow Outpost"
-            : targetZone === "r2_driftglass"
-              ? "Saltpray Post"
-              : "Beacon Town";
+        targetZone === "r5_frostspire"
+          ? "Glacier Watch Outpost"
+          : targetZone === "r4_cindersteppe"
+            ? "Redrock Outpost"
+            : targetZone === "r3_canopy"
+              ? "Fernhollow Outpost"
+              : targetZone === "r2_driftglass"
+                ? "Saltpray Post"
+                : "Beacon Town";
       const fastTravelNote = isPlayable
         ? isHere
           ? `<div class="iw-map-detail-note">Fast Travel returns you to ${escapeHtml(homeHubName)} in this region.</div>`

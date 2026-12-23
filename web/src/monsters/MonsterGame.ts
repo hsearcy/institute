@@ -187,6 +187,9 @@ function rangedPaletteOverride(
     case "shards":
     case "crystalburst":
       return el === "rock" || el === "ground" ? undefined : palette;
+    case "frost":
+    case "iceburst":
+      return el === "ice" ? undefined : palette;
     case "gust":
     case "windburst":
       return el === "flying" || el === "normal" ? undefined : palette;
@@ -903,7 +906,11 @@ export class MonsterGame {
       this.sound.setMusicZone("coast");
       return;
     }
-    if (this.activeZoneId === "r3_canopy" || this.activeZoneId === "r4_cindersteppe") {
+    if (
+      this.activeZoneId === "r3_canopy" ||
+      this.activeZoneId === "r4_cindersteppe" ||
+      this.activeZoneId === "r5_frostspire"
+    ) {
       this.sound.setMusicZone("valley");
       return;
     }
@@ -2405,7 +2412,7 @@ export class MonsterGame {
         ? { x: 102, z: 134 }
         : trainerId === "tr_r2_rival2"
           ? { x: 112, z: 8 }
-          : trainerId === "tr_r4_rival4"
+          : trainerId === "tr_r4_rival4" || trainerId === "tr_r5_rival5"
             ? { x: 54, z: -46 }
             : { x: 52, z: -46 };
     const fallbackTarget =
@@ -2413,9 +2420,11 @@ export class MonsterGame {
         ? { x: 114, z: 112 }
         : trainerId === "tr_r2_rival2"
           ? { x: 108, z: -12 }
-          : trainerId === "tr_r4_rival4"
-            ? { x: 42, z: -24 }
-            : { x: 34, z: -24 };
+          : trainerId === "tr_r5_rival5"
+            ? { x: 32, z: -28 }
+            : trainerId === "tr_r4_rival4"
+              ? { x: 42, z: -24 }
+              : { x: 34, z: -24 };
     let dx = primaryTarget.x - this.tamerPos.x;
     let dz = primaryTarget.z - this.tamerPos.z;
     let dist = Math.hypot(dx, dz);
@@ -2430,7 +2439,11 @@ export class MonsterGame {
       dist = 1;
     }
     const spawnDist =
-      trainerId === "tr_r3_rival3" || trainerId === "tr_r4_rival4" ? 13.5 : 15.0;
+      trainerId === "tr_r3_rival3" ||
+      trainerId === "tr_r4_rival4" ||
+      trainerId === "tr_r5_rival5"
+        ? 13.5
+        : 15.0;
     const sx = this.tamerPos.x + (dx / dist) * spawnDist;
     const sz = this.tamerPos.z + (dz / dist) * spawnDist;
     return new THREE.Vector3(sx, terrainHeight(sx, sz, zoneId), sz);
@@ -3967,6 +3980,37 @@ export class MonsterGame {
         return;
       }
     }
+    if (def.id === "tr_r5_astrid") {
+      const p1 = this.state.storyFlags.includes("prism_r5_1");
+      const p2 = this.state.storyFlags.includes("prism_r5_2");
+      const charted = this.state.discoveredSpecies.length;
+      const missing: string[] = [];
+      if (remaining.length > 0) {
+        missing.push(
+          `defeat ${remaining.map((t) => resolveTrainerName(t, this.state!.gender)).join(" and ")} inside The Aurora Observatory`,
+        );
+      }
+      if (!p1 || !p2) {
+        missing.push("align both Aurora Prism pedestals to focus the Observatory Dome");
+      }
+      if (charted < 25) {
+        missing.push(`chart at least 25 unique Wildlings in your Field Atlas (you have ${charted}/25)`);
+      }
+      if (missing.length > 0) {
+        this.sound.playUiPop(1.0);
+        npc.actor.playEmote("wave");
+        this.ui.showDialogue({
+          speaker: name,
+          role: def.title,
+          portraitId,
+          lines: [
+            "Welcome beneath the stars of The Aurora Observatory, challenger! My five Wildling summit team awaits the finest explorers.",
+            `Before our Starfrost Badge trial, ${missing.join(", and ")}. Return when the aurora shines clear!`,
+          ],
+        });
+        return;
+      }
+    }
 
     if (fromSight) {
       this.sound.playBattleStart();
@@ -4136,6 +4180,16 @@ export class MonsterGame {
         both
           ? "Both Cinder Bellows roar to life! The Obsidian Forge Hearth blazes bright! Challenge Forgemaster Torin!"
           : `${sw.label} stoked! Pump the second Cinder Bellows pedestal across the Forge!`,
+        3600,
+      );
+    } else if (sw.zoneId === "r5_frostspire") {
+      const both =
+        this.state.storyFlags.includes("prism_r5_1") &&
+        this.state.storyFlags.includes("prism_r5_2");
+      this.ui.toast(
+        both
+          ? "Both Aurora Prisms shine in harmony! The Observatory Dome blazes with starlight! Challenge Warden Astrid!"
+          : `${sw.label} aligned! Activate the second Aurora Prism pedestal across the Observatory!`,
         3600,
       );
     } else {
@@ -7506,13 +7560,17 @@ export class MonsterGame {
               ? "lantern_badge"
               : earnedBadgeId === "badge_emberstone"
                 ? "emberstone_badge"
-                : defeatedTrainer.def.grantsFlag === "r1_mill_cleared"
-                  ? "mill_cleared"
-                  : defeatedTrainer.def.grantsFlag === "r2_prism_recovered"
-                    ? "prism_recovered"
-                    : defeatedTrainer.def.grantsFlag === "r4_gorge_cleared"
-                      ? "gorge_cleared"
-                      : null;
+                : earnedBadgeId === "badge_starfrost"
+                  ? "starfrost_badge"
+                  : defeatedTrainer.def.grantsFlag === "r1_mill_cleared"
+                    ? "mill_cleared"
+                    : defeatedTrainer.def.grantsFlag === "r2_prism_recovered"
+                      ? "prism_recovered"
+                      : defeatedTrainer.def.grantsFlag === "r4_gorge_cleared"
+                        ? "gorge_cleared"
+                        : defeatedTrainer.def.grantsFlag === "r5_camp_cleared"
+                          ? "ice_camp_cleared"
+                          : null;
       const milestone = milestoneId ? getMilestoneDialogue(milestoneId, this.state) : null;
       defeatedTrainer.npc.actor.playEmote("cheer");
       this.ui.showDialogue({
@@ -8796,7 +8854,11 @@ export class MonsterGame {
     if (this.shouldTriggerWaterLandingSplash(this.getPondNormalizedDist(x, z))) {
       return "water";
     }
-    if (this.activeZoneId === "r2_driftglass" || this.activeZoneId === "r4_cindersteppe") {
+    if (
+      this.activeZoneId === "r2_driftglass" ||
+      this.activeZoneId === "r4_cindersteppe" ||
+      this.activeZoneId === "r5_frostspire"
+    ) {
       return "dirt";
     }
     const camp = this.getActiveCampfirePos();
@@ -8863,7 +8925,8 @@ export class MonsterGame {
         (id === "badge_sunleaf" ||
           id === "badge_tidecrest" ||
           id === "badge_lantern" ||
-          id === "badge_emberstone")
+          id === "badge_emberstone" ||
+          id === "badge_starfrost")
       ) {
         const beat = getCompassActivationDialogue(id, this.state);
         this.ui.showDialogue({ ...beat, role: beat.role ?? "Grand Compass Ceremony" });
@@ -9852,7 +9915,15 @@ export class MonsterGame {
                 this.tamerPos.x <= 56 &&
                 this.tamerPos.z <= -26 &&
                 this.tamerPos.z >= -48));
-          if (inR1Choke || inR2Choke || inR3Choke || inR4Choke) {
+          const inR5Choke =
+            n.trainer.id === "tr_r5_rival5" &&
+            this.activeZoneId === "r5_frostspire" &&
+            (dist < 13.5 ||
+              (this.tamerPos.x >= 26 &&
+                this.tamerPos.x <= 56 &&
+                this.tamerPos.z <= -26 &&
+                this.tamerPos.z >= -48));
+          if (inR1Choke || inR2Choke || inR3Choke || inR4Choke || inR5Choke) {
             rivalAmbushNpc = n;
           }
         } else if (n.trainer.guardsRoute) {

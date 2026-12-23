@@ -38,6 +38,7 @@ export function castStyleForVfx(vfx: string): CastStyle {
   switch (vfx) {
     case "wave":
     case "crystalburst":
+    case "iceburst":
     case "vines":
       return "slam";
     case "fireburst":
@@ -62,9 +63,11 @@ export function hitStyleForVfx(vfx: string): HitStyle {
     case "fireball":
     case "shards":
     case "crystalburst":
+    case "iceburst":
       return "crush";
     case "starlight_horn":
     case "sparkburst":
+    case "frost":
     case "gust":
     case "scratch":
     case "quick_dash":
@@ -83,6 +86,8 @@ export function massForSpecies(speciesId: string): number {
   switch (speciesId) {
     case "anvilon":
       return 2.52;
+    case "glaciadon":
+      return 2.58;
     case "craghorn":
       return 2.45;
     case "abysshell":
@@ -91,10 +96,14 @@ export function massForSpecies(speciesId: string): number {
       return 2.38;
     case "timbermaw":
       return 2.35;
+    case "emperime":
+      return 2.18;
     case "volcadrake":
       return 2.12;
     case "elderhorn":
       return 2.1;
+    case "borealux":
+      return 1.98;
     case "rendmane":
       return 1.95;
     case "brimhorn":
@@ -105,6 +114,8 @@ export function massForSpecies(speciesId: string): number {
       return 1.78;
     case "clangor":
       return 1.74;
+    case "frosthide":
+      return 1.7;
     case "pebblit":
     case "sapfang":
       return 1.72;
@@ -119,12 +130,16 @@ export function massForSpecies(speciesId: string): number {
       return 1.56;
     case "tuskip":
       return 1.54;
+    case "frostcrest":
+      return 1.52;
     case "briarstag":
     case "scorpire":
       return 1.48;
     case "nighttalon":
     case "hollowoot":
       return 1.46;
+    case "aurorane":
+      return 1.44;
     case "glaivewing":
       return 1.42;
     case "barklynx":
@@ -143,6 +158,8 @@ export function massForSpecies(speciesId: string): number {
     case "trailbound":
     case "miragynx":
       return 1.28;
+    case "rimeshade":
+      return 1.26;
     case "gritclaw":
       return 1.24;
     case "knuckrill":
@@ -151,12 +168,15 @@ export function massForSpecies(speciesId: string): number {
     case "dewshell":
       return 1.18;
     case "screechwing":
+    case "mirrormink":
       return 1.16;
     case "velvetail":
     case "scuttlet":
       return 1.08;
     case "clinket":
       return 1.04;
+    case "snowtusk":
+      return 1.02;
     case "snapbud":
       return 0.98;
     case "emberfox":
@@ -169,6 +189,7 @@ export function massForSpecies(speciesId: string): number {
       return 0.92;
     case "pipwool":
     case "loomcap":
+    case "snowdle":
       return 0.90;
     case "burrpup":
     case "wicklet":
@@ -177,6 +198,7 @@ export function massForSpecies(speciesId: string): number {
     case "cindernewt":
       return 0.86;
     case "dunecko":
+    case "snowyn":
       return 0.84;
     case "gullpip":
     case "gliderin":

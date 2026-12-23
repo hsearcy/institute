@@ -9,11 +9,12 @@ const before = [
   ["tr_r2_sammy", "tr_r2_juno"],
   ["tr_r3_ivy", "tr_r3_bramble"],
   ["tr_r4_kellan", "tr_r4_bren", "tr_r4_rook"],
+  ["tr_r5_bjorn", "tr_r5_halvor", "tr_r5_bram_trix_5"],
 ];
 for (const [i, def] of rivals.entries()) {
   test(`${def.id}: a loss advances the same objective as a win without needing win credit`, () => {
-    const state = { currentZoneId: def.zoneId, badges: ["badge_sunleaf", "badge_tidecrest", "badge_lantern"].slice(0, i),
-      defeatedTrainers: before[i], storyFlags: ["r3_pillars_cleared", "r4_gorge_cleared"] };
+    const state = { currentZoneId: def.zoneId, badges: ["badge_sunleaf", "badge_tidecrest", "badge_lantern", "badge_emberstone"].slice(0, i),
+      defeatedTrainers: before[i], storyFlags: ["r3_pillars_cleared", "r4_gorge_cleared", "r5_camp_cleared"] };
     const objective = getActiveObjectiveSummary(state);
     expect(objective.title).toContain("Rival");
     const won = getActiveObjectiveSummary({ ...state, defeatedTrainers: [...before[i], def.id] });

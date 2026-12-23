@@ -26,6 +26,8 @@ const VFX_CASTERS: Record<MonsterMove["vfx"], { caster: MonsterSpeciesId; target
   sparkburst: { caster: "voltkit", target: "puffowl" },
   shards: { caster: "pebblit", target: "voltkit" },
   crystalburst: { caster: "pebblit", target: "emberfox" },
+  frost: { caster: "snowdle", target: "emberfox" },
+  iceburst: { caster: "borealux", target: "twigkin" },
   gust: { caster: "puffowl", target: "twigkin" },
   windburst: { caster: "puffowl", target: "voltkit" },
   starlight_horn: { caster: "briarstag", target: "voltkit" },

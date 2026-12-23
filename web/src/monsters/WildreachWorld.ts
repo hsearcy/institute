@@ -1223,9 +1223,9 @@ function landscape(zoneId: PlayableZoneId, art: Art, parent: THREE.Group) {
   const depths = new Float32Array(pos.count);
   const color = new THREE.Color(),
     sand = new THREE.Color(0xffd08a),
-    path = new THREE.Color(canopy ? 0x916742 : cinder ? 0xf0c282 : frost ? 0xbfd4e6 : 0xdfaa67);
-  const green = new THREE.Color(coast ? 0x90d98a : canopy ? 0x4f9749 : cinder ? 0xd97d46 : frost ? 0xebf5fc : 0xa7d548),
-    bluegrass = new THREE.Color(coast ? 0x32847c : canopy ? 0x206141 : cinder ? 0xb45735 : frost ? 0xcce2f2 : 0x288562),
+    path = new THREE.Color(canopy ? 0x916742 : cinder ? 0xf0c282 : frost ? 0x5d5654 : 0xdfaa67);
+  const green = new THREE.Color(coast ? 0x90d98a : canopy ? 0x4f9749 : cinder ? 0xd97d46 : frost ? 0x8ea8c2 : 0xa7d548),
+    bluegrass = new THREE.Color(coast ? 0x32847c : canopy ? 0x206141 : cinder ? 0xb45735 : frost ? 0x577290 : 0x288562),
     wheat = new THREE.Color(0xfac555), mossBed = new THREE.Color(0x3c9869);
   const chalk = new THREE.Color(0xcabfa8),
     cliff = new THREE.Color(0xcf7949);
@@ -1236,10 +1236,10 @@ function landscape(zoneId: PlayableZoneId, art: Art, parent: THREE.Group) {
     amberDust = new THREE.Color(0xeba63e),
     basalt = new THREE.Color(0x4b3b40),
     emberCrack = new THREE.Color(0xf26c24);
-  const glacierIce = new THREE.Color(0x88d4f2),
-    alpineSlate = new THREE.Color(0x627a96),
-    auroraSnow = new THREE.Color(0x9cebd8),
-    crevasseCyan = new THREE.Color(0x4abae8);
+  const glacierIce = new THREE.Color(0x3a87b3),
+    alpineSlate = new THREE.Color(0x364a63),
+    auroraSnow = new THREE.Color(0x4ea39b),
+    crevasseCyan = new THREE.Color(0x2d8ec4);
   const rng = randomStream(831);
   const sea = canopy || cinder || frost ? null : land.clone();
   art.water.uniforms.valley.value = zoneId === VALLEY;
@@ -1371,8 +1371,8 @@ function addFrostPerimeter(parent: THREE.Group, art: Art) {
   const ridge = new THREE.PlaneGeometry(1, 1, n, 8);
   const pos = ridge.attributes.position,
     colors = new Float32Array(pos.count * 3);
-  const base = [0x4b627d, 0x3b506c],
-    peak = [0xe8f5ff, 0xf4fbff];
+  const base = [0x263954, 0x1a2a42],
+    peak = [0x82a0bf, 0x9cb8d4];
   const halfW = 142,
     halfD = 132;
   for (let i = 0; i <= n; i++) {
@@ -1410,10 +1410,10 @@ function addFrostPerimeter(parent: THREE.Group, art: Art) {
       vz = veilPos.getZ(i);
     const scale = 1 / max(abs(vx) / 144, abs(vz) / 134);
     veilPos.setXYZ(i, vx * scale, vy + 10, vz * scale);
-    const topFade = vy > 0 ? 0.0 : 0.28;
-    veilCol[i * 4] = 0.56;
-    veilCol[i * 4 + 1] = 0.82;
-    veilCol[i * 4 + 2] = 0.96;
+    const topFade = vy > 0 ? 0.0 : 0.22;
+    veilCol[i * 4] = 0.18;
+    veilCol[i * 4 + 1] = 0.30;
+    veilCol[i * 4 + 2] = 0.46;
     veilCol[i * 4 + 3] = topFade;
   }
   veilGeo.setAttribute("color", new THREE.BufferAttribute(veilCol, 4));
@@ -5105,9 +5105,9 @@ function frostZone(zone: Zone, root: THREE.Group) {
   } = zone;
 
   const slateDark = 0x3b4d63;
-  const slateMid = 0x5c7591;
-  const frostStone = 0x9cb8d4;
-  const snowWhite = 0xedf7ff;
+  const slateMid = 0x4e6682;
+  const frostStone = 0x7e99b5;
+  const snowWhite = 0x9fb8d1;
   const iceCyan = 0x5ec2f2;
   const auroraTeal = 0x62f5df;
   const starViolet = 0xc2b0ff;
@@ -5155,13 +5155,12 @@ function frostZone(zone: Zone, root: THREE.Group) {
     round(snowWhite, x, y + h * 0.82, z, r * 0.56, h * 0.26, art.stone, "taper");
     for (let i = 0; i < 4; i++) {
       const a = (i * TAU) / 4 + x * 0.13;
-      glb("/assets/world/cliff-rock.glb", {
-        x: x + cos(a) * (r * 0.6),
-        y: y - 0.18,
-        z: z + sin(a) * (r * 0.6),
+      glb("/assets/world/glacier-crystal-cluster.glb", {
+        x: x + cos(a) * (r * 0.62),
+        y: y - 0.14,
+        z: z + sin(a) * (r * 0.62),
         yaw: a,
-        targetHeight: h * 0.44,
-        color: i % 2 ? 0x8ea9c4 : 0x6f8ba8,
+        targetHeight: h * 0.42,
       });
     }
     block(x, z, r * 0.92);
@@ -5174,20 +5173,20 @@ function frostZone(zone: Zone, root: THREE.Group) {
 
   // 2. Sub-Area 1: Glacier Watch Outpost (SW, walled alpine settlement x in [-110, -70], z in [57, 89])
   const gwPlazaY = height(-84, 70);
-  const gwPavers = [0xc2d5e6, 0xd4e4f2, 0xb0c6db, 0xe0edf7, 0xa8bfd4];
+  const gwPavers = [0x7e97b0, 0x8fa7bf, 0x6f88a3, 0x9bb2c9, 0x657d96];
   for (let row = -8; row <= 8; row++) {
     for (let col = -7; col <= 7; col++) {
       const dx = col * 1.22 + (row & 1) * 0.61;
       const dz = row * 0.9;
       const r = hypot(dx, dz);
       if (r > 7.8) continue;
-      const tint = r > 7.0 || abs(r - 2.8) < 0.42 ? 0x5c7591 : gwPavers[(col + 2 * row + 25) % 5];
+      const tint = r > 7.0 || abs(r - 2.8) < 0.42 ? 0x3f556e : gwPavers[(col + 2 * row + 25) % 5];
       box(tint, -84 + dx, gwPlazaY - 0.036, 70 + dz, 1.16, 0.11, 0.84, art.stone);
     }
   }
   for (let x = -78; x <= -68; x += 0.9) {
     const z = lerp(68.5, 66, (x + 78) / 10);
-    box(sin(x * 7) > 0 ? 0xa9c0d6 : 0xcbdced, x, height(x, z) - 0.036, z, 0.84, 0.11, 4.6, art.stone);
+    box(sin(x * 7) > 0 ? 0x6a829c : 0x839bb3, x, height(x, z) - 0.036, z, 0.84, 0.11, 4.6, art.stone);
   }
 
   lodge(zone, -96, 65, 0.65, 0x3b76a8, false);
@@ -5408,8 +5407,8 @@ function frostZone(zone: Zone, root: THREE.Group) {
       [4, 6],
       [4, -125],
     ],
-    "/assets/world/cliff-rock.glb",
-    { step: 1.6, colliderRadius: 1.35, minH: 2.8, maxH: 4.6, color: 0x8eaac4 },
+    "/assets/world/glacier-crystal-cluster.glb",
+    { step: 1.6, colliderRadius: 1.35, minH: 3.1, maxH: 4.8 },
   );
   boulderBarrier(
     zone,
@@ -5419,8 +5418,8 @@ function frostZone(zone: Zone, root: THREE.Group) {
       [4, 50],
       [4, 125],
     ],
-    "/assets/world/cliff-rock.glb",
-    { step: 1.6, colliderRadius: 1.35, minH: 2.8, maxH: 4.6, color: 0x8eaac4 },
+    "/assets/world/glacier-crystal-cluster.glb",
+    { step: 1.6, colliderRadius: 1.35, minH: 3.1, maxH: 4.8 },
   );
 
   // 5. Sub-Area 2: Crystal Gorge, Stray Crown Ice Camp & Physically Sealed Glacier Wall for gate_r5_glacier (30, -24)
@@ -5440,8 +5439,8 @@ function frostZone(zone: Zone, root: THREE.Group) {
       [4, -24],
       [20, -24],
     ],
-    "/assets/world/cliff-rock.glb",
-    { step: 1.6, colliderRadius: 1.35, minH: 2.7, maxH: 4.4, color: 0x89a6c2 },
+    "/assets/world/glacier-crystal-cluster.glb",
+    { step: 1.6, colliderRadius: 1.35, minH: 3.0, maxH: 4.6 },
   );
   fencePolyline(zone, [
     [19.5, -24],
@@ -5459,8 +5458,8 @@ function frostZone(zone: Zone, root: THREE.Group) {
       [112, -24],
       [135, -24],
     ],
-    "/assets/world/cliff-rock.glb",
-    { step: 1.6, colliderRadius: 1.35, minH: 2.8, maxH: 4.5, color: 0x89a6c2 },
+    "/assets/world/glacier-crystal-cluster.glb",
+    { step: 1.6, colliderRadius: 1.35, minH: 3.0, maxH: 4.7 },
   );
 
   // Stray Crown Ice Camp expedition crates & banners around Bram & Trix (52, -16) — banners vanish once r5_camp_cleared!
@@ -6489,10 +6488,12 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
     seaMist = new THREE.Color(0x70c1cc),
     canopyMist = new THREE.Color(0x3a6f5e),
     cinderMist = new THREE.Color(0xc97b52),
-    frostMist = new THREE.Color(0x8ec8ea);
+    frostMist = new THREE.Color(0x2c4a6e),
+    frostZenith = new THREE.Color(0x162b4d),
+    frostGroundBounce = new THREE.Color(0x2c425e);
   const sunlight = new THREE.Color(0xffc775),
     cinderSun = new THREE.Color(0xffa95a),
-    frostSun = new THREE.Color(0xdcf3ff),
+    frostSun = new THREE.Color(0xffe6c7),
     skyBounce = new THREE.Color(0x7ecaff);
   function applyDayNight() {
     if (mood === "slateStudio") return;
@@ -6563,25 +6564,31 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
             : morningMist;
     fog.color.lerp(
       mistColor,
-      day * (canopy ? 0.64 + 0.2 * curSunsetFactor : frost ? 0.52 + 0.2 * curSunsetFactor : 0.58 + 0.26 * curSunsetFactor),
+      day * (canopy ? 0.64 + 0.2 * curSunsetFactor : frost ? 0.68 + 0.14 * curSunsetFactor : 0.58 + 0.26 * curSunsetFactor),
     );
-    fog.density += (coast ? .0048 : canopy ? .0062 : cinder ? .0054 : frost ? .0049 : .0068) + .0025 * curSunsetFactor;
+    if (frost) {
+      // Crisp, clear alpine mountain air — keep midground razor-sharp with zero whiteout glare!
+      fog.density = fog.density * 0.44 + 0.0016 + 0.001 * curSunsetFactor;
+    } else {
+      fog.density += (coast ? .0048 : canopy ? .0062 : cinder ? .0054 : .0068) + .0025 * curSunsetFactor;
+    }
     sun.color.lerp(
       cinder ? cinderSun : frost ? frostSun : sunlight,
-      day * (coast ? .24 : canopy ? .52 : cinder ? .56 : frost ? .38 : .46),
+      day * (coast ? .24 : canopy ? .52 : cinder ? .56 : frost ? .52 : .46),
     );
-    sun.intensity *= 1 + day * (.12 + .37 * curSunsetFactor);
+    sun.intensity *= frost ? 0.78 + day * (0.04 + 0.16 * curSunsetFactor) : 1 + day * (.12 + .37 * curSunsetFactor);
     if (cinder) {
       art.haze.value.lerp(cinderMist, day * 0.42);
       hemi.groundColor.lerp(cinderMist, day * 0.48);
     } else if (frost) {
-      art.haze.value.lerp(frostMist, day * 0.36);
-      hemi.groundColor.lerp(frostMist, day * 0.52);
+      art.zenith.value.lerp(frostZenith, day * 0.52);
+      art.haze.value.lerp(frostMist, day * 0.58);
+      hemi.groundColor.lerp(frostGroundBounce, day * 0.68);
     }
-    hemi.color.lerp(skyBounce, day * (canopy ? .34 : cinder ? .24 : frost ? .48 : .56));
-    hemi.intensity *= 1 - .16 * day;
-    ambient.intensity *= 1 - .48 * day;
-    fill.intensity *= 1 - .29 * day;
+    hemi.color.lerp(skyBounce, day * (canopy ? .34 : cinder ? .24 : frost ? .32 : .56));
+    hemi.intensity *= frost ? 0.72 * (1 - .12 * day) : 1 - .16 * day;
+    ambient.intensity *= frost ? 0.65 * (1 - .42 * day) : 1 - .48 * day;
+    fill.intensity *= frost ? 0.72 * (1 - .24 * day) : 1 - .29 * day;
     scene.environmentIntensity = lerp(.8, 0.28, curNightFactor);
 
     updateShadowFocus(focus.x, focus.z);

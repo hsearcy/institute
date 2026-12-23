@@ -5506,18 +5506,19 @@ export class MonsterGame {
     this.renderBattleHud();
   }
 
-  /** Projects both combatants into screen NDC X so left creature ALWAYS maps to left HP card */
+  /** Aligns left/right battle HP cards to each Wildling's stationary battle mark (ignoring melee lunges and camera-entry pans) */
   private syncBattleHudSideAlignment() {
     if (!this.battle) return;
-    const pCenter = this.partner
-      ? this.partner.getWorldCenter()
-      : this.partnerPos.clone().add(new THREE.Vector3(0, 0.7, 0));
-    const wCenter = this.battle.wild.actor.getWorldCenter();
-    const pNdc = pCenter.project(this.camera);
-    const wNdc = wCenter.project(this.camera);
-    // Small deadzone around exact overlap prevents flicker during camera cross-over
-    if (Math.abs(pNdc.x - wNdc.x) > 0.03) {
-      this.ui.setBattleHudSwapped(pNdc.x > wNdc.x);
+    const yaw = this.battleCamTransition
+      ? this.battleCamTransition.targetYaw
+      : this.camYaw;
+    const dx = this.partnerPos.x - this.battle.wild.pos.x;
+    const dz = this.partnerPos.z - this.battle.wild.pos.z;
+    // Camera screen-right horizontal axis for orbit camera at (+sin(yaw), +cos(yaw)) looking at target
+    const screenRight = dx * Math.cos(yaw) - dz * Math.sin(yaw);
+    // Deadzone around exact axis cross-over prevents flicker if the player orbits around the battle line
+    if (Math.abs(screenRight) > 0.15) {
+      this.ui.setBattleHudSwapped(screenRight > 0);
     }
   }
 

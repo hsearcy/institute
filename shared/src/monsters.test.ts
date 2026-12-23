@@ -17,6 +17,7 @@ import {
   getSpeciesElements,
   monsterDisplayName,
   monsterStatsForLevel,
+  monsterXpForNextLevel,
   normalizeMonsterSave,
   replaceMonsterMove,
 } from "./monsters";
@@ -355,12 +356,12 @@ describe("monsters catalog & combat math", () => {
     expect(r.monster.maxHp).toBeGreaterThan(mon.maxHp);
     expect(r.monster.hp).toBeGreaterThan(mon.hp);
 
-    const lv15 = createOwnedMonster("emberfox", 15, "m15");
-    expect(getActiveMonsterMoves(lv15).length).toBe(4);
-    const up16 = applyMonsterXp(lv15, 900);
-    expect(up16.newLevel).toBe(16);
-    expect(up16.pendingMovesToLearn.map((m) => m.id)).toContain("flame_dash");
-    const swapped = replaceMonsterMove(up16.monster, "flame_dash", "scratch");
+    const lv17 = createOwnedMonster("emberfox", 17, "m17");
+    expect(getActiveMonsterMoves(lv17).length).toBe(4);
+    const up18 = applyMonsterXp(lv17, monsterXpForNextLevel(17));
+    expect(up18.newLevel).toBe(18);
+    expect(up18.pendingMovesToLearn.map((m) => m.id)).toContain("flame_dash");
+    const swapped = replaceMonsterMove(up18.monster, "flame_dash", "scratch");
     expect(getActiveMonsterMoves(swapped).map((m) => m.id)).toContain("flame_dash");
     expect(getActiveMonsterMoves(swapped).map((m) => m.id)).not.toContain("scratch");
   });
@@ -515,5 +516,27 @@ describe("monsters catalog & combat math", () => {
       currentZoneId: "r3_canopy",
     });
     expect(canopySave.currentZoneId).toBe("r3_canopy");
+  });
+
+  test("no evolving species learns a pre-evolution move at the exact level its evolution teaches a learnOnEvolve signature move", () => {
+    for (const sp of Object.values(MONSTER_SPECIES)) {
+      if (!sp.evolvesTo) continue;
+      const evo = MONSTER_SPECIES[sp.evolvesTo.speciesId];
+      const evoLevel = sp.evolvesTo.level;
+      const hasEvolveSignature = evo.moves.some((m) => m.learnOnEvolve);
+      if (!hasEvolveSignature) continue;
+      const colliding = sp.moves.filter((m) => m.learnLevel === evoLevel);
+      expect(colliding.map((m) => `${sp.id}@${evoLevel}:${m.name}`)).toEqual([]);
+    }
+
+    // Specifically verify Emberfox hitting Lv 16 prompts evolution to Flarefang (Flame Fang) without double-prompting Flame Burst
+    const lv15Fox = createOwnedMonster("emberfox", 15, "fox_evo_check");
+    const leveled = applyMonsterXp(lv15Fox, monsterXpForNextLevel(15));
+    expect(leveled.newLevel).toBe(16);
+    expect(leveled.pendingMovesToLearn).toEqual([]);
+    const evolved = evolveMonster(leveled.monster);
+    expect(evolved.evolved).toBe(true);
+    expect(evolved.toSpeciesId).toBe("flarefang");
+    expect(evolved.pendingMovesToLearn.map((m) => m.name)).toEqual(["Flame Fang"]);
   });
 });

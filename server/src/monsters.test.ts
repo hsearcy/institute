@@ -41,7 +41,7 @@ test("field position survives actions but cannot rewind travel, blackout or anot
   expect(await post({ x: 0, seq: 1 })).toBe(409);
   expect(read().position).toEqual(position);
   expect(read().storyFlags).toContain("a_story_beat");
-  for (const zoneId of ["r2_driftglass", "r3_canopy", "r1_sunmeadow"] as const) {
+  for (const zoneId of ["r2_driftglass", "r3_canopy", "r4_cindersteppe", "r1_sunmeadow"] as const) {
     const next = act({ type: "set_zone", zoneId });
     expect(read().position).toBeUndefined();
     expect(await post({ zoneId }, next.positionVisit)).toBe(200);
@@ -651,13 +651,58 @@ describe("server monsters persistence & multi-kid profiles", () => {
     expect(bought.state.coins).toBe(200);
     expect(bought.state.tonics).toBe(2);
 
-    // Travel to Driftglass Coast
+    // Travel to Driftglass Coast and Cindersteppe Basin
     const moved = applyMonsterAction(db, {
       type: "set_zone",
       profileId: profile.profileId,
       zoneId: "r2_driftglass",
     });
     expect(moved.state.currentZoneId).toBe("r2_driftglass");
+
+    const movedCinder = applyMonsterAction(db, {
+      type: "set_zone",
+      profileId: profile.profileId,
+      zoneId: "r4_cindersteppe",
+    });
+    expect(movedCinder.state.currentZoneId).toBe("r4_cindersteppe");
+
+    // Forgemaster Torin requires all 3 Forge Apprentices before awarding badge_emberstone
+    for (const apprenticeId of ["tr_r4_ember", "tr_r4_flintsmith", "tr_r4_kora"]) {
+      const blocked = applyMonsterAction(db, {
+        type: "defeat_trainer",
+        profileId: profile.profileId,
+        trainerId: "tr_r4_torin",
+        leadMonsterId: leadId,
+        xpGain: 50,
+        coinReward: 600,
+        badgeId: "badge_emberstone",
+        partyHp: {},
+      });
+      expect(blocked.meta?.locked).toBe(true);
+      expect(blocked.state.badges).not.toContain("badge_emberstone");
+      applyMonsterAction(db, {
+        type: "defeat_trainer",
+        profileId: profile.profileId,
+        trainerId: apprenticeId,
+        leadMonsterId: leadId,
+        xpGain: 1,
+        coinReward: 0,
+        partyHp: {},
+      });
+    }
+    const winTorin = applyMonsterAction(db, {
+      type: "defeat_trainer",
+      profileId: profile.profileId,
+      trainerId: "tr_r4_torin",
+      leadMonsterId: leadId,
+      xpGain: 50,
+      coinReward: 600,
+      badgeId: "badge_emberstone",
+      setsFlag: "town_upgrade_forge_anvil",
+      partyHp: {},
+    });
+    expect(winTorin.state.badges).toContain("badge_emberstone");
+    expect(winTorin.state.storyFlags).toContain("town_upgrade_forge_anvil");
   });
 
   test("battle_victory surfaces pendingEvolution and evolve_monster persists evolved species & Bestiary discovery", () => {

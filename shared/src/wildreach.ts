@@ -12,7 +12,11 @@ export type RegionId =
   | "r5_frostspire"
   | "c1_starfall_citadel";
 
-export type PlayableZoneId = "r1_sunmeadow" | "r2_driftglass" | "r3_canopy";
+export type PlayableZoneId =
+  | "r1_sunmeadow"
+  | "r2_driftglass"
+  | "r3_canopy"
+  | "r4_cindersteppe";
 
 export type BadgeId =
   | "badge_sunleaf"
@@ -81,7 +85,19 @@ export type NpcPortraitId =
   | "ranger_vance"
   | "botanist_mae"
   | "collector_orlo"
-  | "keeper_soren";
+  | "keeper_soren"
+  | "captain_rook"
+  | "forgemaster_torin"
+  | "prospector_dara"
+  | "smith_tavi"
+  | "canyon_kellan"
+  | "mesa_nora"
+  | "bellows_bren"
+  | "ridge_sable"
+  | "ramp_dante"
+  | "forge_ember"
+  | "forge_flintsmith"
+  | "forge_kora";
 
 export interface BadgeDef {
   id: BadgeId;
@@ -290,9 +306,9 @@ export const REGION_PODS: Record<RegionId, RegionPod> = {
   },
   r4_cindersteppe: {
     id: "r4_cindersteppe",
-    playableZoneId: null,
+    playableZoneId: "r4_cindersteppe",
     name: "Cindersteppe Basin",
-    subtitle: "Terracotta Mesas, Amber Gorge & Obsidian Forge",
+    subtitle: "Redrock Outpost, Terracotta Mesas, Amber Gorge & Obsidian Forge",
     chapter: 1,
     unlockRequiresBadgeId: "badge_lantern",
     badgeId: "badge_emberstone",
@@ -301,9 +317,14 @@ export const REGION_PODS: Record<RegionId, RegionPod> = {
     mapX: 48,
     mapY: 36,
     accentHex: "#ea6636",
-    spawnX: 0,
-    spawnZ: 0,
-    subAreas: [],
+    spawnX: -88,
+    spawnZ: 76,
+    subAreas: [
+      { id: "r4_outpost", name: "Redrock Outpost", x: -90, z: 74, radius: 24 },
+      { id: "r4_mesas", name: "Terracotta Mesas", x: -56, z: 0, radius: 56 },
+      { id: "r4_gorge", name: "Amber Gorge", x: 36, z: 12, radius: 54 },
+      { id: "r4_sanctum", name: "The Obsidian Forge", x: 84, z: -78, radius: 28 },
+    ],
     connectedTo: ["r3_canopy", "r5_frostspire"],
   },
   r5_frostspire: {
@@ -423,9 +444,35 @@ export const WAY_ARCHES: WayArchDef[] = [
     x: 98,
     z: -92,
     yaw: -2.3,
-    targetZoneId: null,
+    targetZoneId: "r4_cindersteppe",
+    targetSpawnX: -88,
+    targetSpawnZ: 76,
     targetRegionName: "Cindersteppe Basin",
     unlockRequiresBadgeId: "badge_lantern",
+  },
+  {
+    id: "arch_r4_to_r3",
+    label: "Canopy Way Arch",
+    zoneId: "r4_cindersteppe",
+    x: -102,
+    z: 82,
+    yaw: 0.8,
+    targetZoneId: "r3_canopy",
+    targetSpawnX: 88,
+    targetSpawnZ: -86,
+    targetRegionName: "Whispering Canopy",
+    unlockRequiresBadgeId: null,
+  },
+  {
+    id: "arch_r4_to_r5",
+    label: "Frostspire Way Arch",
+    zoneId: "r4_cindersteppe",
+    x: 102,
+    z: -94,
+    yaw: -2.3,
+    targetZoneId: null,
+    targetRegionName: "Frostspire Peaks",
+    unlockRequiresBadgeId: "badge_emberstone",
   },
 ];
 
@@ -1495,6 +1542,341 @@ export const TRAINERS: TrainerDef[] = [
     rewardCoins: 480,
     rewardBadgeId: "badge_lantern",
   },
+
+  // ============ REGION 4: CINDERSTEPPE BASIN ============
+  {
+    id: "tr_r4_kellan",
+    zoneId: "r4_cindersteppe",
+    regionId: "r4_cindersteppe",
+    subAreaId: "r4_mesas",
+    role: "gatekeeper",
+    displayName: "Canyon Scout Kellan",
+    title: "Redrock Trail Guard",
+    visualKind: "hiker",
+    portraitId: "canyon_kellan",
+    x: -42,
+    z: 54,
+    yaw: Math.PI,
+    guardsRoute: { destination: "tr_r4_rook", location: "on the Redrock Mesa trail" },
+    lineOfSightRadius: 12,
+    introLine: "Hold up, traveler! The sandstone switchbacks past Redrock Outpost scorch unprepared squads. Show me your desert grit first!",
+    victoryLine: "Solid heat tolerance and sharp commands! The Terracotta Mesas trail is all yours.",
+    defeatLine: "The canyon heat caught your squad off balance! Rest at Redrock Outpost and climb back out stronger.",
+    postDefeatLine: "Bellows Guard Bren holds the Amber Gorge bridge ahead. Check the northwest mesas too if that gate is locked tight.",
+    team: [
+      { speciesId: "cindermole", level: 40 },
+      { speciesId: "cindernewt", level: 41 },
+      { speciesId: "clinket", level: 42 },
+    ],
+    rewardCoins: 240,
+  },
+  {
+    id: "tr_r4_nora",
+    zoneId: "r4_cindersteppe",
+    regionId: "r4_cindersteppe",
+    subAreaId: "r4_mesas",
+    role: "optional",
+    displayName: "Mesa Climber Nora",
+    title: "Sun Mesa Explorer",
+    visualKind: "hiker",
+    portraitId: "mesa_nora",
+    x: -66,
+    z: -24,
+    yaw: 0.5,
+    introLine: "Not many explorers trek this far up the Sun Mesa ledges! Let us test our squads beneath the red sandstone spires!",
+    victoryLine: "What a climb and what a battle! Push northwest from here to reach the ancient Sun Mesa Shrine.",
+    defeatLine: "The high mesas belong to my canyon squad! Patch up at Redrock Outpost and come back for another round.",
+    postDefeatLine: "Golden Sun Amber glints along the rim just north of here, and the Sun Mesa Shrine holds a heavy gorge winch handle!",
+    team: [
+      { speciesId: "dunecko", level: 41 },
+      { speciesId: "coalback", level: 42 },
+      { speciesId: "ashwing", level: 43 },
+    ],
+    rewardCoins: 245,
+  },
+  {
+    id: "tr_r4_bren",
+    zoneId: "r4_cindersteppe",
+    regionId: "r4_cindersteppe",
+    subAreaId: "r4_mesas",
+    role: "gatekeeper",
+    displayName: "Bellows Guard Bren",
+    title: "Gorge Bridge Keeper",
+    visualKind: "scout_rookie",
+    portraitId: "bellows_bren",
+    x: -9.5,
+    z: 28,
+    yaw: 0.36,
+    guardsRoute: { destination: "tr_r4_rook", location: "at the Amber Gorge bridge" },
+    lineOfSightRadius: 5.8,
+    introLine: "You got the Gorge Span cranked open! Now prove your team can take the heat of Amber Gorge!",
+    victoryLine: "Right through my furnace wall! Cross into Amber Gorge, and keep your guard up around the quarry.",
+    defeatLine: "Too hot to handle! Rest at Redrock Outpost and bring cooler counters back to the bridge.",
+    postDefeatLine: "Stray Crown miners took over the Amber Gorge quarry ahead. Captain Rook himself is running the dig!",
+    team: [
+      { speciesId: "coalback", level: 42 },
+      { speciesId: "clangor", level: 43 },
+      { speciesId: "ashwing", level: 44 },
+    ],
+    rewardCoins: 260,
+  },
+  {
+    id: "tr_r4_sable",
+    zoneId: "r4_cindersteppe",
+    regionId: "r4_cindersteppe",
+    subAreaId: "r4_gorge",
+    role: "optional",
+    displayName: "Ridge Tracker Sable",
+    title: "Basalt Ridge Scout",
+    visualKind: "hiker",
+    portraitId: "ridge_sable",
+    x: 68,
+    z: 46,
+    yaw: -0.9,
+    introLine: "You tracked all the way out to Basalt Ridge where rare desert hunters prowl! Ready for a real clash?",
+    victoryLine: "Clean reads against my rarest basin partners! Check the ridge crest behind me for the Stray Crown quarry seal.",
+    defeatLine: "Basalt Ridge bites back hard! Heal at the Amber Gorge campfire and climb back up anytime.",
+    postDefeatLine: "Water and Ground moves punish Fire and Steel Wildlings all across Cindersteppe Basin.",
+    team: [
+      { speciesId: "scorpire", level: 43 },
+      { speciesId: "coalback", level: 44 },
+      { speciesId: "miragynx", level: 45 },
+    ],
+    rewardCoins: 270,
+  },
+  {
+    id: "tr_r4_grunt4a",
+    zoneId: "r4_cindersteppe",
+    regionId: "r4_cindersteppe",
+    subAreaId: "r4_gorge",
+    role: "villain_grunt",
+    displayName: "Stray Crown Miner",
+    title: "Stray Crown",
+    visualKind: "stray_grunt",
+    portraitId: "stray_grunt",
+    x: 26,
+    z: 6,
+    yaw: 1.1,
+    guardsRoute: { destination: "tr_r4_rook", location: "at the Amber Gorge quarry" },
+    lineOfSightRadius: 6,
+    introLine: "Back off, Institute pest! Captain Rook locked down the Amber Gorge quarry and nobody gets near our dig!",
+    victoryLine: "Ack! Sound the quarry horn! That Beacon Town kid broke right through our outer line!",
+    defeatLine: "Heh! Turn around and march right back across the bridge!",
+    postDefeatLine: "Even if you get past me, the quarry stockade stays locked without our gate seal from Basalt Ridge!",
+    team: [
+      { speciesId: "cindermole", level: 43 },
+      { speciesId: "clangor", level: 44 },
+      { speciesId: "scorpire", level: 45 },
+    ],
+    rewardCoins: 255,
+  },
+  {
+    id: "tr_r4_grunt4b",
+    zoneId: "r4_cindersteppe",
+    regionId: "r4_cindersteppe",
+    subAreaId: "r4_gorge",
+    role: "villain_grunt",
+    displayName: "Stray Crown Heavy",
+    title: "Stray Crown",
+    visualKind: "stray_grunt",
+    portraitId: "stray_grunt",
+    x: 40,
+    z: -10,
+    yaw: -2.2,
+    lineOfSightRadius: 6,
+    introLine: "You unlocked the stockade gate?! Big mistake! Captain Rook put me here to flatten anyone who steps into the pit!",
+    victoryLine: "No way! Captain Rook, the Institute challenger just smashed straight through the quarry guard!",
+    defeatLine: "Haha! Nobody storms Captain Rook's quarry and walks away standing!",
+    postDefeatLine: "Captain Rook is waiting right up on the amber ledge. Good luck standing against his real squad.",
+    team: [
+      { speciesId: "ashwing", level: 44 },
+      { speciesId: "coalback", level: 45 },
+      { speciesId: "rendmane", level: 46 },
+    ],
+    rewardCoins: 265,
+  },
+  {
+    id: "tr_r4_rook",
+    zoneId: "r4_cindersteppe",
+    regionId: "r4_cindersteppe",
+    subAreaId: "r4_gorge",
+    role: "villain_boss",
+    displayName: "Captain Rook",
+    title: "Stray Crown Commander",
+    visualKind: "stray_bram",
+    portraitId: "captain_rook",
+    x: 52,
+    z: -16,
+    yaw: -2.1,
+    grantsFlag: "r4_gorge_cleared",
+    introLine: "So you are the Beacon Town rookie who kept tripping up Bram and Trix. I am Captain Rook, and the Starfall Citadel belongs to whoever seizes the Way Keys first. Show me if you can survive my real squad!",
+    victoryLine: "Hmph. Stronger than my lieutenants claimed. Keep this amber quarry for now, explorer. We already have what we need for Frostspire Peaks!",
+    defeatLine: "Outclassed from the very first turn! Heal your squad and bring real strength if you dare face me again.",
+    postDefeatLine: "Go earn Forgemaster Torin's Emberstone Badge if you can. The Stray Crown will be waiting beyond the snows of Frostspire Peaks.",
+    team: [
+      { speciesId: "scorpire", level: 45 },
+      { speciesId: "nighttalon", level: 46 },
+      { speciesId: "magmadillo", level: 47 },
+      { speciesId: "infernyx", level: 48 },
+    ],
+    rewardCoins: 380,
+  },
+  {
+    id: "tr_r4_rival4",
+    zoneId: "r4_cindersteppe",
+    regionId: "r4_cindersteppe",
+    subAreaId: "r4_gorge",
+    role: "rival",
+    displayName: { boy: "Flint", girl: "Briar" },
+    title: "Rival Explorer",
+    visualKind: { boy: "rival_flint", girl: "rival_briar" },
+    portraitId: { boy: "rival_flint", girl: "rival_briar" },
+    x: 42,
+    z: -36,
+    yaw: 0.4,
+    lineOfSightRadius: 12,
+    grantsFlag: "rival_r4_done",
+    introLine: "Hold it right there! You actually went toe to toe with Captain Rook and came out on top?! I trained my five Wildling squad across every mesa in this basin, and I am NOT letting you step into The Obsidian Forge ahead of me!",
+    victoryLine: "Argh, alright, you really are built different! Go show Forgemaster Torin what Beacon Town explorers can do!",
+    defeatLine: "Hah! Finally beat you in the desert heat! Patch up at camp and come back when you can match my pace!",
+    postDefeatLine: "Ramp Warden Dante watches the Obsidian Forge Ramp northeast of here. Grab the Forge Igniter from East Rim Spire if his gate is still sealed!",
+    team: [
+      { speciesId: "ashwing", level: 46 },
+      { speciesId: "clangor", level: 47 },
+      { speciesId: "miragynx", level: 47 },
+      { speciesId: "barklynx", level: 48 },
+      { speciesId: "infernyx", level: 49 },
+    ],
+    rewardCoins: 330,
+  },
+  {
+    id: "tr_r4_dante",
+    zoneId: "r4_cindersteppe",
+    regionId: "r4_cindersteppe",
+    subAreaId: "r4_gorge",
+    role: "gatekeeper",
+    displayName: "Ramp Warden Dante",
+    title: "Obsidian Ramp Guard",
+    visualKind: "scout_rookie",
+    portraitId: "ramp_dante",
+    x: 67,
+    z: -61,
+    yaw: Math.PI / 4,
+    guardsRoute: { destination: "tr_r4_torin", location: "on the Obsidian Forge ramp" },
+    requiresFlag: "r4_gorge_cleared",
+    lineOfSightRadius: 10,
+    introLine: "You drove Captain Rook out of Amber Gorge and lit the Forge Igniter! Now prove your team will not melt on the Obsidian Ramp!",
+    victoryLine: "Steadfast and blazing bright! Inside The Obsidian Forge, best all three Forge Apprentices and pump both bellows pedestals to face Forgemaster Torin.",
+    defeatLine: "The furnace draft knocked your squad back! Rest at the Forge Approach campfire and climb back up.",
+    postDefeatLine: "Defeat Apprentice Ember, Apprentice Flintsmith, and Apprentice Kora and activate both Forge Bellows inside the hearth.",
+    team: [
+      { speciesId: "coalback", level: 47 },
+      { speciesId: "clangor", level: 48 },
+      { speciesId: "volcadrake", level: 49 },
+    ],
+    rewardCoins: 290,
+  },
+  {
+    id: "tr_r4_ember",
+    zoneId: "r4_cindersteppe",
+    regionId: "r4_cindersteppe",
+    subAreaId: "r4_sanctum",
+    role: "sanctum_apprentice",
+    displayName: "Apprentice Ember",
+    title: "Forge Apprentice",
+    visualKind: "scout_rookie",
+    portraitId: "forge_ember",
+    x: 74,
+    z: -70,
+    yaw: -2.3,
+    introLine: "Welcome to The Obsidian Forge! I keep the smelter coals burning white hot. Let us see how your squad handles real furnace heat!",
+    victoryLine: "Sharp rhythm and cool focus! You tempered your way straight past my flames.",
+    defeatLine: "Too fierce by the hearth! Rest up and step back onto the basalt floor anytime.",
+    postDefeatLine: "Pump both Forge Bellows pedestals and clear all three apprentices before challenging Forgemaster Torin.",
+    team: [
+      { speciesId: "ashwing", level: 47 },
+      { speciesId: "coalback", level: 48 },
+      { speciesId: "magmadillo", level: 49 },
+    ],
+    rewardCoins: 300,
+  },
+  {
+    id: "tr_r4_flintsmith",
+    zoneId: "r4_cindersteppe",
+    regionId: "r4_cindersteppe",
+    subAreaId: "r4_sanctum",
+    role: "sanctum_apprentice",
+    displayName: "Apprentice Flintsmith",
+    title: "Forge Apprentice",
+    visualKind: "hiker",
+    portraitId: "forge_flintsmith",
+    x: 90,
+    z: -66,
+    yaw: -2.6,
+    introLine: "Every hammer strike inside The Obsidian Forge rings true! Show me if your team can stand against forged steel!",
+    victoryLine: "Clean ring of victory! Your squad shattered my anvil guard without a dent.",
+    defeatLine: "Iron holds firm against careless hits! Regroup at camp and swing back harder.",
+    postDefeatLine: "Forgemaster Torin's Anvilon hits like a falling meteor. Keep Fire, Ground, or Fighting moves ready!",
+    team: [
+      { speciesId: "clangor", level: 48 },
+      { speciesId: "scorpire", level: 49 },
+      { speciesId: "anvilon", level: 50 },
+    ],
+    rewardCoins: 310,
+  },
+  {
+    id: "tr_r4_kora",
+    zoneId: "r4_cindersteppe",
+    regionId: "r4_cindersteppe",
+    subAreaId: "r4_sanctum",
+    role: "sanctum_apprentice",
+    displayName: "Apprentice Kora",
+    title: "Forge Apprentice",
+    visualKind: "scout_rookie",
+    portraitId: "forge_kora",
+    x: 78,
+    z: -88,
+    yaw: -1.6,
+    introLine: "Heat shapes metal, and pressure shapes champions. Step up and face the final apprentice of The Obsidian Forge!",
+    victoryLine: "Masterwork battling! Both the flames and the steel bow to your command.",
+    defeatLine: "Close to the boiling point! Patch up your team and test my forge guard again.",
+    postDefeatLine: "Forgemaster Torin waits right beside the central hearth once both bellows pedestals are stoked!",
+    team: [
+      { speciesId: "miragynx", level: 48 },
+      { speciesId: "magmadillo", level: 49 },
+      { speciesId: "volcadrake", level: 50 },
+    ],
+    rewardCoins: 320,
+  },
+  {
+    id: "tr_r4_torin",
+    zoneId: "r4_cindersteppe",
+    regionId: "r4_cindersteppe",
+    subAreaId: "r4_sanctum",
+    role: "warden",
+    displayName: "Forgemaster Torin",
+    title: "Cindersteppe Sanctum Warden",
+    visualKind: "warden_rowan",
+    portraitId: "forgemaster_torin",
+    x: 84,
+    z: -78,
+    yaw: -2.3,
+    requiresPuzzleFlags: ["bellows_r4_1", "bellows_r4_2"],
+    grantsFlag: "town_upgrade_forge_anvil",
+    introLine: "Welcome to The Obsidian Forge, challenger! You routed Captain Rook, stoked my bellows, and bested all three of my apprentices. Now step to the anvil and test your mettle against my full five Wildling forge team!",
+    victoryLine: "Bellows and starfire, what a masterwork clash! Take the Emberstone Badge and the Frost Way Key. You have proven your team can stand against anything the Wildreach holds!",
+    defeatLine: "Ha! Sparks flew off every single turn! Rest up at the approach camp and step back to my hearth for round two!",
+    postDefeatLine: "With four Frontier Badges blazing on your coat, the Frostspire Way Arch awaits beyond our northern rim!",
+    team: [
+      { speciesId: "miragynx", level: 48 },
+      { speciesId: "craghorn", level: 49 },
+      { speciesId: "volcadrake", level: 49 },
+      { speciesId: "magmadillo", level: 50 },
+      { speciesId: "anvilon", level: 51 },
+    ],
+    rewardCoins: 600,
+    rewardBadgeId: "badge_emberstone",
+  },
 ];
 
 export interface FriendlyNpcDef {
@@ -1614,6 +1996,32 @@ export const FRIENDLY_NPCS: FriendlyNpcDef[] = [
     yaw: 0.9,
     role: "quest_giver",
     questId: "q_r3_hollow_sketchbook",
+  },
+  {
+    id: "npc_prospector_dara",
+    zoneId: "r4_cindersteppe",
+    name: "Prospector Dara",
+    title: "Redrock Outpost Geologist",
+    visualKind: "hiker",
+    portraitId: "prospector_dara",
+    x: -80,
+    z: 66,
+    yaw: 0.7,
+    role: "quest_giver",
+    questId: "q_r4_ember_ore",
+  },
+  {
+    id: "npc_smith_tavi",
+    zoneId: "r4_cindersteppe",
+    name: "Smith Tavi",
+    title: "Outpost Anvil Apprentice",
+    visualKind: "villager",
+    portraitId: "smith_tavi",
+    x: -86,
+    z: 62,
+    yaw: 0.9,
+    role: "quest_giver",
+    questId: "q_r4_sun_amber",
   },
 ];
 
@@ -1970,6 +2378,78 @@ export const WORLD_COLLECTIBLES: WorldCollectibleDef[] = [
     colorHex: "#fbbf24",
     kind: "crystal",
   },
+  // Zone 4 Scenic Quest Collectibles
+  {
+    id: "item_ember_ore_1",
+    itemId: "ember_ore",
+    label: "Glowing Ember Ore",
+    zoneId: "r4_cindersteppe",
+    x: -58,
+    z: 36,
+    colorHex: "#ff7a33",
+    kind: "shard",
+  },
+  {
+    id: "item_ember_ore_2",
+    itemId: "ember_ore",
+    label: "Glowing Ember Ore",
+    zoneId: "r4_cindersteppe",
+    x: -36,
+    z: -18,
+    colorHex: "#ff7a33",
+    kind: "shard",
+  },
+  {
+    id: "item_ember_ore_3",
+    itemId: "ember_ore",
+    label: "Glowing Ember Ore",
+    zoneId: "r4_cindersteppe",
+    x: 56,
+    z: 34,
+    colorHex: "#ff7a33",
+    kind: "shard",
+  },
+  {
+    id: "item_sun_amber",
+    itemId: "sun_amber",
+    label: "Golden Sun Amber",
+    zoneId: "r4_cindersteppe",
+    x: -74,
+    z: -48,
+    colorHex: "#fbbf24",
+    kind: "crystal",
+  },
+  // Zone 4 Progression Gate Key Collectibles
+  {
+    id: "col_r4_gorge_winch",
+    itemId: "r4_gorge_winch",
+    label: "Gorge Span Winch Handle",
+    zoneId: "r4_cindersteppe",
+    x: -84,
+    z: -74,
+    colorHex: "#f97316",
+    kind: "crystal",
+  },
+  {
+    id: "col_r4_quarry_seal",
+    itemId: "r4_quarry_seal",
+    label: "Amber Quarry Gate Seal",
+    zoneId: "r4_cindersteppe",
+    x: 82,
+    z: 58,
+    colorHex: "#f59e0b",
+    kind: "crystal",
+  },
+  {
+    id: "col_r4_forge_igniter",
+    itemId: "r4_forge_igniter",
+    label: "Obsidian Forge Igniter",
+    zoneId: "r4_cindersteppe",
+    x: 96,
+    z: 12,
+    colorHex: "#ef4444",
+    kind: "crystal",
+  },
 ];
 
 export interface ProgressionGateDef {
@@ -2176,6 +2656,81 @@ export const PROGRESSION_GATES: ProgressionGateDef[] = [
     unlockedBanner:
       "You found the Eastbough Lantern Core! The Grand Canopy Ramp up to The Treetop Ring is now unlocked!",
   },
+  {
+    id: "gate_r4_gorge",
+    zoneId: "r4_cindersteppe",
+    label: "Amber Gorge Bridge Gate",
+    x: -4,
+    z: 28,
+    yaw: Math.atan2(16, -4),
+    halfWidth: 3.8,
+    blockDepth: 1.8,
+    approachSign: -1,
+    requiredCollectibles: ["col_r4_gorge_winch"],
+    autoBypassTrainers: ["tr_r4_bren", "tr_r4_rook", "tr_r4_rival4", "tr_r4_dante", "tr_r4_torin"],
+    autoBypassBadges: ["badge_emberstone"],
+    gatedTrainers: ["tr_r4_bren"],
+    lockedSpeaker: "Bellows Guard Bren",
+    lockedRole: "Gorge Bridge Keeper",
+    lockedPortraitId: "bellows_bren",
+    lockedLines: [
+      "Hold steady, explorer! The heavy iron gate across the Gorge Span bridge is jammed shut without its Gorge Span Winch Handle.",
+      "Someone carried the winch handle far northwest up past Mesa Climber Nora to the ancient Sun Mesa Shrine. Track it down and bring it back to crank this bridge open!",
+    ],
+    unlockedBanner:
+      "You found the Gorge Span Winch Handle! The Amber Gorge Bridge Gate is now unlocked so you can cross into Amber Gorge!",
+  },
+  {
+    id: "gate_r4_quarry",
+    zoneId: "r4_cindersteppe",
+    label: "Amber Quarry Stockade Gate",
+    x: 42,
+    z: 6,
+    yaw: 0,
+    halfWidth: 4.6,
+    blockDepth: 1.8,
+    approachSign: 1,
+    requiredCollectibles: ["col_r4_quarry_seal"],
+    autoBypassTrainers: ["tr_r4_grunt4b", "tr_r4_rook", "tr_r4_rival4", "tr_r4_dante", "tr_r4_torin"],
+    autoBypassFlags: ["r4_gorge_cleared"],
+    autoBypassBadges: ["badge_emberstone"],
+    gatedTrainers: ["tr_r4_grunt4b", "tr_r4_rook"],
+    lockedSpeaker: "Captain Rook",
+    lockedRole: "Stray Crown Commander",
+    lockedPortraitId: "captain_rook",
+    lockedLines: [
+      "Hmph! Nobody sets foot inside the Stray Crown Amber Gorge quarry while our stockade gate is sealed shut!",
+      "I sent our scout to hide the Amber Quarry Gate Seal out on Southeast Basalt Ridge past Ridge Tracker Sable. Good luck prying it off those cliffs!",
+    ],
+    unlockedBanner:
+      "You recovered the Amber Quarry Gate Seal! The Amber Quarry Stockade Gate is now open straight into Captain Rook's dig!",
+  },
+  {
+    id: "gate_r4_forge",
+    zoneId: "r4_cindersteppe",
+    label: "Obsidian Forge Ramp Gate",
+    x: 62,
+    z: -56,
+    yaw: Math.atan2(11, -11),
+    halfWidth: 4.4,
+    blockDepth: 1.8,
+    approachSign: -1,
+    requiredCollectibles: ["col_r4_forge_igniter"],
+    requiredFlags: ["r4_gorge_cleared"],
+    autoBypassTrainers: ["tr_r4_dante", "tr_r4_torin"],
+    autoBypassBadges: ["badge_emberstone"],
+    gatedTrainers: ["tr_r4_dante", "tr_r4_ember", "tr_r4_flintsmith", "tr_r4_kora", "tr_r4_torin"],
+    gatedSwitches: ["sw_r4_1", "sw_r4_2"],
+    lockedSpeaker: "Ramp Warden Dante",
+    lockedRole: "Obsidian Ramp Guard",
+    lockedPortraitId: "ramp_dante",
+    lockedLines: [
+      "Hold at the foot of the Obsidian Ramp, challenger! Forgemaster Torin keeps The Obsidian Forge sealed until two trials are met.",
+      "Drive Captain Rook out of Amber Gorge quarry and recover the Obsidian Forge Igniter atop East Rim Spire to unbar this gate!",
+    ],
+    unlockedBanner:
+      "With Captain Rook routed and the Obsidian Forge Igniter blazing, the Obsidian Forge Ramp Gate stands wide open!",
+  },
 ];
 
 export function isProgressionGateOpen(
@@ -2288,7 +2843,7 @@ export interface SanctumSwitchDef {
   zoneId: PlayableZoneId;
   x: number;
   z: number;
-  kind: "rune_plate" | "crystal_mirror";
+  kind: "rune_plate" | "crystal_mirror" | "forge_bellows";
 }
 
 export const SANCTUM_SWITCHES: SanctumSwitchDef[] = [
@@ -2327,6 +2882,24 @@ export const SANCTUM_SWITCHES: SanctumSwitchDef[] = [
     x: 144,
     z: -76,
     kind: "crystal_mirror",
+  },
+  {
+    id: "sw_r4_1",
+    flagId: "bellows_r4_1",
+    label: "West Forge Bellows",
+    zoneId: "r4_cindersteppe",
+    x: 74,
+    z: -80,
+    kind: "forge_bellows",
+  },
+  {
+    id: "sw_r4_2",
+    flagId: "bellows_r4_2",
+    label: "East Forge Bellows",
+    zoneId: "r4_cindersteppe",
+    x: 94,
+    z: -80,
+    kind: "forge_bellows",
   },
 ];
 
@@ -2455,29 +3028,57 @@ export function getNpcTurnInInfo(npcId: string): NpcTurnInInfo {
       regionId: "r3_canopy",
     };
   }
+  if (npcId === "npc_prospector_dara") {
+    return {
+      npcId,
+      npcName: "Prospector Dara",
+      location: "Redrock Outpost in Cindersteppe Basin",
+      shortLocation: "Redrock Outpost",
+      portraitId: "prospector_dara",
+      zoneId: "r4_cindersteppe",
+      regionId: "r4_cindersteppe",
+    };
+  }
+  if (npcId === "npc_smith_tavi") {
+    return {
+      npcId,
+      npcName: "Smith Tavi",
+      location: "Redrock Outpost in Cindersteppe Basin",
+      shortLocation: "Redrock Outpost",
+      portraitId: "smith_tavi",
+      zoneId: "r4_cindersteppe",
+      regionId: "r4_cindersteppe",
+    };
+  }
   return {
     npcId,
     npcName: friendly?.name ?? "Professor Ares",
     location:
-      friendly?.zoneId === "r3_canopy"
-        ? "Fernhollow Camp"
-        : friendly?.zoneId === "r2_driftglass"
-          ? "Saltpray Post"
-          : "Beacon Town",
+      friendly?.zoneId === "r4_cindersteppe"
+        ? "Redrock Outpost"
+        : friendly?.zoneId === "r3_canopy"
+          ? "Fernhollow Camp"
+          : friendly?.zoneId === "r2_driftglass"
+            ? "Saltpray Post"
+            : "Beacon Town",
     shortLocation:
-      friendly?.zoneId === "r3_canopy"
-        ? "Fernhollow Camp"
-        : friendly?.zoneId === "r2_driftglass"
-          ? "Saltpray Post"
-          : "Beacon Town",
+      friendly?.zoneId === "r4_cindersteppe"
+        ? "Redrock Outpost"
+        : friendly?.zoneId === "r3_canopy"
+          ? "Fernhollow Camp"
+          : friendly?.zoneId === "r2_driftglass"
+            ? "Saltpray Post"
+            : "Beacon Town",
     portraitId: friendly?.portraitId,
     zoneId: friendly?.zoneId ?? "r1_sunmeadow",
     regionId:
-      friendly?.zoneId === "r3_canopy"
-        ? "r3_canopy"
-        : friendly?.zoneId === "r2_driftglass"
-          ? "r2_driftglass"
-          : "beacon_town",
+      friendly?.zoneId === "r4_cindersteppe"
+        ? "r4_cindersteppe"
+        : friendly?.zoneId === "r3_canopy"
+          ? "r3_canopy"
+          : friendly?.zoneId === "r2_driftglass"
+            ? "r2_driftglass"
+            : "beacon_town",
   };
 }
 
@@ -2759,6 +3360,76 @@ export const WILDREACH_QUESTS: QuestDef[] = [
     rewardOrbs: 6,
     rewardBerries: 4,
   },
+  {
+    id: "q_main_gorge_quarry",
+    type: "main_story",
+    regionId: "r4_cindersteppe",
+    title: "The Amber Gorge Siege",
+    description: "Drive Captain Rook and the Stray Crown out of the Amber Gorge quarry and report back to Prospector Dara at Redrock Outpost.",
+    giverNpcId: "npc_prospector_dara",
+    objective: { kind: "flag", flagId: "r4_gorge_cleared" },
+    rewardCoins: 260,
+    rewardOrbs: 5,
+  },
+  {
+    id: "q_main_cindersteppe",
+    type: "sanctum_trial",
+    regionId: "r4_cindersteppe",
+    title: "Secrets of Cindersteppe Basin",
+    description: "Cross the Terracotta Mesas and Amber Gorge to earn the Emberstone Badge at The Obsidian Forge, then report back to Professor Ares in Beacon Town.",
+    giverNpcId: "prof_ares",
+    objective: { kind: "earn_badge", badgeId: "badge_emberstone" },
+    rewardCoins: 420,
+    rewardOrbs: 6,
+  },
+  {
+    id: "q_r4_ember_ore",
+    type: "town_request",
+    regionId: "r4_cindersteppe",
+    title: "Ember Ore Samples",
+    description: "Gather three chunks of Glowing Ember Ore scattered across the Terracotta Mesas and Amber Gorge rim for Prospector Dara at Redrock Outpost.",
+    giverNpcId: "npc_prospector_dara",
+    objective: { kind: "collect_item", itemId: "ember_ore", count: 3 },
+    rewardCoins: 220,
+    rewardOrbs: 5,
+    rewardTonics: 2,
+  },
+  {
+    id: "q_r4_sun_amber",
+    type: "town_request",
+    regionId: "r4_cindersteppe",
+    title: "Tavi's Golden Sun Amber",
+    description: "Find a rare chunk of Golden Sun Amber on the northwest Sun Mesa ledges past Mesa Climber Nora and bring it to Smith Tavi at Redrock Outpost.",
+    giverNpcId: "npc_smith_tavi",
+    objective: { kind: "collect_item", itemId: "sun_amber", count: 1 },
+    rewardCoins: 195,
+    rewardBerries: 3,
+    rewardTonics: 2,
+  },
+  {
+    id: "q_r4_atlas_20",
+    type: "field_atlas",
+    regionId: "r4_cindersteppe",
+    title: "Basin Field Survey",
+    description: "Chart twenty unique Wildlings in your Field Atlas and share your desert findings with Prospector Dara at Redrock Outpost.",
+    giverNpcId: "npc_prospector_dara",
+    objective: { kind: "atlas_count", count: 20 },
+    rewardCoins: 340,
+    rewardOrbs: 6,
+    rewardBerries: 4,
+  },
+  {
+    id: "q_r4_basin_master",
+    type: "sanctum_trial",
+    regionId: "r4_cindersteppe",
+    title: "Cindersteppe Basin Champion",
+    description: "Defeat every trainer across Cindersteppe Basin and report your sweep to Prospector Dara at Redrock Outpost.",
+    giverNpcId: "npc_prospector_dara",
+    objective: { kind: "region_trainers", regionId: "r4_cindersteppe" },
+    rewardCoins: 440,
+    rewardOrbs: 6,
+    rewardBerries: 4,
+  },
 ];
 
 export interface DailyVillagerQuestDef {
@@ -2779,7 +3450,7 @@ export const DAILY_VILLAGER_QUESTS: DailyVillagerQuestDef[] = [
   {
     questKey: "solve_10",
     title: "Campfire Warmup",
-    giverNpcIds: ["camp_cook"],
+    giverNpcIds: ["camp_cook", "npc_smith_tavi"],
     giverName: "Camp Cook Bramwell",
     pitchLine:
       "Nothing warms up Beacon Town like sharp math! Knock out 20 math solves today and I'll pack your satchel with Coins and XP Berries.",
@@ -2816,7 +3487,7 @@ export const DAILY_VILLAGER_QUESTS: DailyVillagerQuestDef[] = [
   {
     questKey: "topic_explorer",
     title: "Four Trail Sampler",
-    giverNpcIds: ["miller_hale", "old_sal", "camp_cook"],
+    giverNpcIds: ["miller_hale", "old_sal", "camp_cook", "npc_prospector_dara"],
     giverName: "Old Miller Hale",
     pitchLine:
       "Curious explorers catch every wind that blows! Practice 4 different math topics today and stop by for a special frontier reward.",
@@ -2909,15 +3580,26 @@ export function isCompassBadgeActivated(
     badgeId === "badge_sunleaf" &&
     (state.currentZoneId === "r2_driftglass" ||
       state.currentZoneId === "r3_canopy" ||
+      state.currentZoneId === "r4_cindersteppe" ||
       state.badges.includes("badge_tidecrest") ||
-      state.badges.includes("badge_lantern"))
+      state.badges.includes("badge_lantern") ||
+      state.badges.includes("badge_emberstone"))
   ) {
     return true;
   }
   if (
     badgeId === "badge_tidecrest" &&
     (state.currentZoneId === "r3_canopy" ||
-      state.badges.includes("badge_lantern"))
+      state.currentZoneId === "r4_cindersteppe" ||
+      state.badges.includes("badge_lantern") ||
+      state.badges.includes("badge_emberstone"))
+  ) {
+    return true;
+  }
+  if (
+    badgeId === "badge_lantern" &&
+    (state.currentZoneId === "r4_cindersteppe" ||
+      state.badges.includes("badge_emberstone"))
   ) {
     return true;
   }
@@ -3142,8 +3824,78 @@ export function getActiveObjectiveSummary(state: {
     };
   }
 
+  if (state.currentZoneId !== "r4_cindersteppe" && !badge("badge_emberstone")) {
+    return {
+      title: "Journey to Cindersteppe Basin",
+      detail: "Activate the Cindersteppe Way Arch beyond the Treetop Ring",
+    };
+  }
+
+  if (!badge("badge_emberstone")) {
+    if (!has("tr_r4_kellan")) {
+      return {
+        title: "Explore Redrock Outpost",
+        detail: "Meet Prospector Dara at Redrock Outpost and challenge Canyon Scout Kellan",
+      };
+    }
+    if (!has("tr_r4_bren")) {
+      return {
+        title: "Cross the Terracotta Mesas",
+        detail: "Unlock the Amber Gorge Bridge Gate and battle Bellows Guard Bren",
+      };
+    }
+    if (!flag("r4_gorge_cleared")) {
+      return {
+        title: "The Amber Gorge Siege",
+        detail: "Break into the quarry and defeat Captain Rook in Amber Gorge",
+      };
+    }
+    if (!rivalHasLeft("tr_r4_rival4", state)) {
+      return {
+        title: "Rival in Amber Gorge!",
+        detail: "Push north past the quarry to face your rival before the forge",
+      };
+    }
+    if (!has("tr_r4_dante")) {
+      return {
+        title: "Ascend to the Obsidian Forge",
+        detail: "Unlock the Obsidian Forge Ramp Gate and challenge Ramp Warden Dante",
+      };
+    }
+    const r4Remaining = remainingApprentices("tr_r4_torin", state.defeatedTrainers);
+    if (r4Remaining.length) {
+      return {
+        title: "The Obsidian Forge",
+        detail: `Defeat ${r4Remaining.map((t) => t.displayName).join(" and ")} inside the forge`,
+      };
+    }
+    if (!flag("bellows_r4_1") || !flag("bellows_r4_2")) {
+      return {
+        title: "Stoke the Forge Bellows",
+        detail: "Activate both forge bellows pedestals inside The Obsidian Forge",
+      };
+    }
+    if (charted < 20) {
+      return {
+        title: "Chart Twenty Wildlings",
+        detail: `Chart ${20 - charted} more unique Wildling${20 - charted === 1 ? "" : "s"} across the frontier before facing Forgemaster Torin`,
+      };
+    }
+    return {
+      title: "Challenge Forgemaster Torin",
+      detail: "Defeat Forgemaster Torin's five Wildling team inside The Obsidian Forge",
+    };
+  }
+
+  if (!isCompassBadgeActivated("badge_emberstone", state)) {
+    return {
+      title: "Light the Grand Compass",
+      detail: "Return to Beacon Town and set the Emberstone Badge into the Grand Compass ring",
+    };
+  }
+
   return {
-    title: "Three Frontier Badges Earned!",
-    detail: "Complete canopy quests, evolve your squad, and prepare for Cindersteppe Basin",
+    title: "Four Frontier Badges Earned!",
+    detail: "Complete basin quests, evolve your squad, and prepare for Frostspire Peaks",
   };
 }

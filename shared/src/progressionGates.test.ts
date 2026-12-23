@@ -64,6 +64,9 @@ const EXPECTED_GATE_IDS = [
   "gate_r2_lighthouse",
   "gate_r3_bridge",
   "gate_r3_ramp",
+  "gate_r4_gorge",
+  "gate_r4_quarry",
+  "gate_r4_forge",
 ] as const;
 
 const NEW_KEY_COLLECTIBLE_IDS = [
@@ -74,10 +77,13 @@ const NEW_KEY_COLLECTIBLE_IDS = [
   "col_r2_causeway_key",
   "col_r3_bridge_pulley",
   "col_r3_lantern_core",
+  "col_r4_gorge_winch",
+  "col_r4_quarry_seal",
+  "col_r4_forge_igniter",
 ] as const;
 
 describe("Wildreach progression gates", () => {
-  test("defines all 7 progression gates and their required key collectibles", () => {
+  test("defines all 10 progression gates and their required key collectibles", () => {
     expect(PROGRESSION_GATES.map((g) => g.id)).toEqual([...EXPECTED_GATE_IDS]);
 
     for (const colId of NEW_KEY_COLLECTIBLE_IDS) {
@@ -96,7 +102,7 @@ describe("Wildreach progression gates", () => {
     }
   });
 
-  test("all 7 gates start locked on a fresh save and unlock once exact collectibles or flags are obtained", () => {
+  test("all 10 gates start locked on a fresh save and unlock once exact collectibles or flags are obtained", () => {
     const fresh = makeGateState();
     for (const gate of PROGRESSION_GATES) {
       expect(isProgressionGateOpen(gate, fresh), `${gate.id} should start locked`).toBe(false);
@@ -114,6 +120,24 @@ describe("Wildreach progression gates", () => {
       isProgressionGateOpen(
         pierGate,
         makeGateState({ collectedItems: ["col_r2_pier_key_north", "col_r2_pier_key_south"] }),
+      ),
+    ).toBe(true);
+
+    // Zone 4 forge gate stays locked if only collectible OR only flag is present
+    const forgeGate = PROGRESSION_GATES.find((g) => g.id === "gate_r4_forge")!;
+    expect(
+      isProgressionGateOpen(forgeGate, makeGateState({ collectedItems: ["col_r4_forge_igniter"] })),
+    ).toBe(false);
+    expect(
+      isProgressionGateOpen(forgeGate, makeGateState({ storyFlags: ["r4_gorge_cleared"] })),
+    ).toBe(false);
+    expect(
+      isProgressionGateOpen(
+        forgeGate,
+        makeGateState({
+          collectedItems: ["col_r4_forge_igniter"],
+          storyFlags: ["r4_gorge_cleared"],
+        }),
       ),
     ).toBe(true);
 
@@ -194,11 +218,14 @@ describe("Wildreach progression gates", () => {
       ).toBeNull();
     }
 
-    // Lighthouse Point Campfire at (104, -30) must stay completely unblocked even while lighthouse gate is closed
+    // Lighthouse Point Campfire at (104, -30) and Zone 4 campfires must stay completely unblocked
     expect(findBlockingProgressionGate("r2_driftglass", 104, -30, fresh)).toBeNull();
+    expect(findBlockingProgressionGate("r4_cindersteppe", -84, 70, fresh)).toBeNull();
+    expect(findBlockingProgressionGate("r4_cindersteppe", 24, 24, fresh)).toBeNull();
+    expect(findBlockingProgressionGate("r4_cindersteppe", 54, -46, fresh)).toBeNull();
   });
 
-  test("gated trainers and lighthouse switches stay locked until their gate opens", () => {
+  test("gated trainers and sanctum switches stay locked until their gate opens", () => {
     const fresh = makeGateState();
     expect(findLockedGateForTrainer("tr_r1_bram_trix", fresh)?.id).toBe("gate_r1_windmill");
     expect(findLockedGateForTrainer("tr_r1_cole", fresh)?.id).toBe("gate_r1_windmill");
@@ -209,6 +236,25 @@ describe("Wildreach progression gates", () => {
     expect(findLockedGateForSwitch("sw_r2_2", fresh)?.id).toBe("gate_r2_lighthouse");
     expect(findLockedGateForTrainer("tr_r3_bramble", fresh)?.id).toBe("gate_r3_bridge");
     expect(findLockedGateForTrainer("tr_r3_vance", fresh)?.id).toBe("gate_r3_ramp");
+    expect(findLockedGateForTrainer("tr_r4_bren", fresh)?.id).toBe("gate_r4_gorge");
+    expect(findLockedGateForTrainer("tr_r4_grunt4b", fresh)?.id).toBe("gate_r4_quarry");
+    expect(findLockedGateForTrainer("tr_r4_rook", fresh)?.id).toBe("gate_r4_quarry");
+    expect(findLockedGateForTrainer("tr_r4_dante", fresh)?.id).toBe("gate_r4_forge");
+    expect(findLockedGateForTrainer("tr_r4_ember", fresh)?.id).toBe("gate_r4_forge");
+    expect(findLockedGateForTrainer("tr_r4_flintsmith", fresh)?.id).toBe("gate_r4_forge");
+    expect(findLockedGateForTrainer("tr_r4_kora", fresh)?.id).toBe("gate_r4_forge");
+    expect(findLockedGateForTrainer("tr_r4_torin", fresh)?.id).toBe("gate_r4_forge");
+    expect(findLockedGateForSwitch("sw_r4_1", fresh)?.id).toBe("gate_r4_forge");
+    expect(findLockedGateForSwitch("sw_r4_2", fresh)?.id).toBe("gate_r4_forge");
+
+    const forgeUnlocked = makeGateState({
+      collectedItems: ["col_r4_forge_igniter"],
+      storyFlags: ["r4_gorge_cleared"],
+    });
+    expect(findLockedGateForTrainer("tr_r4_dante", forgeUnlocked)).toBeNull();
+    expect(findLockedGateForTrainer("tr_r4_torin", forgeUnlocked)).toBeNull();
+    expect(findLockedGateForSwitch("sw_r4_1", forgeUnlocked)).toBeNull();
+    expect(findLockedGateForSwitch("sw_r4_2", forgeUnlocked)).toBeNull();
 
     const prismRecovered = makeGateState({ storyFlags: ["r2_prism_recovered"] });
     expect(findLockedGateForTrainer("tr_r2_nadia", prismRecovered)).toBeNull();
@@ -356,6 +402,10 @@ describe("Wildreach progression gates", () => {
       "beat_r2_leaning_lighthouse",
       "beat_r3_mossveil_shrine",
       "beat_r3_treetop_ring",
+      "beat_r4_cindersteppe_arrival",
+      "beat_r4_sun_mesa_shrine",
+      "beat_r4_amber_gorge",
+      "beat_r4_obsidian_forge",
     ]) {
       const beat = STORY_DISCOVERY_BEATS.find((b) => b.id === beatId)!;
       const payload = beat.build(makeStoryState());

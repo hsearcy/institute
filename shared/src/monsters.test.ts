@@ -86,8 +86,8 @@ describe("monsters catalog & combat math", () => {
     expect(calculateMoveDamage({ ...hit, streak: 2 }).isCrit).toBe(true);
   });
 
-  test("all 55 Wildling species exist with full Lv 1..54 learnsets and exclude Sporecap", () => {
-    expect(MONSTER_SPECIES_IDS.length).toBe(55);
+  test("all 66 Wildling species exist with full Lv 1..54 learnsets and exclude Sporecap", () => {
+    expect(MONSTER_SPECIES_IDS.length).toBe(66);
     expect(MONSTER_SPECIES_IDS).not.toContain("sporecap" as never);
     expect(STARTER_SPECIES_IDS).toEqual(["emberfox", "twigkin", "dewshell"]);
     for (const id of MONSTER_SPECIES_IDS) {
@@ -183,6 +183,17 @@ describe("monsters catalog & combat math", () => {
       "loomcap",
       "mothwick",
       "gliderin",
+      "cindermole",
+      "coalback",
+      "magmadillo",
+      "cindernewt",
+      "ashwing",
+      "volcadrake",
+      "clinket",
+      "clangor",
+      "anvilon",
+      "miragynx",
+      "scorpire",
     ] as const;
     for (const id of newIds) {
       const sp = MONSTER_SPECIES[id];
@@ -268,6 +279,17 @@ describe("monsters catalog & combat math", () => {
     expect(getSpeciesElements("loomcap")).toEqual(["grass", "fairy"]);
     expect(getSpeciesElements("mothwick")).toEqual(["bug", "fairy"]);
     expect(getSpeciesElements("gliderin")).toEqual(["flying", "electric"]);
+    expect(getSpeciesElements("cindermole")).toEqual(["fire", "ground"]);
+    expect(getSpeciesElements("coalback")).toEqual(["fire", "ground"]);
+    expect(getSpeciesElements("magmadillo")).toEqual(["fire", "ground"]);
+    expect(getSpeciesElements("cindernewt")).toEqual(["fire", "rock"]);
+    expect(getSpeciesElements("ashwing")).toEqual(["fire", "flying"]);
+    expect(getSpeciesElements("volcadrake")).toEqual(["fire", "flying"]);
+    expect(getSpeciesElements("clinket")).toEqual(["steel", "fighting"]);
+    expect(getSpeciesElements("clangor")).toEqual(["steel", "fighting"]);
+    expect(getSpeciesElements("anvilon")).toEqual(["steel", "fighting"]);
+    expect(getSpeciesElements("miragynx")).toEqual(["psychic", "ground"]);
+    expect(getSpeciesElements("scorpire")).toEqual(["poison", "ground"]);
   });
 
   test("evolution chains, level thresholds, stat boosts, and move continuity work", () => {
@@ -301,15 +323,36 @@ describe("monsters catalog & combat math", () => {
       { speciesId: "snapbud", evolvesAtLevel: undefined },
       { speciesId: "sporemaw", evolvesAtLevel: 34 },
     ]);
+    expect(getEvolutionChain("cindermole")).toEqual([
+      { speciesId: "cindermole", evolvesAtLevel: undefined },
+      { speciesId: "coalback", evolvesAtLevel: 28 },
+      { speciesId: "magmadillo", evolvesAtLevel: 46 },
+    ]);
+    expect(getEvolutionChain("cindernewt")).toEqual([
+      { speciesId: "cindernewt", evolvesAtLevel: undefined },
+      { speciesId: "ashwing", evolvesAtLevel: 28 },
+      { speciesId: "volcadrake", evolvesAtLevel: 46 },
+    ]);
+    expect(getEvolutionChain("clinket")).toEqual([
+      { speciesId: "clinket", evolvesAtLevel: undefined },
+      { speciesId: "clangor", evolvesAtLevel: 28 },
+      { speciesId: "anvilon", evolvesAtLevel: 46 },
+    ]);
 
-    for (const [baseId, evoId, sigMoveId] of [
-      ["barkit", "barklynx", "bough_stalker"],
-      ["wispoot", "hollowoot", "lantern_requiem"],
-      ["saplet", "sapfang", "amber_pincer"],
-      ["snapbud", "sporemaw", "venom_maul"],
+    for (const [baseId, evoId, evoLevel, sigMoveId] of [
+      ["barkit", "barklynx", 34, "bough_stalker"],
+      ["wispoot", "hollowoot", 34, "lantern_requiem"],
+      ["saplet", "sapfang", 34, "amber_pincer"],
+      ["snapbud", "sporemaw", 34, "venom_maul"],
+      ["cindermole", "coalback", 28, "coal_shell_slam"],
+      ["coalback", "magmadillo", 46, "molten_wheel"],
+      ["cindernewt", "ashwing", 28, "cinder_plume"],
+      ["ashwing", "volcadrake", 46, "caldera_dive"],
+      ["clinket", "clangor", 28, "gong_breaker"],
+      ["clangor", "anvilon", 46, "meteor_hammer"],
     ] as const) {
-      const base34 = createOwnedMonster(baseId, 34, `m_${baseId}`);
-      const res = evolveMonster(base34);
+      const baseMon = createOwnedMonster(baseId, evoLevel, `m_${baseId}`);
+      const res = evolveMonster(baseMon);
       expect(res.evolved).toBe(true);
       expect(res.toSpeciesId).toBe(evoId);
       const offered = [...res.learnedMoves, ...res.pendingMovesToLearn].map((m) => m.id);
@@ -510,12 +553,18 @@ describe("monsters catalog & combat math", () => {
       normalized.monsters.map((m) => m.knownMoveIds),
     );
 
-    // Accepts r3_canopy as a first-class playable zone
+    // Accepts r3_canopy and r4_cindersteppe as first-class playable zones
     const canopySave = normalizeMonsterSave({
       profileId: "canopy_explorer",
       currentZoneId: "r3_canopy",
     });
     expect(canopySave.currentZoneId).toBe("r3_canopy");
+
+    const cinderSave = normalizeMonsterSave({
+      profileId: "cinder_explorer",
+      currentZoneId: "r4_cindersteppe",
+    });
+    expect(cinderSave.currentZoneId).toBe("r4_cindersteppe");
   });
 
   test("no evolving species learns a pre-evolution move at the exact level its evolution teaches a learnOnEvolve signature move", () => {

@@ -52,6 +52,8 @@ export type StoryMilestoneId =
   | "prism_recovered"
   | "tidecrest_badge"
   | "lantern_badge"
+  | "gorge_cleared"
+  | "emberstone_badge"
   | "first_catch"
   | "way_arch_unlocked";
 
@@ -614,6 +616,72 @@ export function getQuestTurnInDialogue(
         ],
       };
 
+    case "q_main_gorge_quarry":
+      return {
+        speaker: "Prospector Dara",
+        role: "Quest Complete",
+        portraitId: "prospector_dara",
+        lines: [
+          `You marched straight into Amber Gorge and forced Captain Rook himself to abandon the dig, ${player}?! Every miner at Redrock Outpost is cheering your name!`,
+          `With the quarry free and clear, our canyon survey can finally roll again. Here is your expedition payout: ${rewardText}!`,
+        ],
+      };
+
+    case "q_main_cindersteppe":
+      return {
+        speaker: "Professor Ares",
+        role: "Quest Complete",
+        portraitId: "prof_ares",
+        lines: [
+          `The Emberstone Badge straight from Forgemaster Torin's anvil, AND you stared down Captain Rook in Amber Gorge, ${player}?!`,
+          `Four Frontier Badges gleaming on your coat now! Only Frostspire Peaks stands between us and the Starfall Citadel. Take this master bounty: ${rewardText}!`,
+        ],
+      };
+
+    case "q_r4_ember_ore":
+      return {
+        speaker: "Prospector Dara",
+        role: "Quest Complete",
+        portraitId: "prospector_dara",
+        lines: [
+          `Look at the orange shimmer running through these three chunks of Glowing Ember Ore, ${player}! Pure volcanic mineral straight from the mesas!`,
+          `My geological samples for Beacon Town are set for the whole season. Put ${rewardText} straight into your trail pack!`,
+        ],
+      };
+
+    case "q_r4_sun_amber":
+      return {
+        speaker: "Smith Tavi",
+        role: "Quest Complete",
+        portraitId: "smith_tavi",
+        lines: [
+          `Whoa, Golden Sun Amber from the northwest Sun Mesa ledges! Hold it up to the breeze, ${player}, it glows like trapped desert sunset!`,
+          `I can finally finish Forgemaster Torin's ceremonial hammer handle! Take ${rewardText} from my anvil chest with my huge thanks!`,
+        ],
+      };
+
+    case "q_r4_atlas_20":
+      return {
+        speaker: "Prospector Dara",
+        role: "Quest Complete",
+        portraitId: "prospector_dara",
+        lines: [
+          `Twenty unique Wildlings charted in your Field Atlas, ${player}? From burrowing Cindermole to shimmering Miragynx, your field notes put our whole outpost to shame!`,
+          `The Institute is lucky to have an explorer with eyes as sharp as yours. Take ${rewardText} for the road ahead!`,
+        ],
+      };
+
+    case "q_r4_basin_master":
+      return {
+        speaker: "Prospector Dara",
+        role: "Quest Complete",
+        portraitId: "prospector_dara",
+        lines: [
+          `Every single trainer from Redrock Outpost to the heart of The Obsidian Forge beaten by one Beacon Town squad, ${player}?!`,
+          `Even Ramp Warden Dante came down from the ridge shaking his head in admiration. Here is Cindersteppe Basin's highest payout: ${rewardText}!`,
+        ],
+      };
+
     default:
       return {
         speaker: giver.npcName,
@@ -638,6 +706,17 @@ export function getDailyQuestTurnInDialogue(
   const rewardText = dq ? formatQuestRewardSummary(dq) : "a daily bonus";
 
   if (questKey === "solve_10") {
+    if (npcId === "npc_smith_tavi") {
+      return {
+        speaker: info.npcName,
+        role: "Daily Request Complete",
+        portraitId: info.portraitId,
+        lines: [
+          `Twenty crisp solves in one day, ${player}! Your focus rings louder than my favorite hammer on fresh iron!`,
+          `Here is your Campfire Warmup bonus from Redrock Outpost: ${rewardText}. Keep those sparks flying!`,
+        ],
+      };
+    }
     return {
       speaker: info.npcName,
       role: "Daily Request Complete",
@@ -693,6 +772,18 @@ export function getDailyQuestTurnInDialogue(
       lines: [
         `Four different math topics in one day, ${player}! Like tasting every spice in the pantry and mastering all of them.`,
         `Here is your Four Trail Sampler reward: ${rewardText}!`,
+      ],
+    };
+  }
+
+  if (npcId === "npc_prospector_dara") {
+    return {
+      speaker: info.npcName,
+      role: "Daily Request Complete",
+      portraitId: info.portraitId,
+      lines: [
+        `Four different math trails sampled in a single day, ${player}! Just like surveying sandstone, basalt, amber, and obsidian all in one trek!`,
+        `Here is your Four Trail Sampler payout from Redrock Outpost: ${rewardText}!`,
       ],
     };
   }
@@ -757,6 +848,24 @@ export function getFriendlyNpcDialogue(
           lines: [
             `We really need your help exploring what's waking up beyond the Veil, ${player}. Ready to meet your first Wildling partner?`,
             "Step right up here at Survey Hall whenever you're set, and let's get your expedition rolling!",
+          ],
+        };
+      }
+
+      if (hasBadge(state, "badge_emberstone")) {
+        const atlasNote =
+          discoveredCount >= 20
+            ? `And ${discoveredCount} unique Wildlings already recorded in your Field Atlas! Every researcher in Survey Hall is studying your Cindersteppe notes.`
+            : `Your Field Atlas is up to ${discoveredCount} unique Wildlings so far. Keep exploring the mesas and Amber Gorge to chart every Fire, Ground, and Steel species out there.`;
+
+        return {
+          speaker: "Professor Ares",
+          role: "Lead Field Researcher",
+          portraitId: "prof_ares",
+          lines: [
+            `Four Frontier Badges blazing on your coat, ${player}! Forgemaster Torin sent a booming message straight through the Way Arch praising your match at The Obsidian Forge.`,
+            "With your Emberstone Badge awake, Beacon Town's new Forge Anvil is humming in the plaza, and the icy Frostspire Way Arch is starting to glow beyond the northern rim!",
+            atlasNote,
           ],
         };
       }
@@ -1317,6 +1426,134 @@ export function getFriendlyNpcDialogue(
           `Hey there, ${player}! I'm Pip. I've been trying to sketch every rare Wildling that slips through Whispering Canopy!`,
           "Slight hiccup, though: a very cranky wild Snapbud hissed at me in the western fern grove past Botanist Mae, and I dropped my Hollow Sketchbook in the brush.",
           "If you spot a leather bound sketchbook out on the western edge of Mossroot Floor, grab it for me and I'll share my best trail supplies!",
+        ],
+      };
+    }
+
+    case "npc_prospector_dara": {
+      const oreCount = countCollectedByItemId(state, "ember_ore");
+      const oreClaimed = state.claimedQuests.includes("q_r4_ember_ore");
+      const gorgeCleared = hasFlag(state, "r4_gorge_cleared");
+      const hasEmberstone = hasBadge(state, "badge_emberstone");
+
+      if (hasEmberstone && oreClaimed) {
+        return {
+          speaker: "Prospector Dara",
+          role: "Redrock Outpost Geologist",
+          portraitId: "prospector_dara",
+          lines: [
+            `Emberstone Champion ${player}! Redrock Outpost hasn't buzzed like this in years, and my Ember Ore crates are gleaming right beside the tent.`,
+            "With Captain Rook chased out of Amber Gorge and Forgemaster Torin saluting your team, the road toward Frostspire Peaks is calling your name!",
+          ],
+        };
+      }
+
+      if (oreCount >= 3 && !oreClaimed) {
+        return {
+          speaker: "Prospector Dara",
+          role: "Redrock Outpost Geologist",
+          portraitId: "prospector_dara",
+          lines: [
+            `Hold everything, ${player}! Are those three bright chunks of Glowing Ember Ore in your satchel?!`,
+            gorgeCleared
+              ? "With Amber Gorge clear too, Ramp Warden Dante is waiting up on the Obsidian Ramp whenever you're ready for Forgemaster Torin!"
+              : "Watch your step past the Gorge Span bridge, though. Captain Rook himself locked down the Amber Gorge quarry.",
+          ],
+        };
+      }
+
+      if (hasEmberstone) {
+        return {
+          speaker: "Prospector Dara",
+          role: "Redrock Outpost Geologist",
+          portraitId: "prospector_dara",
+          lines: [
+            `You actually took home the Emberstone Badge from Forgemaster Torin, ${player}! Even the basalt spires echoed with that clash!`,
+            oreCount > 0
+              ? `You already gathered ${oreCount} chunk${oreCount === 1 ? "" : "s"} of Glowing Ember Ore. Bring ${3 - oreCount} more whenever you roam back across the mesas.`
+              : "If you sweep back through the Terracotta Mesas and Amber Gorge rim, bring me three chunks of Glowing Ember Ore for my survey crates!",
+          ],
+        };
+      }
+
+      if (gorgeCleared) {
+        return {
+          speaker: "Prospector Dara",
+          role: "Redrock Outpost Geologist",
+          portraitId: "prospector_dara",
+          lines: [
+            `Still can't believe you stared down Captain Rook and drove the Stray Crown clean out of Amber Gorge, ${player}!`,
+            oreCount > 0
+              ? `Now grab the Obsidian Forge Igniter up on East Rim Spire to challenge Forgemaster Torin. Oh, and you've already got ${oreCount} of my three Glowing Ember Ore chunks!`
+              : "Head northeast toward East Rim Spire for the Obsidian Forge Igniter, then climb straight to Forgemaster Torin. Keep an eye out for three Glowing Ember Ore chunks along the way too!",
+          ],
+        };
+      }
+
+      if (oreCount > 0) {
+        const remaining = 3 - oreCount;
+        return {
+          speaker: "Prospector Dara",
+          role: "Redrock Outpost Geologist",
+          portraitId: "prospector_dara",
+          lines: [
+            `Welcome back to Redrock Outpost, ${player}! I spot ${oreCount} glowing chunk${oreCount === 1 ? "" : "s"} of Ember Ore in your pack already!`,
+            `Scout out ${remaining} more across the Terracotta Mesas and Amber Gorge rim. And brace yourself out east: Captain Rook and his Stray Crown miners seized the Amber Gorge quarry!`,
+          ],
+        };
+      }
+
+      return {
+        speaker: "Prospector Dara",
+        role: "Redrock Outpost Geologist",
+        portraitId: "prospector_dara",
+        lines: [
+          `Welcome to Redrock Outpost, ${player}! I'm Prospector Dara, charting every sandstone ridge in Cindersteppe Basin.`,
+          "Bad news out east, though. Captain Rook himself led a Stray Crown crew into the Amber Gorge quarry and locked the stockade tight.",
+          "If you also spot three chunks of Glowing Ember Ore across the Terracotta Mesas and gorge rim, haul them back here and I'll pay top frontier coin!",
+        ],
+      };
+    }
+
+    case "npc_smith_tavi": {
+      const amberFound = countCollectedByItemId(state, "sun_amber") >= 1;
+      const amberClaimed = state.claimedQuests.includes("q_r4_sun_amber");
+      const hasEmberstone = hasBadge(state, "badge_emberstone");
+
+      if (amberClaimed) {
+        return {
+          speaker: "Smith Tavi",
+          role: "Outpost Anvil Apprentice",
+          portraitId: "smith_tavi",
+          lines: [
+            hasEmberstone
+              ? `That Golden Sun Amber gleams right on my anvil bench, and Forgemaster Torin hasn't stopped bragging about your Emberstone match, ${player}!`
+              : `My anvil bench is shining bright with that Golden Sun Amber thanks to you, ${player}!`,
+            "If you see Clinket or Clangor sparring out among the canyon boulders, toss a Capture Orb. Steel and Fighting partners hit like thunder!",
+          ],
+        };
+      }
+
+      if (amberFound) {
+        return {
+          speaker: "Smith Tavi",
+          role: "Outpost Anvil Apprentice",
+          portraitId: "smith_tavi",
+          lines: [
+            `Wait a second, is that real Golden Sun Amber glowing in your pocket, ${player}?! You climbed past Mesa Climber Nora all the way up the northwest Sun Mesa ledges for it!`,
+            "That stone is clearer than molten glass. You just made my whole week at Redrock Outpost!",
+          ],
+        };
+      }
+
+      return {
+        speaker: "Smith Tavi",
+        role: "Outpost Anvil Apprentice",
+        portraitId: "smith_tavi",
+        lines: [
+          `Hey there, ${player}! I'm Tavi. Forgemaster Torin stationed me down at Redrock Outpost to keep travelers' gear hammered straight!`,
+          "I'm trying to craft a ceremonial hammer hilt for The Obsidian Forge, and I need one rare chunk of Golden Sun Amber.",
+          "Mesa Climber Nora swears a piece gleams high on the northwest Sun Mesa ledges. Bring it back and I'll share my finest forge supplies!",
         ],
       };
     }
@@ -2101,6 +2338,266 @@ export function getTrainerStoryScript(
         ],
       };
 
+    // ============ REGION 4: CINDERSTEPPE BASIN ============
+    case "tr_r4_kellan":
+      return {
+        introLines: [
+          "Check your boots before stepping past Redrock Outpost! The sandstone floor out in Terracotta Mesas stays hot enough to sizzle careless teams.",
+          "I'm Canyon Scout Kellan. Show me three Frontier Badges actually hold up in desert heat!",
+        ],
+        victoryLines: [
+          `Cool nerves and fierce rhythm, ${player}! You didn't even break a sweat out here.`,
+          "The sandstone road across the Terracotta Mesas is wide open. Keep an eye on the northwest ledges too!",
+        ],
+        defeatLines: [
+          "The canyon sun won that round! Desert Wildlings hit fast when you blink.",
+          "Rest up at the Redrock Outpost campfire right behind you and hike back out stronger!",
+        ],
+        postDefeatLines: [
+          "Bellows Guard Bren watches the Gorge Span bridge east of here, though rumor says its winch handle went missing.",
+          "Try climbing northwest toward Mesa Climber Nora and the ancient Sun Mesa Shrine if that gate won't budge.",
+        ],
+      };
+
+    case "tr_r4_nora":
+      return {
+        introLines: [
+          "Whoa, another climber actually made it up to the northwest Sun Mesa trail! Most explorers turn back at the first dry switchback!",
+          "My canyon partners love sparring beneath these towering red spires. Catch your breath and let's clash!",
+        ],
+        victoryLines: [
+          `Serious grit up on the high mesas, ${player}! Your Wildlings climbed straight over my best counters.`,
+          "Keep pushing northwest past these sandstone arches to reach the ancient Sun Mesa Shrine!",
+        ],
+        defeatLines: [
+          "High mesa wind belongs to my squad today!",
+          "Patch up down at Redrock Outpost and climb right back up for round two!",
+        ],
+        postDefeatLines: [
+          "Look along the ledge north of here for a gleaming piece of Golden Sun Amber for Smith Tavi.",
+          "And right beside the Sun Mesa Shrine stones sits the missing Gorge Span Winch Handle!",
+        ],
+      };
+
+    case "tr_r4_bren":
+      return {
+        introLines: [
+          "Aha! You tracked down the Gorge Span Winch Handle all the way from the Sun Mesa Shrine and cranked my bridge open!",
+          "Still, nobody crosses into Amber Gorge without getting past Bellows Guard Bren first. Let's turn up the heat!",
+        ],
+        victoryLines: [
+          `Boom! You punched clean through my forge defense without flinching once, ${player}!`,
+          "Amber Gorge stretches right ahead. Rest at the gorge campfire if you need to, because Captain Rook's crew is dug in deep!",
+        ],
+        defeatLines: [
+          "My bellows squad blasted that round wide open!",
+          "Cool off at Redrock Outpost and come back with Water or Ground counters!",
+        ],
+        postDefeatLines: [
+          "Stray Crown miners fenced off the whole Amber Gorge quarry north of the bridge.",
+          "Watch the southeast ridge trail too. Rumor says they hid their quarry gate seal out past Ridge Tracker Sable.",
+        ],
+      };
+
+    case "tr_r4_sable":
+      return {
+        introLines: [
+          "Sharp eyes to follow the basalt ledges all the way out to Southeast Basalt Ridge!",
+          "Rare Miragynx and venomous Scorpire prowl these dark rocks. Let's see if your squad can handle Cindersteppe's rarest hunters!",
+        ],
+        victoryLines: [
+          `Unbelievable reads, ${player}! You shut down both my Scorpire and Miragynx without losing stride!`,
+          "Follow the basalt crest right behind me to snatch the Amber Quarry Gate Seal those Stray Crown scouts stashed up here!",
+        ],
+        defeatLines: [
+          "The wild hunters of Basalt Ridge don't yield easy!",
+          "Heal up at the Amber Gorge campfire and trek back up whenever you want a rematch.",
+        ],
+        postDefeatLines: [
+          "Basalt tip: Ground and Water moves hammer Fire and Steel Wildlings across the whole basin.",
+          "With that Amber Quarry Gate Seal in hand, Captain Rook's stockade won't keep you out for another second!",
+        ],
+      };
+
+    case "tr_r4_grunt4a":
+      return {
+        introLines: [
+          "Hold it right there, Institute kid! Captain Rook claimed every amber vein in this gorge for the Stray Crown!",
+          "Bram and Trix told us you were stubborn, so I'm stopping you right here before you even reach our stockade!",
+        ],
+        victoryLines: [
+          "Gah! How does one Beacon Town explorer hit like an entire squad?!",
+          "Blow the warning horn! That kid is marching straight for the quarry gate!",
+        ],
+        defeatLines: [
+          "Hah! Back across the bridge with you, rookie!",
+          "Nobody breaks a Stray Crown quarry line on Captain Rook's watch!",
+        ],
+        postDefeatLines: [
+          "Go stare at our locked stockade gate all you want!",
+          "Unless you hike way out to Basalt Ridge past Ridge Tracker Sable for the seal, you aren't getting inside!",
+        ],
+      };
+
+    case "tr_r4_grunt4b":
+      return {
+        introLines: [
+          "Wait, you actually cracked open the Amber Quarry Stockade Gate?!",
+          "No way you're interrupting Captain Rook while he extracts the canyon core! My heavy squad is flattening you right here!",
+        ],
+        victoryLines: [
+          "Argh! Straight through my whole quarry guard?!",
+          "Captain Rook! The explorer from Beacon Town just broke into the dig!",
+        ],
+        defeatLines: [
+          "Boom! Stopped cold inside the quarry walls!",
+          "Climb back out to the campfire and stay clear of Captain Rook!",
+        ],
+        postDefeatLines: [
+          "Captain Rook is waiting right up on the obsidian dig platform.",
+          "He's nothing like Bram and Trix. Bring every ounce of strategy you've got!",
+        ],
+      };
+
+    case "tr_r4_rook":
+      return {
+        introLines: [
+          `So at last we meet face to face, ${player}. Bram and Trix spoke loudly about the Beacon Town upstart who wrecked three of our operations.`,
+          "I am Captain Rook, Commander of the Stray Crown. While your Institute scribbles maps in the dirt, I am claiming the ancient Way Keys to reach Starfall Citadel first.",
+          "My lieutenants underestimated you. I will not make their mistake. Step forward and face my full command squad!",
+        ],
+        victoryLines: [
+          `Impressive. Every single report about you fell short of the truth, ${player}.`,
+          "You drove back my Scorpire, Nighttalon, Magmadillo, and Infernyx without wavering once. Take this quarry, then.",
+          "Our advance team already charted the mountain pass toward Frostspire Peaks. Earn your Emberstone Badge if you can, explorer. We will finish this above the clouds!",
+        ],
+        defeatLines: [
+          "See the difference between my lieutenants and the Commander of the Stray Crown?",
+          "Heal your team, sharpen your counters, and return when you are truly ready to challenge me.",
+        ],
+        postDefeatLines: [
+          "The quarry is yours, and the northern trail to The Obsidian Forge stands open before you.",
+          "Remember my words when you reach Frostspire Peaks, explorer. Next time, the Starfall Citadel itself will be on the line.",
+        ],
+      };
+
+    case "tr_r4_rival4":
+      return {
+        introLines: [
+          `Whoa, freeze right there, ${player}! Did you seriously just chase Captain Rook himself out of Amber Gorge?!`,
+          "Okay, I'll admit it, that was awesome. Still doesn't mean I'm handing you the Emberstone Badge without a fight!",
+          "I caught a Miragynx, evolved my desert squad, and pushed all five of my partners to the limit. Let's settle this right below The Obsidian Forge!",
+        ],
+        victoryLines: ["Okay, fine, you win the desert too. Don't let it go to your head!", "Beat Torin so I can beat you in Frostspire!"],
+        defeatLines: ["Boom! Four regions in and I finally took the crown back!", "Catch up if you can, slowpoke!"],
+        postDefeatLines: [
+          "Ramp Warden Dante holds the Obsidian Ramp northeast of here, and you'll need the Forge Igniter from East Rim Spire to light his gate.",
+          "Go knock Forgemaster Torin off his anvil, alright? I'll see you at the Frostspire Way Arch!",
+        ],
+      };
+
+    case "tr_r4_dante":
+      return {
+        introLines: [
+          "You drove Captain Rook out of Amber Gorge AND hauled the Obsidian Forge Igniter straight off East Rim Spire!",
+          "Before I open the hearth to Forgemaster Torin, show me your squad can handle the blistering draft on my Obsidian Ramp!",
+        ],
+        victoryLines: [
+          `Tempered like masterwork steel, ${player}! The Obsidian Forge welcomes you!`,
+          "Inside the sanctum, best Apprentice Ember, Apprentice Flintsmith, and Apprentice Kora, and stoke both Forge Bellows pedestals to face Forgemaster Torin!",
+        ],
+        defeatLines: [
+          "The updraft off the forge sent your squad reeling!",
+          "Catch your breath at the Forge Approach campfire right behind you and climb back up!",
+        ],
+        postDefeatLines: [
+          "Remember: clear all three Forge Apprentices AND activate both Forge Bellows pedestals to rouse Forgemaster Torin!",
+          "Keep Ground, Water, and Fighting moves sharp inside the hearth.",
+        ],
+      };
+
+    case "tr_r4_ember":
+      return {
+        introLines: [
+          "Welcome inside The Obsidian Forge! I'm Apprentice Ember, keeper of the smelter flames.",
+          "Everything weak burns away in here. Let's test how bright your squad shines under white hot heat!",
+        ],
+        victoryLines: [
+          "Whoa, not even a single scorch mark on your rhythm! Brilliant command!",
+          "Pump the Forge Bellows pedestals and clear my fellow apprentices to earn Forgemaster Torin's anvil!",
+        ],
+        defeatLines: [
+          "Too hot beside the smelter today!",
+          "Cool off by the approach campfire and bring fresh fire next round!",
+        ],
+        postDefeatLines: [
+          "Water moves douse Fire and Ground partners like Magmadillo fast.",
+          "Two more apprentices and two bellows pedestals stand between you and Forgemaster Torin!",
+        ],
+      };
+
+    case "tr_r4_flintsmith":
+      return {
+        introLines: [
+          "Hear that steady ring of steel on basalt? I'm Apprentice Flintsmith, master of the heavy hammer!",
+          "My Anvilon and Clangor shatter sloppy tactics in two swings. Let's see what your squad is forged from!",
+        ],
+        victoryLines: [
+          "Now THAT rang like pure tempered starlight! You cracked my iron line clean open!",
+          "Forgemaster Torin is watching from the hearth with a grin ten miles wide!",
+        ],
+        defeatLines: [
+          "Solid steel holds the floor today!",
+          "Rest up at camp, tune your counters, and swing back at my anvil!",
+        ],
+        postDefeatLines: [
+          "Forgemaster Torin's ace Anvilon combines Steel and Fighting power. Fire, Ground, and Fighting moves hit it super hard!",
+          "Make sure both Forge Bellows pedestals are stoked before stepping up to the central hearth.",
+        ],
+      };
+
+    case "tr_r4_kora":
+      return {
+        introLines: [
+          "Raw ore only becomes a blade after fire, hammer, and cold quench. I am Apprentice Kora.",
+          "You beat the flames and the iron. Now face my balanced forge trio before stepping up to Forgemaster Torin!",
+        ],
+        victoryLines: [
+          "Flawless balance! Not a single crack in your strategy from start to finish!",
+          "Stoke both bellows pedestals if you haven't yet, and step right up to Forgemaster Torin!",
+        ],
+        defeatLines: [
+          "So close to masterwork form! One tiny crack cost you that round.",
+          "Heal up and step back onto the obsidian floor whenever you're ready!",
+        ],
+        postDefeatLines: [
+          "Forgemaster Torin commands five fully evolved basin powerhouses at full strength.",
+          "Bring answers for Fire, Ground, Flying, Rock, Psychic, and Steel types!",
+        ],
+      };
+
+    case "tr_r4_torin":
+      return {
+        introLines: [
+          `Hahaha! Welcome to the heart of The Obsidian Forge, ${player}! I am Forgemaster Torin, Warden of Cindersteppe Basin!`,
+          "You chased Captain Rook clean out of Amber Gorge, stoked both of my ancient bellows, and rang every one of my apprentices like a bell!",
+          "Now let the canyon hear what happens when true explorers clash at the anvil. Face my full five Wildling forge squad!",
+        ],
+        victoryLines: [
+          `Bellows and starfire, ${player}! What a glorious ring of steel and flame! You beat my strongest team fair and square!`,
+          "Take the Emberstone Badge and the Frost Way Key! Beyond our northern rim stands the Frostspire Way Arch, opening toward the icy summits of Frostspire Peaks!",
+          "Carry that Emberstone Badge back to Beacon Town's Grand Compass ring too! I'm sending my finest basalt stones back to raise a master Forge Anvil in your honor!",
+        ],
+        defeatLines: [
+          "Hahaha! Sparks flew clean to the ceiling! What a brawl!",
+          "Rest by the Forge Approach campfire, temper your squad one more time, and step right back to my anvil!",
+        ],
+        postDefeatLines: [
+          "Four Frontier Badges gleaming on your coat! Only Frostspire Peaks stands left before the Starfall Citadel!",
+          "Carry your Emberstone Badge back to Beacon Town's Grand Compass and brace for the snows ahead!",
+        ],
+      };
+
     default:
       return null;
   }
@@ -2564,6 +3061,101 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
       ],
     }),
   },
+  {
+    id: "beat_r4_cindersteppe_arrival",
+    flagId: "story_beat_cindersteppe_arrival",
+    zoneId: "r4_cindersteppe",
+    trigger: {
+      kind: "near",
+      x: -88,
+      z: 76,
+      radius: 24,
+      requiresStarter: true,
+    },
+    build: (state) => {
+      const player = getPlayerName(state);
+      return {
+        speaker: "Professor Ares",
+        role: "Basin Expedition",
+        portraitId: "prof_ares",
+        lines: [
+          `Whoa, feel that warm desert updraft, ${player}! Red sandstone mesas, glowing lava vents, and Redrock Outpost waiting right ahead. Welcome to Cindersteppe Basin!`,
+          "Meet Prospector Dara and Smith Tavi by the outpost campfire, chart the new Fire, Ground, and Steel Wildlings, and track down what Captain Rook's crew is digging for out in Amber Gorge!",
+        ],
+      };
+    },
+  },
+  {
+    id: "beat_r4_sun_mesa_shrine",
+    flagId: "story_beat_sun_mesa_shrine",
+    zoneId: "r4_cindersteppe",
+    trigger: {
+      kind: "near",
+      x: -84,
+      z: -74,
+      radius: 24,
+      requiresStarter: true,
+    },
+    build: () => ({
+      speaker: "Field Atlas Note",
+      role: "Sun Mesa Shrine",
+      lines: [
+        "Tall amber crystals rise out of carved red sandstone at the summit of the northwest mesas, framing the ancient Sun Mesa Shrine.",
+        "Warm desert sunlight glints off the heavy iron Gorge Span Winch Handle tucked beside the shrine stones, just what Bellows Guard Bren's bridge needs!",
+      ],
+    }),
+  },
+  {
+    id: "beat_r4_amber_gorge",
+    flagId: "story_beat_amber_gorge",
+    zoneId: "r4_cindersteppe",
+    trigger: {
+      kind: "area",
+      areaLabel: "Amber Gorge",
+      requiresStarter: true,
+    },
+    build: (state) => {
+      if (hasFlag(state, "r4_gorge_cleared")) {
+        return {
+          speaker: "Field Atlas Note",
+          role: "Amber Gorge",
+          lines: [
+            "Golden dust drifts peacefully across the towering sandstone arches of Amber Gorge now that Captain Rook and his crew pulled out.",
+            "With the quarry quiet again, the climb northeast toward East Rim Spire and The Obsidian Forge stands clear!",
+          ],
+        };
+      }
+      return {
+        speaker: "Field Atlas Note",
+        role: "Amber Gorge",
+        lines: [
+          "Steep amber canyon walls glow beneath the desert sun, echoing with the clang of Stray Crown mining picks.",
+          "Captain Rook's crew barricaded the central quarry stockade ahead. Check Southeast Basalt Ridge if you need their gate seal!",
+        ],
+      };
+    },
+  },
+  {
+    id: "beat_r4_obsidian_forge",
+    flagId: "story_beat_obsidian_forge",
+    zoneId: "r4_cindersteppe",
+    trigger: {
+      kind: "near",
+      x: 84,
+      z: -78,
+      radius: 24,
+      requiresStarter: true,
+    },
+    build: () => ({
+      speaker: "Forgemaster Torin",
+      role: "The Obsidian Forge",
+      portraitId: "forgemaster_torin",
+      lines: [
+        "Hahaha! Step right onto the basalt floor, challenger! Welcome to The Obsidian Forge, hottest Sanctum in the Wildreach!",
+        "Best Apprentice Ember, Apprentice Flintsmith, and Apprentice Kora and stoke both Forge Bellows pedestals around my hearth to earn a clash at my anvil!",
+      ],
+    }),
+  },
 ];
 
 export function findNextStoryDiscoveryBeat(ctx: {
@@ -2701,11 +3293,35 @@ export function getMilestoneDialogue(
           "My canopy carpenters are already sending gilded redwood beams back to Beacon Town to raise a tall Lantern Watchtower in your name!",
         ],
       };
+
+    case "gorge_cleared":
+      return {
+        speaker: "Prospector Dara",
+        role: "Redrock Outpost Geologist",
+        portraitId: "prospector_dara",
+        lines: [
+          `You actually went toe to toe with Captain Rook in Amber Gorge and sent the Stray Crown packing, ${player}!`,
+          "Even though Rook bolted toward Frostspire Peaks, our gorge quarry is finally safe again!",
+          "Grab the Obsidian Forge Igniter up on East Rim Spire and march straight up the ramp to Forgemaster Torin!",
+        ],
+      };
+
+    case "emberstone_badge":
+      return {
+        speaker: "Forgemaster Torin",
+        role: "Cindersteppe Sanctum Warden",
+        portraitId: "forgemaster_torin",
+        lines: [
+          `Masterwork battling, ${player}! The Emberstone Badge and the Frost Way Key are officially yours!`,
+          "Carry that glowing Emberstone Badge back to Beacon Town and lock it into the Grand Compass ring. Four frontier crystals blazing together will shake the Veil clear to the snowy peaks!",
+          "My smiths are already hauling dark volcanic stone through the Way Arch to set a gleaming Forge Anvil right beside Beacon Town plaza in your name!",
+        ],
+      };
   }
 }
 
 export function getCompassActivationDialogue(
-  badgeId: "badge_sunleaf" | "badge_tidecrest" | "badge_lantern",
+  badgeId: "badge_sunleaf" | "badge_tidecrest" | "badge_lantern" | "badge_emberstone",
   state: MonsterSaveState,
 ): StoryDialoguePayload {
   const player = getPlayerName(state);
@@ -2731,6 +3347,18 @@ export function getCompassActivationDialogue(
         `Unbelievable, ${player}! Three Grand Compass crystals blazing in harmony! That golden Lantern beam lit up the entire valley sky!`,
         "Warden Kael's canopy crew kept their promise too. Look at Beacon Town's brand new Lantern Watchtower gleaming right beside Survey Hall!",
         `Your Cinder Way Key is already resonating toward the Cindersteppe Way Arch beyond the Treetop Ring. With ${rival.name} and Captain Rook both racing for the mesas, the frontier has never seen an explorer like you!`,
+      ],
+    };
+  }
+  if (badgeId === "badge_emberstone") {
+    return {
+      speaker: "Professor Ares",
+      role: "Lead Field Researcher",
+      portraitId: "prof_ares",
+      lines: [
+        `Incredible, ${player}! Four Grand Compass crystals roaring together! That crimson Emberstone beam lit the clouds all the way to the northern horizon!`,
+        "Forgemaster Torin's smiths kept their promise too. A gleaming obsidian Forge Anvil now stands proud right beside Beacon Town plaza!",
+        `Only one crystal socket remains dark on the Grand Compass. Your Frost Way Key is already chiming toward Frostspire Peaks, where ${rival.name} and Captain Rook are racing next!`,
       ],
     };
   }

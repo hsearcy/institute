@@ -196,6 +196,60 @@ describe("wildreachStory", () => {
           ],
         }),
       },
+      {
+        label: "cinder_mid",
+        state: makeState({
+          currentZoneId: "r4_cindersteppe",
+          badges: ["badge_sunleaf", "badge_tidecrest", "badge_lantern"],
+          storyFlags: ["r1_mill_cleared", "r2_prism_recovered", "r3_pillars_cleared"],
+          collectedItems: ["item_ember_ore_1", "item_sun_amber"],
+        }),
+      },
+      {
+        label: "gorge_cleared",
+        state: makeState({
+          currentZoneId: "r4_cindersteppe",
+          badges: ["badge_sunleaf", "badge_tidecrest", "badge_lantern"],
+          storyFlags: ["r1_mill_cleared", "r2_prism_recovered", "r3_pillars_cleared", "r4_gorge_cleared"],
+          collectedItems: [
+            "item_ember_ore_1",
+            "item_ember_ore_2",
+            "item_ember_ore_3",
+            "item_sun_amber",
+          ],
+        }),
+      },
+      {
+        label: "emberstone_earned",
+        state: makeState({
+          currentZoneId: "r4_cindersteppe",
+          badges: ["badge_sunleaf", "badge_tidecrest", "badge_lantern", "badge_emberstone"],
+          storyFlags: ["r1_mill_cleared", "r2_prism_recovered", "r3_pillars_cleared", "r4_gorge_cleared"],
+          claimedQuests: ["q_r4_ember_ore", "q_r4_sun_amber"],
+          discoveredSpecies: [
+            "emberfox",
+            "twigkin",
+            "dewshell",
+            "voltkit",
+            "pebblit",
+            "puffowl",
+            "briarstag",
+            "barkit",
+            "barklynx",
+            "wispoot",
+            "hollowoot",
+            "saplet",
+            "snapbud",
+            "fernwhisk",
+            "mothwick",
+            "cindermole",
+            "coalback",
+            "cindernewt",
+            "clinket",
+            "miragynx",
+          ],
+        }),
+      },
     ];
 
     for (const npc of FRIENDLY_NPCS) {
@@ -264,8 +318,8 @@ describe("wildreachStory", () => {
   });
 
   test("discovery beats have unique IDs/flags, dash-free text, and match area/near/milestone triggers", () => {
-    expect(STORY_DISCOVERY_BEATS.length).toBeGreaterThanOrEqual(16);
-    expect(STORY_DISCOVERY_BEATS.length).toBeLessThanOrEqual(20);
+    expect(STORY_DISCOVERY_BEATS.length).toBeGreaterThanOrEqual(20);
+    expect(STORY_DISCOVERY_BEATS.length).toBeLessThanOrEqual(26);
 
     const ids = new Set<string>();
     const flags = new Set<string>();
@@ -415,6 +469,59 @@ describe("wildreachStory", () => {
       areaLabel: "Firefly Hollow",
     });
     expect(fireflyHollow?.beat.id).toBe("beat_r3_firefly_hollow");
+
+    // Cindersteppe Basin arrival & area/near triggers
+    const cinderArrival = findNextStoryDiscoveryBeat({
+      state: makeState({ starterChosen: true, currentZoneId: "r4_cindersteppe" }),
+      zoneId: "r4_cindersteppe",
+      x: -88,
+      z: 76,
+      areaLabel: "Redrock Outpost",
+    });
+    expect(cinderArrival?.beat.id).toBe("beat_r4_cindersteppe_arrival");
+
+    const sunMesaShrine = findNextStoryDiscoveryBeat({
+      state: makeState({
+        starterChosen: true,
+        currentZoneId: "r4_cindersteppe",
+        storyFlags: ["story_beat_cindersteppe_arrival"],
+      }),
+      zoneId: "r4_cindersteppe",
+      x: -84,
+      z: -74,
+      areaLabel: "Terracotta Mesas",
+    });
+    expect(sunMesaShrine?.beat.id).toBe("beat_r4_sun_mesa_shrine");
+
+    const amberGorge = findNextStoryDiscoveryBeat({
+      state: makeState({
+        starterChosen: true,
+        currentZoneId: "r4_cindersteppe",
+        storyFlags: ["story_beat_cindersteppe_arrival", "story_beat_sun_mesa_shrine"],
+      }),
+      zoneId: "r4_cindersteppe",
+      x: 36,
+      z: 12,
+      areaLabel: "Amber Gorge",
+    });
+    expect(amberGorge?.beat.id).toBe("beat_r4_amber_gorge");
+
+    const obsidianForge = findNextStoryDiscoveryBeat({
+      state: makeState({
+        starterChosen: true,
+        currentZoneId: "r4_cindersteppe",
+        storyFlags: [
+          "story_beat_cindersteppe_arrival",
+          "story_beat_sun_mesa_shrine",
+          "story_beat_amber_gorge",
+        ],
+      }),
+      zoneId: "r4_cindersteppe",
+      x: 84,
+      z: -78,
+      areaLabel: "The Obsidian Forge",
+    });
+    expect(obsidianForge?.beat.id).toBe("beat_r4_obsidian_forge");
   });
 
   test("all milestone dialogues are vibrant and dash-free", () => {
@@ -426,6 +533,8 @@ describe("wildreachStory", () => {
       "prism_recovered",
       "tidecrest_badge",
       "lantern_badge",
+      "gorge_cleared",
+      "emberstone_badge",
     ];
 
     for (const id of milestones) {
@@ -435,7 +544,7 @@ describe("wildreachStory", () => {
       assertCleanPayload(girlPayload, `milestone:${id}:girl`);
     }
 
-    for (const badgeId of ["badge_sunleaf", "badge_tidecrest", "badge_lantern"] as const) {
+    for (const badgeId of ["badge_sunleaf", "badge_tidecrest", "badge_lantern", "badge_emberstone"] as const) {
       assertCleanPayload(
         getCompassActivationDialogue(badgeId, makeState({ gender: "boy", name: "Alex" })),
         `compass:${badgeId}:boy`,
@@ -497,6 +606,118 @@ describe("wildreachStory", () => {
       expect(ANY_DASH.test(q.title), `r3 quest ${q.id} title has dash`).toBe(false);
       expect(ANY_DASH.test(q.description), `r3 quest ${q.id} desc has dash`).toBe(false);
     }
+  });
+
+  test("Area 4 Cindersteppe Basin data, apprentices, switches, way arches, collectibles, quests, and objectives are complete and dash-free", () => {
+    expect(REGION_PODS.r4_cindersteppe.playableZoneId).toBe("r4_cindersteppe");
+    expect(REGION_PODS.r4_cindersteppe.spawnX).toBe(-88);
+    expect(REGION_PODS.r4_cindersteppe.spawnZ).toBe(76);
+    expect(REGION_PODS.r4_cindersteppe.subAreas.length).toBe(4);
+
+    expect(WAY_ARCHES.find((a) => a.id === "arch_r3_to_r4")?.targetZoneId).toBe("r4_cindersteppe");
+    expect(WAY_ARCHES.find((a) => a.id === "arch_r4_to_r3")?.targetZoneId).toBe("r3_canopy");
+    expect(WAY_ARCHES.find((a) => a.id === "arch_r4_to_r5")).toMatchObject({
+      x: 102,
+      z: -94,
+      targetZoneId: null,
+      unlockRequiresBadgeId: "badge_emberstone",
+      targetRegionName: "Frostspire Peaks",
+    });
+
+    const r4Trainers = TRAINERS.filter((t) => t.zoneId === "r4_cindersteppe");
+    expect(r4Trainers.length).toBe(13);
+    for (const t of r4Trainers) {
+      const nameStr =
+        typeof t.displayName === "string" ? t.displayName : `${t.displayName.boy} ${t.displayName.girl}`;
+      for (const s of [nameStr, t.title, t.introLine, t.victoryLine, t.defeatLine, t.postDefeatLine]) {
+        expect(ANY_DASH.test(s), `r4 trainer ${t.id} has dash: ${s}`).toBe(false);
+      }
+    }
+
+    expect(remainingApprentices("tr_r4_torin", []).map((t) => t.id)).toEqual([
+      "tr_r4_ember",
+      "tr_r4_flintsmith",
+      "tr_r4_kora",
+    ]);
+    expect(
+      remainingApprentices("tr_r4_torin", ["tr_r4_ember", "tr_r4_flintsmith", "tr_r4_kora"]),
+    ).toEqual([]);
+
+    expect(SANCTUM_SWITCHES.find((s) => s.id === "sw_r4_1")).toMatchObject({
+      flagId: "bellows_r4_1",
+      x: 74,
+      z: -80,
+      kind: "forge_bellows",
+    });
+    expect(SANCTUM_SWITCHES.find((s) => s.id === "sw_r4_2")).toMatchObject({
+      flagId: "bellows_r4_2",
+      x: 94,
+      z: -80,
+      kind: "forge_bellows",
+    });
+
+    const r4Collectibles = WORLD_COLLECTIBLES.filter((c) => c.zoneId === "r4_cindersteppe");
+    expect(r4Collectibles.length).toBe(7);
+    for (const c of r4Collectibles) {
+      expect(ANY_DASH.test(c.label), `r4 collectible ${c.id} has dash`).toBe(false);
+    }
+
+    const r4Quests = WILDREACH_QUESTS.filter((q) => q.regionId === "r4_cindersteppe");
+    expect(r4Quests.map((q) => q.id)).toContain("q_main_gorge_quarry");
+    expect(r4Quests.map((q) => q.id)).toContain("q_main_cindersteppe");
+    expect(r4Quests.map((q) => q.id)).toContain("q_r4_ember_ore");
+    expect(r4Quests.map((q) => q.id)).toContain("q_r4_sun_amber");
+    expect(r4Quests.map((q) => q.id)).toContain("q_r4_atlas_20");
+    expect(r4Quests.map((q) => q.id)).toContain("q_r4_basin_master");
+    for (const q of r4Quests) {
+      expect(ANY_DASH.test(q.title), `r4 quest ${q.id} title has dash`).toBe(false);
+      expect(ANY_DASH.test(q.description), `r4 quest ${q.id} desc has dash`).toBe(false);
+    }
+
+    // Active objective summary progression across Zone 4
+    const baseBadges = ["badge_sunleaf", "badge_tidecrest", "badge_lantern"];
+    const baseFlags = ["compass_sunleaf_lit", "compass_tidecrest_lit", "compass_lantern_lit"];
+    const objTravel = getActiveObjectiveSummary({
+      starterChosen: true,
+      badges: baseBadges,
+      defeatedTrainers: [],
+      storyFlags: baseFlags,
+      currentZoneId: "r3_canopy",
+      discoveredCount: 20,
+    });
+    expect(objTravel.title).toContain("Cindersteppe");
+    expect(ANY_DASH.test(`${objTravel.title} ${objTravel.detail}`)).toBe(false);
+
+    const objTorin = getActiveObjectiveSummary({
+      starterChosen: true,
+      badges: baseBadges,
+      defeatedTrainers: [
+        "tr_r4_kellan",
+        "tr_r4_bren",
+        "tr_r4_rook",
+        "tr_r4_rival4",
+        "tr_r4_dante",
+        "tr_r4_ember",
+        "tr_r4_flintsmith",
+        "tr_r4_kora",
+      ],
+      storyFlags: [...baseFlags, "r4_gorge_cleared", "bellows_r4_1", "bellows_r4_2"],
+      currentZoneId: "r4_cindersteppe",
+      discoveredCount: 20,
+    });
+    expect(objTorin.title).toContain("Forgemaster Torin");
+    expect(ANY_DASH.test(`${objTorin.title} ${objTorin.detail}`)).toBe(false);
+
+    const objDone = getActiveObjectiveSummary({
+      starterChosen: true,
+      badges: [...baseBadges, "badge_emberstone"],
+      defeatedTrainers: [],
+      storyFlags: [...baseFlags, "compass_emberstone_lit"],
+      currentZoneId: "r4_cindersteppe",
+      discoveredCount: 25,
+    });
+    expect(objDone.title).toContain("Four Frontier Badges");
+    expect(ANY_DASH.test(`${objDone.title} ${objDone.detail}`)).toBe(false);
   });
 
   test("new Beacon Town gate, rival intro, and first hunt tutorial helpers cover boy/girl and starters with zero dashes", () => {

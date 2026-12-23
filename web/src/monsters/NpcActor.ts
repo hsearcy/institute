@@ -2,8 +2,11 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
+import type { NpcVisualKind } from "@institute/shared";
 import { createContactShadowTexture } from "./PainterlyTextures";
 import { computeFastBindBox, enqueueGlbDecode, enqueueWorldMount } from "./WorldGlbLoader";
+
+export type { NpcVisualKind };
 
 const npcGltfLoader = new GLTFLoader();
 interface NpcGlbTemplate {
@@ -16,7 +19,7 @@ interface NpcGlbTemplate {
 }
 const npcGlbCache = new Map<string, Promise<NpcGlbTemplate | null>>();
 
-const NPC_GLB_PATHS: Record<NpcVisualKind, string> = {
+export const NPC_GLB_PATHS: Record<NpcVisualKind, string> = {
   prof_ares: "/assets/npcs/prof_ares.glb",
   rival_flint: "/assets/npcs/rival_flint.glb",
   rival_briar: "/assets/npcs/rival_briar.glb",
@@ -30,6 +33,48 @@ const NPC_GLB_PATHS: Record<NpcVisualKind, string> = {
   hiker: "/assets/npcs/trail_scout.glb",
   sailor: "/assets/npcs/harbor_sailor.glb",
   villager: "/assets/npcs/harbor_sailor.glb",
+  // Hero / Warden / Boss / Friendly Town NPCs
+  warden_kael: "/assets/npcs/warden_kael.glb",
+  forgemaster_torin: "/assets/npcs/forgemaster_torin.glb",
+  warden_astrid: "/assets/npcs/warden_astrid.glb",
+  captain_rook: "/assets/npcs/captain_rook.glb",
+  miller_hale: "/assets/npcs/miller_hale.glb",
+  camp_cook: "/assets/npcs/camp_cook.glb",
+  old_sal: "/assets/npcs/old_sal.glb",
+  keeper_soren: "/assets/npcs/keeper_soren.glb",
+  sketcher_pip: "/assets/npcs/sketcher_pip.glb",
+  prospector_dara: "/assets/npcs/prospector_dara.glb",
+  smith_tavi: "/assets/npcs/smith_tavi.glb",
+  astronomer_soren: "/assets/npcs/astronomer_soren.glb",
+  guide_freya: "/assets/npcs/guide_freya.glb",
+  // Zone 1 Meadow Trainers
+  forager_female: "/assets/npcs/forager_female.glb",
+  hiker_female: "/assets/npcs/hiker_female.glb",
+  bridgekeeper_owen: "/assets/npcs/bridgekeeper_owen.glb",
+  apprentice_meadow_f: "/assets/npcs/apprentice_meadow_f.glb",
+  apprentice_meadow_m: "/assets/npcs/apprentice_meadow_m.glb",
+  // Zone 2 Driftglass Coast Trainers
+  fisher_kid: "/assets/npcs/fisher_kid.glb",
+  sailor_female: "/assets/npcs/sailor_female.glb",
+  coastal_officer_f: "/assets/npcs/coastal_officer_f.glb",
+  watcher_coastal_m: "/assets/npcs/watcher_coastal_m.glb",
+  // Zone 3 Whispering Canopy Trainers
+  canopy_climber_f: "/assets/npcs/canopy_climber_f.glb",
+  botanist_mae: "/assets/npcs/botanist_mae.glb",
+  scout_bramble: "/assets/npcs/scout_bramble.glb",
+  collector_orlo: "/assets/npcs/collector_orlo.glb",
+  canopy_ranger_m: "/assets/npcs/canopy_ranger_m.glb",
+  // Zone 4 Cindersteppe Basin Trainers
+  canyon_scout_m: "/assets/npcs/canyon_scout_m.glb",
+  mesa_climber_f: "/assets/npcs/mesa_climber_f.glb",
+  forge_guard_m: "/assets/npcs/forge_guard_m.glb",
+  forge_apprentice_f: "/assets/npcs/forge_apprentice_f.glb",
+  // Zone 5 Frostspire Peaks Trainers
+  alpine_scout_m: "/assets/npcs/alpine_scout_m.glb",
+  alpine_hiker_f: "/assets/npcs/alpine_hiker_f.glb",
+  keeper_halvor: "/assets/npcs/keeper_halvor.glb",
+  guard_valen: "/assets/npcs/guard_valen.glb",
+  star_apprentice_f: "/assets/npcs/star_apprentice_f.glb",
 };
 
 function loadNpcGlbTemplate(url: string): Promise<NpcGlbTemplate | null> {
@@ -86,21 +131,6 @@ function loadNpcGlbTemplate(url: string): Promise<NpcGlbTemplate | null> {
   return p;
 }
 
-export type NpcVisualKind =
-  | "prof_ares"
-  | "rival_flint"
-  | "rival_briar"
-  | "stray_grunt"
-  | "stray_bram"
-  | "stray_trix"
-  | "warden_rowan"
-  | "warden_mara"
-  | "merchant_pippa"
-  | "scout_rookie"
-  | "hiker"
-  | "sailor"
-  | "villager";
-
 type Alert = "none" | "quest" | "battle" | "talk" | "done";
 type Emote = "wave" | "taunt" | "cheer" | "shock";
 
@@ -132,19 +162,61 @@ type Style = {
 };
 
 const styles: Record<NpcVisualKind, Style> = {
-  prof_ares:      { height: 1.92, skin: 0xdca361, hair: 0x42251a, coat: cream,    accent: leather,  smile: "warm" },
-  rival_flint:    { height: 1.70, skin: 0xe8a46d, hair: 0x2e2531, coat: slate,    accent: red,      smile: "smirk" },
-  rival_briar:    { height: 1.70, skin: 0xe7a875, hair: 0x88391e, coat: slate,    accent: red,      smile: "smirk" },
-  stray_grunt:    { height: 1.76, skin: 0xd68c56, hair: 0x322037, coat: teal,     accent: plum,     smile: "bold" },
-  stray_bram:     { height: 1.84, skin: 0xd48b56, hair: 0x502434, coat: teal,     accent: 0x993f70, smile: "laugh" },
-  stray_trix:     { height: 1.78, skin: 0xffbc90, hair: 0xae642c, coat: 0x216568, accent: plum,     smile: "smirk" },
-  warden_rowan:   { height: 1.88, skin: 0xc2814b, hair: 0x642e19, coat: 0x628337, accent: 0xc9db54, smile: "warm" },
-  warden_mara:    { height: 1.90, skin: 0xb76d43, hair: 0x351f28, coat: navy,     accent: 0x24cec6, smile: "laugh" },
-  merchant_pippa: { height: 1.78, skin: 0xefaa75, hair: 0x8b4128, coat: 0x497872, accent: 0xd96239, smile: "laugh" },
-  scout_rookie:   { height: 1.72, skin: 0xf6b780, hair: 0x563124, coat: 0x719563, accent: 0xffa431, smile: "bold" },
-  hiker:          { height: 1.72, skin: 0xc88554, hair: 0x703821, coat: 0x3f6860, accent: 0xe9972c, smile: "warm" },
-  sailor:         { height: 1.72, skin: 0x975434, hair: 0x282035, coat: cream,    accent: navy,     smile: "laugh" },
-  villager:       { height: 1.72, skin: 0xeeaa72, hair: 0xc47033, coat: 0x945244, accent: 0x76ab92, smile: "warm" },
+  prof_ares:            { height: 1.92, skin: 0xdca361, hair: 0x42251a, coat: cream,    accent: leather,  smile: "warm" },
+  rival_flint:          { height: 1.70, skin: 0xe8a46d, hair: 0x2e2531, coat: slate,    accent: red,      smile: "smirk" },
+  rival_briar:          { height: 1.70, skin: 0xe7a875, hair: 0x88391e, coat: slate,    accent: red,      smile: "smirk" },
+  stray_grunt:          { height: 1.76, skin: 0xd68c56, hair: 0x322037, coat: teal,     accent: plum,     smile: "bold" },
+  stray_bram:           { height: 1.84, skin: 0xd48b56, hair: 0x502434, coat: teal,     accent: 0x993f70, smile: "laugh" },
+  stray_trix:           { height: 1.78, skin: 0xffbc90, hair: 0xae642c, coat: 0x216568, accent: plum,     smile: "smirk" },
+  warden_rowan:         { height: 1.88, skin: 0xc2814b, hair: 0x642e19, coat: 0x628337, accent: 0xc9db54, smile: "warm" },
+  warden_mara:          { height: 1.90, skin: 0xb76d43, hair: 0x351f28, coat: navy,     accent: 0x24cec6, smile: "laugh" },
+  merchant_pippa:       { height: 1.78, skin: 0xefaa75, hair: 0x8b4128, coat: 0x497872, accent: 0xd96239, smile: "laugh" },
+  scout_rookie:         { height: 1.72, skin: 0xf6b780, hair: 0x563124, coat: 0x719563, accent: 0xffa431, smile: "bold" },
+  hiker:                { height: 1.72, skin: 0xc88554, hair: 0x703821, coat: 0x3f6860, accent: 0xe9972c, smile: "warm" },
+  sailor:               { height: 1.72, skin: 0x975434, hair: 0x282035, coat: cream,    accent: navy,     smile: "laugh" },
+  villager:             { height: 1.72, skin: 0xeeaa72, hair: 0xc47033, coat: 0x945244, accent: 0x76ab92, smile: "warm" },
+  // Hero / Warden / Boss / Friendly Town NPCs
+  warden_kael:          { height: 1.88, skin: 0xd99e68, hair: 0x3b2a22, coat: 0x2d5e48, accent: gold,     smile: "warm" },
+  forgemaster_torin:    { height: 1.90, skin: 0xc88652, hair: 0x5d4a44, coat: 0x4b332d, accent: 0xef5d34, smile: "laugh" },
+  warden_astrid:        { height: 1.84, skin: 0xf1bfa0, hair: 0xd9e4f2, coat: 0x2e4a7d, accent: 0x7be0ff, smile: "warm" },
+  captain_rook:         { height: 1.90, skin: 0xc98b5b, hair: 0x262130, coat: 0x2b2438, accent: 0x8e3b7a, smile: "smirk" },
+  miller_hale:          { height: 1.76, skin: 0xe0a272, hair: 0xc8c0b4, coat: 0x9e744e, accent: cream,    smile: "warm" },
+  camp_cook:            { height: 1.78, skin: 0xd99864, hair: 0x5c3622, coat: cream,    accent: 0xc85532, smile: "laugh" },
+  old_sal:              { height: 1.78, skin: 0xc48254, hair: 0xcfd6de, coat: 0x2a4e6b, accent: 0xe8aa38, smile: "laugh" },
+  keeper_soren:         { height: 1.80, skin: 0xd69b6c, hair: 0x4b3326, coat: 0x3a6449, accent: 0xeab642, smile: "warm" },
+  sketcher_pip:         { height: 1.70, skin: 0xf0b688, hair: 0x8f4c2c, coat: 0x5b7c65, accent: 0xe68443, smile: "laugh" },
+  prospector_dara:      { height: 1.74, skin: 0xc68255, hair: 0x3a241d, coat: 0x9c5534, accent: 0xe9a93c, smile: "bold" },
+  smith_tavi:           { height: 1.72, skin: 0xdf9f6c, hair: 0x45281f, coat: 0x6e4432, accent: 0xe86c36, smile: "laugh" },
+  astronomer_soren:     { height: 1.78, skin: 0xe5b18c, hair: 0x748299, coat: 0x293f66, accent: 0x7ac7f5, smile: "warm" },
+  guide_freya:          { height: 1.76, skin: 0xf0bc98, hair: 0xb96a35, coat: 0x3c6978, accent: 0xd96846, smile: "warm" },
+  // Zone 1 Meadow Trainers
+  forager_female:       { height: 1.72, skin: 0xdfa06e, hair: 0x5b3422, coat: 0x5a854d, accent: 0xe79e3b, smile: "warm" },
+  hiker_female:         { height: 1.72, skin: 0xeab080, hair: 0x754128, coat: 0x4e755c, accent: 0xd96b38, smile: "bold" },
+  bridgekeeper_owen:    { height: 1.80, skin: 0xcf8e5d, hair: 0x4a2f22, coat: 0x4f684e, accent: brass,    smile: "warm" },
+  apprentice_meadow_f:  { height: 1.70, skin: 0xf0b586, hair: 0x6b3e26, coat: 0x5c8b49, accent: 0xc9db54, smile: "bold" },
+  apprentice_meadow_m:  { height: 1.74, skin: 0xdba06e, hair: 0x3d2820, coat: 0x517d45, accent: 0xc9db54, smile: "bold" },
+  // Zone 2 Driftglass Coast Trainers
+  fisher_kid:           { height: 1.66, skin: 0xe8aa78, hair: 0x5e3b24, coat: 0x3d7a8a, accent: 0xf0b43c, smile: "laugh" },
+  sailor_female:        { height: 1.72, skin: 0xd99968, hair: 0x2d2438, coat: cream,    accent: navy,     smile: "bold" },
+  coastal_officer_f:    { height: 1.74, skin: 0xc68255, hair: 0x2c2233, coat: navy,     accent: 0x24cec6, smile: "bold" },
+  watcher_coastal_m:    { height: 1.74, skin: 0xd49464, hair: 0x4a3126, coat: 0x355e73, accent: 0xe6a638, smile: "warm" },
+  // Zone 3 Whispering Canopy Trainers
+  canopy_climber_f:     { height: 1.72, skin: 0xe5a87a, hair: 0x4d2d22, coat: 0x396e52, accent: 0xf0b429, smile: "bold" },
+  botanist_mae:         { height: 1.72, skin: 0xedb488, hair: 0x6d3b27, coat: 0x4c7c58, accent: 0xc9db54, smile: "warm" },
+  scout_bramble:        { height: 1.68, skin: 0xdc9f6e, hair: 0x5c3624, coat: 0x4e6e3e, accent: 0xd97442, smile: "laugh" },
+  collector_orlo:       { height: 1.74, skin: 0xd29362, hair: 0x46322b, coat: 0x3c5266, accent: 0xf0b429, smile: "warm" },
+  canopy_ranger_m:      { height: 1.78, skin: 0xc98b5b, hair: 0x382820, coat: 0x2f5a44, accent: 0xe2aa3b, smile: "bold" },
+  // Zone 4 Cindersteppe Basin Trainers
+  canyon_scout_m:       { height: 1.74, skin: 0xcf8d5b, hair: 0x3b251e, coat: 0x9a5436, accent: 0xe89b34, smile: "bold" },
+  mesa_climber_f:       { height: 1.72, skin: 0xd89766, hair: 0x33201b, coat: 0xa64f32, accent: 0xf0b844, smile: "bold" },
+  forge_guard_m:        { height: 1.80, skin: 0xc27e4f, hair: 0x2c2226, coat: 0x4e3c3c, accent: 0xef5d34, smile: "bold" },
+  forge_apprentice_f:   { height: 1.72, skin: 0xe4a574, hair: 0x592b20, coat: 0x5c3b36, accent: 0xf27d38, smile: "bold" },
+  // Zone 5 Frostspire Peaks Trainers
+  alpine_scout_m:       { height: 1.76, skin: 0xe6b28c, hair: 0x5c4230, coat: 0x3a6482, accent: 0x7ad0f5, smile: "bold" },
+  alpine_hiker_f:       { height: 1.72, skin: 0xf0be9c, hair: 0x8d4e2d, coat: 0x416e8a, accent: 0xe68452, smile: "warm" },
+  keeper_halvor:        { height: 1.84, skin: 0xe2ad86, hair: 0x7d8a9c, coat: 0x335370, accent: 0x99d9f8, smile: "warm" },
+  guard_valen:          { height: 1.82, skin: 0xdca580, hair: 0x3c485e, coat: 0x2c436b, accent: 0x73c4f5, smile: "bold" },
+  star_apprentice_f:    { height: 1.70, skin: 0xf0bf9e, hair: 0x453b63, coat: 0x354d82, accent: 0x9be4ff, smile: "warm" },
 };
 
 function canvasMap(size: number, paint: (ctx: CanvasRenderingContext2D) => void) {
@@ -160,7 +232,27 @@ function faceMap(kind: NpcVisualKind) {
   const { skin, smile } = styles[kind];
   const smug = smile === "smirk", laugh = smile === "laugh";
   const fierce = smug || smile === "bold";
-  const lashes = ["prof_ares", "rival_briar", "stray_trix", "warden_mara", "merchant_pippa"].includes(kind);
+  const lashes = [
+    "prof_ares",
+    "rival_briar",
+    "stray_trix",
+    "warden_mara",
+    "warden_astrid",
+    "merchant_pippa",
+    "prospector_dara",
+    "guide_freya",
+    "forager_female",
+    "hiker_female",
+    "apprentice_meadow_f",
+    "sailor_female",
+    "coastal_officer_f",
+    "canopy_climber_f",
+    "botanist_mae",
+    "mesa_climber_f",
+    "forge_apprentice_f",
+    "alpine_hiker_f",
+    "star_apprentice_f",
+  ].includes(kind);
   return canvasMap(256, c => {
     const oval = (color: string | CanvasGradient, x: number, y: number, w: number, h: number) => {
       c.fillStyle = color;
@@ -1006,7 +1098,13 @@ export function createNpcActor(opts: {
         forearmLRoll = -0.06;
         legLPitch = -0.05;
         kneeL = 0.09;
-      } else if (kind === "warden_rowan" || kind === "warden_mara") {
+      } else if (
+        kind === "warden_rowan" ||
+        kind === "warden_mara" ||
+        kind === "warden_kael" ||
+        kind === "forgemaster_torin" ||
+        kind === "warden_astrid"
+      ) {
         // Grounded proud Frontier Warden: calm dignified posture clearing long coats cleanly
         bodyYawIdle = 0.11 * stanceBias;
         bodyRollIdle = 0.022 * stanceBias;
@@ -1021,7 +1119,12 @@ export function createNpcActor(opts: {
         forearmLRoll = 0.0;
         legLPitch = -0.045;
         kneeL = 0.07;
-      } else if (kind === "stray_bram" || kind === "stray_trix" || kind === "stray_grunt") {
+      } else if (
+        kind === "stray_bram" ||
+        kind === "stray_trix" ||
+        kind === "stray_grunt" ||
+        kind === "captain_rook"
+      ) {
         // Mischievous Stray Crown swagger: angled shoulders, one hand on hip
         bodyYawIdle = 0.16 * stanceBias;
         bodyRollIdle = 0.042 * stanceBias + 0.016 * breathSlow;

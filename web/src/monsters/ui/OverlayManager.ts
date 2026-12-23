@@ -5074,6 +5074,8 @@ export class OverlayManager {
       "camp_cook",
       "miller_hale",
       "old_sal",
+      "keeper_soren",
+      "sketcher_pip",
       "warden_rowan",
       "warden_mara",
       "warden_kael",

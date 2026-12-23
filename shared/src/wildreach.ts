@@ -48,7 +48,49 @@ export type NpcVisualKind =
   | "scout_rookie"
   | "hiker"
   | "sailor"
-  | "villager";
+  | "villager"
+  // Hero / Warden / Boss / Friendly Town NPCs
+  | "warden_kael"
+  | "forgemaster_torin"
+  | "warden_astrid"
+  | "captain_rook"
+  | "miller_hale"
+  | "camp_cook"
+  | "old_sal"
+  | "keeper_soren"
+  | "sketcher_pip"
+  | "prospector_dara"
+  | "smith_tavi"
+  | "astronomer_soren"
+  | "guide_freya"
+  // Zone 1 Meadow Trainers
+  | "forager_female"
+  | "hiker_female"
+  | "bridgekeeper_owen"
+  | "apprentice_meadow_f"
+  | "apprentice_meadow_m"
+  // Zone 2 Driftglass Coast Trainers
+  | "fisher_kid"
+  | "sailor_female"
+  | "coastal_officer_f"
+  | "watcher_coastal_m"
+  // Zone 3 Whispering Canopy Trainers
+  | "canopy_climber_f"
+  | "botanist_mae"
+  | "scout_bramble"
+  | "collector_orlo"
+  | "canopy_ranger_m"
+  // Zone 4 Cindersteppe Basin Trainers
+  | "canyon_scout_m"
+  | "mesa_climber_f"
+  | "forge_guard_m"
+  | "forge_apprentice_f"
+  // Zone 5 Frostspire Peaks Trainers
+  | "alpine_scout_m"
+  | "alpine_hiker_f"
+  | "keeper_halvor"
+  | "guard_valen"
+  | "star_apprentice_f";
 
 export type NpcPortraitId =
   | "prof_ares"
@@ -87,6 +129,7 @@ export type NpcPortraitId =
   | "botanist_mae"
   | "collector_orlo"
   | "keeper_soren"
+  | "sketcher_pip"
   | "captain_rook"
   | "forgemaster_torin"
   | "prospector_dara"
@@ -649,7 +692,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "optional",
     displayName: "Forager Nia",
     title: "Meadow Forager",
-    visualKind: "hiker",
+    visualKind: "forager_female",
     portraitId: "forager_nia",
     x: -82,
     z: 62,
@@ -672,7 +715,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "optional",
     displayName: "Hollow Tracker Finn",
     title: "Western Woods Scout",
-    visualKind: "hiker",
+    visualKind: "scout_rookie",
     portraitId: "scout_milo",
     x: -126,
     z: 156,
@@ -696,7 +739,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "gatekeeper",
     displayName: "Bridgekeeper Owen",
     title: "Pebblebrook Guardian",
-    visualKind: "hiker",
+    visualKind: "bridgekeeper_owen",
     portraitId: "bridgekeeper_owen",
     x: 53,
     z: 139.5,
@@ -722,7 +765,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "optional",
     displayName: "Bluff Scout Kira",
     title: "Southern Bluff Ranger",
-    visualKind: "hiker",
+    visualKind: "forager_female",
     portraitId: "forager_nia",
     x: 146,
     z: 236,
@@ -822,7 +865,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "optional",
     displayName: "Hiker Tessa",
     title: "Ridge Trail Hiker",
-    visualKind: "hiker",
+    visualKind: "hiker_female",
     portraitId: "hiker_tessa",
     x: 124,
     z: 30,
@@ -846,7 +889,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "gatekeeper",
     displayName: "Ranger Cole",
     title: "Sanctum Trail Ranger",
-    visualKind: "scout_rookie",
+    visualKind: "apprentice_meadow_m",
     portraitId: "ranger_cole",
     x: 163,
     z: -48,
@@ -872,7 +915,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "sanctum_apprentice",
     displayName: "Apprentice Fern",
     title: "Sanctum Apprentice",
-    visualKind: "scout_rookie",
+    visualKind: "apprentice_meadow_f",
     portraitId: "apprentice_fern",
     x: 164,
     z: -56,
@@ -896,7 +939,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "sanctum_apprentice",
     displayName: "Apprentice Jasper",
     title: "Sanctum Apprentice",
-    visualKind: "scout_rookie",
+    visualKind: "apprentice_meadow_m",
     portraitId: "apprentice_jasper",
     x: 180,
     z: -56,
@@ -950,7 +993,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "gatekeeper",
     displayName: "Fisher Kid Sammy",
     title: "Boardwalk Angler",
-    visualKind: "sailor",
+    visualKind: "fisher_kid",
     portraitId: "fisher_sammy",
     x: -4,
     z: 3.9,
@@ -977,7 +1020,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "optional",
     displayName: "Beachcomber Leo",
     title: "Sea Glass Collector",
-    visualKind: "villager",
+    visualKind: "fisher_kid",
     portraitId: "beachcomber_leo",
     x: -48,
     z: -66,
@@ -1001,7 +1044,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "gatekeeper",
     displayName: "Sailor Scout Juno",
     title: "Causeway Navigator",
-    visualKind: "sailor",
+    visualKind: "sailor_female",
     portraitId: "sailor_juno",
     x: 32,
     z: 8.1,
@@ -1028,7 +1071,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "optional",
     displayName: "Tide Watcher Eli",
     title: "Cliffside Lookout",
-    visualKind: "hiker",
+    visualKind: "watcher_coastal_m",
     portraitId: "watcher_eli",
     x: 72,
     z: -46,
@@ -1131,7 +1174,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "gatekeeper",
     displayName: "Lookout Nadia",
     title: "Lighthouse Keeper",
-    visualKind: "sailor",
+    visualKind: "coastal_officer_f",
     portraitId: "lookout_nadia",
     x: 124,
     z: -54,
@@ -1182,7 +1225,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "sanctum_apprentice",
     displayName: "Navigator Cora",
     title: "Lighthouse Apprentice",
-    visualKind: "sailor",
+    visualKind: "coastal_officer_f",
     portraitId: "navigator_cora",
     x: 144,
     z: -68,
@@ -1237,7 +1280,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "gatekeeper",
     displayName: "Canopy Climber Ivy",
     title: "Mossroot Trail Climber",
-    visualKind: "hiker",
+    visualKind: "canopy_climber_f",
     portraitId: "climber_ivy",
     x: -36,
     z: 54,
@@ -1263,7 +1306,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "optional",
     displayName: "Botanist Mae",
     title: "Fernhollow Botanist",
-    visualKind: "villager",
+    visualKind: "botanist_mae",
     portraitId: "botanist_mae",
     x: -58,
     z: 6,
@@ -1287,7 +1330,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "optional",
     displayName: "Twilight Tracker Orin",
     title: "Mossveil Hollow Tracker",
-    visualKind: "hiker",
+    visualKind: "canopy_ranger_m",
     portraitId: "ranger_vance",
     x: -66,
     z: -48,
@@ -1311,7 +1354,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "gatekeeper",
     displayName: "Mushroom Scout Bramble",
     title: "Lantern Bough Scout",
-    visualKind: "scout_rookie",
+    visualKind: "scout_bramble",
     portraitId: "scout_bramble",
     x: -9.5,
     z: 29,
@@ -1338,7 +1381,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "optional",
     displayName: "Lantern Collector Orlo",
     title: "Canopy Lantern Hunter",
-    visualKind: "villager",
+    visualKind: "collector_orlo",
     portraitId: "collector_orlo",
     x: 68,
     z: 38,
@@ -1466,7 +1509,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "gatekeeper",
     displayName: "Bridge Ranger Vance",
     title: "Treetop Bridge Guard",
-    visualKind: "scout_rookie",
+    visualKind: "canopy_ranger_m",
     portraitId: "ranger_vance",
     x: 65.5,
     z: -59.5,
@@ -1493,7 +1536,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "sanctum_apprentice",
     displayName: "Acrobat Wren",
     title: "Treetop Apprentice",
-    visualKind: "scout_rookie",
+    visualKind: "canopy_climber_f",
     portraitId: "apprentice_wren",
     x: 72,
     z: -68,
@@ -1517,7 +1560,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "sanctum_apprentice",
     displayName: "Scout Alder",
     title: "Treetop Apprentice",
-    visualKind: "hiker",
+    visualKind: "canopy_ranger_m",
     portraitId: "apprentice_alder",
     x: 88,
     z: -64,
@@ -1541,7 +1584,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "sanctum_apprentice",
     displayName: "Lantern Keeper Moss",
     title: "Treetop Apprentice",
-    visualKind: "scout_rookie",
+    visualKind: "canopy_ranger_m",
     portraitId: "apprentice_moss",
     x: 76,
     z: -86,
@@ -1565,7 +1608,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "warden",
     displayName: "Warden Kael",
     title: "Canopy Sanctum Warden",
-    visualKind: "warden_rowan",
+    visualKind: "warden_kael",
     portraitId: "warden_kael",
     x: 84,
     z: -76,
@@ -1595,7 +1638,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "gatekeeper",
     displayName: "Canyon Scout Kellan",
     title: "Redrock Trail Guard",
-    visualKind: "hiker",
+    visualKind: "canyon_scout_m",
     portraitId: "canyon_kellan",
     x: -42,
     z: 54,
@@ -1621,7 +1664,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "optional",
     displayName: "Mesa Climber Nora",
     title: "Sun Mesa Explorer",
-    visualKind: "hiker",
+    visualKind: "mesa_climber_f",
     portraitId: "mesa_nora",
     x: -66,
     z: -24,
@@ -1645,7 +1688,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "gatekeeper",
     displayName: "Bellows Guard Bren",
     title: "Gorge Bridge Keeper",
-    visualKind: "scout_rookie",
+    visualKind: "canyon_scout_m",
     portraitId: "bellows_bren",
     x: -9.5,
     z: 28,
@@ -1671,7 +1714,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "optional",
     displayName: "Ridge Tracker Sable",
     title: "Basalt Ridge Scout",
-    visualKind: "hiker",
+    visualKind: "mesa_climber_f",
     portraitId: "ridge_sable",
     x: 68,
     z: 46,
@@ -1746,7 +1789,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "villain_boss",
     displayName: "Captain Rook",
     title: "Stray Crown Commander",
-    visualKind: "stray_bram",
+    visualKind: "captain_rook",
     portraitId: "captain_rook",
     x: 52,
     z: -16,
@@ -1800,7 +1843,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "gatekeeper",
     displayName: "Ramp Warden Dante",
     title: "Obsidian Ramp Guard",
-    visualKind: "scout_rookie",
+    visualKind: "forge_guard_m",
     portraitId: "ramp_dante",
     x: 67,
     z: -61,
@@ -1827,7 +1870,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "sanctum_apprentice",
     displayName: "Apprentice Ember",
     title: "Forge Apprentice",
-    visualKind: "scout_rookie",
+    visualKind: "forge_apprentice_f",
     portraitId: "forge_ember",
     x: 74,
     z: -70,
@@ -1851,7 +1894,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "sanctum_apprentice",
     displayName: "Apprentice Flintsmith",
     title: "Forge Apprentice",
-    visualKind: "hiker",
+    visualKind: "forge_guard_m",
     portraitId: "forge_flintsmith",
     x: 90,
     z: -66,
@@ -1875,7 +1918,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "sanctum_apprentice",
     displayName: "Apprentice Kora",
     title: "Forge Apprentice",
-    visualKind: "scout_rookie",
+    visualKind: "forge_apprentice_f",
     portraitId: "forge_kora",
     x: 78,
     z: -88,
@@ -1899,7 +1942,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "warden",
     displayName: "Forgemaster Torin",
     title: "Cindersteppe Sanctum Warden",
-    visualKind: "warden_rowan",
+    visualKind: "forgemaster_torin",
     portraitId: "forgemaster_torin",
     x: 84,
     z: -78,
@@ -1930,7 +1973,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "gatekeeper",
     displayName: "Trail Scout Bjorn",
     title: "Mirrorlake Trail Scout",
-    visualKind: "hiker",
+    visualKind: "alpine_scout_m",
     portraitId: "scout_bjorn",
     x: -42,
     z: 54,
@@ -1956,7 +1999,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "optional",
     displayName: "Glacier Hiker Ingrid",
     title: "Starlight Ridge Hiker",
-    visualKind: "hiker",
+    visualKind: "alpine_hiker_f",
     portraitId: "hiker_ingrid",
     x: -66,
     z: -24,
@@ -1980,7 +2023,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "gatekeeper",
     displayName: "Icebridge Keeper Halvor",
     title: "Mirrorlake Bridge Keeper",
-    visualKind: "scout_rookie",
+    visualKind: "keeper_halvor",
     portraitId: "keeper_halvor",
     x: -9.5,
     z: 28,
@@ -2006,7 +2049,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "optional",
     displayName: "Aurora Tracker Nils",
     title: "Icicle Overlook Tracker",
-    visualKind: "hiker",
+    visualKind: "alpine_scout_m",
     portraitId: "tracker_nils",
     x: 68,
     z: 46,
@@ -2135,7 +2178,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "gatekeeper",
     displayName: "Observatory Guard Valen",
     title: "Aurora Gate Warden",
-    visualKind: "scout_rookie",
+    visualKind: "guard_valen",
     portraitId: "guard_valen",
     x: 64,
     z: -58,
@@ -2162,7 +2205,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "sanctum_apprentice",
     displayName: "Apprentice Lyra",
     title: "Observatory Apprentice",
-    visualKind: "scout_rookie",
+    visualKind: "star_apprentice_f",
     portraitId: "star_lyra",
     x: 70,
     z: -70,
@@ -2186,7 +2229,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "sanctum_apprentice",
     displayName: "Apprentice Orion",
     title: "Observatory Apprentice",
-    visualKind: "hiker",
+    visualKind: "alpine_scout_m",
     portraitId: "star_orion",
     x: 88,
     z: -66,
@@ -2210,7 +2253,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "sanctum_apprentice",
     displayName: "Apprentice Nova",
     title: "Observatory Apprentice",
-    visualKind: "scout_rookie",
+    visualKind: "star_apprentice_f",
     portraitId: "star_nova",
     x: 76,
     z: -88,
@@ -2234,7 +2277,7 @@ export const TRAINERS: TrainerDef[] = [
     role: "warden",
     displayName: "Warden Astrid",
     title: "Frostspire Sanctum Warden",
-    visualKind: "warden_rowan",
+    visualKind: "warden_astrid",
     portraitId: "warden_astrid",
     x: 84,
     z: -78,
@@ -2303,7 +2346,7 @@ export const FRIENDLY_NPCS: FriendlyNpcDef[] = [
     zoneId: "r1_sunmeadow",
     name: "Camp Cook Bramwell",
     title: "Beacon Town Campfire",
-    visualKind: "villager",
+    visualKind: "camp_cook",
     portraitId: "camp_cook",
     x: 8,
     z: -35,
@@ -2316,7 +2359,7 @@ export const FRIENDLY_NPCS: FriendlyNpcDef[] = [
     zoneId: "r1_sunmeadow",
     name: "Old Miller Hale",
     title: "Windmill Keeper",
-    visualKind: "villager",
+    visualKind: "miller_hale",
     portraitId: "miller_hale",
     x: 154,
     z: 82,
@@ -2329,7 +2372,7 @@ export const FRIENDLY_NPCS: FriendlyNpcDef[] = [
     zoneId: "r2_driftglass",
     name: "Ferryman Old Sal",
     title: "Saltpray Post",
-    visualKind: "sailor",
+    visualKind: "old_sal",
     portraitId: "old_sal",
     x: -128,
     z: -4,
@@ -2355,7 +2398,7 @@ export const FRIENDLY_NPCS: FriendlyNpcDef[] = [
     zoneId: "r3_canopy",
     name: "Keeper Soren",
     title: "Fernhollow Camp Keeper",
-    visualKind: "hiker",
+    visualKind: "keeper_soren",
     portraitId: "keeper_soren",
     x: -78,
     z: 66,
@@ -2368,7 +2411,8 @@ export const FRIENDLY_NPCS: FriendlyNpcDef[] = [
     zoneId: "r3_canopy",
     name: "Sketcher Pip",
     title: "Canopy Field Artist",
-    visualKind: "villager",
+    visualKind: "sketcher_pip",
+    portraitId: "sketcher_pip",
     x: -84,
     z: 62,
     yaw: 0.9,
@@ -2380,7 +2424,7 @@ export const FRIENDLY_NPCS: FriendlyNpcDef[] = [
     zoneId: "r4_cindersteppe",
     name: "Prospector Dara",
     title: "Redrock Outpost Geologist",
-    visualKind: "hiker",
+    visualKind: "prospector_dara",
     portraitId: "prospector_dara",
     x: -80,
     z: 66,
@@ -2393,7 +2437,7 @@ export const FRIENDLY_NPCS: FriendlyNpcDef[] = [
     zoneId: "r4_cindersteppe",
     name: "Smith Tavi",
     title: "Outpost Anvil Apprentice",
-    visualKind: "villager",
+    visualKind: "smith_tavi",
     portraitId: "smith_tavi",
     x: -86,
     z: 62,
@@ -2406,7 +2450,7 @@ export const FRIENDLY_NPCS: FriendlyNpcDef[] = [
     zoneId: "r5_frostspire",
     name: "Astronomer Soren",
     title: "Glacier Watch Stargazer",
-    visualKind: "hiker",
+    visualKind: "astronomer_soren",
     portraitId: "astronomer_soren",
     x: -80,
     z: 66,
@@ -2419,7 +2463,7 @@ export const FRIENDLY_NPCS: FriendlyNpcDef[] = [
     zoneId: "r5_frostspire",
     name: "Mountain Guide Freya",
     title: "Frostspire Trail Guide",
-    visualKind: "villager",
+    visualKind: "guide_freya",
     portraitId: "guide_freya",
     x: -86,
     z: 62,
@@ -3592,6 +3636,7 @@ export function getNpcTurnInInfo(npcId: string): NpcTurnInInfo {
       npcName: "Sketcher Pip",
       location: "Fernhollow Camp in Whispering Canopy",
       shortLocation: "Fernhollow Camp",
+      portraitId: "sketcher_pip",
       zoneId: "r3_canopy",
       regionId: "r3_canopy",
     };

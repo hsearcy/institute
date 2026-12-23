@@ -590,6 +590,7 @@ export function getQuestTurnInDialogue(
       return {
         speaker: "Sketcher Pip",
         role: "Quest Complete",
+        portraitId: "sketcher_pip",
         lines: [
           `Wait, is that my leather bound Hollow Sketchbook?! ${player}, you actually went into the western fern thickets after that grumpy Snapbud for me?!`,
           `Every single charcoal page is dry! Even my three quarter sketch of Barklynx! Take ${rewardText} right now, you just saved my entire season!`,
@@ -1510,6 +1511,7 @@ export function getFriendlyNpcDialogue(
         return {
           speaker: "Sketcher Pip",
           role: "Canopy Field Artist",
+          portraitId: "sketcher_pip",
           lines: [
             hasLantern
               ? `My Hollow Sketchbook is safe in my satchel, and I just finished a two page spread of your battle on top of the Treetop Ring, ${player}!`
@@ -1523,6 +1525,7 @@ export function getFriendlyNpcDialogue(
         return {
           speaker: "Sketcher Pip",
           role: "Canopy Field Artist",
+          portraitId: "sketcher_pip",
           lines: [
             `Hold on, is that my leather bound Hollow Sketchbook?! You actually braved the western fern thickets to rescue it, ${player}!`,
             "Every sketch of the canopy Wildlings is still inside. You're my favorite explorer in the whole forest!",
@@ -1533,6 +1536,7 @@ export function getFriendlyNpcDialogue(
       return {
         speaker: "Sketcher Pip",
         role: "Canopy Field Artist",
+        portraitId: "sketcher_pip",
         lines: [
           `Hey there, ${player}! I'm Pip. I've been trying to sketch every rare Wildling that slips through Whispering Canopy!`,
           "Slight hiccup, though: a very cranky wild Snapbud hissed at me in the western fern grove past Botanist Mae, and I dropped my Hollow Sketchbook in the brush.",

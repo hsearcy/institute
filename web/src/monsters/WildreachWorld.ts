@@ -133,7 +133,7 @@ const camps: Record<PlayableZoneId, WorldCampfire[]> = {
   ],
   [COAST]: [
     { id: "camp_saltpray", label: "Saltpray Post", x: -122, z: 8 },
-    { id: "camp_lighthouse", label: "Lighthouse Point", x: 104, z: -46 },
+    { id: "camp_lighthouse", label: "Lighthouse Point", x: 104, z: -30 },
   ],
   [CANOPY]: [
     { id: "camp_fernhollow", label: "Fernhollow Outpost", x: -82, z: 70 },
@@ -1897,6 +1897,109 @@ function fence(zone: Zone, x: number, z: number, dx: number, dz: number, n: numb
   }
 }
 
+function fencePolyline(zone: Zone, pts: ReadonlyArray<readonly [number, number]>, segLen = 2.15) {
+  const {
+    kit: { glb },
+    height,
+    block,
+  } = zone;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [x0, z0] = pts[i]!;
+    const [x1, z1] = pts[i + 1]!;
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    const dist = hypot(dx, dz);
+    if (dist < 0.25) continue;
+    const steps = max(1, Math.round(dist / segLen));
+    const stepX = dx / steps;
+    const stepZ = dz / steps;
+    const stepLen = dist / steps;
+    const yaw = Math.atan2(-dz, dx);
+    for (let s = 0; s < steps; s++) {
+      const ax = x0 + stepX * s;
+      const az = z0 + stepZ * s;
+      const mx = ax + stepX * 0.5;
+      const mz = az + stepZ * 0.5;
+      const my = min(height(ax, az), height(ax + stepX, az + stepZ), height(mx, mz));
+      glb("/assets/world/wooden-fence.glb", {
+        x: mx,
+        y: my - 0.04,
+        z: mz,
+        yaw,
+        targetWidth: stepLen + 0.26,
+        targetHeight: 1.48,
+      });
+      for (const t of [0, 0.5, 1]) block(ax + t * stepX, az + t * stepZ, 0.62);
+    }
+  }
+}
+
+function boulderBarrier(
+  zone: Zone,
+  pts: ReadonlyArray<readonly [number, number]>,
+  modelPath: string,
+  opts: {
+    step?: number;
+    colliderRadius?: number;
+    minH?: number;
+    maxH?: number;
+    color?: number;
+    addLogs?: boolean;
+  } = {},
+) {
+  const {
+    kit: { glb },
+    height,
+    block,
+  } = zone;
+  const step = opts.step ?? 1.75;
+  const colliderRadius = opts.colliderRadius ?? 1.3;
+  const minH = opts.minH ?? 1.95;
+  const maxH = opts.maxH ?? 3.15;
+  let seq = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [x0, z0] = pts[i]!;
+    const [x1, z1] = pts[i + 1]!;
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    const dist = hypot(dx, dz);
+    if (dist < 0.2) continue;
+    const steps = max(1, Math.ceil(dist / step));
+    const segYaw = Math.atan2(-dz, dx);
+    for (let s = 0; s <= steps; s++) {
+      if (i > 0 && s === 0) continue;
+      const t = s / steps;
+      const px = x0 + dx * t;
+      const pz = z0 + dz * t;
+      block(px, pz, colliderRadius);
+      // Place visual boulders slightly spaced while keeping colliders densely sealed
+      if (s % 2 === 0 || s === steps) {
+        const h = minH + ((seq * 0.6180339) % 1) * (maxH - minH);
+        const jitterX = sin(seq * 2.7 + px * 0.13) * 0.35;
+        const jitterZ = cos(seq * 2.1 + pz * 0.17) * 0.35;
+        glb(modelPath, {
+          x: px + jitterX,
+          y: height(px + jitterX, pz + jitterZ) - 0.18,
+          z: pz + jitterZ,
+          yaw: seq * 1.37,
+          targetHeight: h,
+          color: opts.color,
+        });
+      } else if (opts.addLogs && s % 4 === 1) {
+        glb("/assets/world/downed-log.glb", {
+          x: px,
+          y: height(px, pz) - 0.08,
+          z: pz,
+          yaw: segYaw + 0.18 * sin(seq),
+          targetWidth: 4.4,
+          targetHeight: 1.55,
+        });
+      }
+      seq++;
+    }
+  }
+}
+
 function beaconTown(zone: Zone) {
   const {
     kit: { box, part, round, ring, line, glb, halo, moving },
@@ -2366,11 +2469,33 @@ function meadow(zone: Zone) {
     });
   });
   block(168, 96, 3.2);
-  fence(zone, 158, 105, 2, 0, 9);
-  fence(zone, 159, 86, 2, 0, 8);
+  // Sealed Old Windmill Paddock Compound [150..188, 86..114] with the single locked entrance at gate_r1_windmill (150, 105)
+  zone.reserved.push({ x: 150, z: 105, r: 6.5 });
+  fencePolyline(zone, [
+    [150, 100.6],
+    [150, 86],
+    [188, 86],
+    [188, 114],
+    [150, 114],
+    [150, 109.4],
+  ]);
+  for (const [cx, cz] of [
+    [150, 86],
+    [188, 86],
+    [188, 114],
+    [150, 114],
+  ]) {
+    glb("/assets/world/mossy-boulder.glb", {
+      x: cx,
+      y: height(cx, cz) - 0.14,
+      z: cz,
+      yaw: cx * 0.1 + cz * 0.2,
+      targetHeight: 1.55,
+    });
+  }
   for (let i = 0; i < 180; i++) {
     const x = 172 + rng() * 14,
-      z = 84 + rng() * 20,
+      z = 88 + rng() * 18,
       y = height(x, z);
     round(0xd39d37, x, y + 0.44, z, 0.048, 0.9, art.paint);
     part("gem", art.paint, gold, x, y + 0.96, z, 0.13, 0.38, 0.13, 0, 0, 0.28);
@@ -2848,6 +2973,55 @@ function lighthouse(zone: Zone) {
       beam.scale.x = beam.scale.y * (1 + 0.002 * sin(6 * t));
     });
   }
+
+  // Sealed Shellwind Pierhead Jetty Wings flanking gate_r2_pier (-10.5, 6, halfWidth = 4.2) out into deep water
+  // so players cannot wade around the pierhead in the shallow surf while the pier chain gate is locked.
+  zone.reserved.push({ x: -10.5, z: 6, r: 5.5 });
+  boulderBarrier(zone, [[-10.5, 1.9], [-10.5, -4.5], [-4.5, -4.5]], "/assets/world/coastal-boulder.glb", {
+    minH: 2.0,
+    maxH: 3.1,
+  });
+  boulderBarrier(zone, [[-10.5, 10.1], [-10.5, 16.5], [-4.5, 16.5]], "/assets/world/coastal-boulder.glb", {
+    minH: 2.0,
+    maxH: 3.1,
+  });
+
+  // Sealed Smuggler's Tidecave Harbor Stockade across z = 54 (west cliff x = 88 to east cliff x = 168),
+  // leaving gate_r2_tidecave (118, 54, halfWidth = 5) as the sole entrance into Smuggler's Tidecave.
+  zone.reserved.push({ x: 118, z: 54, r: 6.5 });
+  boulderBarrier(zone, [[88, 54], [99, 54]], "/assets/world/coastal-boulder.glb", {
+    minH: 2.3,
+    maxH: 3.4,
+  });
+  fencePolyline(zone, [[98.5, 54], [113.2, 54]]);
+  fencePolyline(zone, [[122.8, 54], [154.5, 54]]);
+  boulderBarrier(zone, [[154, 54], [168, 54]], "/assets/world/coastal-boulder.glb", {
+    minH: 2.3,
+    maxH: 3.4,
+  });
+
+  // Sealed Lighthouse Precinct Wall across z = -38 (west cliff x = 88 to east cliff x = 168),
+  // leaving gate_r2_lighthouse (120, -38, halfWidth = 5.2) as the sole entrance to Leaning Lighthouse Sanctum.
+  zone.reserved.push({ x: 120, z: -38, r: 6.5 });
+  boulderBarrier(zone, [[88, -38], [99, -38]], "/assets/world/coastal-boulder.glb", {
+    minH: 2.4,
+    maxH: 3.6,
+  });
+  fencePolyline(zone, [[98.5, -38], [115.0, -38]]);
+  fencePolyline(zone, [[125.0, -38], [154.5, -38]]);
+  boulderBarrier(zone, [[154, -38], [168, -38]], "/assets/world/coastal-boulder.glb", {
+    minH: 2.4,
+    maxH: 3.6,
+  });
+  for (const px of [104, 114.6, 125.4, 138, 152]) {
+    glb("/assets/world/ruin-pillar.glb", {
+      x: px,
+      y: height(px, -38) - 0.1,
+      z: -38,
+      yaw: px * 0.25,
+      targetHeight: 2.9,
+    });
+  }
 }
 
 function courtyard(zone: Zone) {
@@ -3258,6 +3432,32 @@ function canopyZone(zone: Zone, root: THREE.Group) {
   canopyDeck(80, 42, 4.9, [3.45]);
   for (const b of canopyBridges) ropeBridge(b);
 
+  // Natural Mossroot Ravine boulder & fallen-redwood ridge running north & south from Mossroot Rope Bridge Gate (-5.5, 29.8)
+  // all the way to the zone Veil so Mossroot Rope Bridge is the sole crossing from Mossroot Floor into Lantern Boughs.
+  zone.reserved.push({ x: -5.5, z: 29.8, r: 5.5 }, { x: -9.5, z: 29, r: 4.0 });
+  boulderBarrier(
+    zone,
+    [
+      [-6.7, 26.6],
+      [-2.5, 20],
+      [2, 10],
+      [2, -120],
+    ],
+    "/assets/world/mossy-boulder.glb",
+    { minH: 2.2, maxH: 3.5, addLogs: true },
+  );
+  boulderBarrier(
+    zone,
+    [
+      [-4.3, 33.0],
+      [-0.5, 40],
+      [2, 50],
+      [2, 120],
+    ],
+    "/assets/world/mossy-boulder.glb",
+    { minH: 2.2, maxH: 3.5, addLogs: true },
+  );
+
   // 3 Glowing Lantern Pillars framing (40, -10) for the Stray Crown incident
   const pillarPositions: readonly [number, number][] = [
     [36, -16],
@@ -3307,6 +3507,36 @@ function canopyZone(zone: Zone, root: THREE.Group) {
       }
     }
   }
+
+  // Sealed Grand Canopy Ramp & Treetop Ring Rim Balustrades so gate_r3_ramp (60.5, -54.5) is the sole way up onto The Treetop Ring.
+  zone.reserved.push({ x: 60.5, z: -54.5, r: 5.5 });
+  const ringRimR = 19.3;
+  const ringArc = (a0: number, a1: number, steps: number): Array<[number, number]> =>
+    Array.from({ length: steps + 1 }, (_, k) => {
+      const a = lerp(a0, a1, k / steps);
+      return [82 + cos(a) * ringRimR, -76 + sin(a) * ringRimR];
+    });
+  // Twin ramp balustrades connecting gate_r3_ramp posts directly to the SW rim of The Treetop Ring
+  const rampNwStart: [number, number] = [57.5, -57.5];
+  const rampSeStart: [number, number] = [63.5, -51.5];
+  const nwJoinAngle = 2.58;
+  const seJoinAngle = 2.13;
+  const neWestAngle = -1.01;
+  const neEastAngle = -0.56;
+  const archTerraceR = 9.4;
+  const archOuterArc = (a0: number, a1: number, steps: number): Array<[number, number]> =>
+    Array.from({ length: steps + 1 }, (_, k) => {
+      const a = lerp(a0, a1, k / steps);
+      return [98 + cos(a) * archTerraceR, -92 + sin(a) * archTerraceR];
+    });
+  // Continuous NW ramp -> West/North Treetop Rim -> NW Arch Bridge -> Arch Terrace Rim -> SE Arch Bridge -> South/East Treetop Rim -> SE ramp
+  fencePolyline(zone, [
+    rampNwStart,
+    ...ringArc(nwJoinAngle, TAU + neWestAngle, 26),
+    ...archOuterArc(2.05, -0.48 + TAU, 16),
+    ...ringArc(TAU + neEastAngle, TAU + seJoinAngle, 26),
+    rampSeStart,
+  ]);
 
   // The Treetop Ring circular suspended redwood sanctum arena centered at (82, -76)
   const ringCx = 82,

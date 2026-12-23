@@ -1,18 +1,23 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import { Group, Vector3 } from "three";
+import { Group, Scene, Vector3 } from "three";
 import { createGrandCompassVfx } from "../src/monsters/GrandCompassVfx";
 import {
   BADGE_ORDER,
   compassFlagForBadge,
+  findBlockingProgressionGate,
   FRIENDLY_NPCS,
+  PROGRESSION_GATES,
   REGION_PODS,
   SANCTUM_SWITCHES,
   TRAINERS,
   WAY_ARCHES,
   WORLD_COLLECTIBLES,
+  type PlayableZoneId,
+  type ProgressionGateState,
 } from "../../shared/src/wildreach";
 import {
+  createWildreachWorld,
   isBlockedByValleyRiver,
   keepOutOfValleyRiver,
   terrainHeight,
@@ -94,7 +99,7 @@ test("Wildreach story locations, chests, campfires, and spawns have dry, walkabl
   const coastPoints: Array<[string, number, number]> = [
     ["spawn", REGION_PODS.r2_driftglass.spawnX, REGION_PODS.r2_driftglass.spawnZ],
     ["camp_saltpray", -122, 8],
-    ["camp_lighthouse", 104, -46],
+    ["camp_lighthouse", 104, -30],
     ["town_gate", -88, 6],
     ["tidecave_arch", 124, 66],
     ["tidecave_prism", 124, 76],
@@ -261,4 +266,254 @@ test("Whispering Canopy story locations, chests, bridges, and Treetop Ring have 
   // Treetop Ring central sanctum plateau sits elevated at ~3.25m above Firefly Hollow
   assert(terrainHeight(82, -76, "r3_canopy") > 3.1);
   assert(terrainHeight(98, -92, "r3_canopy") > 3.1);
+});
+
+test("all 7 progression gates are physically unbypassable when locked and passable when unlocked (real BFS audit)", () => {
+  const prevWindow = (globalThis as any).window;
+  const prevDocument = (globalThis as any).document;
+  const noop = () => {};
+  const fakeCtx = new Proxy(
+    {
+      createLinearGradient: () => ({ addColorStop: noop }),
+      createRadialGradient: () => ({ addColorStop: noop }),
+      createImageData: (w: number, h: number) => ({
+        width: w,
+        height: h,
+        data: new Uint8ClampedArray(w * h * 4),
+      }),
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({
+        width: w,
+        height: h,
+        data: new Uint8ClampedArray(w * h * 4),
+      }),
+      putImageData: noop,
+    },
+    { get: (target, prop) => (prop in target ? (target as any)[prop] : noop) },
+  );
+  (globalThis as any).window = { matchMedia: () => ({ matches: true }) };
+  (globalThis as any).document = {
+    createElement: () => ({ width: 256, height: 256, getContext: () => fakeCtx }),
+  };
+
+  try {
+    const world = createWildreachWorld(new Scene());
+    const boundsByZone: Record<PlayableZoneId, [number, number, number, number]> = {
+      r1_sunmeadow: [-190, 260, -105, 315],
+      r2_driftglass: [-165, 175, -125, 135],
+      r3_canopy: [-130, 130, -120, 120],
+    };
+
+    const zoneCollidersCache = new Map<
+      PlayableZoneId,
+      Map<string, Array<{ x: number; z: number; r: number }>>
+    >();
+    const getSpatialColliders = (zoneId: PlayableZoneId) => {
+      const hit = zoneCollidersCache.get(zoneId);
+      if (hit) return hit;
+      world.setZone(zoneId);
+      const grid = new Map<string, Array<{ x: number; z: number; r: number }>>();
+      for (const c of world.getColliders()) {
+        const minCx = Math.floor((c.x - c.r - 1) / 8);
+        const maxCx = Math.floor((c.x + c.r + 1) / 8);
+        const minCz = Math.floor((c.z - c.r - 1) / 8);
+        const maxCz = Math.floor((c.z + c.r + 1) / 8);
+        for (let cx = minCx; cx <= maxCx; cx++) {
+          for (let cz = minCz; cz <= maxCz; cz++) {
+            const k = `${cx},${cz}`;
+            let arr = grid.get(k);
+            if (!arr) {
+              arr = [];
+              grid.set(k, arr);
+            }
+            arr.push(c);
+          }
+        }
+      }
+      zoneCollidersCache.set(zoneId, grid);
+      return grid;
+    };
+
+    const isPointBlocked = (
+      zoneId: PlayableZoneId,
+      tx: number,
+      tz: number,
+      state: ProgressionGateState,
+      grid: Map<string, Array<{ x: number; z: number; r: number }>>,
+    ): boolean => {
+      if (findBlockingProgressionGate(zoneId, tx, tz, state, 0.55)) return true;
+      if (zoneId === "r1_sunmeadow" && isBlockedByValleyRiver(tx, tz, 0.55)) return true;
+      if (zoneId === "r2_driftglass" && terrainHeight(tx, tz, "r2_driftglass") < -0.13) return true;
+      const bucket = grid.get(`${Math.floor(tx / 8)},${Math.floor(tz / 8)}`);
+      if (bucket) {
+        for (const c of bucket) {
+          const r = c.r + 0.5;
+          const dx = tx - c.x;
+          const dz = tz - c.z;
+          if (dx * dx + dz * dz < r * r) return true;
+        }
+      }
+      return false;
+    };
+
+    const canWalkBetween = (
+      zoneId: PlayableZoneId,
+      start: [number, number],
+      goal: [number, number],
+      state: ProgressionGateState,
+      step = 1.0,
+    ): boolean => {
+      const grid = getSpatialColliders(zoneId);
+      const [minX, maxX, minZ, maxZ] = boundsByZone[zoneId];
+      const cols = Math.ceil((maxX - minX) / step) + 1;
+      const rows = Math.ceil((maxZ - minZ) / step) + 1;
+      const toCell = (x: number, z: number): [number, number] => [
+        Math.max(0, Math.min(cols - 1, Math.round((x - minX) / step))),
+        Math.max(0, Math.min(rows - 1, Math.round((z - minZ) / step))),
+      ];
+      const visited = new Uint8Array(cols * rows);
+      const [sx, sz] = toCell(start[0], start[1]);
+      const [gx, gz] = toCell(goal[0], goal[1]);
+      const queue = new Int32Array(cols * rows);
+      let head = 0;
+      let tail = 0;
+      const startIdx = sz * cols + sx;
+      visited[startIdx] = 1;
+      queue[tail++] = startIdx;
+      const dirs: ReadonlyArray<readonly [number, number]> = [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ];
+
+      while (head < tail) {
+        const idx = queue[head++];
+        const cx = idx % cols;
+        const cz = (idx - cx) / cols;
+        if (Math.abs(cx - gx) <= 1 && Math.abs(cz - gz) <= 1) return true;
+        const wx = minX + cx * step;
+        const wz = minZ + cz * step;
+        for (const [dx, dz] of dirs) {
+          const nx = cx + dx;
+          const nz = cz + dz;
+          if (nx < 0 || nx >= cols || nz < 0 || nz >= rows) continue;
+          const nIdx = nz * cols + nx;
+          if (visited[nIdx]) continue;
+          const nwx = minX + nx * step;
+          const nwz = minZ + nz * step;
+          let blocked = false;
+          for (const f of [0.33, 0.67, 1.0]) {
+            if (isPointBlocked(zoneId, wx + (nwx - wx) * f, wz + (nwz - wz) * f, state, grid)) {
+              blocked = true;
+              break;
+            }
+          }
+          if (blocked) continue;
+          visited[nIdx] = 1;
+          queue[tail++] = nIdx;
+        }
+      }
+      return false;
+    };
+
+    const cases: Array<{
+      gateId: string;
+      zoneId: PlayableZoneId;
+      start: [number, number];
+      goal: [number, number];
+      preState: ProgressionGateState;
+    }> = [
+      {
+        gateId: "gate_r1_bridge",
+        zoneId: "r1_sunmeadow",
+        start: [0, -25],
+        goal: [74, 142],
+        preState: { badges: [], storyFlags: [], defeatedTrainers: [], collectedItems: [] },
+      },
+      {
+        gateId: "gate_r1_windmill",
+        zoneId: "r1_sunmeadow",
+        start: [140, 105],
+        goal: [162, 108],
+        preState: {
+          badges: [],
+          storyFlags: [],
+          defeatedTrainers: [],
+          collectedItems: ["col_r1_bridge_crank"],
+        },
+      },
+      {
+        gateId: "gate_r2_pier",
+        zoneId: "r2_driftglass",
+        start: [-80, 6],
+        goal: [16, 6],
+        preState: { badges: [], storyFlags: [], defeatedTrainers: [], collectedItems: [] },
+      },
+      {
+        gateId: "gate_r2_tidecave",
+        zoneId: "r2_driftglass",
+        start: [104, 6],
+        goal: [130, 74],
+        preState: {
+          badges: [],
+          storyFlags: [],
+          defeatedTrainers: [],
+          collectedItems: ["col_r2_pier_key_north", "col_r2_pier_key_south"],
+        },
+      },
+      {
+        gateId: "gate_r2_lighthouse",
+        zoneId: "r2_driftglass",
+        start: [104, -30],
+        goal: [134, -84],
+        preState: {
+          badges: [],
+          storyFlags: [],
+          defeatedTrainers: [],
+          collectedItems: ["col_r2_pier_key_north", "col_r2_pier_key_south", "col_r2_causeway_key"],
+        },
+      },
+      {
+        gateId: "gate_r3_bridge",
+        zoneId: "r3_canopy",
+        start: [-82, 70],
+        goal: [18, 22],
+        preState: { badges: [], storyFlags: [], defeatedTrainers: [], collectedItems: [] },
+      },
+      {
+        gateId: "gate_r3_ramp",
+        zoneId: "r3_canopy",
+        start: [52, -46],
+        goal: [84, -76],
+        preState: {
+          badges: [],
+          storyFlags: [],
+          defeatedTrainers: [],
+          collectedItems: ["col_r3_bridge_pulley"],
+        },
+      },
+    ];
+
+    for (const c of cases) {
+      const gate = PROGRESSION_GATES.find((g) => g.id === c.gateId)!;
+      assert.equal(
+        canWalkBetween(c.zoneId, c.start, c.goal, c.preState),
+        false,
+        `${c.gateId} MUST NOT be bypassable when locked`,
+      );
+      const unlockedState: ProgressionGateState = {
+        ...c.preState,
+        collectedItems: [...c.preState.collectedItems, ...gate.requiredCollectibles],
+        storyFlags: [...c.preState.storyFlags, ...(gate.requiredFlags ?? [])],
+      };
+      assert.equal(
+        canWalkBetween(c.zoneId, c.start, c.goal, unlockedState),
+        true,
+        `${c.gateId} MUST allow walking through once unlocked`,
+      );
+    }
+  } finally {
+    (globalThis as any).window = prevWindow;
+    (globalThis as any).document = prevDocument;
+  }
 });

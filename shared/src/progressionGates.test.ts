@@ -194,8 +194,8 @@ describe("Wildreach progression gates", () => {
       ).toBeNull();
     }
 
-    // Lighthouse Point Campfire at (104, -46) must stay completely unblocked even while lighthouse gate is closed
-    expect(findBlockingProgressionGate("r2_driftglass", 104, -46, fresh)).toBeNull();
+    // Lighthouse Point Campfire at (104, -30) must stay completely unblocked even while lighthouse gate is closed
+    expect(findBlockingProgressionGate("r2_driftglass", 104, -30, fresh)).toBeNull();
   });
 
   test("gated trainers and lighthouse switches stay locked until their gate opens", () => {
@@ -247,7 +247,7 @@ describe("Wildreach progression gates", () => {
     });
     expect(forkHit?.beat.id).toBe("beat_r2_headland_fork");
 
-    // beat_r2_leaning_lighthouse does NOT fire early at Lighthouse Point Campfire (104, -46)
+    // beat_r2_leaning_lighthouse does NOT fire early at Lighthouse Point Campfire (104, -30)
     const earlyLighthouse = findNextStoryDiscoveryBeat({
       state: makeStoryState({
         currentZoneId: "r2_driftglass",
@@ -255,7 +255,7 @@ describe("Wildreach progression gates", () => {
       }),
       zoneId: "r2_driftglass",
       x: 104,
-      z: -46,
+      z: -30,
       areaLabel: "The Leaning Lighthouse",
     });
     expect(earlyLighthouse).toBeNull();

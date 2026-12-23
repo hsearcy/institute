@@ -4516,25 +4516,25 @@ function cinderZone(zone: Zone, root: THREE.Group) {
     halo(moltenOrange, px, forgeY + 4.0, pz, 2.4);
   }
 
-  // Hero Centerpiece: Astra 6.3 Obsidian Forge Hearth placed just behind Forgemaster Torin (84, -78) at (85, -83.5)
+  // Hero Centerpiece: Astra 6.3 Obsidian Forge Hearth (5.20x3.82x5.00m native) placed just behind Forgemaster Torin (84, -78) at (85, -84.2)
   const hearthX = 85,
-    hearthZ = -83.5;
-  const hearthPos: XYZ = [hearthX, forgeY + 4.8, hearthZ];
+    hearthZ = -84.2;
+  const hearthPos: XYZ = [hearthX, forgeY + 3.4, hearthZ];
   glb("/assets/world/obsidian-forge-hearth.glb", {
     x: hearthX,
-    y: forgeY - 0.06,
+    y: forgeY - 0.04,
     z: hearthZ,
     yaw: -0.78,
-    targetHeight: 6.8,
+    targetHeight: 4.5,
   });
-  block(hearthX, hearthZ, 2.45);
-  const hearthGlow = halo(moltenOrange, hearthX, forgeY + 3.2, hearthZ, 5.4);
-  const hearthFlare = moving("Obsidian Forge Hearth Flare", hearthX, forgeY + 4.4, hearthZ, () => {
-    halo(0xffd268, 0, 0, 0, 11.5);
-    halo(moltenOrange, 0, 0.8, 0, 7.2, true);
+  block(hearthX, hearthZ, 3.05);
+  const hearthGlow = halo(moltenOrange, hearthX, forgeY + 2.6, hearthZ, 5.0);
+  const hearthFlare = moving("Obsidian Forge Hearth Flare", hearthX, forgeY + 3.6, hearthZ, () => {
+    halo(0xffd268, 0, 0, 0, 10.5);
+    halo(moltenOrange, 0, 0.7, 0, 6.8, true);
   });
   ticks.push((_, t) => {
-    hearthGlow.scale.setScalar(art.reduced.matches ? 5.4 : 5.4 + 0.45 * sin(t * 2.3));
+    hearthGlow.scale.setScalar(art.reduced.matches ? 5.0 : 5.0 + 0.4 * sin(t * 2.3));
   });
 
   // 2 Cinder Bellows Sanctum Switches at (74, -80) & (94, -80) using Astra 6.3 cinder-bellows-pedestal.glb!
@@ -4559,7 +4559,7 @@ function cinderZone(zone: Zone, root: THREE.Group) {
       yaw: faceYaw,
       targetHeight: 2.8,
     });
-    block(x, z, 0.92);
+    block(x, z, 1.0);
     const nozzleY = y + 2.35;
     const emberCore = moving(id, x, nozzleY, z, () => {
       ring(gold, 0, 0, 0, 0.46, art.paint, true);

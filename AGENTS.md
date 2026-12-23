@@ -4,6 +4,14 @@
 
 Follow the [combat animation standard](docs/wildreach-combat-animation.md). Use Tackle as the reference for weight transfer and staggered recovery. Both Wildlings must step back to their own marks before the next turn.
 
+## Mandatory Zone Creation & Verification Workflow
+
+Whenever planning, building, or auditing a new playable Zone (region) for *Institute: The Wildreach*, you **MUST** read and follow:
+
+- **Skill:** `.agents/skills/zone-creation-pipeline/SKILL.md`
+
+It orchestrates `wildling-asset-pipeline` and `world-asset-pipeline` across a parallel `/swarm` and enforces our non-negotiable Zone 1–5 standards: 3-stage evolution character sheets approved before sculpting, walled/fenced safe-settlement towns with live wildling exclusion, correctly oriented Way Arches (`atan2` toward plaza/Sanctum), restful anti-glare lighting & biome-matched props (no mossy meadow rocks in snow/desert, no random open-field arches), 1-unit BFS-sealed progression gates, dark-backdrop NPC bust QA, zero dashes, zero `PointLight`s, and a live local playtest + 3D lineup review before pushing.
+
 ## Mandatory Wildling Creation & Upgrade Workflow
 
 Whenever creating, redesigning, or polishing Wildling 3D models or portraits for *Institute: The Wildreach*, you **MUST** read and follow:

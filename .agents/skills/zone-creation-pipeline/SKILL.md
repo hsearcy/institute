@@ -1,6 +1,6 @@
 ---
 name: zone-creation-pipeline
-description: Mandatory end-to-end blueprint, swarm orchestration, and QA verification workflow for building a new playable Zone (region) in Institute: The Wildreach. Orchestrates Wildling 4-view character sheet approval (3-stage evolutions), parallel /swarm execution across data/story, Astra 6.3 Wildlings & world props, NPC portraits/busts, walled safe-settlement towns, anti-glare biome lighting, BFS-sealed progression gates, and live playtest verification. Use ALWAYS whenever planning or building a new Wildreach zone.
+description: Mandatory end-to-end blueprint, swarm orchestration, and QA verification workflow for building a new playable Zone (region) in Institute: The Wildreach. Orchestrates Wildling 4-view character sheet approval (3-stage evolutions preferred), rich wildling encounter variety, portrait-matched Astra 6.3 human NPC & Wildling/world prop modeling, fresh curiosity-driven story & progression balance, walled safe-settlement towns, anti-glare biome lighting, BFS-sealed progression gates, and live playtest verification. Use ALWAYS whenever planning or building a new Wildreach zone.
 ---
 
 # Zone Creation & Verification Pipeline
@@ -16,9 +16,9 @@ Never spend Astra 6.3 compute on 3D Wildlings before the user approves the 4-vie
 1. **Check existing lore & roster first:**
    - Check `shared/src/wildreach.ts`, `shared/src/wildreachStory.ts`, `shared/src/monsters.ts`, and `~/git/sons_of_ares/` for existing zone hooks (region ID, Warden name, Sanctum name, Badge ID, Way Arch connections).
    - List all existing `MONSTER_SPECIES_IDS` to guarantee zero name collisions, zero tired suffix repetition, and fresh creature silhouettes.
-2. **Design the zone's Wildling roster (~11 species per full zone):**
-   - **3 full 3-stage evolution lines** (9 species): **Every evolving Wildling line MUST have 3 distinct stages** — Stage 1 (compact, charming base), Stage 2 (athletic/adolescent bridge), and Stage 3 (imposing/majestic final evolution). Never ship 2-stage lines that jump straight from cute baby to apex boss.
-   - **2 rare standalone specialists** (no evolutions, Stage 2 / rare tier `14500` tris).
+2. **Design the zone's Wildling roster & wild encounter variety (~10–12 new species per full zone):**
+   - **Evolution structure:** **3-stage evolution lines are preferred for most evolving lines** (Stage 1 compact/charming base → Stage 2 athletic/adolescent bridge → Stage 3 imposing/majestic final), though 2-stage lines and standalone specialists are totally welcome when a concept naturally shines that way. Avoid awkward jumps where a cute Stage 1 suddenly turns into a towering apex boss without an intermediate stage if a 3-stage arc fits better.
+   - **Rich encounter variety per zone (anti-staleness rule):** Every zone MUST feel alive and surprising from start to finish — never just 3 common species repeated everywhere. Plan distinct encounter pools per sub-area (shorelines/lakes, ridges, ruins, hollows, outskirts) mixing new native lines, fitting cross-zone species, and **exciting rare / ultra-rare stumble-upon Wildlings** hidden in off-path corners and landmarks so exploring off the main road always pays off.
    - **Rig & expression variety:** Balance `biped` (7 bones), `quadruped` (9 bones), `owl` winged (7 bones), and `stag` rigs. Vary facial expressions across the cast (wide-eyed, determined, stoic, chill/sleepy, feisty, sly, serene, mischievous — never identical wide grins).
    - **3D sculptability:** Keep every silhouette solid, chunky, and manifold-friendly for Astra 6.3 tetrahedral SDF sculpting (no floating detached rings, razor-thin whiskers, or wispy smoke tendrils).
 3. **Generate & review 4-view character sheets:**
@@ -40,7 +40,7 @@ Once sheets are approved, spin up a clean 8-worker `/swarm` using fresh zone-pre
 | `z<N>-wildlings-b` | `inherit` | 3–4 assigned Wildlings (disjoint set). |
 | `z<N>-wildlings-c` | `inherit` | 3–4 assigned Wildlings (disjoint set). |
 | `z<N>-world-props` | `inherit` | 5 new Astra 6.3 biome props/landmarks: `poc/inkwell-target/sculpts/<id>.js`, `web/public/assets/world/<id>.glb`. Posts exact packed bbox + arch walkable clearance % to `@z<N>-world-biome`. |
-| `z<N>-npc-art` | `inherit` | All new zone NPCs: `web/public/assets/portraits/npc-<id>.webp` (256×256) + `web/public/assets/portraits/busts/npc-<id>.webp` (true-alpha `srgba` cutout). |
+| `z<N>-npc-art` | `inherit` | All new zone NPCs: 256×256 portraits (`web/public/assets/portraits/npc-<id>.webp`), true-alpha `srgba` dialogue busts (`busts/npc-<id>.webp`), AND portrait-matched Astra 6.3 3D human NPC models (`poc/inkwell-target/sculpts/npc-<id>.js` → `web/public/assets/npcs/npc-<id>.glb`) for unique/story NPCs (or delegate to a dedicated `z<N>-npc-models` worker when sculpting many distinct human NPCs in parallel!). |
 | `z<N>-verifier` | `inherit` | **Read-only** auditor. Audits each batch as it posts `[done]`, routes defects directly to the owning `@worker`, and runs the final integrated audit on unified `master`. |
 
 ### Critical Execution Rules for Workers & Coordinator
@@ -95,11 +95,19 @@ Every item below came from a real playtest defect caught in Zones 1–5 — bake
 - **Never** scatter standalone arches across open terrain.
 - Every walk-through arch GLB MUST verify **`>= 58%` clear walkable inner width** (`y <= 3.0`) and high soffit clearance.
 
-### 5. Progression Gates, Exploration Density, Story & Combat Rules
-- **Progression gates (2–3 per zone):** Every quadrant of the zone must have a gameplay reason to visit (keys, shrines, rival/villain clashes, optional trainers, chests). Every gate MUST be **100% physically sealed** (no walk-around gaps!) when locked and cleanly passable when unlocked, verified by extending the real **1-unit grid BFS audit** in `web/unit-tests/wildreach-world.test.ts`!
+### 5. Progression, Balance, Story Freshness & Human NPC Modeling Parity
+- **Fresh, curiosity-driven storytelling & zone structure (NO copy-paste templates!):**
+  - Never repeat the exact same zone beat sheet ("grab key in NW shrine → open bridge → clear villain camp → rival ambush → flip 2 switches → fight warden") across consecutive zones.
+  - Design each zone around its own **distinct sense of wonder, environmental mystery, and exploration hook** (new traversal/puzzle mechanics, intriguing NPC rumors, hidden landmarks, lore discoveries, varied pacing between quiet exploration and set-piece clashes) so kids stay genuinely curious about what's over the next ridge.
+- **Progression & combat balance review (mandatory per zone):**
+  - Audit wild level bands, trainer team levels, XP curve, type-effectiveness counters available locally (never force players to backtrack to another zone just to counter a Sanctum Warden!), tonic/orb economy, and evolution timing so difficulty ramps smoothly and feels rewarding.
+- **Human NPC 3D modeling parity (same Astra 6.3 pipeline as Wildlings!):**
+  - **Never** reuse a generic mismatched 3D NPC mesh that contradicts the character's dialogue portrait (e.g., an older grey-haired NPC rendered as a young brown-haired kid!).
+  - Every unique human NPC (Wardens, quest givers, memorable gatekeepers, villains, named locals) MUST be modeled to match their portrait's age, hair color, silhouette, and outfit using the **same Astra 6.3 iterative sculpting + critic render + `EXT_texture_webp` GLB pipeline** used for Wildlings (`poc/inkwell-target/sculpts/npc-<id>.js`, multi-pass critic review against their portrait/turnaround, packed to `EXT_texture_webp`, grounded `min_y = 0`).
+- **Progression gates & exploration density:** Every quadrant of the zone must have a meaningful reason to explore (hidden landmarks, rare wildling habitats, optional stories, keys/clues, chests). Every physical gate MUST be **100% sealed** (no walk-around gaps!) when locked and cleanly passable when unlocked, verified by extending the real **1-unit grid BFS audit** in `web/unit-tests/wildreach-world.test.ts`!
 - **Rival encounters:** Always hidden surprise ambushes (never visibly standing/staring across a bridge before triggering).
 - **Sanctum & Grand Compass payoff:** Defeating the Sanctum Warden awards the zone's Badge and directs the player back to **Beacon Town** to physically activate the corresponding socket on the **Grand Compass** (never auto-explaining everything offscreen).
-- **Wild habitats (`WildHabitats.ts`):** 45–56 dense off-path habitats covering every quadrant, zero inside `isInSafeSettlement(zoneId, x, z, 2.0)`, and **zero Stage 3 final evolutions** in wild spawns (reserve Stage 3 finals for Trainers & Sanctum Leaders!).
+- **Wild habitats (`WildHabitats.ts`):** 45–56 dense off-path habitats covering every quadrant with **strong species variety and exciting rare/ultra-rare stumble-upon discoveries** per sub-area, zero inside `isInSafeSettlement(zoneId, x, z, 2.0)`, and **zero Stage 3 final evolutions** in wild spawns (reserve Stage 3 finals for Trainers & Sanctum Leaders!).
 - **Learnsets (`shared/src/monsters.ts`):** Full Lv 1..54 9-move learnsets with **zero double move-learn collisions at evolution levels** (guarded by `shared/src/monsters.test.ts`).
 - **Dash-free kid-facing copy:** **Zero `-`, `–`, or `—`** anywhere in spoken or on-screen text (guarded by `server/src/nodashes.test.ts`).
 - **NPC dialogue busts (`z<N>-npc-art`):** Every bust (`web/public/assets/portraits/busts/npc-<id>.webp`) MUST be true-alpha `srgba` WebP with all 4 corners `alpha = 0`, aspect ratio `0.70–0.92`, AND **visually inspected zoomed-in on a `#1a1625` dark backdrop** (and/or bright magenta) to catch and clear every enclosed cream background pocket (hair loops, scarves, collars, props)!
@@ -113,7 +121,7 @@ Before considering a zone ready to push:
 ### 1. Automated & Verifier Audit (`z<N>-verifier` on unified `master`)
 - **Wildlings (11/11):** GLB v2, `EXT_texture_webp` (4× WebP 1024×1024), exact tri budgets (`14000` S1 / `14500` S2 & Rares / `15000` S3), exact `CreatureActor.ts` joint names & counts, 0 negative weights, `abs(min_y) < 1e-3`, non-empty `Idle` clip, `WEBP 256x256` portrait, and side-by-side critic render visual check against `/tmp/z<N>-sheets/<id>.jpg`.
 - **World Props (5/5):** GLB v2, `EXT_texture_webp` (4× WebP 1024×1024), 1 mesh / 1 primitive / 1 material, `6500–9000` tris, 0 degenerate tris, `abs(min_y) < 1e-3`, arch walkable clearance `>= 58%`, studio render verified.
-- **NPC Art (all pairs):** `npc-<id>.webp` is `WEBP 256x256`; `busts/npc-<id>.webp` is true-alpha `srgba` WebP, 4 transparent corners, 0 enclosed background pockets on dark backdrop.
+- **NPC Art & 3D Models (all pairs):** `npc-<id>.webp` is `WEBP 256x256`; `busts/npc-<id>.webp` is true-alpha `srgba` WebP, 4 transparent corners, 0 enclosed background pockets on dark backdrop; and every unique/story human NPC's 3D model matches their portrait's age, hair, outfit, and Astra 6.3 `EXT_texture_webp` GLB standard.
 - **Cross-reference & Code Invariants:**
   - `0` missing Wildling GLB/portrait files, `0` missing NPC portrait/bust files, `0` missing world GLBs referenced by the zone.
   - `0` `THREE.PointLight`s in `WildreachWorld.ts`.
@@ -131,7 +139,8 @@ Always offer (and run when requested) a live local preview so visual/feel issues
   2. Walled town feel + clear road gate + zero wildlings entering town,
   3. Way Arch facing directly into the plaza/Sanctum,
   4. Zero random open-field arches or out-of-biome mossy boulders,
-  5. Crisp NPC dialogue busts & Wildling animations.
+  5. Crisp NPC dialogue busts & portrait-matched 3D NPC models + Wildling animations,
+  6. Wildling encounter variety across sub-areas & fresh, curiosity-driven pacing/balance.
 
 ### 3. Clean Git Hygiene
 - Commit ONLY tracked production files: code/tests, `poc/inkwell-target/sculpts/<id>.js`, `web/public/assets/monsters/<id>.glb`, `web/public/assets/world/<id>.glb`, `web/public/assets/portraits/<id>.webp`, `web/public/assets/portraits/npc-<id>.webp`, and `web/public/assets/portraits/busts/npc-<id>.webp`.

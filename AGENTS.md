@@ -10,7 +10,7 @@ Whenever planning, building, or auditing a new playable Zone (region) for *Insti
 
 - **Skill:** `.agents/skills/zone-creation-pipeline/SKILL.md`
 
-It orchestrates `wildling-asset-pipeline` and `world-asset-pipeline` across a parallel `/swarm` and enforces our non-negotiable Zone 1–5 standards: 3-stage evolution character sheets approved before sculpting, walled/fenced safe-settlement towns with live wildling exclusion, correctly oriented Way Arches (`atan2` toward plaza/Sanctum), restful anti-glare lighting & biome-matched props (no mossy meadow rocks in snow/desert, no random open-field arches), 1-unit BFS-sealed progression gates, dark-backdrop NPC bust QA, zero dashes, zero `PointLight`s, and a live local playtest + 3D lineup review before pushing.
+It orchestrates `wildling-asset-pipeline` and `world-asset-pipeline` across a parallel `/swarm` and enforces our non-negotiable Zone 1–5 standards: character sheets approved before sculpting (3-stage evolution lines preferred, rich wildling variety & rare discoveries per zone), portrait-matched Astra 6.3 human NPC models, fresh curiosity-driven story & progression balance (never copy-pasting the same zone template), walled/fenced safe-settlement towns with live wildling exclusion, correctly oriented Way Arches (`atan2` toward plaza/Sanctum), restful anti-glare lighting & biome-matched props (no mossy meadow rocks in snow/desert, no random open-field arches), 1-unit BFS-sealed progression gates, dark-backdrop NPC bust QA, zero dashes, zero `PointLight`s, and a live local playtest + 3D lineup review before pushing.
 
 ## Mandatory Wildling Creation & Upgrade Workflow
 

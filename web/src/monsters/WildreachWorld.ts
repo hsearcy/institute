@@ -183,7 +183,7 @@ function treasures(zone: PlayableZoneId): WorldChest[] {
               ["Mossveil Shrine Cache", -98, -86],
             ]
           : [
-              ["Redrock Outpost Cache", -108, 56],
+              ["Redrock Outpost Cache", -108, 50],
               ["Sun Mesa Shrine Hoard", -104, -88],
               ["Southwest Canyon Stash", -42, 92],
               ["Basalt Ridge Cache", 94, 72],
@@ -3635,10 +3635,28 @@ function canopyZone(zone: Zone, root: THREE.Group) {
   }
 
   // 2. Sub-Area 1: Fernhollow Outpost & Mossroot Floor (SW)
+  // Cozy woodland timber-fenced settlement compound (x in [-106, -69], z in [57, 89]) with East Gate at (-69, 67)
+  const fhPlazaY = height(-82, 70);
+  const fhPavers = [0xa88f68, 0xb99d73, 0xc8ad82, 0x9b825d, 0xb2966e];
+  for (let row = -7; row <= 7; row++) {
+    for (let col = -6; col <= 6; col++) {
+      const dx = col * 1.24 + (row & 1) * 0.62;
+      const dz = row * 0.92;
+      const r = hypot(dx, dz);
+      if (r > 7.4) continue;
+      const tint = r > 6.6 || abs(r - 2.6) < 0.4 ? 0x6f5a42 : fhPavers[(col + 2 * row + 25) % 5];
+      box(tint, -82 + dx, fhPlazaY - 0.036, 70 + dz, 1.18, 0.11, 0.86, art.stone);
+    }
+  }
+  for (let x = -76; x <= -67; x += 0.9) {
+    const z = lerp(69.2, 67, (x + 76) / 9);
+    box(sin(x * 7) > 0 ? 0xa3855d : 0xb89a70, x, height(x, z) - 0.036, z, 0.84, 0.11, 4.2, art.stone);
+  }
+
   lodge(zone, -92, 65, 0.65, 0x3b7d59, false);
   rangerTent(-76, 80, -2.5, 0x3e7d5d);
   rangerTent(-96, 72, 1.25, 0xb8763c);
-  cart(zone, -73, 73);
+  cart(zone, -74, 73);
   for (const [cx, cz] of [
     [-89, 71],
     [-87, 72],
@@ -3648,23 +3666,39 @@ function canopyZone(zone: Zone, root: THREE.Group) {
     crate(zone, cx, height(cx, cz), cz);
     block(cx, cz, 0.58);
   }
-  // Timber trailhead archway exiting Fernhollow Outpost toward Mossroot Floor
-  const gateAngle = Math.atan2(16, -4);
-  const gx = -70,
+  // 4-sided woodland timber perimeter fence enclosing Fernhollow Outpost with clear East Trailhead Gate (z: 63..71)
+  fencePolyline(zone, [[-106, 57], [-69, 57]]); // North perimeter
+  fencePolyline(zone, [[-106, 89], [-69, 89]]); // South perimeter
+  fencePolyline(zone, [[-106, 57], [-106, 89]]); // West perimeter
+  fencePolyline(zone, [[-69, 57], [-69, 63]]); // East perimeter north of gate
+  fencePolyline(zone, [[-69, 71], [-69, 89]]); // East perimeter south of gate
+  for (const [lx, lz, lyaw] of [
+    [-106, 57, PI * 0.75],
+    [-69, 57, -PI * 0.75],
+    [-106, 89, PI * 0.25],
+    [-69, 89, -PI * 0.25],
+  ]) {
+    const ly = height(lx, lz);
+    glb("/assets/world/lantern-pillar.glb", {
+      x: lx, y: ly - 0.05, z: lz, yaw: lyaw, targetHeight: 4.5,
+    });
+    halo(gold, lx, ly + 3.6, lz, 1.85);
+    block(lx, lz, 0.65);
+  }
+  // Timber trailhead archway framing the East Gate of Fernhollow Outpost toward Mossroot Floor
+  const gx = -69,
     gz = 67,
     gy = height(gx, gz);
-  const gRx = cos(gateAngle),
-    gRz = -sin(gateAngle);
   for (const s of [-1, 1]) {
-    const px = gx + gRx * s * 3.85;
-    const pz = gz + gRz * s * 3.85;
+    const pz = gz + s * 4.05;
     glb("/assets/world/lantern-pillar.glb", {
-      x: px, y: gy - 0.05, z: pz, yaw: gateAngle, targetHeight: 4.8,
+      x: gx, y: gy - 0.05, z: pz, yaw: PI / 2, targetHeight: 5.0,
     });
-    block(px, pz, 0.58);
+    halo(gold, gx, gy + 4.0, pz, 2.0);
+    block(gx, pz, 0.62);
   }
-  line(timber, [gx - gRx * 4.1, gy + 4.5, gz - gRz * 4.1], [gx + gRx * 4.1, gy + 4.5, gz + gRz * 4.1], 0.24);
-  lantern(zone, gx, gy + 3.9, gz);
+  line(timber, [gx, gy + 4.65, gz - 4.3], [gx, gy + 4.65, gz + 4.3], 0.26);
+  lantern(zone, gx, gy + 4.05, gz);
 
   // Giant walkable hollow redwood log tunnel & deep hollows fallen log
   hollowRedwoodLog(-48, 30, -0.46, 8.2, 2.95, true);
@@ -4133,11 +4167,28 @@ function cinderZone(zone: Zone, root: THREE.Group) {
     mesaButte(mx, mz, r, h);
   }
 
-  // 2. Sub-Area 1: Redrock Outpost (SW, centered around -90, 74)
+  // 2. Sub-Area 1: Redrock Outpost (SW, walled frontier settlement x in [-110, -70], z in [57, 89])
+  const roPlazaY = height(-84, 70);
+  const roPavers = [0xdba26e, 0xe8b985, 0xf2cb9a, 0xcf915d, 0xe2ae7a];
+  for (let row = -8; row <= 8; row++) {
+    for (let col = -7; col <= 7; col++) {
+      const dx = col * 1.22 + (row & 1) * 0.61;
+      const dz = row * 0.9;
+      const r = hypot(dx, dz);
+      if (r > 7.8) continue;
+      const tint = r > 7.0 || abs(r - 2.8) < 0.42 ? 0x9c5534 : roPavers[(col + 2 * row + 25) % 5];
+      box(tint, -84 + dx, roPlazaY - 0.036, 70 + dz, 1.16, 0.11, 0.84, art.stone);
+    }
+  }
+  for (let x = -78; x <= -68; x += 0.9) {
+    const z = lerp(68.5, 66, (x + 78) / 10);
+    box(sin(x * 7) > 0 ? 0xcf8c56 : 0xe4ab77, x, height(x, z) - 0.036, z, 0.84, 0.11, 4.6, art.stone);
+  }
+
   lodge(zone, -96, 65, 0.65, 0xc8552f, false);
   desertTent(-79, 82, -2.4, 0xd47d3d);
   desertTent(-101, 74, 1.25, 0x9c4832);
-  cart(zone, -75, 74);
+  cart(zone, -76, 74);
   for (const [cx, cz] of [
     [-91, 72],
     [-89, 73],
@@ -4147,27 +4198,86 @@ function cinderZone(zone: Zone, root: THREE.Group) {
     crate(zone, cx, height(cx, cz), cz);
     block(cx, cz, 0.58);
   }
-  // Redrock Outpost trailhead pillars welcoming explorers east toward Terracotta Mesas
-  const outYaw = Math.atan2(18, -6);
-  const ogx = -72,
-    ogz = 66,
-    ogy = height(ogx, ogz);
-  const ogRx = cos(outYaw),
-    ogRz = -sin(outYaw);
-  for (const s of [-1, 1]) {
-    const px = ogx + ogRx * s * 4.0;
-    const pz = ogz + ogRz * s * 4.0;
+
+  // 4-sided sculpted terracotta-sandstone outpost walls enclosing x in [-110, -70], z in [57, 89]
+  // with a wide arched East Outpost Gate opening at x = -70, z in [61.5, 70.5]
+  const addRedrockWallSpan = (x0: number, z0: number, x1: number, z1: number, outwardYaw: number) => {
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    const len = hypot(dx, dz);
+    if (len < 1.2) return;
+    const steps = Math.max(1, Math.round(len / 4.4));
+    const segLen = len / steps;
+    for (let i = 0; i < steps; i++) {
+      const t = (i + 0.5) / steps;
+      const wx = x0 + dx * t;
+      const wz = z0 + dz * t;
+      const wy = height(wx, wz);
+      glb("/assets/world/town-wall-segment.glb", {
+        x: wx,
+        y: wy - 0.08,
+        z: wz,
+        yaw: outwardYaw,
+        targetWidth: segLen + 0.16,
+        targetHeight: 3.65,
+        color: 0xd68556,
+      });
+      const cCount = Math.max(2, Math.ceil(segLen / 1.45));
+      for (let c = 0; c < cCount; c++) {
+        const ct = (i + (c + 0.5) / cCount) / steps;
+        block(x0 + dx * ct, z0 + dz * ct, 0.9);
+      }
+    }
+  };
+  addRedrockWallSpan(-110, 57, -70, 57, PI); // North outpost wall
+  addRedrockWallSpan(-110, 89, -70, 89, 0); // South outpost wall
+  addRedrockWallSpan(-110, 57, -110, 89, -PI / 2); // West outpost wall
+  addRedrockWallSpan(-70, 57, -70, 61.5, PI / 2); // East wall north of gate
+  addRedrockWallSpan(-70, 70.5, -70, 89, PI / 2); // East wall south of gate
+
+  // 4 glowing corner watch-lantern pillars on Redrock Outpost's sandstone wall corners
+  for (const [lx, lz, lyaw] of [
+    [-110, 57, PI * 0.75],
+    [-70, 57, -PI * 0.75],
+    [-110, 89, PI * 0.25],
+    [-70, 89, -PI * 0.25],
+  ]) {
+    const ly = height(lx, lz);
     glb("/assets/world/lantern-pillar.glb", {
-      x: px,
+      x: lx,
+      y: ly - 0.05,
+      z: lz,
+      yaw: lyaw,
+      targetHeight: 5.2,
+    });
+    halo(moltenGold, lx, ly + 4.2, lz, 2.1);
+    block(lx, lz, 0.95);
+  }
+
+  // Grand Redrock Outpost East Gatehouse Archway at (-70, 66) using our Astra 6.3 Terracotta Mesa Arch
+  const ogx = -70;
+  const ogz = 66;
+  const ogy = height(ogx, ogz);
+  glb("/assets/world/terracotta-mesa-arch.glb", {
+    x: ogx,
+    y: ogy - 0.14,
+    z: ogz,
+    yaw: PI / 2,
+    targetWidth: 13.8,
+    targetHeight: 8.6,
+  });
+  for (const s of [-1, 1]) {
+    const pz = ogz + s * 4.85;
+    glb("/assets/world/lantern-pillar.glb", {
+      x: ogx + 0.65,
       y: ogy - 0.05,
       z: pz,
-      yaw: outYaw,
+      yaw: PI / 2,
       targetHeight: 4.8,
     });
-    block(px, pz, 0.62);
+    halo(moltenGold, ogx + 0.65, ogy + 3.9, pz, 2.1);
+    block(ogx, pz, 1.15);
   }
-  line(timber, [ogx - ogRx * 4.2, ogy + 4.5, ogz - ogRz * 4.2], [ogx + ogRx * 4.2, ogy + 4.5, ogz + ogRz * 4.2], 0.24);
-  lantern(zone, ogx, ogy + 3.9, ogz);
 
   // 3. NW Sun Mesa Shrine (-84, -74) holding col_r4_gorge_winch
   zone.reserved.push({ x: -84, z: -74, r: 9.5 });

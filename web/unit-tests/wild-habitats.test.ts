@@ -9,7 +9,7 @@ test("tutorial and guardian stay fixed; every habitat has dry ground, valid spec
   for (const zone of Object.keys(HABITATS) as PlayableZoneId[]) {
     for (const site of HABITATS[zone]) {
       expect(terrainHeight(site.x, site.z, zone)).toBeGreaterThanOrEqual(0.05);
-      expect(isInSafeSettlement(zone, site.x, site.z)).toBe(false);
+      expect(isInSafeSettlement(zone, site.x, site.z, 2.0)).toBe(false);
       for (const speciesId of Object.keys(site.weights) as MonsterSpeciesId[]) {
         expect(MONSTER_SPECIES[speciesId]).toBeDefined();
       }

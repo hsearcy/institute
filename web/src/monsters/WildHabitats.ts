@@ -66,18 +66,43 @@ const WATER_SPECIALISTS = new Set<MonsterSpeciesId>([
   "knuckrill",
 ]);
 
-export function isInSafeSettlement(zoneId: PlayableZoneId, x: number, z: number): boolean {
+export function isInSafeSettlement(
+  zoneId: PlayableZoneId,
+  x: number,
+  z: number,
+  margin = 0,
+): boolean {
   if (zoneId === "r1_sunmeadow") {
-    return x >= -39 && x <= 31 && z >= -68 && z <= -20;
+    return (
+      x >= -39 - margin &&
+      x <= 31 + margin &&
+      z >= -68 - margin &&
+      z <= -20 + margin
+    );
   }
   if (zoneId === "r2_driftglass") {
-    return x >= -162 && x <= -84 && z >= -34 && z <= 42;
+    return (
+      x >= -162 - margin &&
+      x <= -84 + margin &&
+      z >= -34 - margin &&
+      z <= 42 + margin
+    );
   }
   if (zoneId === "r3_canopy") {
-    return Math.hypot(x + 86, z - 74) <= 18;
+    return (
+      x >= -106 - margin &&
+      x <= -69 + margin &&
+      z >= 57 - margin &&
+      z <= 89 + margin
+    );
   }
   if (zoneId === "r4_cindersteppe") {
-    return Math.hypot(x + 90, z - 74) <= 22;
+    return (
+      x >= -110 - margin &&
+      x <= -70 + margin &&
+      z >= 57 - margin &&
+      z <= 89 + margin
+    );
   }
   return false;
 }
@@ -217,9 +242,9 @@ export const HABITATS: Record<PlayableZoneId, HabitatSite[]> = {
     ]),
   ],
   r3_canopy: [
-    // Mossroot Floor (SW & South forest clearings outside Fernhollow Outpost)
+    // Mossroot Floor (SW & South forest clearings cleanly outside Fernhollow Outpost's fenced perimeter)
     ...sites("mossroot", 27, 30, { barkit: 6, wispoot: 5, saplet: 5, snapbud: 5, twigkin: 4, brambloon: 3, nappaw: 3, fernwhisk: 1 }, [
-      [-114, 102, 7.5], [-114, 52, 7.5], [-76, 104, 7.5], [-62, 62, 7.5],
+      [-116, 104, 7.5], [-116, 46, 7.5], [-76, 106, 7.5], [-54, 62, 7.5],
       [-46, 88, 8.0], [-32, 50, 7.5], [-12, 102, 8.0], [-12, 68, 8.0], [-6, 36, 7.5],
     ]),
     // Deep Hollows (West & Northwest shadowed ancient redwood hollows)
@@ -249,9 +274,9 @@ export const HABITATS: Record<PlayableZoneId, HabitatSite[]> = {
     ]),
   ],
   r4_cindersteppe: [
-    // Redrock Outskirts (SW & South terracotta canyons cleanly outside Redrock Outpost safe settlement)
+    // Redrock Outskirts (SW & South terracotta canyons cleanly outside Redrock Outpost's walled perimeter)
     ...sites("redrock", 38, 41, { cindermole: 6, cindernewt: 6, clinket: 5, pebblit: 4, dunecko: 4, wicklet: 3, brimhorn: 2, gritclaw: 2, miragynx: 1 }, [
-      [-124, 108, 7.5], [-124, 48, 7.5], [-82, 110, 8.0], [-56, 78, 7.5], [-64, 46, 7.5],
+      [-124, 108, 7.5], [-124, 46, 7.5], [-82, 110, 8.0], [-54, 78, 7.5], [-60, 44, 7.5],
       [-46, 108, 8.0], [-28, 60, 7.5], [-10, 108, 8.0], [-10, 72, 7.5], [-14, 40, 7.0],
     ]),
     // Terracotta Mesas (West & NW layered sandstone mesas leading to Sun Mesa Shrine)

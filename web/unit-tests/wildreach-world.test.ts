@@ -296,7 +296,7 @@ test("Cindersteppe Basin story locations, chests, Gorge Span bridge, and Obsidia
     ["col_r4_forge_igniter", 96, 12],
     ["sw_r4_1", 74, -80],
     ["sw_r4_2", 94, -80],
-    ["chest_1", -108, 56],
+    ["chest_1", -108, 50],
     ["chest_2", -104, -88],
     ["chest_3", -42, 92],
     ["chest_4", 94, 72],
@@ -645,6 +645,16 @@ test("all 10 progression gates are physically unbypassable when locked and passa
     assert.equal(canWalkBetween("r4_cindersteppe", [24, 24], [42, -36], postQuarryState), true, "tr_r4_rival4 opens after quarry unlocks");
     assert.equal(canWalkBetween("r4_cindersteppe", [24, 24], [54, -46], postQuarryState), true, "camp_forge_approach opens after quarry unlocks");
     assert.equal(canWalkBetween("r4_cindersteppe", [54, -46], [102, -94], postQuarryState), false, "Frostspire Way Arch sealed behind gate_r4_forge");
+
+    // Town perimeter enclosure guarantees for Zones 3 & 4:
+    // Players spawn inside the walled/fenced outpost, walk cleanly out the East Gate to the wilderness,
+    // and can also loop around the outside to reach the NW outpost cache, while the outer walls physically block shortcuts.
+    const emptyState: ProgressionGateState = { badges: [], storyFlags: [], defeatedTrainers: [], collectedItems: [] };
+    assert.equal(canWalkBetween("r3_canopy", [-88, 76], [-54, 62], emptyState), true, "Fernhollow Outpost exits cleanly through East Gate");
+    assert.equal(canWalkBetween("r3_canopy", [-88, 76], [-104, 52], emptyState), true, "Fernhollow Root Cache reachable around north fence");
+    assert.equal(canWalkBetween("r4_cindersteppe", [-88, 76], [-54, 78], emptyState), true, "Redrock Outpost exits cleanly through East Gate");
+    assert.equal(canWalkBetween("r4_cindersteppe", [-88, 76], [-108, 50], emptyState), true, "Redrock Outpost Cache reachable around north wall");
+    assert.equal(canWalkBetween("r4_cindersteppe", [-88, 76], [-84, -74], emptyState), true, "Sun Mesa Shrine reachable from Redrock Outpost");
 
     const postForgeState: ProgressionGateState = {
       badges: [],

@@ -891,16 +891,23 @@ function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
     }
     ctx.restore();
 
-    // 2. Fernhollow Outpost timber clearing at (-86, 74).
+    // 2. Fernhollow Outpost fenced woodland settlement: x in [-106, -69], z in [57, 89], East Gate at x = -69, z in [63, 71].
     ctx.save();
-    const [fhX, fhY] = toPx(-86, 74);
-    const fhR = Math.max(9, 14.5 * scaleX);
+    const [fhX, fhY] = toPx(-106, 57);
+    const [fhX2, fhY2] = toPx(-69, 89);
     ctx.fillStyle = "rgba(216, 188, 138, 0.56)";
-    ctx.strokeStyle = "rgba(92, 58, 34, 0.62)";
-    ctx.lineWidth = 1.4;
+    ctx.fillRect(fhX, fhY, fhX2 - fhX, fhY2 - fhY);
+    const [, fhGateTop] = toPx(-69, 63);
+    const [, fhGateBot] = toPx(-69, 71);
+    ctx.strokeStyle = "#5a3a22";
+    ctx.lineWidth = 2.0;
     ctx.beginPath();
-    ctx.arc(fhX, fhY, fhR, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.moveTo(fhX2, fhGateTop);
+    ctx.lineTo(fhX2, fhY);
+    ctx.lineTo(fhX, fhY);
+    ctx.lineTo(fhX, fhY2);
+    ctx.lineTo(fhX2, fhY2);
+    ctx.lineTo(fhX2, fhGateBot);
     ctx.stroke();
     ctx.restore();
 
@@ -1116,15 +1123,22 @@ function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
       ctx.fill();
     }
 
-    // 3. Redrock Outpost frontier settlement plaza at (-90, 74).
-    const [roX, roY] = toPx(-90, 74);
-    const roR = Math.max(9.5, 16 * scaleX);
-    ctx.fillStyle = "rgba(242, 212, 164, 0.64)";
-    ctx.strokeStyle = "rgba(122, 62, 34, 0.72)";
-    ctx.lineWidth = 1.5;
+    // 3. Redrock Outpost walled frontier settlement: x in [-110, -70], z in [57, 89], East Gate at x = -70, z in [61.5, 70.5].
+    const [roX, roY] = toPx(-110, 57);
+    const [roX2, roY2] = toPx(-70, 89);
+    ctx.fillStyle = "rgba(242, 212, 164, 0.66)";
+    ctx.fillRect(roX, roY, roX2 - roX, roY2 - roY);
+    const [, roGateTop] = toPx(-70, 61.5);
+    const [, roGateBot] = toPx(-70, 70.5);
+    ctx.strokeStyle = "#7a3e22";
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.arc(roX, roY, roR, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.moveTo(roX2, roGateTop);
+    ctx.lineTo(roX2, roY);
+    ctx.lineTo(roX, roY);
+    ctx.lineTo(roX, roY2);
+    ctx.lineTo(roX2, roY2);
+    ctx.lineTo(roX2, roGateBot);
     ctx.stroke();
 
     // 4. NW Sun Mesa Shrine amber crystal circle at (-84, -74).

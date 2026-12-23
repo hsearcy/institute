@@ -1163,7 +1163,7 @@ export class MonsterGame {
       pos.set(site.x + Math.cos(angle) * radius, 0, site.z + Math.sin(angle) * radius);
       this.world.resolveWorldPosition(pos, 0.55);
       if (pos.y < -0.1 || Math.hypot(pos.x - site.x, pos.z - site.z) > site.roamRadius) continue;
-      if (isInSafeSettlement(this.activeZoneId, pos.x, pos.z)) continue;
+      if (isInSafeSettlement(this.activeZoneId, pos.x, pos.z, 3.0)) continue;
       if (Math.hypot(pos.x - player.x, pos.z - player.z) < 12) continue;
       if (this.wilds.some(w => w.active && w.pos.distanceTo(pos) < 3)) continue;
       if (this.npcs.some(n => n.pos.distanceTo(pos) < 2)) continue;
@@ -9573,6 +9573,7 @@ export class MonsterGame {
       w.reactCooldown = Math.max(0, w.reactCooldown - dt);
       w.aggroCooldown = Math.max(0, (w.aggroCooldown ?? 0) - dt);
       const prevWX = w.pos.x;
+      const prevWY = w.pos.y;
       const prevWZ = w.pos.z;
       const toTargetX = w.target.x - w.pos.x;
       const toTargetZ = w.target.z - w.pos.z;
@@ -9710,19 +9711,52 @@ export class MonsterGame {
           wTurn = yStep / safeDt;
         } else if (w.waitTimer <= 0) {
           w.waitTimer = 1.8 + Math.random() * 2.8;
-          const a = Math.random() * Math.PI * 2;
-          const r = Math.random() * w.spec.roamRadius;
-          w.target.set(w.spec.homeX + Math.cos(a) * r, 0, w.spec.homeZ + Math.sin(a) * r);
+          let tx = w.spec.homeX;
+          let tz = w.spec.homeZ;
+          for (let pickTry = 0; pickTry < 8; pickTry++) {
+            const a = Math.random() * Math.PI * 2;
+            const r = Math.random() * w.spec.roamRadius;
+            const candX = w.spec.homeX + Math.cos(a) * r;
+            const candZ = w.spec.homeZ + Math.sin(a) * r;
+            if (!isInSafeSettlement(this.activeZoneId, candX, candZ, 3.0)) {
+              tx = candX;
+              tz = candZ;
+              break;
+            }
+          }
+          w.target.set(tx, 0, tz);
         }
+      }
+
+      // Hard safe-town boundary: wildlings may never wander, chase, or flee into any town!
+      if (isInSafeSettlement(this.activeZoneId, w.pos.x, w.pos.z, 2.0)) {
+        w.pos.set(prevWX, prevWY, prevWZ);
+        if (w.aggroState && w.aggroState !== "idle") {
+          w.aggroState = "idle";
+          w.aggroCooldown = 3.5;
+        }
+        w.target.set(w.spec.homeX, 0, w.spec.homeZ);
+        w.waitTimer = 0.6;
       }
 
       const actualWSpeed = Math.hypot(w.pos.x - prevWX, w.pos.z - prevWZ) / safeDt;
       if (triedWalking && actualWSpeed < 0.25) {
-        // Blocked against a rock or pond edge — pick a fresh roaming waypoint instead of pushing in place
+        // Blocked against a rock, town wall, or pond edge — pick a fresh roaming waypoint outside town
         w.waitTimer = 0.9 + Math.random() * 1.4;
-        const a = Math.random() * Math.PI * 2;
-        const r = Math.random() * w.spec.roamRadius;
-        w.target.set(w.spec.homeX + Math.cos(a) * r, 0, w.spec.homeZ + Math.sin(a) * r);
+        let tx = w.spec.homeX;
+        let tz = w.spec.homeZ;
+        for (let pickTry = 0; pickTry < 8; pickTry++) {
+          const a = Math.random() * Math.PI * 2;
+          const r = Math.random() * w.spec.roamRadius;
+          const candX = w.spec.homeX + Math.cos(a) * r;
+          const candZ = w.spec.homeZ + Math.sin(a) * r;
+          if (!isInSafeSettlement(this.activeZoneId, candX, candZ, 3.0)) {
+            tx = candX;
+            tz = candZ;
+            break;
+          }
+        }
+        w.target.set(tx, 0, tz);
       }
 
       const wSlope = terrainSlope(w.pos.x, w.pos.z);

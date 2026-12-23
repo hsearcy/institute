@@ -5076,6 +5076,10 @@ export class OverlayManager {
       "old_sal",
       "warden_rowan",
       "warden_mara",
+      "warden_kael",
+      "forgemaster_torin",
+      "prospector_dara",
+      "smith_tavi",
     ]);
     const warmThemePortraits = new Set<NpcPortraitId>([
       "rival_flint",
@@ -5083,6 +5087,7 @@ export class OverlayManager {
       "stray_duo",
       "stray_grunt",
       "stray_trix",
+      "captain_rook",
     ]);
     const isRightSide =
       opts.side === "right" ||
@@ -5525,11 +5530,13 @@ export class OverlayManager {
     };
 
     let selectedId: RegionId =
-      state.currentZoneId === "r3_canopy"
-        ? "r3_canopy"
-        : state.currentZoneId === "r2_driftglass"
-          ? "r2_driftglass"
-          : "beacon_town";
+      state.currentZoneId === "r4_cindersteppe"
+        ? "r4_cindersteppe"
+        : state.currentZoneId === "r3_canopy"
+          ? "r3_canopy"
+          : state.currentZoneId === "r2_driftglass"
+            ? "r2_driftglass"
+            : "beacon_town";
 
     const detailBar = el("div", "iw-map-detail");
     const pinEls = new Map<string, HTMLButtonElement>();
@@ -5582,17 +5589,21 @@ export class OverlayManager {
           : "";
 
       const targetZone: PlayableZoneId =
-        pod.id === "r3_canopy"
-          ? "r3_canopy"
-          : pod.id === "r2_driftglass"
-            ? "r2_driftglass"
-            : "r1_sunmeadow";
+        pod.id === "r4_cindersteppe"
+          ? "r4_cindersteppe"
+          : pod.id === "r3_canopy"
+            ? "r3_canopy"
+            : pod.id === "r2_driftglass"
+              ? "r2_driftglass"
+              : "r1_sunmeadow";
       const homeHubName =
-        targetZone === "r3_canopy"
-          ? "Fernhollow Outpost"
-          : targetZone === "r2_driftglass"
-            ? "Saltpray Post"
-            : "Beacon Town";
+        targetZone === "r4_cindersteppe"
+          ? "Redrock Outpost"
+          : targetZone === "r3_canopy"
+            ? "Fernhollow Outpost"
+            : targetZone === "r2_driftglass"
+              ? "Saltpray Post"
+              : "Beacon Town";
       const fastTravelNote = isPlayable
         ? isHere
           ? `<div class="iw-map-detail-note">Fast Travel returns you to ${escapeHtml(homeHubName)} in this region.</div>`

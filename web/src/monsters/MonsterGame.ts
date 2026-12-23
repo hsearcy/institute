@@ -903,7 +903,7 @@ export class MonsterGame {
       this.sound.setMusicZone("coast");
       return;
     }
-    if (this.activeZoneId === "r3_canopy") {
+    if (this.activeZoneId === "r3_canopy" || this.activeZoneId === "r4_cindersteppe") {
       this.sound.setMusicZone("valley");
       return;
     }
@@ -2405,13 +2405,17 @@ export class MonsterGame {
         ? { x: 102, z: 134 }
         : trainerId === "tr_r2_rival2"
           ? { x: 112, z: 8 }
-          : { x: 52, z: -46 };
+          : trainerId === "tr_r4_rival4"
+            ? { x: 54, z: -46 }
+            : { x: 52, z: -46 };
     const fallbackTarget =
       trainerId === "tr_r1_rival1"
         ? { x: 114, z: 112 }
         : trainerId === "tr_r2_rival2"
           ? { x: 108, z: -12 }
-          : { x: 34, z: -24 };
+          : trainerId === "tr_r4_rival4"
+            ? { x: 42, z: -24 }
+            : { x: 34, z: -24 };
     let dx = primaryTarget.x - this.tamerPos.x;
     let dz = primaryTarget.z - this.tamerPos.z;
     let dist = Math.hypot(dx, dz);
@@ -2425,7 +2429,8 @@ export class MonsterGame {
       dz = Math.cos(this.tamerYaw);
       dist = 1;
     }
-    const spawnDist = trainerId === "tr_r3_rival3" ? 13.5 : 15.0;
+    const spawnDist =
+      trainerId === "tr_r3_rival3" || trainerId === "tr_r4_rival4" ? 13.5 : 15.0;
     const sx = this.tamerPos.x + (dx / dist) * spawnDist;
     const sz = this.tamerPos.z + (dz / dist) * spawnDist;
     return new THREE.Vector3(sx, terrainHeight(sx, sz, zoneId), sz);
@@ -3931,6 +3936,37 @@ export class MonsterGame {
         return;
       }
     }
+    if (def.id === "tr_r4_torin") {
+      const b1 = this.state.storyFlags.includes("bellows_r4_1");
+      const b2 = this.state.storyFlags.includes("bellows_r4_2");
+      const charted = this.state.discoveredSpecies.length;
+      const missing: string[] = [];
+      if (remaining.length > 0) {
+        missing.push(
+          `defeat ${remaining.map((t) => resolveTrainerName(t, this.state!.gender)).join(" and ")} inside The Obsidian Forge`,
+        );
+      }
+      if (!b1 || !b2) {
+        missing.push("pump both Cinder Bellows pedestals to stoke the Obsidian Forge Hearth");
+      }
+      if (charted < 20) {
+        missing.push(`chart at least 20 unique Wildlings in your Field Atlas (you have ${charted}/20)`);
+      }
+      if (missing.length > 0) {
+        this.sound.playUiPop(1.0);
+        npc.actor.playEmote("wave");
+        this.ui.showDialogue({
+          speaker: name,
+          role: def.title,
+          portraitId,
+          lines: [
+            "Welcome to The Obsidian Forge, explorer! My five Wildling forge team tests steel and spirit alike.",
+            `Before our Emberstone Badge trial, ${missing.join(", and ")}. Step back up when the hearth roars!`,
+          ],
+        });
+        return;
+      }
+    }
 
     if (fromSight) {
       this.sound.playBattleStart();
@@ -4092,6 +4128,16 @@ export class MonsterGame {
           : `${sw.label} activated! Step on the other mossy rune plate across the courtyard!`,
         3600,
       );
+    } else if (sw.zoneId === "r4_cindersteppe") {
+      const both =
+        this.state.storyFlags.includes("bellows_r4_1") &&
+        this.state.storyFlags.includes("bellows_r4_2");
+      this.ui.toast(
+        both
+          ? "Both Cinder Bellows roar to life! The Obsidian Forge Hearth blazes bright! Challenge Forgemaster Torin!"
+          : `${sw.label} stoked! Pump the second Cinder Bellows pedestal across the Forge!`,
+        3600,
+      );
     } else {
       const both =
         this.state.storyFlags.includes("mirror_r2_1") &&
@@ -4250,7 +4296,11 @@ export class MonsterGame {
               `${litCount} of 5 Frontier Crystals blaze bright above the Grand Compass ring!`,
               litCount === 1
                 ? "The Sunleaf crystal hums with emerald light, keeping the Coastline Way Arch open to Driftglass Coast!"
-                : "Both the Sunleaf and Tidecrest crystals shine in harmony across Beacon Town, and the northern Way Arch hums toward Whispering Canopy!",
+                : litCount === 2
+                  ? "Both the Sunleaf and Tidecrest crystals shine in harmony across Beacon Town, and the northern Way Arch hums toward Whispering Canopy!"
+                  : litCount === 3
+                    ? "Three Frontier Crystals blaze above the ring, keeping the Cindersteppe Way Arch glowing atop The Treetop Ring!"
+                    : "Four Frontier Crystals sing in golden harmony! The Emberstone flame now warms the high pass toward Frostspire Peaks!",
             ],
     });
   }
@@ -7454,11 +7504,15 @@ export class MonsterGame {
             ? "tidecrest_badge"
             : earnedBadgeId === "badge_lantern"
               ? "lantern_badge"
-              : defeatedTrainer.def.grantsFlag === "r1_mill_cleared"
-                ? "mill_cleared"
-                : defeatedTrainer.def.grantsFlag === "r2_prism_recovered"
-                  ? "prism_recovered"
-                  : null;
+              : earnedBadgeId === "badge_emberstone"
+                ? "emberstone_badge"
+                : defeatedTrainer.def.grantsFlag === "r1_mill_cleared"
+                  ? "mill_cleared"
+                  : defeatedTrainer.def.grantsFlag === "r2_prism_recovered"
+                    ? "prism_recovered"
+                    : defeatedTrainer.def.grantsFlag === "r4_gorge_cleared"
+                      ? "gorge_cleared"
+                      : null;
       const milestone = milestoneId ? getMilestoneDialogue(milestoneId, this.state) : null;
       defeatedTrainer.npc.actor.playEmote("cheer");
       this.ui.showDialogue({
@@ -8742,7 +8796,7 @@ export class MonsterGame {
     if (this.shouldTriggerWaterLandingSplash(this.getPondNormalizedDist(x, z))) {
       return "water";
     }
-    if (this.activeZoneId === "r2_driftglass") {
+    if (this.activeZoneId === "r2_driftglass" || this.activeZoneId === "r4_cindersteppe") {
       return "dirt";
     }
     const camp = this.getActiveCampfirePos();
@@ -8806,7 +8860,10 @@ export class MonsterGame {
       const { id } = ceremony;
       if (
         this.state &&
-        (id === "badge_sunleaf" || id === "badge_tidecrest" || id === "badge_lantern")
+        (id === "badge_sunleaf" ||
+          id === "badge_tidecrest" ||
+          id === "badge_lantern" ||
+          id === "badge_emberstone")
       ) {
         const beat = getCompassActivationDialogue(id, this.state);
         this.ui.showDialogue({ ...beat, role: beat.role ?? "Grand Compass Ceremony" });
@@ -9753,7 +9810,15 @@ export class MonsterGame {
                 this.tamerPos.x <= 56 &&
                 this.tamerPos.z <= -24 &&
                 this.tamerPos.z >= -44));
-          if (inR1Choke || inR2Choke || inR3Choke) {
+          const inR4Choke =
+            n.trainer.id === "tr_r4_rival4" &&
+            this.activeZoneId === "r4_cindersteppe" &&
+            (dist < 13.5 ||
+              (this.tamerPos.x >= 30 &&
+                this.tamerPos.x <= 56 &&
+                this.tamerPos.z <= -26 &&
+                this.tamerPos.z >= -48));
+          if (inR1Choke || inR2Choke || inR3Choke || inR4Choke) {
             rivalAmbushNpc = n;
           }
         } else if (n.trainer.guardsRoute) {

@@ -43,6 +43,14 @@ const TERRITORIAL_WILD_SPECIES = new Set<MonsterSpeciesId>([
   "sapfang",
   "snapbud",
   "sporemaw",
+  "cindermole",
+  "coalback",
+  "cindernewt",
+  "ashwing",
+  "clinket",
+  "clangor",
+  "miragynx",
+  "scorpire",
 ]);
 
 const WATER_SPECIALISTS = new Set<MonsterSpeciesId>([
@@ -67,6 +75,9 @@ export function isInSafeSettlement(zoneId: PlayableZoneId, x: number, z: number)
   }
   if (zoneId === "r3_canopy") {
     return Math.hypot(x + 86, z - 74) <= 18;
+  }
+  if (zoneId === "r4_cindersteppe") {
+    return Math.hypot(x + 90, z - 74) <= 22;
   }
   return false;
 }
@@ -102,6 +113,7 @@ export const SCRIPTED: Record<PlayableZoneId, WildSpawnSpec[]> = {
   ],
   r2_driftglass: [],
   r3_canopy: [],
+  r4_cindersteppe: [],
 };
 
 const bank = { puffowl: 5, burrpup: 5, nappaw: 4, pipwool: 4, cheeknut: 3, mallowbun: 1 };
@@ -234,6 +246,37 @@ export const HABITATS: Record<PlayableZoneId, HabitatSite[]> = {
     ...sites("firefly", 34, 38, { mothwick: 6, loomcap: 6, gliderin: 5, wispoot: 4, prismite: 4, screechwing: 3, fernwhisk: 2, barklynx: 1, hollowoot: 1, sporemaw: 1, glaivewing: 1 }, [
       [62, -52, 6.5], [96, -54, 7.0], [58, -86, 7.5],
       [74, -106, 7.5], [112, -74, 7.5], [114, -106, 7.0],
+    ]),
+  ],
+  r4_cindersteppe: [
+    // Redrock Outskirts (SW & South terracotta canyons cleanly outside Redrock Outpost safe settlement)
+    ...sites("redrock", 38, 41, { cindermole: 6, cindernewt: 6, clinket: 5, pebblit: 4, dunecko: 4, wicklet: 3, brimhorn: 2, gritclaw: 2, miragynx: 1 }, [
+      [-124, 108, 7.5], [-124, 48, 7.5], [-82, 110, 8.0], [-56, 78, 7.5], [-64, 46, 7.5],
+      [-46, 108, 8.0], [-28, 60, 7.5], [-10, 108, 8.0], [-10, 72, 7.5], [-14, 40, 7.0],
+    ]),
+    // Terracotta Mesas (West & NW layered sandstone mesas leading to Sun Mesa Shrine)
+    ...sites("mesas", 40, 43, { cindermole: 5, cindernewt: 5, clinket: 5, coalback: 3, ashwing: 3, dunecko: 4, voltkit: 3, gritclaw: 3, miragynx: 2, scorpire: 1 }, [
+      [-122, 14, 8.0], [-122, -24, 8.0], [-122, -64, 8.0], [-120, -104, 8.0],
+      [-86, 22, 8.0], [-84, -18, 7.5], [-86, -54, 7.5], [-84, -104, 8.0],
+      [-46, 16, 8.0], [-46, -24, 8.0], [-46, -64, 8.0], [-44, -104, 8.0],
+      [-12, -2, 7.5], [-12, -44, 8.0], [-12, -88, 8.0],
+    ]),
+    // SE Basalt Ridge & South Amber Gorge Canyons
+    ...sites("basalt", 41, 45, { coalback: 5, clinket: 5, clangor: 4, cindernewt: 4, cindermole: 4, brimhorn: 4, flarefang: 3, wicklet: 3, scorpire: 2, miragynx: 1 }, [
+      [22, 106, 8.0], [22, 66, 8.0], [22, 34, 7.0],
+      [56, 106, 8.0], [56, 70, 8.0], [54, 34, 7.5],
+      [90, 104, 8.0], [96, 68, 7.5], [122, 98, 8.0], [122, 56, 8.0],
+    ]),
+    // Amber Gorge Canyon Rim & East Rim Spire
+    ...sites("gorge", 43, 47, { coalback: 5, ashwing: 5, clangor: 5, flarefang: 4, voltkit: 4, gritclaw: 3, brimhorn: 3, miragynx: 2, scorpire: 2 }, [
+      [22, -10, 7.0], [22, -48, 8.0], [20, -90, 8.0], [22, -114, 7.5],
+      [58, -110, 8.0], [56, 12, 7.0], [84, 24, 7.5], [116, 22, 7.5],
+      [84, -18, 7.5], [118, -14, 8.0], [118, -50, 8.0], [42, -74, 7.5],
+    ]),
+    // Obsidian Forge Approach & Volcanic Rim (Stage 2 + rare encounters; Stage 3 finals reserved for Trainers & Forge!)
+    ...sites("forge", 45, 49, { coalback: 6, ashwing: 6, clangor: 6, flarefang: 5, brimhorn: 4, miragynx: 3, scorpire: 3, cindermole: 2, clinket: 2 }, [
+      [52, -38, 6.5], [92, -46, 7.0], [58, -86, 7.0],
+      [74, -112, 7.5], [116, -78, 7.5], [120, -112, 7.0],
     ]),
   ],
 };

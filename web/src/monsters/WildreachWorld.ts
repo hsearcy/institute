@@ -118,10 +118,12 @@ const TAU = 2 * PI;
 const VALLEY = "r1_sunmeadow";
 const COAST = "r2_driftglass";
 const CANOPY = "r3_canopy";
+const CINDER = "r4_cindersteppe";
 const bounds: Record<PlayableZoneId, [number, number, number, number]> = {
   [VALLEY]: [-190, 260, -105, 315],
   [COAST]: [-165, 175, -125, 135],
   [CANOPY]: [-130, 130, -120, 120],
+  [CINDER]: [-135, 135, -125, 125],
 };
 let activeZone: PlayableZoneId = VALLEY;
 const stoneLift = [0, 0];
@@ -139,6 +141,11 @@ const camps: Record<PlayableZoneId, WorldCampfire[]> = {
     { id: "camp_fernhollow", label: "Fernhollow Outpost", x: -82, z: 70 },
     { id: "camp_lantern_boughs", label: "Lantern Boughs", x: 18, z: 22 },
     { id: "camp_firefly_hollow", label: "Firefly Hollow", x: 52, z: -46 },
+  ],
+  [CINDER]: [
+    { id: "camp_redrock", label: "Redrock Outpost", x: -84, z: 70 },
+    { id: "camp_amber_gorge", label: "Amber Gorge", x: 24, z: 24 },
+    { id: "camp_forge_approach", label: "Obsidian Forge Approach", x: 54, z: -46 },
   ],
 };
 
@@ -165,15 +172,25 @@ function treasures(zone: PlayableZoneId): WorldChest[] {
             ["Driftglass Overlook", 146, 6],
             ["South Stack Cache", 44, 62],
           ]
-        : [
-            ["Fernhollow Root Cache", -104, 52],
-            ["Hollow Log Stash", -78, -14],
-            ["Mossroot Glade Cache", -18, 86],
-            ["Eastbough Canopy Chest", 80, 42],
-            ["Lantern Hollow Trunk", 56, -8],
-            ["Firefly Sanctum Hoard", 44, -84],
-            ["Mossveil Shrine Cache", -98, -86],
-          ];
+        : zone === CANOPY
+          ? [
+              ["Fernhollow Root Cache", -104, 52],
+              ["Hollow Log Stash", -78, -14],
+              ["Mossroot Glade Cache", -18, 86],
+              ["Eastbough Canopy Chest", 80, 42],
+              ["Lantern Hollow Trunk", 56, -8],
+              ["Firefly Sanctum Hoard", 44, -84],
+              ["Mossveil Shrine Cache", -98, -86],
+            ]
+          : [
+              ["Redrock Outpost Cache", -108, 56],
+              ["Sun Mesa Shrine Hoard", -104, -88],
+              ["Southwest Canyon Stash", -42, 92],
+              ["Basalt Ridge Cache", 94, 72],
+              ["Amber Gorge Excavations", 56, -6],
+              ["East Rim Spire Cache", 112, 20],
+              ["Obsidian Forge Rim Chest", 44, -84],
+            ];
   return places.map(([label, x, z], i) => ({
     id: zone + "_chest_" + (i + 1),
     label,
@@ -402,6 +419,76 @@ function onCanopyBridge(x: number, z: number, pad = 0): boolean {
   return false;
 }
 
+function cinderFloor(x: number, z: number) {
+  const rise =
+    0.85 +
+    0.22 * sin(0.048 * x + 0.3) * cos(0.052 * z - 0.2) +
+    0.14 * sin(0.082 * z + 0.046 * x);
+  const outpost = 1 - smoothstep(hypot(x + 90, z - 74), 18, 34);
+  const sunMesa = 1 - smoothstep(hypot(x + 84, z + 74), 14, 28);
+  const gorgeShelf = smoothstep(x, 6, 26);
+  const basaltRidge = 1 - smoothstep(hypot(x - 78, z - 54), 14, 28);
+  const eastSpire = 1 - smoothstep(hypot(x - 98, z - 14), 12, 24);
+  const forgeApproach = 1 - smoothstep(hypot(x - 52, z + 44), 12, 24);
+  const forgePad = 1 - smoothstep(hypot(x - 84, z + 78), 20.5, 29.0);
+  const archPad = 1 - smoothstep(hypot(x - 102, z + 94), 9.5, 18);
+  const archBridge = 1 - smoothstep(segmentInfo(x, z, 92, -85, 102, -94).dist, 4.0, 7.2);
+
+  let y = lerp(rise, 0.72, outpost);
+  y = lerp(y, 1.95, sunMesa);
+  y = lerp(y, 1.62 + 0.12 * sin(0.05 * x) * cos(0.06 * z), gorgeShelf);
+  y = lerp(y, 2.32, basaltRidge);
+  y = lerp(y, 2.22, eastSpire);
+  y = lerp(y, 1.85, forgeApproach * 0.88);
+
+  // Shallow glowing ember rift gully dipping cleanly beneath the Gorge Span Bridge along x ≈ 4
+  const riftBridge = 1 - smoothstep(hypot((x - 4) / 6.5, (z - 26) / 14), 0.35, 1.15);
+  y = lerp(y, 0.58, riftBridge * 0.85);
+
+  // Grand Obsidian Forge Ramp ascending smoothly from (58, -52) up to The Obsidian Forge rim (72, -66)
+  const ramp = segmentInfo(x, z, 58, -52, 72, -66);
+  const rampMask = 1 - smoothstep(ramp.dist, 4.8, 8.2);
+  const rampY = lerp(1.85, 3.45, smoothstep(ramp.t, 0, 1));
+  y = lerp(y, rampY, rampMask);
+
+  y = lerp(y, 3.45, max(forgePad * (1 - rampMask * 0.5), archPad, archBridge));
+  return y;
+}
+
+const CINDER_BRIDGE_SPECS = [
+  { x0: -5.5, z0: 28.375, x1: 14, z1: 23.5, halfW: 3.2, arch: 0.34 },
+] as const;
+
+const cinderBridges = CINDER_BRIDGE_SPECS.map((b) => ({
+  ...b,
+  y0: cinderFloor(b.x0, b.z0),
+  y1: cinderFloor(b.x1, b.z1),
+  len: hypot(b.x1 - b.x0, b.z1 - b.z0),
+}));
+
+function cinderBridgeHeight(x: number, z: number): number | null {
+  for (const b of cinderBridges) {
+    const dx = b.x1 - b.x0;
+    const dz = b.z1 - b.z0;
+    const proj = ((x - b.x0) * dx + (z - b.z0) * dz) / (b.len * b.len);
+    if (proj < 0 || proj > 1) continue;
+    const px = b.x0 + dx * proj;
+    const pz = b.z0 + dz * proj;
+    if (hypot(x - px, z - pz) <= b.halfW) {
+      return lerp(b.y0, b.y1, proj) + b.arch * sin(PI * proj);
+    }
+  }
+  return null;
+}
+
+function onCinderBridge(x: number, z: number, pad = 0): boolean {
+  for (const b of cinderBridges) {
+    const { dist } = segmentInfo(x, z, b.x0, b.z0, b.x1, b.z1);
+    if (dist <= b.halfW + pad) return true;
+  }
+  return false;
+}
+
 const plazaFloor = 0.35;
 const compassPlaza = { z: -52, radius: 5.55 };
 const atlasPlaza = { z: -40, radius: 5.4 };
@@ -416,6 +503,11 @@ export function terrainHeight(x: number, z: number, zoneId: PlayableZoneId = act
     const bridge = canopyBridgeHeight(x, z);
     if (bridge !== null) return bridge;
     return canopyFloor(x, z);
+  }
+  if (zoneId === CINDER) {
+    const bridge = cinderBridgeHeight(x, z);
+    if (bridge !== null) return bridge;
+    return cinderFloor(x, z);
   }
   if (abs(x) < compassPlaza.radius && z < -34 && z > -58) {
     const plaza = z < -46 ? compassPlaza : atlasPlaza;
@@ -583,6 +675,55 @@ const canopyTrails: Point[][] = [
     [-18, 86],
   ],
 ];
+const cinderTrails: Point[][] = [
+  [
+    [-102, 82],
+    [-88, 76],
+    [-84, 70],
+    [-64, 62],
+    [-42, 54],
+    [-22, 42],
+    [-9.5, 28],
+    [-4, 28],
+    [14, 23.5],
+    [24, 24],
+    [34, 16],
+    [42, 6],
+    [40, -10],
+    [52, -16],
+    [44, -26],
+    [42, -36],
+    [54, -46],
+    [62, -56],
+    [67, -61],
+    [84, -78],
+    [102, -94],
+  ],
+  [
+    [-64, 62],
+    [-68, 32],
+    [-68, 12],
+    [-66, -24],
+    [-76, -50],
+    [-84, -74],
+  ],
+  [
+    [24, 24],
+    [44, 34],
+    [68, 46],
+    [82, 58],
+  ],
+  [
+    [44, 34],
+    [68, 22],
+    [96, 12],
+  ],
+  [
+    [24, 24],
+    [26, 6],
+    [42, 6],
+  ],
+];
 
 function pathDistance(x: number, z: number, paths: Point[][]) {
   let best = 100;
@@ -601,6 +742,9 @@ function trailDistance(x: number, z: number) {
 }
 function canopyTrailDistance(x: number, z: number) {
   return pathDistance(x, z, canopyTrails);
+}
+function cinderTrailDistance(x: number, z: number) {
+  return pathDistance(x, z, cinderTrails);
 }
 
 function randomStream(seed: number) {
@@ -917,30 +1061,37 @@ type Art = ReturnType<typeof createArt>;
 function landscape(zoneId: PlayableZoneId, art: Art, parent: THREE.Group) {
   const coast = zoneId === COAST;
   const canopy = zoneId === CANOPY;
-  const floor = coast ? coastFloor : canopy ? canopyFloor : valleyFloor;
-  const cx = coast ? 5 : canopy ? 0 : 35;
-  const cz = coast ? 5 : canopy ? 0 : 105;
+  const cinder = zoneId === CINDER;
+  const floor = coast ? coastFloor : canopy ? canopyFloor : cinder ? cinderFloor : valleyFloor;
+  const cx = coast ? 5 : canopy || cinder ? 0 : 35;
+  const cz = coast ? 5 : canopy || cinder ? 0 : 105;
   const land = coast
     ? new THREE.PlaneGeometry(380, 300, 190, 150).rotateX(-PI / 2).translate(cx, 0, cz)
     : canopy
       ? new THREE.PlaneGeometry(290, 270, 145, 135).rotateX(-PI / 2)
-      : new THREE.PlaneGeometry(480, 450, 240, 225).rotateX(-PI / 2).translate(cx, 0, cz);
+      : cinder
+        ? new THREE.PlaneGeometry(300, 280, 150, 140).rotateX(-PI / 2)
+        : new THREE.PlaneGeometry(480, 450, 240, 225).rotateX(-PI / 2).translate(cx, 0, cz);
   const pos = land.attributes.position;
   const colors = new Float32Array(pos.count * 3);
   const depths = new Float32Array(pos.count);
   const color = new THREE.Color(),
     sand = new THREE.Color(0xffd08a),
-    path = new THREE.Color(canopy ? 0x916742 : 0xdfaa67);
-  const green = new THREE.Color(coast ? 0x90d98a : canopy ? 0x4f9749 : 0xa7d548),
-    bluegrass = new THREE.Color(coast ? 0x32847c : canopy ? 0x206141 : 0x288562),
+    path = new THREE.Color(canopy ? 0x916742 : cinder ? 0xf0c282 : 0xdfaa67);
+  const green = new THREE.Color(coast ? 0x90d98a : canopy ? 0x4f9749 : cinder ? 0xd97d46 : 0xa7d548),
+    bluegrass = new THREE.Color(coast ? 0x32847c : canopy ? 0x206141 : cinder ? 0xb45735 : 0x288562),
     wheat = new THREE.Color(0xfac555), mossBed = new THREE.Color(0x3c9869);
   const chalk = new THREE.Color(0xcabfa8),
     cliff = new THREE.Color(0xcf7949);
   const duff = new THREE.Color(0x6d472e),
     twilightMoss = new THREE.Color(0x28786d),
     boughGold = new THREE.Color(0x679e4a);
+  const sandstone = new THREE.Color(0xe6a564),
+    amberDust = new THREE.Color(0xeba63e),
+    basalt = new THREE.Color(0x4b3b40),
+    emberCrack = new THREE.Color(0xf26c24);
   const rng = randomStream(831);
-  const sea = canopy ? null : land.clone();
+  const sea = canopy || cinder ? null : land.clone();
   art.water.uniforms.valley.value = zoneId === VALLEY;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i),
@@ -967,6 +1118,22 @@ function landscape(zoneId: PlayableZoneId, art: Art, parent: THREE.Group) {
       if (sea && (abs(x - cx) >= 189.9 || abs(z - cz) >= 149.9)) {
         sea.attributes.position.setXYZ(i, cx + (x - cx) * 3, 0, cz + (z - cz) * 3);
       }
+    } else if (cinder) {
+      const mesaStrata = smoothstep(y, 1.35, 2.35);
+      const amberGlow = max(
+        1 - smoothstep(hypot((x + 84) / 24, (z + 74) / 24), 0.35, 1.25),
+        (1 - smoothstep(hypot((x - 42) / 36, (z + 6) / 28), 0.35, 1.2)) * 0.72,
+      );
+      const basaltMask = max(
+        1 - smoothstep(hypot((x - 84) / 30, (z + 78) / 30), 0.45, 1.25),
+        (1 - smoothstep(hypot((x - 78) / 30, (z - 54) / 26), 0.4, 1.2)) * 0.78,
+      );
+      const riftMask = (1 - smoothstep(abs(x - 4), 0.8, 3.8)) * smoothstep(abs(z - 26), 2.5, 6.5);
+      color.lerp(sandstone, mesaStrata * (0.42 + 0.35 * mottling));
+      color.lerp(amberDust, amberGlow * (0.38 + 0.3 * mottling));
+      color.lerp(basalt, basaltMask * (0.68 + 0.22 * (1 - mottling)));
+      color.lerp(emberCrack, riftMask * (0.55 + 0.35 * mottling));
+      color.lerp(path, 1 - smoothstep(cinderTrailDistance(x, z) + 0.48 * mottling, 1.9, 3.8));
     } else if (canopy) {
       const hollowGlow = 1 - smoothstep(hypot((x - 62) / 48, (z + 62) / 46), 0.55, 1.3);
       const boughLift = smoothstep(y, 1.6, 2.6);
@@ -1026,8 +1193,76 @@ function landscape(zoneId: PlayableZoneId, art: Art, parent: THREE.Group) {
     parent.add(moat);
   } else if (canopy) {
     addCanopyPerimeter(parent, art);
+  } else if (cinder) {
+    addCinderPerimeter(parent, art);
   }
   return { water, ground };
+}
+
+// Layered terracotta mesa canyon walls + warm sunset-ochre haze Veil ringing Cindersteppe Basin (no ocean border).
+function addCinderPerimeter(parent: THREE.Group, art: Art) {
+  const n = 160,
+    rng = randomStream(613);
+  const ridge = new THREE.PlaneGeometry(1, 1, n, 8);
+  const pos = ridge.attributes.position,
+    colors = new Float32Array(pos.count * 3);
+  const base = [0x8c3f28, 0x6f3224],
+    peak = [0xe69754, 0xf2b56b];
+  const halfW = 142,
+    halfD = 132;
+  for (let i = 0; i <= n; i++) {
+    const a = (i * TAU) / n,
+      dx = sin(a),
+      dz = cos(a);
+    const edge = 1 / max(abs(dx) / halfW, abs(dz) / halfD);
+    for (let j = 0; j <= 8; j++) {
+      const k = i + (n + 1) * j,
+        layer = min(1, Math.floor(j / 4));
+      const f = j % 4,
+        noise = i === 0 || i === n ? 0.5 : rng();
+      // Stepped flat-topped mesa silhouette
+      const rawWave = sin(a * 11 + layer) + 0.48 * cos(a * 23 + layer);
+      const mesaWave = clamp(rawWave * 1.4, -0.65, 0.85);
+      const r = edge + j * 10.5 + noise * 2.4;
+      const h = (15 + layer * 15) * (1 + 0.28 * mesaWave + 0.16 * noise);
+      pos.setXYZ(k, dx * r, f === 0 ? -2 : h * [0, 0.68, 1, 0.72][f], dz * r);
+      new THREE.Color(base[layer])
+        .lerp(new THREE.Color(peak[layer]), f === 2 ? 0.52 + noise * 0.42 : f === 1 ? 0.3 : noise * 0.25)
+        .toArray(colors, k * 3);
+      ridge.attributes.uv.setXY(k, i / 6, j / 2);
+    }
+  }
+  ridge.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  ridge.computeVertexNormals();
+  parent.add(new THREE.Mesh(ridge, art.ground));
+
+  // Warm sunset-ochre canyon dust haze Veil hugging the outer mesa cliffs (single draw call)
+  const veilGeo = new THREE.CylinderGeometry(174, 180, 26, 48, 1, true);
+  const veilPos = veilGeo.attributes.position;
+  const veilCol = new Float32Array(veilPos.count * 4);
+  for (let i = 0; i < veilPos.count; i++) {
+    const vx = veilPos.getX(i),
+      vy = veilPos.getY(i),
+      vz = veilPos.getZ(i);
+    const scale = 1 / max(abs(vx) / 144, abs(vz) / 134);
+    veilPos.setXYZ(i, vx * scale, vy + 10, vz * scale);
+    const topFade = vy > 0 ? 0.0 : 0.3;
+    veilCol[i * 4] = 0.86;
+    veilCol[i * 4 + 1] = 0.48;
+    veilCol[i * 4 + 2] = 0.24;
+    veilCol[i * 4 + 3] = topFade;
+  }
+  veilGeo.setAttribute("color", new THREE.BufferAttribute(veilCol, 4));
+  const veilMat = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.BackSide,
+  });
+  veilGeo.addEventListener("dispose", () => veilMat.dispose());
+  const veilMesh = new THREE.Mesh(veilGeo, veilMat);
+  veilMesh.name = "Cindersteppe Canyon Mist Veil";
+  parent.add(veilMesh);
 }
 
 // Soft silhouetted redwood canopy ridges + translucent twilight mist Veil around Whispering Canopy (no ocean border).
@@ -1408,6 +1643,7 @@ function populateWilds(zone: Zone) {
   const { part, shadow } = kit;
   const coast = id === COAST;
   const canopy = id === CANOPY;
+  const cinder = id === CINDER;
   const near = (x: number, z: number, r: number, list: Circle[]) =>
     list.some((p) => (x - p.x) ** 2 + (z - p.z) ** 2 < (p.r + r) ** 2);
   const species = new Set<number>();
@@ -1467,8 +1703,8 @@ function populateWilds(zone: Zone) {
       }
   }
   const [left, right, north, south] = bounds[id];
-  const totalSamples = coast ? 22000 : canopy ? 26000 : 54000;
-  const largeLimit = coast ? 1500 : canopy ? 1750 : 2500;
+  const totalSamples = coast ? 22000 : canopy ? 26000 : cinder ? 22000 : 54000;
+  const largeLimit = coast ? 1500 : canopy ? 1750 : cinder ? 1450 : 2500;
   for (let i = 0; i < totalSamples; i++) {
     const x = lerp(left, right, rng()),
       z = lerp(north, south, rng()),
@@ -1492,6 +1728,24 @@ function populateWilds(zone: Zone) {
         }
         continue;
       }
+    } else if (cinder) {
+      if (
+        onCinderBridge(x, z, large ? 3.0 : 1.2) ||
+        hypot(x + 90, z - 74) < (large ? 23 : 16) ||
+        hypot(x + 84, z + 74) < (large ? 14 : 9) ||
+        hypot(x - 24, z - 24) < 9.5 ||
+        (x >= 16 && x <= 71 && z >= -27 && z <= 9) ||
+        hypot(x - 82, z - 58) < 9.0 ||
+        hypot(x - 96, z - 12) < 9.0 ||
+        hypot(x - 54, z + 46) < 9.5 ||
+        hypot(x - 84, z + 78) < 23.5 ||
+        hypot(x - 102, z + 94) < 12.5 ||
+        segmentInfo(x, z, 60, -54, 72, -66).dist < 7.2 ||
+        segmentInfo(x, z, 92, -85, 102, -94).dist < 6.0 ||
+        abs(x - 4) < 5.0 ||
+        cinderTrailDistance(x, z) < (large ? 4.6 : 2.3)
+      )
+        continue;
     } else if (canopy) {
       if (
         onCanopyBridge(x, z, large ? 2.4 : 1.0) ||
@@ -1524,7 +1778,50 @@ function populateWilds(zone: Zone) {
     const patch = sin(x * 0.19 + z * 0.14) + cos(z * 0.31 - x * 0.09);
     if (large) {
       if (near(x, z, 2.2, reserved) || near(x, z, 3.2, colliders) || terrainSlope(x, z, id) > 0.28) continue;
-      if (patch > (canopy ? 0.12 : 0.45) && (!coast || x < -54 || x > 96 || abs(z) > 62)) {
+      if (cinder) {
+        if (patch > 0.25) {
+          // GPU-instanced desert canyon cacti across the warm terracotta flats & mesas
+          species.add(0);
+          const h = 2.0 + rng() * 1.45;
+          kit.glb("/assets/world/canyon-cactus-cluster.glb", {
+            x,
+            y: y - 0.06,
+            z,
+            yaw: rng() * TAU,
+            targetHeight: h,
+          });
+          shadow(x, y, z, h * 0.45);
+          block(x, z, 0.72);
+        } else if (patch < -0.58) {
+          // Layered terracotta & basalt canyon boulders
+          species.add(1);
+          const r = 0.85 + rng() * 1.35;
+          const basaltArea = x > 45 && (z > 24 || z < -30);
+          kit.glb("/assets/world/cliff-rock.glb", {
+            x,
+            y: y - 0.12,
+            z,
+            yaw: i * 1.67,
+            targetHeight: r * 1.55,
+            color: basaltArea ? 0x625056 : i % 2 ? 0xd97948 : 0xc26139,
+          });
+          shadow(x, y, z, r * 1.15);
+          block(x, z, r * 0.92);
+        } else if (i % 6 === 0 && (x > 10 || z < -20)) {
+          // Scattered amber crystal spires erupting in Amber Gorge & NW Sun Mesa
+          species.add(2);
+          const h = 2.1 + rng() * 1.6;
+          kit.glb("/assets/world/amber-crystal-spire.glb", {
+            x,
+            y: y - 0.08,
+            z,
+            yaw: rng() * TAU,
+            targetHeight: h,
+          });
+          shadow(x, y, z, h * 0.42);
+          block(x, z, 0.88);
+        }
+      } else if (patch > (canopy ? 0.12 : 0.45) && (!coast || x < -54 || x > 96 || abs(z) > 62)) {
         const treeKind = coast ? 2 : canopy ? (i % 4 === 0 ? 0 : 2) : i % 3;
         const treeScale = canopy ? 0.92 + rng() * 0.72 : 0.78 + rng() * 0.65;
         tree(x, y, z, treeScale, treeKind);
@@ -1549,20 +1846,24 @@ function populateWilds(zone: Zone) {
           targetHeight: (canopy ? 1.12 : 0.95) + rng() * 0.48,
         });
       }
-    } else if (patch > -0.88) {
-      const s = (canopy ? 0.68 : 0.55) + rng() * 0.8;
+    } else if (patch > (cinder ? -0.25 : -0.88)) {
+      const s = (canopy ? 0.68 : cinder ? 0.46 : 0.55) + rng() * (cinder ? 0.45 : 0.8);
       part(
         "grass",
         art.grass,
         coast
           ? 0xacbb71
-          : canopy
+          : cinder
             ? i % 3
-              ? 0x357d4b
-              : 0x529b4d
-            : i % 3
-              ? 0x95ba47
-              : 0x5f9f47,
+              ? 0xc89a4a
+              : 0xa6743c
+            : canopy
+              ? i % 3
+                ? 0x357d4b
+                : 0x529b4d
+              : i % 3
+                ? 0x95ba47
+                : 0x5f9f47,
         x,
         y - 0.035,
         z,
@@ -1577,7 +1878,7 @@ function populateWilds(zone: Zone) {
         const capCol = i % 18 === 0 ? 0xffcb57 : 0x44f5d2;
         part("post", art.paint, ivory, x, y + 0.14, z, 0.06, 0.28, 0.06);
         part("rock", art.jewel, capCol, x, y + 0.3, z, 0.2, 0.12, 0.2, 0, i);
-      } else if (!canopy && patch > 0.84 && i % 4 === 0) {
+      } else if (!canopy && !cinder && patch > 0.84 && i % 4 === 0) {
         const c = [0xfff6ce, 0xffb934, 0xff8175, 0xbda5ff][(i / 4) % 4];
         for (let j = 0; j < 3; j++) {
           const a = i + j * 2.1;
@@ -3730,6 +4031,637 @@ function canopyZone(zone: Zone, root: THREE.Group) {
     fireflyMat.dispose();
   });
 }
+
+// Scenic terracotta canyon arches framing Zone 4 trails (outer pillar colliders added cleanly after wilds).
+const CINDER_ARCHES: readonly (readonly [number, number, number, number])[] = [
+  [-54, 58, 0.36, 13.5],
+  [-68, 10, 0.04, 13.5],
+  [-84, -62, 0.12, 13.5],
+  [18, 24, 1.48, 13.5],
+  [46, 34, 0.95, 13.5],
+  [44, -26, 0.05, 14.0],
+  [82, 16, 1.32, 13.5],
+];
+
+const CINDER_BUTTES: readonly (readonly [number, number, number, number])[] = [
+  [-110, 20, 7.2, 11.5],
+  [-110, -42, 7.8, 12.8],
+  [-48, -42, 6.4, 10.6],
+  [-24, -84, 7.0, 11.8],
+  [-22, 88, 6.2, 10.2],
+  [26, 84, 6.8, 11.2],
+  [104, 86, 7.4, 12.2],
+  [114, -28, 7.2, 12.0],
+  [26, -86, 6.8, 11.4],
+];
+
+function cinderZone(zone: Zone, root: THREE.Group) {
+  const {
+    art,
+    kit: { at, box, round, ring, line, part, halo, moving, shadow, glb },
+    height,
+    block,
+    story,
+    ticks,
+    rng,
+  } = zone;
+
+  const basaltDark = 0x3b2d34;
+  const basaltMid = 0x574348;
+  const terracotta = 0xc9653b;
+  const sandstone = 0xe8a45c;
+  const plankWarm = 0xb87a46;
+  const plankDark = 0x7a4829;
+  const moltenOrange = 0xff6b1c;
+  const moltenGold = 0xffbd38;
+
+  function desertTent(x: number, z: number, yaw: number, canvasCol: number) {
+    const y = height(x, z);
+    at(x, y, z, yaw, () => {
+      shadow(0, 0, 0, 2.6, 2.2);
+      for (const s of [-1, 1]) {
+        line(timber, [-1.55, 0, s * 1.35], [0, 2.55, s * 1.35], 0.1);
+        line(timber, [1.55, 0, s * 1.35], [0, 2.55, s * 1.35], 0.1);
+      }
+      line(timber, [0, 2.55, -1.5], [0, 2.55, 1.5], 0.11);
+      box(canvasCol, -0.82, 1.28, 0, 0.14, 2.75, 2.85, art.paint, -0.56);
+      box(canvasCol, 0.82, 1.28, 0, 0.14, 2.75, 2.85, art.paint, 0.56);
+      box(0x523124, 0, 1.05, -1.34, 2.35, 2.0, 0.14, art.paint);
+      box(ivory, 0, 0.08, 0.2, 2.2, 0.12, 2.4, art.wood);
+      lantern(zone, 0, 2.08, 1.48);
+    });
+    block(x, z, 1.8);
+  }
+
+  function emberVent(x: number, z: number, yaw: number, len = 4.2) {
+    const y = cinderFloor(x, z);
+    at(x, y, z, yaw, () => {
+      // Dark volcanic basalt lip framing a glowing molten lava crack (emissive only, zero PointLights!)
+      box(basaltDark, 0, 0.08, 0, 1.45, 0.24, len + 0.6, art.stone);
+      box(moltenOrange, 0, 0.16, 0, 0.58, 0.16, len, art.jewel);
+      box(moltenGold, 0, 0.21, 0, 0.24, 0.12, len * 0.82, art.jewel);
+    });
+    const glow = halo(moltenOrange, x, y + 0.55, z, 2.8);
+    ticks.push((_, t) => {
+      glow.scale.setScalar(art.reduced.matches ? 2.8 : 2.8 + 0.35 * sin(t * 2.6 + x * 0.4 + z * 0.3));
+    });
+  }
+
+  function mesaButte(x: number, z: number, r: number, h: number) {
+    const y = cinderFloor(x, z);
+    shadow(x, y, z, r * 1.45);
+    // Layered terracotta sandstone strata base + sculpted cliff-rock crown
+    round(0xa3482c, x, y + h * 0.22, z, r, h * 0.48, art.stone, "taper");
+    round(terracotta, x, y + h * 0.56, z, r * 0.82, h * 0.36, art.stone, "taper");
+    round(sandstone, x, y + h * 0.82, z, r * 0.64, h * 0.24, art.stone, "disc");
+    for (let i = 0; i < 4; i++) {
+      const a = (i * TAU) / 4 + x * 0.13;
+      glb("/assets/world/cliff-rock.glb", {
+        x: x + cos(a) * (r * 0.62),
+        y: y - 0.18,
+        z: z + sin(a) * (r * 0.62),
+        yaw: a,
+        targetHeight: h * 0.46,
+        color: i % 2 ? 0xd97948 : 0xb85832,
+      });
+    }
+    block(x, z, r * 0.92);
+  }
+
+  // 1. Towering Sculpted Terracotta Mesa Buttes across the basin
+  for (const [mx, mz, r, h] of CINDER_BUTTES) {
+    mesaButte(mx, mz, r, h);
+  }
+
+  // 2. Sub-Area 1: Redrock Outpost (SW, centered around -90, 74)
+  lodge(zone, -96, 65, 0.65, 0xc8552f, false);
+  desertTent(-79, 82, -2.4, 0xd47d3d);
+  desertTent(-101, 74, 1.25, 0x9c4832);
+  cart(zone, -75, 74);
+  for (const [cx, cz] of [
+    [-91, 72],
+    [-89, 73],
+    [-79, 77],
+    [-96, 77],
+  ]) {
+    crate(zone, cx, height(cx, cz), cz);
+    block(cx, cz, 0.58);
+  }
+  // Redrock Outpost trailhead pillars welcoming explorers east toward Terracotta Mesas
+  const outYaw = Math.atan2(18, -6);
+  const ogx = -72,
+    ogz = 66,
+    ogy = height(ogx, ogz);
+  const ogRx = cos(outYaw),
+    ogRz = -sin(outYaw);
+  for (const s of [-1, 1]) {
+    const px = ogx + ogRx * s * 4.0;
+    const pz = ogz + ogRz * s * 4.0;
+    glb("/assets/world/lantern-pillar.glb", {
+      x: px,
+      y: ogy - 0.05,
+      z: pz,
+      yaw: outYaw,
+      targetHeight: 4.8,
+    });
+    block(px, pz, 0.62);
+  }
+  line(timber, [ogx - ogRx * 4.2, ogy + 4.5, ogz - ogRz * 4.2], [ogx + ogRx * 4.2, ogy + 4.5, ogz + ogRz * 4.2], 0.24);
+  lantern(zone, ogx, ogy + 3.9, ogz);
+
+  // 3. NW Sun Mesa Shrine (-84, -74) holding col_r4_gorge_winch
+  zone.reserved.push({ x: -84, z: -74, r: 9.5 });
+  const smY = height(-84, -74);
+  round(0xb86238, -84, smY - 0.08, -74, 6.2, 0.24, art.stone, "disc");
+  ring(moltenGold, -84, smY + 0.06, -74, 5.4, art.paint);
+  for (let i = 0; i < 6; i++) {
+    const a = (i * TAU) / 6 + 0.22;
+    const cx = -84 + cos(a) * 8.4;
+    const cz = -74 + sin(a) * 8.4;
+    // Leave southern trail entrance open!
+    if (cz > -68 && abs(cx + 84) < 4.5) continue;
+    glb("/assets/world/amber-crystal-spire.glb", {
+      x: cx,
+      y: height(cx, cz) - 0.1,
+      z: cz,
+      yaw: a,
+      targetHeight: 4.6 + (i % 2) * 1.2,
+    });
+    halo(moltenGold, cx, height(cx, cz) + 3.2, cz, 2.6);
+    block(cx, cz, 1.15);
+  }
+  for (const [lx, lz] of [
+    [-77, -67],
+    [-91, -67],
+  ]) {
+    glb("/assets/world/lantern-pillar.glb", {
+      x: lx,
+      y: height(lx, lz) - 0.05,
+      z: lz,
+      yaw: 0,
+      targetHeight: 4.6,
+    });
+    block(lx, lz, 0.8);
+  }
+
+  // 4. Gorge Span Bridge & Physically Sealed Canyon Boulder Ridge for gate_r4_gorge (-4, 28)
+  for (const b of cinderBridges) {
+    const dx = b.x1 - b.x0;
+    const dz = b.z1 - b.z0;
+    const ux = dx / b.len;
+    const uz = dz / b.len;
+    const rx = -uz;
+    const rz = ux;
+    const bYaw = Math.atan2(dx, dz);
+    const steps = Math.max(14, Math.round(b.len * 1.4));
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const px = b.x0 + dx * t;
+      const pz = b.z0 + dz * t;
+      const py = lerp(b.y0, b.y1, t) + b.arch * sin(PI * t);
+      box(
+        i % 3 === 0 ? plankDark : plankWarm,
+        px,
+        py - 0.12,
+        pz,
+        b.halfW * 2.04,
+        0.22,
+        b.len / steps + 0.1,
+        art.wood,
+        0,
+        bYaw,
+      );
+      if (i % 4 === 0 || i === steps) {
+        for (const side of [-1, 1]) {
+          const sx = px + rx * side * (b.halfW + 0.16);
+          const sz = pz + rz * side * (b.halfW + 0.16);
+          round(basaltMid, sx, py + 0.65, sz, 0.18, 1.65, art.stone);
+          if (i === 0 || i === steps || i === Math.floor(steps / 2)) {
+            lantern(zone, sx, py + 1.5, sz);
+          }
+        }
+      }
+      if (i < steps) {
+        const nt = (i + 1) / steps;
+        const nx = b.x0 + dx * nt;
+        const nz = b.z0 + dz * nt;
+        const ny = lerp(b.y0, b.y1, nt) + b.arch * sin(PI * nt);
+        for (const side of [-1, 1]) {
+          const off = side * (b.halfW + 0.16);
+          line(
+            sandstone,
+            [px + rx * off, py + 1.2, pz + rz * off],
+            [nx + rx * off, ny + 1.2, nz + rz * off],
+            0.06,
+            art.wood,
+          );
+        }
+      }
+      // Side rail colliders strictly outside the walkable bridge deck
+      if (i >= 2 && i <= steps - 2 && i % 2 === 0) {
+        for (const side of [-1, 1]) {
+          block(px + rx * side * (b.halfW + 0.45), pz + rz * side * (b.halfW + 0.45), 0.35);
+        }
+      }
+    }
+  }
+
+  // Glowing lava-ember rift vents tucked inside the Gorge Rift north & south of Gorge Span Bridge
+  for (const [vx, vz, vyaw] of [
+    [4, 26, 0.08],
+    [4.2, 16, -0.14],
+    [3.8, -12, 0.12],
+    [4.1, -46, -0.08],
+    [3.9, 44, 0.15],
+    [4.0, 76, -0.1],
+    [72, -52, 0.65],
+    [98, -64, -0.5],
+    [68, -94, 0.45],
+  ]) {
+    emberVent(vx, vz, vyaw, 4.4);
+  }
+
+  // Full north-Veil-to-south-Veil canyon boulder ridge along x ≈ 4 open ONLY across Gorge Span plugged by gate_r4_gorge (-4, 28)
+  zone.reserved.push({ x: -4, z: 28, r: 5.8 }, { x: -9.5, z: 28, r: 4.2 }, { x: 14, z: 23.5, r: 4.5 });
+  boulderBarrier(
+    zone,
+    [
+      [-5.0, 24.0],
+      [-1.5, 16],
+      [4, 6],
+      [4, -125],
+    ],
+    "/assets/world/cliff-rock.glb",
+    { step: 1.6, colliderRadius: 1.35, minH: 2.8, maxH: 4.6, color: 0xd47142 },
+  );
+  boulderBarrier(
+    zone,
+    [
+      [-3.0, 32.0],
+      [1.0, 40],
+      [4, 50],
+      [4, 125],
+    ],
+    "/assets/world/cliff-rock.glb",
+    { step: 1.6, colliderRadius: 1.35, minH: 2.8, maxH: 4.6, color: 0xd47142 },
+  );
+
+  // 5. Sub-Area 2: Amber Gorge Dig Site, Stray Crown Quarry Stockade & Sealed Wall for gate_r4_quarry (42, 6)
+  // Joins Gorge Ridge at (4, 0) -> quarry west post (37.2, 6) [gate_r4_quarry] (46.8, 6) -> quarry east edge -> East Veil (135, 2)
+  // Leaves camp_amber_gorge (24, 24), tr_r4_grunt4a (26, 6), SE Basalt Ridge (82, 58) & East Rim Spire (96, 12) freely reachable BEFORE unlock!
+  zone.reserved.push(
+    { x: 42, z: 6, r: 6.0 },
+    { x: 26, z: 6, r: 4.0 },
+    { x: 40, z: -10, r: 4.5 },
+    { x: 52, z: -16, r: 5.0 },
+  );
+  boulderBarrier(zone, [[4, 0], [20, 0]], "/assets/world/cliff-rock.glb", {
+    step: 1.6,
+    colliderRadius: 1.35,
+    minH: 2.6,
+    maxH: 4.2,
+    color: 0xcc6b3c,
+  });
+  fencePolyline(zone, [
+    [19.5, 0],
+    [34, 0],
+    [37.2, 6],
+  ]);
+  fencePolyline(zone, [
+    [46.8, 6],
+    [68, 6],
+    [68, 2],
+  ]);
+  boulderBarrier(
+    zone,
+    [
+      [67.5, 2],
+      [90, 2],
+      [112, 2],
+      [135, 2],
+    ],
+    "/assets/world/cliff-rock.glb",
+    { step: 1.6, colliderRadius: 1.35, minH: 2.8, maxH: 4.4, color: 0xc9673a },
+  );
+  // Quarry stockade side wings framing the dig site (x = 19.5..68, z = -24..6) with a wide 20m north canyon exit (x = 34..54, z = -24)
+  fencePolyline(zone, [
+    [19.5, 0],
+    [19.5, -24],
+    [34, -24],
+  ]);
+  fencePolyline(zone, [
+    [68, 2],
+    [68, -24],
+    [54, -24],
+  ]);
+
+  // Amber Gorge excavation crates, glowing crystal spires & Stray Crown banners (vanish after Captain Rook is beaten!)
+  const quarryBanners = moving("Cindersteppe Stray Crown Banners", 0, 0, 0, () => {
+    for (const [bx, bz] of [
+      [35, 4.5],
+      [49, 4.5],
+      [46, -12],
+      [58, -16],
+    ]) {
+      banner(zone, bx, height(bx, bz) + 2.4, bz);
+    }
+  });
+  story.push((p) => {
+    quarryBanners.visible = !p.storyFlags.includes("r4_gorge_cleared");
+  });
+  for (const [cx, cz] of [
+    [31, -6],
+    [32, -6],
+    [58, -12],
+    [60, -12],
+    [46, -19],
+  ]) {
+    crate(zone, cx, height(cx, cz), cz);
+    block(cx, cz, 0.6);
+  }
+
+  // Hero Amber Crystal Spires throughout Amber Gorge, SE Basalt Ridge & East Rim Spire
+  for (const [ax, az, ah] of [
+    [28, -14, 5.2],
+    [58, -2, 4.8],
+    [62, -19, 5.4],
+    [16, 14, 4.2],
+    [34, 24, 4.4],
+    [76, 62, 5.0],
+    [88, 54, 4.6],
+    [92, 6, 5.2],
+    [102, 16, 5.6],
+    [60, -34, 4.4],
+  ]) {
+    const ay = height(ax, az);
+    glb("/assets/world/amber-crystal-spire.glb", {
+      x: ax,
+      y: ay - 0.1,
+      z: az,
+      yaw: ax * 0.29 + az * 0.17,
+      targetHeight: ah,
+    });
+    halo(moltenGold, ax, ay + ah * 0.68, az, 2.8);
+    block(ax, az, 1.15);
+  }
+
+  // Scenic Terracotta Mesa Arches spanning canyon roads (wide walkable inner clearance >= 60%)
+  for (const [ax, az, ayaw, aw] of CINDER_ARCHES) {
+    const ay = height(ax, az);
+    glb("/assets/world/terracotta-mesa-arch.glb", {
+      x: ax,
+      y: ay - 0.16,
+      z: az,
+      yaw: ayaw,
+      targetWidth: aw,
+    });
+    for (const dx of [-aw * 0.38, aw * 0.38]) {
+      zone.reserved.push({ x: ax + dx * cos(ayaw), z: az - dx * sin(ayaw), r: 2.5 });
+    }
+  }
+
+  // 6. Sub-Area 3: Grand Forge Ramp, The Obsidian Forge (84, -78, r=20) & NE Frostspire Way Arch Terrace (102, -94)
+  const rampSteps = 18;
+  const rampYaw = Math.atan2(12, -12);
+  const rampRx = cos(rampYaw),
+    rampRz = -sin(rampYaw);
+  for (let i = 0; i <= rampSteps; i++) {
+    const t = i / rampSteps;
+    const px = lerp(60, 72, t);
+    const pz = lerp(-54, -66, t);
+    const py = height(px, pz);
+    box(i % 2 ? basaltMid : basaltDark, px, py - 0.12, pz, 8.2, 0.24, 1.05, art.stone, 0, rampYaw);
+    if (i % 5 === 0) {
+      for (const s of [-1, 1]) {
+        const lx = px + rampRx * s * 4.35;
+        const lz = pz + rampRz * s * 4.35;
+        glb("/assets/world/lantern-pillar.glb", {
+          x: lx,
+          y: py - 0.05,
+          z: lz,
+          yaw: rampYaw,
+          targetHeight: 3.4,
+        });
+      }
+    }
+  }
+
+  // Physically Sealed Forge Ramp + Continuous Obsidian Forge Rim (r=20.3) + NE Frostspire Arch Terrace (r=9.6) Balustrades
+  // so gate_r4_forge (62, -56) is the SOLE entrance onto The Obsidian Forge!
+  zone.reserved.push(
+    { x: 62, z: -56, r: 5.8 },
+    { x: 67, z: -61, r: 4.5 },
+    { x: 84, z: -78, r: 5.0 },
+    { x: 102, z: -94, r: 5.0 },
+  );
+  const forgeCx = 84,
+    forgeCz = -78,
+    forgeRimR = 20.3;
+  const forgeArc = (a0: number, a1: number, steps: number): Array<[number, number]> =>
+    Array.from({ length: steps + 1 }, (_, k) => {
+      const a = lerp(a0, a1, k / steps);
+      return [forgeCx + cos(a) * forgeRimR, forgeCz + sin(a) * forgeRimR];
+    });
+  const archCx = 102,
+    archCz = -94,
+    archTerraceR = 9.6;
+  const archOuterArc = (a0: number, a1: number, steps: number): Array<[number, number]> =>
+    Array.from({ length: steps + 1 }, (_, k) => {
+      const a = lerp(a0, a1, k / steps);
+      return [archCx + cos(a) * archTerraceR, archCz + sin(a) * archTerraceR];
+    });
+  // Twin ramp balustrades connecting gate_r4_forge posts (58.9, -59.1) & (65.1, -52.9) continuously around the Forge & Arch terrace
+  fencePolyline(zone, [
+    [58.9, -59.1],
+    ...forgeArc(2.574, TAU - 0.9, 28),
+    ...archOuterArc(2.788, 2.042 + TAU, 18),
+    ...forgeArc(TAU - 0.553, TAU + 2.138, 28),
+    [65.1, -52.9],
+  ]);
+
+  // The Obsidian Forge circular carved volcanic basalt & brass sanctum floor centered at (84, -78)
+  const forgeY = height(forgeCx, forgeCz);
+  const forgeR = 20.0;
+  round(basaltDark, forgeCx, forgeY - 0.48, forgeCz, forgeR + 0.7, 0.88, art.stone, "disc");
+  round(basaltMid, forgeCx, forgeY - 0.08, forgeCz, forgeR, 0.16, art.stone, "disc");
+  ring(gold, forgeCx, forgeY + 0.03, forgeCz, forgeR - 0.9, art.paint);
+  ring(moltenOrange, forgeCx, forgeY + 0.04, forgeCz, 10.5, art.jewel);
+  ring(gold, forgeCx, forgeY + 0.04, forgeCz, 5.2, art.paint);
+  for (let i = 0; i < 8; i++) {
+    const a = (i * PI) / 4;
+    box(
+      i % 2 === 0 ? moltenOrange : basaltDark,
+      forgeCx + cos(a) * 13.5,
+      forgeY + 0.015,
+      forgeCz + sin(a) * 13.5,
+      11.0,
+      0.05,
+      i % 2 === 0 ? 0.28 : 0.5,
+      i % 2 === 0 ? art.jewel : art.stone,
+      0,
+      -a,
+    );
+  }
+  // 6 Forge Perimeter Lantern Pillars + Amber Crystal Spires flanking the Sanctum rim
+  for (const a of [0.18, 1.02, 1.72, 3.05, 3.88, 4.7]) {
+    const px = forgeCx + cos(a) * 18.6;
+    const pz = forgeCz + sin(a) * 18.6;
+    glb("/assets/world/lantern-pillar.glb", {
+      x: px,
+      y: forgeY - 0.05,
+      z: pz,
+      yaw: a,
+      targetHeight: 4.8,
+    });
+    halo(moltenOrange, px, forgeY + 4.0, pz, 2.4);
+  }
+
+  // Hero Centerpiece: Astra 6.3 Obsidian Forge Hearth placed just behind Forgemaster Torin (84, -78) at (85, -83.5)
+  const hearthX = 85,
+    hearthZ = -83.5;
+  const hearthPos: XYZ = [hearthX, forgeY + 4.8, hearthZ];
+  glb("/assets/world/obsidian-forge-hearth.glb", {
+    x: hearthX,
+    y: forgeY - 0.06,
+    z: hearthZ,
+    yaw: -0.78,
+    targetHeight: 6.8,
+  });
+  block(hearthX, hearthZ, 2.45);
+  const hearthGlow = halo(moltenOrange, hearthX, forgeY + 3.2, hearthZ, 5.4);
+  const hearthFlare = moving("Obsidian Forge Hearth Flare", hearthX, forgeY + 4.4, hearthZ, () => {
+    halo(0xffd268, 0, 0, 0, 11.5);
+    halo(moltenOrange, 0, 0.8, 0, 7.2, true);
+  });
+  ticks.push((_, t) => {
+    hearthGlow.scale.setScalar(art.reduced.matches ? 5.4 : 5.4 + 0.45 * sin(t * 2.3));
+  });
+
+  // 2 Cinder Bellows Sanctum Switches at (74, -80) & (94, -80) using Astra 6.3 cinder-bellows-pedestal.glb!
+  const forgeSwitches = SANCTUM_SWITCHES.filter((s) => s.zoneId === CINDER);
+  const bellowsSpecs =
+    forgeSwitches.length > 0
+      ? forgeSwitches.map((s) => ({ id: s.id, x: s.x, z: s.z, flagId: s.flagId }))
+      : [
+          { id: "sw_r4_1", x: 74, z: -80, flagId: "bellows_r4_1" },
+          { id: "sw_r4_2", x: 94, z: -80, flagId: "bellows_r4_2" },
+        ];
+  story.push((p) => {
+    hearthFlare.visible = bellowsSpecs.every((spec) => p.storyFlags.includes(spec.flagId));
+  });
+  bellowsSpecs.forEach(({ x, z, id, flagId }, idx) => {
+    const y = height(x, z);
+    const faceYaw = Math.atan2(hearthX - x, hearthZ - z);
+    glb("/assets/world/cinder-bellows-pedestal.glb", {
+      x,
+      y: y - 0.04,
+      z,
+      yaw: faceYaw,
+      targetHeight: 2.8,
+    });
+    block(x, z, 0.92);
+    const nozzleY = y + 2.35;
+    const emberCore = moving(id, x, nozzleY, z, () => {
+      ring(gold, 0, 0, 0, 0.46, art.paint, true);
+      part("gem", art.jewel, moltenGold, 0, 0, 0, 0.26, 0.38, 0.26);
+      halo(moltenOrange, 0, 0, 0, 2.8);
+    });
+    const blastBeam = moving(`${id}_beam`, x, nozzleY, z, () => {
+      const target: XYZ = [hearthPos[0] - x, hearthPos[1] - nozzleY, hearthPos[2] - z];
+      line(moltenOrange, [0, 0, 0], target, 0.26, art.beam);
+      line(0xffe696, [0, 0, 0], target, 0.065, art.jewel);
+      halo(moltenGold, 0, 0, 0, 4.4);
+    });
+    story.push((p) => (blastBeam.visible = p.storyFlags.includes(flagId)));
+    ticks.push((_, t) => {
+      emberCore.rotation.y = t * (blastBeam.visible ? 2.2 : 0.65) + idx;
+      emberCore.position.y = nozzleY + 0.1 * sin(t * 2.8 + idx);
+    });
+  });
+
+  // NE basalt skybridge & circular Frostspire Way Arch terrace at (102, -94)
+  const archTerraceY = height(archCx, archCz);
+  round(basaltDark, archCx, archTerraceY - 0.26, archCz, 8.8, 0.46, art.stone, "disc");
+  round(basaltMid, archCx, archTerraceY - 0.06, archCz, 8.4, 0.14, art.stone, "disc");
+  ring(gold, archCx, archTerraceY + 0.03, archCz, 7.8, art.paint);
+  const archSkyYaw = Math.atan2(archCx - 92, archCz + 85);
+  for (let i = 0; i <= 12; i++) {
+    const t = i / 12;
+    const px = lerp(92, archCx, t);
+    const pz = lerp(-85, archCz, t);
+    box(i % 2 ? basaltMid : basaltDark, px, archTerraceY - 0.08, pz, 6.4, 0.22, 1.05, art.stone, 0, archSkyYaw);
+  }
+
+  // 7. Golden-amber canyon dust motes & rising hearth embers (1 GPU draw call, zero extra PointLights!)
+  const moteCount = 160;
+  const mSeeds = new Float32Array(moteCount * 3);
+  const mPos = new Float32Array(moteCount * 3);
+  for (let i = 0; i < moteCount; i++) {
+    const isEmber = i < 58;
+    const mx = isEmber
+      ? i % 2 === 0
+        ? 60 + rng() * 52
+        : -6 + rng() * 20
+      : -120 + rng() * 240;
+    const mz = isEmber
+      ? i % 2 === 0
+        ? -104 + rng() * 56
+        : -70 + rng() * 145
+      : -105 + rng() * 210;
+    const my = height(mx, mz) + 0.6 + rng() * (isEmber ? 5.6 : 4.2);
+    mPos[i * 3] = mx;
+    mPos[i * 3 + 1] = my;
+    mPos[i * 3 + 2] = mz;
+    mSeeds[i * 3] = rng() * TAU;
+    mSeeds[i * 3 + 1] = 0.5 + rng() * 1.2;
+    mSeeds[i * 3 + 2] = isEmber ? 1.0 : 0.0;
+  }
+  const moteGeo = new THREE.BufferGeometry();
+  moteGeo.setAttribute("position", new THREE.BufferAttribute(mPos, 3));
+  moteGeo.setAttribute("aSeed", new THREE.BufferAttribute(mSeeds, 3));
+  const moteMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: { time: art.wind, dusk: art.dusk },
+    vertexShader: `
+      attribute vec3 aSeed;
+      uniform float time, dusk;
+      varying float vBlink;
+      varying float vKind;
+      void main() {
+        vec3 p = position;
+        float ph = aSeed.x + time * aSeed.y;
+        p.x += sin(ph * 0.55) * 1.4;
+        p.y += aSeed.z > 0.5 ? mod(time * 0.9 * aSeed.y + aSeed.x, 4.2) : sin(ph * 0.9) * 0.55;
+        p.z += cos(ph * 0.5) * 1.3;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp((72.0 + 30.0 * aSeed.z + 24.0 * dusk) / max(1.5, -mv.z), 2.5, 15.0);
+        vBlink = (0.48 + 0.52 * sin(ph * 2.0)) * (0.68 + 0.32 * dusk);
+        vKind = aSeed.z;
+      }`,
+    fragmentShader: `
+      varying float vBlink;
+      varying float vKind;
+      void main() {
+        vec2 d = gl_PointCoord - 0.5;
+        float r2 = dot(d, d);
+        if (r2 > 0.25) discard;
+        float core = exp(-r2 * 22.0);
+        vec3 col = mix(vec3(1.0, 0.84, 0.44), vec3(1.0, 0.45, 0.14), vKind);
+        gl_FragColor = vec4(col * (1.15 + core * 0.85), core * vBlink);
+      }`,
+  });
+  const dustMotes = new THREE.Points(moteGeo, moteMat);
+  dustMotes.name = "Cindersteppe Dust Motes";
+  dustMotes.frustumCulled = false;
+  root.add(dustMotes);
+  zone.cleanup.push(() => {
+    moteGeo.dispose();
+    moteMat.dispose();
+  });
+}
 function ways(zone: Zone) {
   const {
     id,
@@ -3948,8 +4880,10 @@ function buildZone(
     .filter((p) => p.zoneId === id)
     .map((p) => ({ x: p.x, z: p.z, r: 1.55 }));
   const pod = REGION_PODS[id];
-  const spawnX = id === CANOPY && pod.spawnX === 0 && pod.spawnZ === 0 ? -88 : pod.spawnX;
-  const spawnZ = id === CANOPY && pod.spawnX === 0 && pod.spawnZ === 0 ? 76 : pod.spawnZ;
+  const spawnX =
+    (id === CANOPY || id === CINDER) && pod.spawnX === 0 && pod.spawnZ === 0 ? -88 : pod.spawnX;
+  const spawnZ =
+    (id === CANOPY || id === CINDER) && pod.spawnX === 0 && pod.spawnZ === 0 ? 76 : pod.spawnZ;
   reserved.push({ x: spawnX, z: spawnZ, r: 3 });
   for (const { x, z } of [...chests, ...campfires]) reserved.push({ x, z, r: 2.8 });
   const zone: Zone = {
@@ -3958,7 +4892,7 @@ function buildZone(
     art,
     colliders,
     reserved,
-    rng: randomStream(id === VALLEY ? 129 : id === COAST ? 768 : 943),
+    rng: randomStream(id === VALLEY ? 129 : id === COAST ? 768 : id === CANOPY ? 943 : 1123),
     height: (x, z) => terrainHeight(x, z, id),
     block: (x, z, r) => colliders.push({ x, z, r }),
     story: [],
@@ -3980,8 +4914,10 @@ function buildZone(
   } else if (id === COAST) {
     saltpray(zone);
     lighthouse(zone);
-  } else {
+  } else if (id === CANOPY) {
     canopyZone(zone, root);
+  } else {
+    cinderZone(zone, root);
   }
   for (const gate of PROGRESSION_GATES.filter((g) => g.zoneId === id)) {
     const { x, z } = gate;
@@ -4017,11 +4953,15 @@ function buildZone(
     for (const [ax, az, yaw] of COASTAL_ARCHES) {
       for (const dx of [-4.7, 4.7]) zone.block(ax + dx * cos(yaw), az - dx * sin(yaw), 1.85);
     }
+  } else if (id === CINDER) {
+    for (const [ax, az, yaw, aw] of CINDER_ARCHES) {
+      for (const dx of [-aw * 0.4, aw * 0.4]) zone.block(ax + dx * cos(yaw), az - dx * sin(yaw), 1.55);
+    }
   }
   const groveTriangles = kit.finish();
   // Separate seed: visual density must never advance the world-generation RNG.
   const flowers =
-    id === CANOPY
+    id === CANOPY || id === CINDER
       ? () => {}
       : wayside(root, art.grass, id === COAST, randomStream(412), (x, z) => {
           if (id === COAST) {
@@ -4042,7 +4982,7 @@ function buildZone(
           return y;
         });
   const details =
-    id === CANOPY
+    id === CANOPY || id === CINDER
       ? () => {}
       : fieldDetails(root, id === COAST, zone.height, creek, art.ripples);
   // Add solid banks after tree generation so scenery elsewhere doesn't move.
@@ -4099,6 +5039,14 @@ function areaName(x: number, z: number, id: PlayableZoneId) {
     if (x >= 26 && z <= -34) return "Firefly Hollow";
     if (x >= 4 && z > -34 && z <= 56) return "Lantern Boughs";
     return "Mossroot Floor";
+  }
+  if (id === CINDER) {
+    if (hypot(x + 90, z - 74) <= 24) return "Redrock Outpost";
+    if (hypot(x - 84, z + 78) <= 25 || hypot(x - 102, z + 94) <= 14) return "The Obsidian Forge";
+    if (hypot(x + 84, z + 74) <= 24) return "Sun Mesa Shrine";
+    if (x >= 52 && z >= 26) return "Basalt Ridge";
+    if (x >= 4) return "Amber Gorge";
+    return "Terracotta Mesas";
   }
   if (x >= -162 && x <= -84 && z >= -34 && z <= 42) return "Saltpray Post";
   if (x < -10) return "Shellwind Beach";
@@ -4195,6 +5143,7 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
     [VALLEY]: treasures(VALLEY),
     [COAST]: treasures(COAST),
     [CANOPY]: treasures(CANOPY),
+    [CINDER]: treasures(CINDER),
   };
   let zone: ReturnType<typeof buildZone>;
   let current: PlayableZoneId = VALLEY;
@@ -4362,8 +5311,11 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
 
   const morningMist = new THREE.Color(0x689ca4),
     seaMist = new THREE.Color(0x70c1cc),
-    canopyMist = new THREE.Color(0x3a6f5e);
-  const sunlight = new THREE.Color(0xffc775), skyBounce = new THREE.Color(0x7ecaff);
+    canopyMist = new THREE.Color(0x3a6f5e),
+    cinderMist = new THREE.Color(0xc97b52);
+  const sunlight = new THREE.Color(0xffc775),
+    cinderSun = new THREE.Color(0xffa95a),
+    skyBounce = new THREE.Color(0x7ecaff);
   function applyDayNight() {
     if (mood === "slateStudio") return;
     const tod = ((timeOfDay % 1) + 1) % 1;
@@ -4420,12 +5372,20 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
     const day = 1 - curNightFactor;
     const coast = current === COAST;
     const canopy = current === CANOPY;
-    const mistColor = coast ? seaMist : canopy ? canopyMist : morningMist;
-    fog.color.lerp(mistColor, day * (canopy ? 0.64 + 0.2 * curSunsetFactor : 0.58 + 0.26 * curSunsetFactor));
-    fog.density += (coast ? .0048 : canopy ? .0062 : .0068) + .0025 * curSunsetFactor;
-    sun.color.lerp(sunlight, day * (coast ? .24 : canopy ? .52 : .46));
+    const cinder = current === CINDER;
+    const mistColor = coast ? seaMist : canopy ? canopyMist : cinder ? cinderMist : morningMist;
+    fog.color.lerp(
+      mistColor,
+      day * (canopy ? 0.64 + 0.2 * curSunsetFactor : cinder ? 0.58 + 0.26 * curSunsetFactor : 0.58 + 0.26 * curSunsetFactor),
+    );
+    fog.density += (coast ? .0048 : canopy ? .0062 : cinder ? .0054 : .0068) + .0025 * curSunsetFactor;
+    sun.color.lerp(cinder ? cinderSun : sunlight, day * (coast ? .24 : canopy ? .52 : cinder ? .56 : .46));
     sun.intensity *= 1 + day * (.12 + .37 * curSunsetFactor);
-    hemi.color.lerp(skyBounce, day * (canopy ? .34 : .56));
+    if (cinder) {
+      art.haze.value.lerp(cinderMist, day * 0.42);
+      hemi.groundColor.lerp(cinderMist, day * 0.48);
+    }
+    hemi.color.lerp(skyBounce, day * (canopy ? .34 : cinder ? .24 : .56));
     hemi.intensity *= 1 - .16 * day;
     ambient.intensity *= 1 - .48 * day;
     fill.intensity *= 1 - .29 * day;
@@ -4474,7 +5434,7 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
   }
   function getZoneSpawn(id: PlayableZoneId) {
     const pod = REGION_PODS[id === VALLEY ? "beacon_town" : id];
-    if (id === CANOPY) {
+    if (id === CANOPY || id === CINDER) {
       const hasSpawn = pod.spawnX !== 0 || pod.spawnZ !== 0;
       return { x: hasSpawn ? pod.spawnX : -88, z: hasSpawn ? pod.spawnZ : 76, yaw: 0.7 };
     }

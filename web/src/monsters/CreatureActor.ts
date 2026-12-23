@@ -81,12 +81,18 @@ export function hitStyleForVfx(vfx: string): HitStyle {
 
 export function massForSpecies(speciesId: string): number {
   switch (speciesId) {
+    case "anvilon":
+      return 2.52;
     case "craghorn":
       return 2.45;
     case "abysshell":
       return 2.4;
+    case "magmadillo":
+      return 2.38;
     case "timbermaw":
       return 2.35;
+    case "volcadrake":
+      return 2.12;
     case "elderhorn":
       return 2.1;
     case "rendmane":
@@ -97,6 +103,8 @@ export function massForSpecies(speciesId: string): number {
       return 1.8;
     case "infernyx":
       return 1.78;
+    case "clangor":
+      return 1.74;
     case "pebblit":
     case "sapfang":
       return 1.72;
@@ -105,12 +113,14 @@ export function massForSpecies(speciesId: string): number {
     case "grumbear":
       return 1.65;
     case "ramblewool":
+    case "coalback":
       return 1.62;
     case "tideback":
       return 1.56;
     case "tuskip":
       return 1.54;
     case "briarstag":
+    case "scorpire":
       return 1.48;
     case "nighttalon":
     case "hollowoot":
@@ -124,11 +134,14 @@ export function massForSpecies(speciesId: string): number {
     case "brambloon":
     case "fernwhisk":
       return 1.36;
+    case "ashwing":
+      return 1.34;
     case "flarefang":
       return 1.32;
     case "thornkin":
       return 1.3;
     case "trailbound":
+    case "miragynx":
       return 1.28;
     case "gritclaw":
       return 1.24;
@@ -142,12 +155,15 @@ export function massForSpecies(speciesId: string): number {
     case "velvetail":
     case "scuttlet":
       return 1.08;
+    case "clinket":
+      return 1.04;
     case "snapbud":
       return 0.98;
     case "emberfox":
       return 0.96;
     case "kelpup":
     case "barkit":
+    case "cindermole":
       return 0.94;
     case "galeblade":
       return 0.92;
@@ -158,6 +174,7 @@ export function massForSpecies(speciesId: string): number {
     case "wicklet":
       return 0.88;
     case "twigkin":
+    case "cindernewt":
       return 0.86;
     case "dunecko":
       return 0.84;

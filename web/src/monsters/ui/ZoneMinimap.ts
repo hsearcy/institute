@@ -33,6 +33,7 @@ export const DEFAULT_MINIMAP_WORLD_RADIUS = 115;
 export function getMinimapWorldRadius(zoneId: PlayableZoneId): number {
   if (zoneId === "r2_driftglass") return 105;
   if (zoneId === "r3_canopy") return 95;
+  if (zoneId === "r4_cindersteppe") return 95;
   return DEFAULT_MINIMAP_WORLD_RADIUS;
 }
 
@@ -147,6 +148,46 @@ export function getZoneMapLabels(
         name: "Mossveil Shrine",
         x: -82,
         z: -72,
+      });
+    }
+  } else if (zoneId === "r4_cindersteppe") {
+    if (labels.length === 0) {
+      labels.push(
+        { id: "r4_outpost", name: "Redrock Outpost", x: -90, z: 74 },
+        { id: "r4_mesas", name: "Terracotta Mesas", x: -56, z: 0 },
+        { id: "r4_gorge", name: "Amber Gorge", x: 36, z: 12 },
+        { id: "r4_sanctum", name: "The Obsidian Forge", x: 84, z: -78 },
+      );
+    } else if (!labels.some((l) => l.name.toLowerCase().includes("redrock"))) {
+      labels.unshift({
+        id: "r4_outpost",
+        name: "Redrock Outpost",
+        x: -90,
+        z: 74,
+      });
+    }
+    if (!labels.some((l) => l.id === "r4_sun_mesa_shrine")) {
+      labels.push({
+        id: "r4_sun_mesa_shrine",
+        name: "Sun Mesa Shrine",
+        x: -84,
+        z: -74,
+      });
+    }
+    if (!labels.some((l) => l.id === "r4_basalt_ridge")) {
+      labels.push({
+        id: "r4_basalt_ridge",
+        name: "Basalt Ridge",
+        x: 78,
+        z: 54,
+      });
+    }
+    if (!labels.some((l) => l.id === "r4_frostspire_arch")) {
+      labels.push({
+        id: "r4_frostspire_arch",
+        name: "Frostspire Way Arch",
+        x: 102,
+        z: -94,
       });
     }
   }
@@ -339,6 +380,74 @@ const CANOPY_REDWOOD_RINGS: readonly (readonly [number, number, number])[] = [
   [108, -46, 2.9],
 ];
 
+// Cindersteppe Basin (r4_cindersteppe) canyon trails, Gorge Span bridge & sandstone mesa buttes
+const CINDER_TRAILS: readonly (readonly Point2[])[] = [
+  // Main Canyon Road: Way Arch -> Redrock Outpost -> Kellan -> Bren -> Gorge Span -> Amber Gorge Camp -> Quarry -> Rival -> Forge Approach -> Obsidian Forge -> Frostspire Way Arch
+  [
+    [-102, 82],
+    [-88, 76],
+    [-84, 70],
+    [-64, 62],
+    [-42, 54],
+    [-22, 42],
+    [-9.5, 28],
+    [-4, 28],
+    [14, 23.5],
+    [24, 24],
+    [34, 16],
+    [42, 6],
+    [40, -10],
+    [52, -16],
+    [44, -26],
+    [42, -36],
+    [54, -46],
+    [62, -56],
+    [67, -61],
+    [84, -78],
+    [102, -94],
+  ],
+  // West Terracotta Mesa Loop to Nora & NW Sun Mesa Shrine
+  [
+    [-64, 62],
+    [-68, 32],
+    [-68, 12],
+    [-66, -24],
+    [-76, -50],
+    [-84, -74],
+  ],
+  // SE Basalt Ridge Trail from Amber Gorge Camp to Sable & Quarry Seal
+  [
+    [24, 24],
+    [44, 34],
+    [68, 46],
+    [82, 58],
+  ],
+  // East Rim Spire Spur from Amber Gorge to Forge Igniter
+  [
+    [44, 34],
+    [68, 22],
+    [96, 12],
+  ],
+  // Amber Gorge West Quarry Approach (to Grunt 4a)
+  [
+    [24, 24],
+    [26, 6],
+    [42, 6],
+  ],
+];
+
+const CINDER_MESA_BUTTES: readonly (readonly [number, number, number])[] = [
+  [-110, 20, 7.5],
+  [-110, -42, 8.2],
+  [-48, -42, 6.8],
+  [-24, -84, 7.4],
+  [-22, 88, 6.6],
+  [26, 84, 7.0],
+  [104, 86, 7.8],
+  [114, -28, 7.6],
+  [26, -86, 7.2],
+];
+
 // ---------- Terrain Backing Canvas Cache ----------
 
 const TERRAIN_TEX_LONG_EDGE = 304;
@@ -428,11 +537,15 @@ function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
   const data = img.data;
   const isCoast = zoneId === "r2_driftglass";
   const isCanopy = zoneId === "r3_canopy";
+  const isCinder = zoneId === "r4_cindersteppe";
+  const isDryLand = isCanopy || isCinder;
   const contourThresholds = isCoast
     ? [1.25, 1.85, 2.35]
     : isCanopy
       ? [1.15, 1.85, 2.35, 2.95]
-      : [1.05, 1.8, 2.45, 3.05];
+      : isCinder
+        ? [1.2, 1.8, 2.35, 3.05]
+        : [1.05, 1.8, 2.45, 3.05];
 
   for (let py = 0; py < texH; py++) {
     const rowOffset = py * texW;
@@ -452,9 +565,9 @@ function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
       let bl = 0;
 
       const nearWater =
-        !isCanopy && (hLeft < 0.02 || hRight < 0.02 || hUp < 0.02 || hDown < 0.02);
+        !isDryLand && (hLeft < 0.02 || hRight < 0.02 || hUp < 0.02 || hDown < 0.02);
 
-      if (!isCanopy && h < 0.02) {
+      if (!isDryLand && h < 0.02) {
         // Painted coastal / pond turquoise-blue with gentle depth ramp.
         const depthT = Math.min(1, Math.max(0, (0.02 - h) / (isCoast ? 1.35 : 0.72)));
         [r, g, bl] = isCoast
@@ -467,12 +580,46 @@ function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
           g += 12;
           bl += 10;
         }
-      } else if (!isCanopy && h < 0.22 && (isCoast || nearWater)) {
+      } else if (!isDryLand && h < 0.22 && (isCoast || nearWater)) {
         // Crisp bright shoreline foam & damp shore rim (only on actual water shores, not meadow dips).
         const shoreT = (h - 0.02) / 0.2;
         [r, g, bl] = isCoast
           ? mixRgb(236, 246, 240, 224, 208, 166, shoreT)
           : mixRgb(226, 244, 232, 166, 198, 134, shoreT);
+      } else if (isCinder) {
+        // Cindersteppe Basin: warm terracotta steppe -> layered sandstone ochre -> obsidian basalt & glowing ember rifts.
+        const wx = b.minX + ((px + 0.5) / texW) * worldW;
+        const wz = b.minZ + ((py + 0.5) / texH) * worldH;
+        const forgeAura = Math.max(0, 1 - Math.hypot((wx - 84) / 36, (wz + 78) / 36));
+        const basaltAura = Math.max(0, 1 - Math.hypot((wx - 78) / 34, (wz - 54) / 28));
+        const amberAura = Math.max(
+          Math.max(0, 1 - Math.hypot((wx + 84) / 26, (wz + 74) / 26)),
+          Math.max(0, 1 - Math.hypot((wx - 44) / 34, (wz + 8) / 26)) * 0.75,
+        );
+        if (h < 1.35) {
+          const stepT = Math.max(0, Math.min(1, (h - 0.55) / 0.8));
+          [r, g, bl] = mixRgb(198, 118, 72, 218, 146, 86, stepT);
+        } else if (h <= 2.3) {
+          const mesaT = (h - 1.35) / 0.95;
+          [r, g, bl] = mixRgb(218, 146, 86, 230, 174, 108, mesaT);
+        } else {
+          const highT = Math.min(1, (h - 2.3) / 1.2);
+          [r, g, bl] = mixRgb(204, 136, 84, 118, 86, 84, highT);
+        }
+        if (amberAura > 0) {
+          [r, g, bl] = mixRgb(r, g, bl, 236, 178, 76, amberAura * 0.45);
+        }
+        if (basaltAura > 0) {
+          [r, g, bl] = mixRgb(r, g, bl, 112, 84, 78, basaltAura * 0.46);
+        }
+        if (forgeAura > 0) {
+          [r, g, bl] = mixRgb(r, g, bl, 84, 64, 68, forgeAura * 0.62);
+        }
+        // Subtle glowing lava-ember crack line along the Gorge Rift (x ≈ 4)
+        if (Math.abs(wx - 4) < 3.6 && Math.abs(wz - 26) > 4.2) {
+          const riftGlow = Math.max(0, 1 - Math.abs(wx - 4) / 3.6);
+          [r, g, bl] = mixRgb(r, g, bl, 245, 112, 42, riftGlow * 0.72);
+        }
       } else if (isCanopy) {
         // Whispering Canopy: deep emerald moss forest floor -> sunlit boughs -> twilight-gold Treetop Ring.
         const wx = b.minX + ((px + 0.5) / texW) * worldW;
@@ -519,12 +666,12 @@ function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
       }
 
       // Painterly northwest directional hillshade on dry land.
-      if (isCanopy || h >= 0.22) {
+      if (isDryLand || h >= 0.22) {
         const slopeX = hRight - hLeft;
         const slopeZ = hDown - hUp;
         const shade = Math.max(
           -1,
-          Math.min(1, (-slopeX - slopeZ) * (isCoast ? 0.95 : isCanopy ? 1.05 : 1.15)),
+          Math.min(1, (-slopeX - slopeZ) * (isCoast ? 0.95 : isDryLand ? 1.08 : 1.15)),
         );
         r += shade * 20;
         g += shade * 18;
@@ -535,7 +682,15 @@ function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
         const bLeft = elevationBand(hLeft, contourThresholds);
         const bUp = elevationBand(hUp, contourThresholds);
         if (bHere !== bLeft || bHere !== bUp) {
-          [r, g, bl] = mixRgb(r, g, bl, isCanopy ? 44 : 96, isCanopy ? 72 : 78, isCanopy ? 54 : 56, 0.28);
+          [r, g, bl] = mixRgb(
+            r,
+            g,
+            bl,
+            isCanopy ? 44 : isCinder ? 112 : 96,
+            isCanopy ? 72 : isCinder ? 54 : 78,
+            isCanopy ? 54 : isCinder ? 36 : 56,
+            0.28,
+          );
         }
       }
 
@@ -563,7 +718,7 @@ function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
   ctx.save();
   ctx.strokeStyle = "rgba(75, 59, 49, 0.075)";
   ctx.lineWidth = 1;
-  const gridStep = isCoast ? 40 : isCanopy ? 40 : 50;
+  const gridStep = isCoast ? 40 : isDryLand ? 40 : 50;
   for (let gx = Math.ceil(b.minX / gridStep) * gridStep; gx <= b.maxX; gx += gridStep) {
     const [xPx] = toPx(gx, b.minZ);
     ctx.beginPath();
@@ -918,6 +1073,187 @@ function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
       ctx.beginPath();
       ctx.arc(px, py, pr * 1.65, 0, Math.PI * 2);
       ctx.fill();
+    }
+    ctx.restore();
+  } else if (zoneId === "r4_cindersteppe") {
+    // 1. Winding canyon dirt trails across Cindersteppe Basin.
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    for (const trail of CINDER_TRAILS) {
+      ctx.beginPath();
+      for (let i = 0; i < trail.length; i++) {
+        const [px, py] = toPx(trail[i]![0], trail[i]![1]);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.strokeStyle = "rgba(116, 52, 26, 0.42)";
+      ctx.lineWidth = Math.max(2.6, 5.2 * scaleX);
+      ctx.stroke();
+
+      ctx.strokeStyle = "rgba(246, 214, 162, 0.86)";
+      ctx.lineWidth = Math.max(1.5, 3.0 * scaleX);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 2. Sculpted layered terracotta mesa buttes across the canyon.
+    ctx.save();
+    for (const [mx, mz, rad] of CINDER_MESA_BUTTES) {
+      const [px, py] = toPx(mx, mz);
+      const pr = Math.max(3.4, rad * scaleX);
+      ctx.fillStyle = "rgba(164, 72, 42, 0.52)";
+      ctx.strokeStyle = "rgba(96, 38, 22, 0.65)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(px, py, pr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "rgba(222, 134, 76, 0.62)";
+      ctx.beginPath();
+      ctx.arc(px - pr * 0.12, py - pr * 0.12, pr * 0.56, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 3. Redrock Outpost frontier settlement plaza at (-90, 74).
+    const [roX, roY] = toPx(-90, 74);
+    const roR = Math.max(9.5, 16 * scaleX);
+    ctx.fillStyle = "rgba(242, 212, 164, 0.64)";
+    ctx.strokeStyle = "rgba(122, 62, 34, 0.72)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(roX, roY, roR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 4. NW Sun Mesa Shrine amber crystal circle at (-84, -74).
+    const [smX, smY] = toPx(-84, -74);
+    const smR = Math.max(5.2, 9.5 * scaleX);
+    ctx.fillStyle = "rgba(255, 198, 72, 0.36)";
+    ctx.strokeStyle = "#b86b18";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(smX, smY, smR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 5. Gorge Span Bridge across the ember rift from (-5.5, 28.4) to (14, 23.5).
+    const [gb0x, gb0y] = toPx(-5.5, 28.4);
+    const [gb1x, gb1y] = toPx(14, 23.5);
+    const gbThick = Math.max(4.0, 6.4 * scaleX);
+    ctx.lineCap = "butt";
+    ctx.strokeStyle = "#4d2a1b";
+    ctx.lineWidth = gbThick + 1.8;
+    ctx.beginPath();
+    ctx.moveTo(gb0x, gb0y);
+    ctx.lineTo(gb1x, gb1y);
+    ctx.stroke();
+    ctx.strokeStyle = "#d99b56";
+    ctx.lineWidth = gbThick - 0.5;
+    ctx.beginPath();
+    ctx.moveTo(gb0x, gb0y);
+    ctx.lineTo(gb1x, gb1y);
+    ctx.stroke();
+
+    // 6. Amber Gorge Stray Crown Quarry enclosure (x: 19.5..68, z: -24..6).
+    const [qX, qY] = toPx(19.5, -24);
+    const qW = 48.5 * scaleX;
+    const qH = 30 * scaleZ;
+    ctx.fillStyle = "rgba(196, 132, 68, 0.24)";
+    ctx.strokeStyle = "rgba(108, 52, 34, 0.65)";
+    ctx.lineWidth = 1.4;
+    roundRectPath(ctx, qX, qY, qW, qH, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // 7. Grand Forge Ramp, Obsidian Forge circular volcanic arena (84, -78) & Frostspire Way Arch terrace (102, -94).
+    const [fr0x, fr0y] = toPx(60, -54);
+    const [fr1x, fr1y] = toPx(72, -66);
+    ctx.strokeStyle = "#3a2426";
+    ctx.lineWidth = Math.max(5.2, 8.6 * scaleX);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(fr0x, fr0y);
+    ctx.lineTo(fr1x, fr1y);
+    ctx.stroke();
+    ctx.strokeStyle = "#7a5b58";
+    ctx.lineWidth = Math.max(3.6, 6.6 * scaleX);
+    ctx.beginPath();
+    ctx.moveTo(fr0x, fr0y);
+    ctx.lineTo(fr1x, fr1y);
+    ctx.stroke();
+
+    // NE skybridge to Frostspire Way Arch terrace
+    const [fa0x, fa0y] = toPx(92, -85);
+    const [fa1x, fa1y] = toPx(102, -94);
+    ctx.strokeStyle = "#3a2426";
+    ctx.lineWidth = Math.max(4.4, 6.8 * scaleX);
+    ctx.beginPath();
+    ctx.moveTo(fa0x, fa0y);
+    ctx.lineTo(fa1x, fa1y);
+    ctx.stroke();
+    ctx.strokeStyle = "#7a5b58";
+    ctx.lineWidth = Math.max(3.0, 5.2 * scaleX);
+    ctx.beginPath();
+    ctx.moveTo(fa0x, fa0y);
+    ctx.lineTo(fa1x, fa1y);
+    ctx.stroke();
+
+    const [ftX, ftY] = toPx(102, -94);
+    const ftR = Math.max(5.5, 8.8 * scaleX);
+    ctx.fillStyle = "#72595a";
+    ctx.strokeStyle = "#382428";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(ftX, ftY, ftR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // The Obsidian Forge circular basalt & molten-gold crucible arena
+    const [ofX, ofY] = toPx(84, -78);
+    const ofR = Math.max(12.5, 20 * scaleX);
+    ctx.fillStyle = "rgba(255, 126, 44, 0.28)";
+    ctx.beginPath();
+    ctx.arc(ofX, ofY, ofR + 3.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#524046";
+    ctx.strokeStyle = "#2b1c20";
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.arc(ofX, ofY, ofR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = "#f28e34";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(ofX, ofY, ofR * 0.72, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Glowing molten hearth crucible jewel
+    ctx.fillStyle = "rgba(255, 168, 54, 0.72)";
+    ctx.strokeStyle = "#ffd66b";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(ofX, ofY, ofR * 0.26, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Pair of glowing Cinder Bellows switch markers
+    for (const [bx, bz] of [
+      [74, -80],
+      [94, -80],
+    ] as const) {
+      const [px, py] = toPx(bx, bz);
+      ctx.fillStyle = "#ffae3d";
+      ctx.strokeStyle = "#4d2310";
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.arc(px, py, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
     }
     ctx.restore();
   } else {
@@ -1659,13 +1995,15 @@ export class ZoneMinimap {
     ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
     ctx.clip();
 
-    // Out-of-bounds parchment/ocean/forest backdrop
+    // Out-of-bounds parchment/ocean/forest/canyon backdrop
     ctx.fillStyle =
       frame.zoneId === "r2_driftglass"
         ? "#2e8898"
         : frame.zoneId === "r3_canopy"
           ? "#2b5740"
-          : "#6c8f58";
+          : frame.zoneId === "r4_cindersteppe"
+            ? "#9c4b2c"
+            : "#6c8f58";
     ctx.fillRect(0, 0, size, size);
 
     // Draw cached painterly terrain backing aligned to player center
@@ -1873,7 +2211,9 @@ export function renderZoneMapToCanvas(
       ? "#2e8898"
       : frame.zoneId === "r3_canopy"
         ? "#2b5740"
-        : "#7ca864";
+        : frame.zoneId === "r4_cindersteppe"
+          ? "#9c4b2c"
+          : "#7ca864";
   roundRectPath(ctx, mapX, mapY, mapW, mapH, 8);
   ctx.fill();
   ctx.restore();

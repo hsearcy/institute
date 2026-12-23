@@ -264,6 +264,75 @@ test("Whispering Canopy has dense wilderness coverage, safe Fernhollow Outpost c
   expect(rolls.every(r => rollWild(mossroot, "snapbud", () => r).speciesId !== "snapbud")).toBe(true);
 });
 
+test("Cindersteppe Basin has dense wilderness coverage, safe Redrock Outpost clearance, native Stage 1-2/rare species, and excludes Stage 3 finals", () => {
+  expect(SCRIPTED.r4_cindersteppe).toEqual([]);
+  expect(isInSafeSettlement("r4_cindersteppe", -90, 74)).toBe(true);
+  expect(isInSafeSettlement("r4_cindersteppe", -88, 76)).toBe(true);
+  expect(isInSafeSettlement("r4_cindersteppe", -84, 70)).toBe(true);
+  expect(isInSafeSettlement("r4_cindersteppe", -80, 66)).toBe(true);
+  expect(isInSafeSettlement("r4_cindersteppe", -56, 78)).toBe(false);
+  expect(isInSafeSettlement("r4_cindersteppe", 24, 24)).toBe(false);
+
+  const cinderSites = HABITATS.r4_cindersteppe;
+  expect(cinderSites.length).toBeGreaterThanOrEqual(44);
+  expect(cinderSites.length).toBeLessThanOrEqual(56);
+
+  for (const site of cinderSites) {
+    expect(isInSafeSettlement("r4_cindersteppe", site.x, site.z)).toBe(false);
+    expect(terrainHeight(site.x, site.z, "r4_cindersteppe")).toBeGreaterThanOrEqual(0.15);
+    expect(site.x).toBeGreaterThanOrEqual(-130);
+    expect(site.x).toBeLessThanOrEqual(130);
+    expect(site.z).toBeGreaterThanOrEqual(-120);
+    expect(site.z).toBeLessThanOrEqual(120);
+  }
+
+  const nearestDist = (x: number, z: number) =>
+    cinderSites.reduce((best, s) => Math.min(best, Math.hypot(x - s.x, z - s.z)), Infinity);
+
+  let worstCinderDist = 0;
+  for (let x = -130; x <= 130; x += 5) {
+    for (let z = -120; z <= 120; z += 5) {
+      if (isInSafeSettlement("r4_cindersteppe", x, z)) continue;
+      const d = nearestDist(x, z);
+      if (d > worstCinderDist) worstCinderDist = d;
+    }
+  }
+  expect(worstCinderDist).toBeLessThanOrEqual(34);
+
+  const cinderSpecies = new Set(cinderSites.flatMap(s => Object.keys(s.weights)));
+  for (const native of [
+    "cindermole",
+    "coalback",
+    "cindernewt",
+    "ashwing",
+    "clinket",
+    "clangor",
+    "miragynx",
+    "scorpire",
+  ]) {
+    expect(cinderSpecies.has(native)).toBe(true);
+  }
+  for (const fitting of ["pebblit", "dunecko", "wicklet", "brimhorn", "gritclaw", "voltkit", "flarefang"]) {
+    expect(cinderSpecies.has(fitting)).toBe(true);
+  }
+  // Keep Stage 3 finals out of regular wild spawns (trainers & Obsidian Forge only!)
+  for (const stage3 of ["magmadillo", "volcadrake", "anvilon"]) {
+    expect(cinderSpecies.has(stage3)).toBe(false);
+  }
+
+  for (const site of cinderSites) {
+    expect(site.min).toBeGreaterThanOrEqual(38);
+    expect(site.max).toBeLessThanOrEqual(49);
+  }
+
+  const redrock = cinderSites.find(s => s.id === "redrock-0")!;
+  const fierce = rollWild(redrock, undefined, () => 0.05);
+  expect(fierce.speciesId).toBe("cindermole");
+  expect(fierce.temperament).toBe("territorial");
+  const rolls = Array.from({ length: 100 }, (_, i) => (i + 0.5) / 100);
+  expect(rolls.every(r => rollWild(redrock, "cindermole", () => r).speciesId !== "cindermole")).toBe(true);
+});
+
 test("each Warden checks only their own apprentices and honors existing victories", () => {
   for (const [leader, a, b] of [["tr_r1_rowan", "tr_r1_fern", "tr_r1_jasper"], ["tr_r2_mara", "tr_r2_penn", "tr_r2_cora"]]) {
     expect(remainingApprentices(leader, []).map(t => t.id)).toEqual([a, b]);
@@ -272,4 +341,13 @@ test("each Warden checks only their own apprentices and honors existing victorie
     expect(remainingApprentices(leader, [leader])).toEqual([]);
     expect(remainingApprentices(a, [])).toEqual([]);
   }
+  expect(remainingApprentices("tr_r4_torin", []).map(t => t.id)).toEqual([
+    "tr_r4_ember",
+    "tr_r4_flintsmith",
+    "tr_r4_kora",
+  ]);
+  expect(remainingApprentices("tr_r4_torin", ["tr_r4_ember", "tr_r4_kora"]).map(t => t.id)).toEqual([
+    "tr_r4_flintsmith",
+  ]);
+  expect(remainingApprentices("tr_r4_torin", ["tr_r4_ember", "tr_r4_flintsmith", "tr_r4_kora"])).toEqual([]);
 });

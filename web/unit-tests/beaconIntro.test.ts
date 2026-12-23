@@ -129,4 +129,8 @@ test("rivals stay hidden until staged for an ambush and hide again after sprinti
   game.tamerPos.set(42, 0, -26);
   const r3Spawn = game.getRivalAmbushSpawn("tr_r3_rival3", "r3_canopy");
   expect(Math.hypot(r3Spawn.x - 42, r3Spawn.z + 26)).toBeCloseTo(13.5, 1);
+
+  game.tamerPos.set(42, 0, -34);
+  const r4Spawn = game.getRivalAmbushSpawn("tr_r4_rival4", "r4_cindersteppe");
+  expect(Math.hypot(r4Spawn.x - 42, r4Spawn.z + 34)).toBeCloseTo(13.5, 1);
 });

@@ -23,8 +23,8 @@ const close = (actual: number, expected: number, eps = 1e-6) => {
 };
 
 describe("ZoneMinimap coordinate projection (north-up)", () => {
-  test("maps zone bounds corners accurately for Sunmeadow Valley, Driftglass Coast, and Whispering Canopy", () => {
-    for (const zoneId of ["r1_sunmeadow", "r2_driftglass", "r3_canopy"] as const) {
+  test("maps zone bounds corners accurately for all 4 playable zones", () => {
+    for (const zoneId of ["r1_sunmeadow", "r2_driftglass", "r3_canopy", "r4_cindersteppe"] as const) {
       const b = ZONE_BOUNDS[zoneId];
       // Northwest corner (-X, -Z) -> (0, 0)
       const nw = worldToZoneUv(b.minX, b.minZ, zoneId);
@@ -105,6 +105,23 @@ describe("ZoneMinimap coordinate projection (north-up)", () => {
     assert.ok(fireflyHollow.u < treetopRing.u && treetopRing.u < cinderArch.u);
     assert.ok(cinderArch.v < treetopRing.v && treetopRing.v < fireflyHollow.v);
     assert.ok(fireflyHollow.v < lanternBoughs.v && lanternBoughs.v < fernhollow.v);
+  });
+
+  test("places Cindersteppe Basin landmarks in accurate cardinal positions and uses world radius 95", () => {
+    assert.equal(getMinimapWorldRadius("r4_cindersteppe"), 95);
+    assert.deepEqual(ZONE_BOUNDS.r4_cindersteppe, { minX: -135, maxX: 135, minZ: -125, maxZ: 125 });
+
+    const redrock = worldToZoneUv(-90, 74, "r4_cindersteppe");
+    const sunMesa = worldToZoneUv(-84, -74, "r4_cindersteppe");
+    const amberGorge = worldToZoneUv(36, 12, "r4_cindersteppe");
+    const basaltRidge = worldToZoneUv(78, 54, "r4_cindersteppe");
+    const obsidianForge = worldToZoneUv(84, -78, "r4_cindersteppe");
+    const frostspireArch = worldToZoneUv(102, -94, "r4_cindersteppe");
+
+    assert.ok(redrock.u < amberGorge.u && amberGorge.u < obsidianForge.u && obsidianForge.u < frostspireArch.u);
+    assert.ok(sunMesa.v < redrock.v, "Sun Mesa Shrine should be north of Redrock Outpost");
+    assert.ok(basaltRidge.v > amberGorge.v, "Basalt Ridge should be south of Amber Gorge");
+    assert.ok(frostspireArch.v < obsidianForge.v && obsidianForge.v < amberGorge.v);
   });
 
   test("projects cardinal offsets accurately on the player-centered minimap", () => {
@@ -220,7 +237,7 @@ describe("ZoneMinimap sub-area labels and headless rendering safety", () => {
       "r2_driftglass map labels must include The Leaning Lighthouse",
     );
 
-    for (const zoneId of ["r1_sunmeadow", "r2_driftglass", "r3_canopy"] as const) {
+    for (const zoneId of ["r1_sunmeadow", "r2_driftglass", "r3_canopy", "r4_cindersteppe"] as const) {
       const labels = getZoneMapLabels(zoneId);
       assert.ok(labels.length > 0, `Zone ${zoneId} should have map labels`);
       for (const label of labels) {
@@ -331,5 +348,24 @@ describe("ZoneMinimap sub-area labels and headless rendering safety", () => {
     renderZoneMapToCanvas(mockCanvas, canopyFrame);
     assert.ok(drawnTexts.includes("Whispering Canopy"), "should draw Whispering Canopy zone title");
     assert.ok(drawnTexts.includes("Fernhollow Outpost"), "should draw Fernhollow Outpost label");
+
+    drawnTexts.length = 0;
+    const cinderFrame: ZoneMinimapFrame = {
+      zoneId: "r4_cindersteppe",
+      playerX: -88,
+      playerZ: 76,
+      playerYaw: 0.7,
+      areaLabel: "Redrock Outpost",
+      markers: [
+        { x: -84, z: 70, kind: "campfire", label: "Redrock Outpost" },
+        { x: 24, z: 24, kind: "campfire", label: "Amber Gorge" },
+        { x: 54, z: -46, kind: "campfire", label: "Obsidian Forge Approach" },
+        { x: 84, z: -78, kind: "warden" },
+        { x: 102, z: -94, kind: "wayarch" },
+      ],
+    };
+    renderZoneMapToCanvas(mockCanvas, cinderFrame);
+    assert.ok(drawnTexts.includes("Cindersteppe Basin"), "should draw Cindersteppe Basin zone title");
+    assert.ok(drawnTexts.includes("Redrock Outpost"), "should draw Redrock Outpost label");
   });
 });

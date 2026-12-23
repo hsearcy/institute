@@ -268,7 +268,82 @@ test("Whispering Canopy story locations, chests, bridges, and Treetop Ring have 
   assert(terrainHeight(98, -92, "r3_canopy") > 3.1);
 });
 
-test("all 7 progression gates are physically unbypassable when locked and passable when unlocked (real BFS audit)", () => {
+test("Cindersteppe Basin story locations, chests, Gorge Span bridge, and Obsidian Forge have dry, walkable ground", () => {
+  const cinderPoints: Array<[string, number, number]> = [
+    ["spawn", -88, 76],
+    ["arch_r4_to_r3", -102, 82],
+    ["arch_r4_to_r5", 102, -94],
+    ["camp_redrock", -84, 70],
+    ["camp_amber_gorge", 24, 24],
+    ["camp_forge_approach", 54, -46],
+    ["npc_prospector_dara", -80, 66],
+    ["npc_smith_tavi", -86, 62],
+    ["tr_r4_kellan", -42, 54],
+    ["tr_r4_nora", -66, -24],
+    ["tr_r4_bren", -9.5, 28],
+    ["tr_r4_sable", 68, 46],
+    ["tr_r4_grunt4a", 26, 6],
+    ["tr_r4_grunt4b", 40, -10],
+    ["tr_r4_rook", 52, -16],
+    ["tr_r4_rival4", 42, -36],
+    ["tr_r4_dante", 67, -61],
+    ["tr_r4_ember", 74, -70],
+    ["tr_r4_flintsmith", 90, -66],
+    ["tr_r4_kora", 78, -88],
+    ["tr_r4_torin", 84, -78],
+    ["col_r4_gorge_winch", -84, -74],
+    ["col_r4_quarry_seal", 82, 58],
+    ["col_r4_forge_igniter", 96, 12],
+    ["sw_r4_1", 74, -80],
+    ["sw_r4_2", 94, -80],
+    ["chest_1", -108, 56],
+    ["chest_2", -104, -88],
+    ["chest_3", -42, 92],
+    ["chest_4", 94, 72],
+    ["chest_5", 56, -6],
+    ["chest_6", 112, 20],
+    ["chest_7", 44, -84],
+  ];
+
+  for (const [label, x, z] of cinderPoints) {
+    const y = terrainHeight(x, z, "r4_cindersteppe");
+    const slope = terrainSlope(x, z, "r4_cindersteppe");
+    assert(y >= 0.15, `Cindersteppe point ${label} (${x}, ${z}) height ${y} < 0.15`);
+    assert(slope < 0.4, `Cindersteppe point ${label} (${x}, ${z}) slope ${slope} >= 0.4`);
+  }
+
+  // Entire playable canyon stays dry
+  for (let x = -135; x <= 135; x += 10) {
+    for (let z = -125; z <= 125; z += 10) {
+      assert(terrainHeight(x, z, "r4_cindersteppe") >= 0.15, `Cindersteppe floor dry at (${x}, ${z})`);
+    }
+  }
+
+  // Gorge Span bridge and Grand Forge Ramp transition smoothly step-by-step
+  const spans: Array<[string, number, number, number, number]> = [
+    ["gorge_span_bridge", -5.5, 28.375, 14, 23.5],
+    ["obsidian_forge_ramp", 60, -54, 72, -66],
+  ];
+  for (const [name, x0, z0, x1, z1] of spans) {
+    const steps = 32;
+    let prevY = terrainHeight(x0, z0, "r4_cindersteppe");
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const x = x0 + (x1 - x0) * t;
+      const z = z0 + (z1 - z0) * t;
+      const y = terrainHeight(x, z, "r4_cindersteppe");
+      assert(y >= 0.15, `${name} step ${i} dry`);
+      assert(Math.abs(y - prevY) < 0.12, `${name} step ${i} smooth delta=${Math.abs(y - prevY)}`);
+      prevY = y;
+    }
+  }
+
+  // The Obsidian Forge sanctum plateau & Frostspire Way Arch terrace sit elevated at ~3.45m
+  assert(terrainHeight(84, -78, "r4_cindersteppe") > 3.3);
+  assert(terrainHeight(102, -94, "r4_cindersteppe") > 3.3);
+});
+
+test("all 10 progression gates are physically unbypassable when locked and passable when unlocked (real BFS audit)", () => {
   const prevWindow = (globalThis as any).window;
   const prevDocument = (globalThis as any).document;
   const noop = () => {};
@@ -301,6 +376,7 @@ test("all 7 progression gates are physically unbypassable when locked and passab
       r1_sunmeadow: [-190, 260, -105, 315],
       r2_driftglass: [-165, 175, -125, 135],
       r3_canopy: [-130, 130, -120, 120],
+      r4_cindersteppe: [-135, 135, -125, 125],
     };
 
     const zoneCollidersCache = new Map<
@@ -492,6 +568,37 @@ test("all 7 progression gates are physically unbypassable when locked and passab
           collectedItems: ["col_r3_bridge_pulley"],
         },
       },
+      {
+        gateId: "gate_r4_gorge",
+        zoneId: "r4_cindersteppe",
+        start: [-84, 70],
+        goal: [24, 24],
+        preState: { badges: [], storyFlags: [], defeatedTrainers: [], collectedItems: [] },
+      },
+      {
+        gateId: "gate_r4_quarry",
+        zoneId: "r4_cindersteppe",
+        start: [24, 24],
+        goal: [52, -16],
+        preState: {
+          badges: [],
+          storyFlags: [],
+          defeatedTrainers: [],
+          collectedItems: ["col_r4_gorge_winch"],
+        },
+      },
+      {
+        gateId: "gate_r4_forge",
+        zoneId: "r4_cindersteppe",
+        start: [54, -46],
+        goal: [84, -78],
+        preState: {
+          badges: [],
+          storyFlags: [],
+          defeatedTrainers: [],
+          collectedItems: ["col_r4_gorge_winch", "col_r4_quarry_seal"],
+        },
+      },
     ];
 
     for (const c of cases) {
@@ -512,6 +619,40 @@ test("all 7 progression gates are physically unbypassable when locked and passab
         `${c.gateId} MUST allow walking through once unlocked`,
       );
     }
+
+    // Extra Zone 4 topological guarantees:
+    // 1. Before gate_r4_quarry opens, camp_amber_gorge (24, 24) reaches SE Basalt Ridge (82, 58), East Rim Spire (96, 12), and tr_r4_grunt4a (26, 6),
+    //    while tr_r4_rival4 (42, -36) and camp_forge_approach (54, -46) stay sealed.
+    const preQuarryState: ProgressionGateState = {
+      badges: [],
+      storyFlags: [],
+      defeatedTrainers: [],
+      collectedItems: ["col_r4_gorge_winch"],
+    };
+    assert.equal(canWalkBetween("r4_cindersteppe", [24, 24], [82, 58], preQuarryState), true, "SE Basalt Ridge reachable before quarry unlocks");
+    assert.equal(canWalkBetween("r4_cindersteppe", [24, 24], [96, 12], preQuarryState), true, "East Rim Spire reachable before quarry unlocks");
+    assert.equal(canWalkBetween("r4_cindersteppe", [24, 24], [26, 6], preQuarryState), true, "tr_r4_grunt4a reachable before quarry unlocks");
+    assert.equal(canWalkBetween("r4_cindersteppe", [24, 24], [42, -36], preQuarryState), false, "tr_r4_rival4 sealed before quarry unlocks");
+    assert.equal(canWalkBetween("r4_cindersteppe", [24, 24], [54, -46], preQuarryState), false, "camp_forge_approach sealed before quarry unlocks");
+
+    // 2. Once gate_r4_quarry unlocks, tr_r4_rival4 & camp_forge_approach open cleanly, while Frostspire Way Arch stays sealed behind gate_r4_forge.
+    const postQuarryState: ProgressionGateState = {
+      badges: [],
+      storyFlags: [],
+      defeatedTrainers: [],
+      collectedItems: ["col_r4_gorge_winch", "col_r4_quarry_seal"],
+    };
+    assert.equal(canWalkBetween("r4_cindersteppe", [24, 24], [42, -36], postQuarryState), true, "tr_r4_rival4 opens after quarry unlocks");
+    assert.equal(canWalkBetween("r4_cindersteppe", [24, 24], [54, -46], postQuarryState), true, "camp_forge_approach opens after quarry unlocks");
+    assert.equal(canWalkBetween("r4_cindersteppe", [54, -46], [102, -94], postQuarryState), false, "Frostspire Way Arch sealed behind gate_r4_forge");
+
+    const postForgeState: ProgressionGateState = {
+      badges: [],
+      storyFlags: ["r4_gorge_cleared"],
+      defeatedTrainers: [],
+      collectedItems: ["col_r4_gorge_winch", "col_r4_quarry_seal", "col_r4_forge_igniter"],
+    };
+    assert.equal(canWalkBetween("r4_cindersteppe", [54, -46], [102, -94], postForgeState), true, "Frostspire Way Arch opens after gate_r4_forge unlocks");
   } finally {
     (globalThis as any).window = prevWindow;
     (globalThis as any).document = prevDocument;

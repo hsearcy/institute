@@ -380,6 +380,66 @@ export function stepJumpVertical(
   };
 }
 
+const TOTAL_XP_FILL_MS = 1200;
+
+export interface XpFillSegment {
+  level: number;
+  fromXp: number;
+  toXp: number;
+  maxXp: number;
+  barFraction: number;
+  durationMs: number;
+  triggersLevelUp: boolean;
+}
+
+/**
+ * Splits an XP gain (across 0, 1, or multiple level-ups) into constant-speed fill segments
+ * whose combined moving time is always `totalFillMs`. Larger XP gains move proportionally faster,
+ * with zero slowdown approaching a level-up and zero speed jump after leveling.
+ */
+export function buildXpFillSegments(
+  startLevel: number,
+  startXp: number,
+  endLevel: number,
+  endXp: number,
+  totalFillMs = TOTAL_XP_FILL_MS,
+): XpFillSegment[] {
+  const raw: Array<Omit<XpFillSegment, "durationMs">> = [];
+  let level = startLevel;
+  let xp = startXp;
+  while (level < endLevel) {
+    const cap = Math.max(1, monsterXpForNextLevel(level));
+    const delta = Math.max(0, cap - xp);
+    raw.push({
+      level,
+      fromXp: xp,
+      toXp: cap,
+      maxXp: cap,
+      barFraction: delta / cap,
+      triggersLevelUp: true,
+    });
+    level += 1;
+    xp = 0;
+  }
+  const finalCap = Math.max(1, monsterXpForNextLevel(endLevel));
+  const finalDelta = Math.max(0, endXp - xp);
+  if (finalDelta > 0 || raw.length === 0) {
+    raw.push({
+      level: endLevel,
+      fromXp: xp,
+      toXp: endXp,
+      maxXp: finalCap,
+      barFraction: finalDelta / finalCap,
+      triggersLevelUp: false,
+    });
+  }
+  const totalBar = raw.reduce((sum, seg) => sum + seg.barFraction, 0);
+  return raw.map((seg) => ({
+    ...seg,
+    durationMs: totalBar > 0 ? totalFillMs * (seg.barFraction / totalBar) : 0,
+  }));
+}
+
 export class MonsterGame {
   private canvas: HTMLCanvasElement;
   private renderer: THREE.WebGLRenderer;
@@ -6666,14 +6726,15 @@ export class MonsterGame {
     return new Promise((resolve) => window.setTimeout(resolve, ms));
   }
 
-  /** Smooth 60 FPS real-time Pokémon XP bar fill with live ticking counter & rising chimes! */
+  /** Constant-speed 60 FPS real-time XP bar fill with live ticking counter & rising chimes */
   private animateBattleXpSegment(
     fromXp: number,
     toXp: number,
     maxXp: number,
+    durationMs: number,
   ): Promise<void> {
     const delta = Math.max(0, toXp - fromXp);
-    if (delta <= 0) {
+    if (delta <= 0 || durationMs <= 0) {
       const pct = Math.min(100, (toXp / Math.max(1, maxXp)) * 100);
       this.ui.updateBattleXpBar({
         xpPct: pct,
@@ -6681,7 +6742,6 @@ export class MonsterGame {
       });
       return Promise.resolve();
     }
-    const durationMs = THREE.MathUtils.clamp(delta * 46, 1050, 2200);
     return new Promise((resolve) => {
       const startTime = performance.now();
       let lastTickAt = startTime - 120;
@@ -6690,20 +6750,19 @@ export class MonsterGame {
           resolve();
           return;
         }
-        const rawT = Math.min(1, (now - startTime) / durationMs);
-        // Gentle cubic ease-out near the end so the bar glides satisfyingly into place
-        const eased = 1 - Math.pow(1 - rawT, 1.45);
-        const curXp = fromXp + delta * eased;
+        // Strictly linear progress so bar speed stays steady right into & out of level-ups
+        const t = Math.min(1, (now - startTime) / durationMs);
+        const curXp = fromXp + delta * t;
         const pct = Math.min(100, (curXp / Math.max(1, maxXp)) * 100);
         this.ui.updateBattleXpBar({
           xpPct: pct,
           xpText: `${Math.round(curXp)}/${maxXp}`,
         });
-        if (now - lastTickAt >= 115) {
+        if (now - lastTickAt >= 95) {
           lastTickAt = now;
           this.sound.playXpTick(pct / 100);
         }
-        if (rawT < 1) {
+        if (t < 1) {
           requestAnimationFrame(step);
         } else {
           resolve();
@@ -6895,22 +6954,28 @@ export class MonsterGame {
     });
 
     let displayLevel = oldLevel;
-    let displayXp = opts.preSnapshot.xp;
     let displayHp = opts.preSnapshot.hp;
     let displayMaxHp = opts.preSnapshot.maxHp;
 
-    // Animate slowly across every level-up boundary (supports multi-level jumps too!)
-    while (displayLevel < newLevel) {
-      const levelCap = monsterXpForNextLevel(displayLevel);
-      await this.animateBattleXpSegment(displayXp, levelCap, levelCap);
+    const fillSegments = buildXpFillSegments(
+      oldLevel,
+      opts.preSnapshot.xp,
+      newLevel,
+      postPlayer.xp,
+    );
+
+    // Animate at a single constant speed across all segments (fixed total fill time)
+    for (const seg of fillSegments) {
+      await this.animateBattleXpSegment(seg.fromXp, seg.toXp, seg.maxXp, seg.durationMs);
       if (!this.battle || this.mode !== "battle") {
         return { completed: false, meta: res.meta, xpAwards };
       }
+      if (!seg.triggersLevelUp) continue;
 
       // Brief golden flash at 100% full before popping the level-up!
       this.ui.updateBattleXpBar({
         xpPct: 100,
-        xpText: `${levelCap}/${levelCap}`,
+        xpText: `${seg.maxXp}/${seg.maxXp}`,
         levelFlash: true,
       });
       await this.waitMs(240);
@@ -6919,7 +6984,6 @@ export class MonsterGame {
       }
 
       displayLevel += 1;
-      displayXp = 0;
       const nextStats = monsterStatsForLevel(opts.preSnapshot.speciesId, displayLevel);
       const hpDelta = Math.max(4, nextStats.maxHp - displayMaxHp);
       displayMaxHp = nextStats.maxHp;
@@ -6950,7 +7014,7 @@ export class MonsterGame {
         return { completed: false, meta: res.meta, xpAwards };
       }
 
-      // Reset bar to 0% cleanly before slowly filling overflow XP into the new level
+      // Reset bar to 0% cleanly before continuing overflow XP at the exact same speed
       const nextCap = monsterXpForNextLevel(displayLevel);
       this.ui.updateBattleXpBar({
         xpPct: 0,
@@ -6960,13 +7024,7 @@ export class MonsterGame {
       await this.waitMs(140);
     }
 
-    // Slowly glide to final XP value!
     const finalNextXp = monsterXpForNextLevel(postPlayer.level);
-    await this.animateBattleXpSegment(displayXp, postPlayer.xp, finalNextXp);
-    if (!this.battle || this.mode !== "battle") {
-      return { completed: false, meta: res.meta, xpAwards };
-    }
-
     this.ui.updateBattleXpBar({
       xpPct: Math.min(100, (postPlayer.xp / Math.max(1, finalNextXp)) * 100),
       xpText: `${postPlayer.xp}/${finalNextXp}`,

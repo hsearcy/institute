@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
+  ELEMENT_COLORS,
+  ELEMENT_LABELS,
+  MONSTER_ELEMENTS,
   MONSTER_SPECIES,
   MONSTER_SPECIES_IDS,
   STARTER_SPECIES_IDS,
@@ -86,8 +89,11 @@ describe("monsters catalog & combat math", () => {
     expect(calculateMoveDamage({ ...hit, streak: 2 }).isCrit).toBe(true);
   });
 
-  test("all 66 Wildling species exist with full Lv 1..54 learnsets and exclude Sporecap", () => {
-    expect(MONSTER_SPECIES_IDS.length).toBe(66);
+  test("all 77 Wildling species exist with full Lv 1..54 learnsets and exclude Sporecap", () => {
+    expect(MONSTER_SPECIES_IDS.length).toBe(77);
+    expect(MONSTER_ELEMENTS).toContain("ice");
+    expect(ELEMENT_LABELS.ice).toBe("Ice");
+    expect(ELEMENT_COLORS.ice).toBe("#5ec2f2");
     expect(MONSTER_SPECIES_IDS).not.toContain("sporecap" as never);
     expect(STARTER_SPECIES_IDS).toEqual(["emberfox", "twigkin", "dewshell"]);
     for (const id of MONSTER_SPECIES_IDS) {
@@ -194,6 +200,17 @@ describe("monsters catalog & combat math", () => {
       "anvilon",
       "miragynx",
       "scorpire",
+      "snowdle",
+      "frostcrest",
+      "emperime",
+      "snowtusk",
+      "frosthide",
+      "glaciadon",
+      "snowyn",
+      "aurorane",
+      "borealux",
+      "mirrormink",
+      "rimeshade",
     ] as const;
     for (const id of newIds) {
       const sp = MONSTER_SPECIES[id];
@@ -254,6 +271,26 @@ describe("monsters catalog & combat math", () => {
     expect(elementMultiplier("psychic", "dark")).toBeLessThan(1);
     expect(elementMultiplier("psychic", "steel")).toBeLessThan(1);
 
+    // Ice first-class element matchups (strong vs grass/ground/flying, weak vs fire/steel/rock/fighting, resists ice/water)
+    expect(elementMultiplier("ice", "grass")).toBeGreaterThan(1);
+    expect(elementMultiplier("ice", "ground")).toBeGreaterThan(1);
+    expect(elementMultiplier("ice", "flying")).toBeGreaterThan(1);
+    expect(elementMultiplier("fire", "ice")).toBeGreaterThan(1);
+    expect(elementMultiplier("steel", "ice")).toBeGreaterThan(1);
+    expect(elementMultiplier("rock", "ice")).toBeGreaterThan(1);
+    expect(elementMultiplier("fighting", "ice")).toBeGreaterThan(1);
+    expect(elementMultiplier("ice", "ice")).toBeLessThan(1);
+    expect(elementMultiplier("water", "ice")).toBeLessThan(1);
+    expect(elementMultiplier("ice", "fire")).toBeLessThan(1);
+    expect(elementMultiplier("ice", "water")).toBeLessThan(1);
+    expect(elementMultiplier("ice", "steel")).toBeLessThan(1);
+    // Fire vs Emperime (Ice/Steel) = double weakness
+    expect(elementMultiplier("fire", "ice", "steel")).toBeGreaterThan(1.5);
+    // Steel vs Borealux (Ice/Fairy) = double weakness
+    expect(elementMultiplier("steel", "ice", "fairy")).toBeGreaterThan(1.5);
+    // Fighting vs Glaciadon (Ice/Rock) = double weakness
+    expect(elementMultiplier("fighting", "ice", "rock")).toBeGreaterThan(1.5);
+
     // Dual-type combined multipliers: Grass vs Abysshell (Water/Rock) = double weakness
     expect(elementMultiplier("grass", "water", "rock")).toBeGreaterThan(1.5);
     // Fire vs Glaivewing (Bug/Steel) = double weakness
@@ -290,6 +327,17 @@ describe("monsters catalog & combat math", () => {
     expect(getSpeciesElements("anvilon")).toEqual(["steel", "fighting"]);
     expect(getSpeciesElements("miragynx")).toEqual(["psychic", "ground"]);
     expect(getSpeciesElements("scorpire")).toEqual(["poison", "ground"]);
+    expect(getSpeciesElements("snowdle")).toEqual(["ice"]);
+    expect(getSpeciesElements("frostcrest")).toEqual(["ice", "steel"]);
+    expect(getSpeciesElements("emperime")).toEqual(["ice", "steel"]);
+    expect(getSpeciesElements("snowtusk")).toEqual(["ice", "rock"]);
+    expect(getSpeciesElements("frosthide")).toEqual(["ice", "rock"]);
+    expect(getSpeciesElements("glaciadon")).toEqual(["ice", "rock"]);
+    expect(getSpeciesElements("snowyn")).toEqual(["ice", "fairy"]);
+    expect(getSpeciesElements("aurorane")).toEqual(["ice", "fairy"]);
+    expect(getSpeciesElements("borealux")).toEqual(["ice", "fairy"]);
+    expect(getSpeciesElements("mirrormink")).toEqual(["ice", "psychic"]);
+    expect(getSpeciesElements("rimeshade")).toEqual(["ice", "ghost"]);
   });
 
   test("evolution chains, level thresholds, stat boosts, and move continuity work", () => {
@@ -338,6 +386,21 @@ describe("monsters catalog & combat math", () => {
       { speciesId: "clangor", evolvesAtLevel: 28 },
       { speciesId: "anvilon", evolvesAtLevel: 46 },
     ]);
+    expect(getEvolutionChain("snowdle")).toEqual([
+      { speciesId: "snowdle", evolvesAtLevel: undefined },
+      { speciesId: "frostcrest", evolvesAtLevel: 30 },
+      { speciesId: "emperime", evolvesAtLevel: 48 },
+    ]);
+    expect(getEvolutionChain("snowtusk")).toEqual([
+      { speciesId: "snowtusk", evolvesAtLevel: undefined },
+      { speciesId: "frosthide", evolvesAtLevel: 30 },
+      { speciesId: "glaciadon", evolvesAtLevel: 48 },
+    ]);
+    expect(getEvolutionChain("snowyn")).toEqual([
+      { speciesId: "snowyn", evolvesAtLevel: undefined },
+      { speciesId: "aurorane", evolvesAtLevel: 30 },
+      { speciesId: "borealux", evolvesAtLevel: 48 },
+    ]);
 
     for (const [baseId, evoId, evoLevel, sigMoveId] of [
       ["barkit", "barklynx", 34, "bough_stalker"],
@@ -350,6 +413,12 @@ describe("monsters catalog & combat math", () => {
       ["ashwing", "volcadrake", 46, "caldera_dive"],
       ["clinket", "clangor", 28, "gong_breaker"],
       ["clangor", "anvilon", 46, "meteor_hammer"],
+      ["snowdle", "frostcrest", 30, "steel_glacier"],
+      ["frostcrest", "emperime", 48, "crown_avalanche"],
+      ["snowtusk", "frosthide", 30, "glacier_tusk"],
+      ["frosthide", "glaciadon", 48, "glacial_stampede"],
+      ["snowyn", "aurorane", 30, "aurora_ribbon"],
+      ["aurorane", "borealux", 48, "starfrost_crown"],
     ] as const) {
       const baseMon = createOwnedMonster(baseId, evoLevel, `m_${baseId}`);
       const res = evolveMonster(baseMon);
@@ -565,6 +634,12 @@ describe("monsters catalog & combat math", () => {
       currentZoneId: "r4_cindersteppe",
     });
     expect(cinderSave.currentZoneId).toBe("r4_cindersteppe");
+
+    const frostSave = normalizeMonsterSave({
+      profileId: "frost_explorer",
+      currentZoneId: "r5_frostspire",
+    });
+    expect(frostSave.currentZoneId).toBe("r5_frostspire");
   });
 
   test("no evolving species learns a pre-evolution move at the exact level its evolution teaches a learnOnEvolve signature move", () => {

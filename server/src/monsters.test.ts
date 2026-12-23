@@ -41,7 +41,7 @@ test("field position survives actions but cannot rewind travel, blackout or anot
   expect(await post({ x: 0, seq: 1 })).toBe(409);
   expect(read().position).toEqual(position);
   expect(read().storyFlags).toContain("a_story_beat");
-  for (const zoneId of ["r2_driftglass", "r3_canopy", "r4_cindersteppe", "r1_sunmeadow"] as const) {
+  for (const zoneId of ["r2_driftglass", "r3_canopy", "r4_cindersteppe", "r5_frostspire", "r1_sunmeadow"] as const) {
     const next = act({ type: "set_zone", zoneId });
     expect(read().position).toBeUndefined();
     expect(await post({ zoneId }, next.positionVisit)).toBe(200);
@@ -703,6 +703,51 @@ describe("server monsters persistence & multi-kid profiles", () => {
     });
     expect(winTorin.state.badges).toContain("badge_emberstone");
     expect(winTorin.state.storyFlags).toContain("town_upgrade_forge_anvil");
+
+    // Travel to Frostspire Peaks and verify Warden Astrid requires all 3 Observatory Apprentices
+    const movedFrost = applyMonsterAction(db, {
+      type: "set_zone",
+      profileId: profile.profileId,
+      zoneId: "r5_frostspire",
+    });
+    expect(movedFrost.state.currentZoneId).toBe("r5_frostspire");
+
+    for (const apprenticeId of ["tr_r5_lyra", "tr_r5_orion", "tr_r5_nova"]) {
+      const blocked = applyMonsterAction(db, {
+        type: "defeat_trainer",
+        profileId: profile.profileId,
+        trainerId: "tr_r5_astrid",
+        leadMonsterId: leadId,
+        xpGain: 50,
+        coinReward: 720,
+        badgeId: "badge_starfrost",
+        partyHp: {},
+      });
+      expect(blocked.meta?.locked).toBe(true);
+      expect(blocked.state.badges).not.toContain("badge_starfrost");
+      applyMonsterAction(db, {
+        type: "defeat_trainer",
+        profileId: profile.profileId,
+        trainerId: apprenticeId,
+        leadMonsterId: leadId,
+        xpGain: 1,
+        coinReward: 0,
+        partyHp: {},
+      });
+    }
+    const winAstrid = applyMonsterAction(db, {
+      type: "defeat_trainer",
+      profileId: profile.profileId,
+      trainerId: "tr_r5_astrid",
+      leadMonsterId: leadId,
+      xpGain: 50,
+      coinReward: 720,
+      badgeId: "badge_starfrost",
+      setsFlag: "town_upgrade_aurora_spire",
+      partyHp: {},
+    });
+    expect(winAstrid.state.badges).toContain("badge_starfrost");
+    expect(winAstrid.state.storyFlags).toContain("town_upgrade_aurora_spire");
   });
 
   test("battle_victory surfaces pendingEvolution and evolve_monster persists evolved species & Bestiary discovery", () => {

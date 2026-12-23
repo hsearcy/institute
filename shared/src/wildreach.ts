@@ -16,7 +16,8 @@ export type PlayableZoneId =
   | "r1_sunmeadow"
   | "r2_driftglass"
   | "r3_canopy"
-  | "r4_cindersteppe";
+  | "r4_cindersteppe"
+  | "r5_frostspire";
 
 export type BadgeId =
   | "badge_sunleaf"
@@ -97,7 +98,18 @@ export type NpcPortraitId =
   | "ramp_dante"
   | "forge_ember"
   | "forge_flintsmith"
-  | "forge_kora";
+  | "forge_kora"
+  | "astronomer_soren"
+  | "guide_freya"
+  | "scout_bjorn"
+  | "hiker_ingrid"
+  | "keeper_halvor"
+  | "tracker_nils"
+  | "guard_valen"
+  | "star_lyra"
+  | "star_orion"
+  | "star_nova"
+  | "warden_astrid";
 
 export interface BadgeDef {
   id: BadgeId;
@@ -329,9 +341,9 @@ export const REGION_PODS: Record<RegionId, RegionPod> = {
   },
   r5_frostspire: {
     id: "r5_frostspire",
-    playableZoneId: null,
+    playableZoneId: "r5_frostspire",
     name: "Frostspire Peaks",
-    subtitle: "Mirrorlake Pass & The Aurora Observatory",
+    subtitle: "Glacier Watch Outpost, Mirrorlake Pass, Crystal Gorge & Aurora Observatory",
     chapter: 1,
     unlockRequiresBadgeId: "badge_emberstone",
     badgeId: "badge_starfrost",
@@ -339,10 +351,15 @@ export const REGION_PODS: Record<RegionId, RegionPod> = {
     sanctumName: "The Aurora Observatory",
     mapX: 48,
     mapY: 18,
-    accentHex: "#6ba4f5",
-    spawnX: 0,
-    spawnZ: 0,
-    subAreas: [],
+    accentHex: "#5ec2f2",
+    spawnX: -88,
+    spawnZ: 76,
+    subAreas: [
+      { id: "r5_outpost", name: "Glacier Watch Outpost", x: -90, z: 74, radius: 24 },
+      { id: "r5_mirrorlake", name: "Mirrorlake Pass", x: -56, z: 0, radius: 56 },
+      { id: "r5_glacier", name: "Crystal Gorge", x: 36, z: 12, radius: 54 },
+      { id: "r5_sanctum", name: "The Aurora Observatory", x: 84, z: -78, radius: 28 },
+    ],
     connectedTo: ["r4_cindersteppe"],
   },
   c1_starfall_citadel: {
@@ -470,9 +487,35 @@ export const WAY_ARCHES: WayArchDef[] = [
     x: 102,
     z: -94,
     yaw: -0.82,
-    targetZoneId: null,
+    targetZoneId: "r5_frostspire",
+    targetSpawnX: -88,
+    targetSpawnZ: 76,
     targetRegionName: "Frostspire Peaks",
     unlockRequiresBadgeId: "badge_emberstone",
+  },
+  {
+    id: "arch_r5_to_r4",
+    label: "Cindersteppe Way Arch",
+    zoneId: "r5_frostspire",
+    x: -102,
+    z: 82,
+    yaw: 2.2,
+    targetZoneId: "r4_cindersteppe",
+    targetSpawnX: 88,
+    targetSpawnZ: -86,
+    targetRegionName: "Cindersteppe Basin",
+    unlockRequiresBadgeId: null,
+  },
+  {
+    id: "arch_r5_to_r6",
+    label: "Skybound Way Arch",
+    zoneId: "r5_frostspire",
+    x: 102,
+    z: -94,
+    yaw: -0.82,
+    targetZoneId: null,
+    targetRegionName: "Skybound Isles",
+    unlockRequiresBadgeId: "badge_starfrost",
   },
 ];
 
@@ -1877,6 +1920,341 @@ export const TRAINERS: TrainerDef[] = [
     rewardCoins: 600,
     rewardBadgeId: "badge_emberstone",
   },
+
+  // ============ REGION 5: FROSTSPIRE PEAKS ============
+  {
+    id: "tr_r5_bjorn",
+    zoneId: "r5_frostspire",
+    regionId: "r5_frostspire",
+    subAreaId: "r5_mirrorlake",
+    role: "gatekeeper",
+    displayName: "Trail Scout Bjorn",
+    title: "Mirrorlake Trail Scout",
+    visualKind: "hiker",
+    portraitId: "scout_bjorn",
+    x: -42,
+    z: 54,
+    yaw: Math.PI,
+    guardsRoute: { destination: "tr_r5_bram_trix_5", location: "on the Mirrorlake Pass trail" },
+    lineOfSightRadius: 12,
+    introLine: "Hold steady past Glacier Watch Outpost! The frozen trails of Mirrorlake Pass bite hard if your squad is not ready for alpine cold!",
+    victoryLine: "Crisp footwork and sharp calls! You handle Frostspire snow like a veteran mountaineer.",
+    defeatLine: "The mountain chill caught your squad off guard! Warm up by the Glacier Watch Outpost campfire and come back strong.",
+    postDefeatLine: "Icebridge Keeper Halvor watches the frozen span east of here. Hike northwest toward the Starlight Shrine if his icebridge winch crank is missing.",
+    team: [
+      { speciesId: "snowdle", level: 48 },
+      { speciesId: "snowtusk", level: 49 },
+      { speciesId: "snowyn", level: 50 },
+    ],
+    rewardCoins: 300,
+  },
+  {
+    id: "tr_r5_ingrid",
+    zoneId: "r5_frostspire",
+    regionId: "r5_frostspire",
+    subAreaId: "r5_mirrorlake",
+    role: "optional",
+    displayName: "Glacier Hiker Ingrid",
+    title: "Starlight Ridge Hiker",
+    visualKind: "hiker",
+    portraitId: "hiker_ingrid",
+    x: -66,
+    z: -24,
+    yaw: 0.5,
+    introLine: "Few explorers climb all the way up this snowy northwest ridge! Let us trade blows beneath the northern aurora!",
+    victoryLine: "Brilliant climbing and sharper tactics! Push northwest from here to find the ancient Starlight Shrine.",
+    defeatLine: "My alpine ridge team held the high ground today! Rest up at Glacier Watch Outpost and climb back for round two.",
+    postDefeatLine: "A glowing Glacier Aurora Prism rests along the ledge north of here, and the Starlight Shrine holds the missing Icebridge Winch Crank!",
+    team: [
+      { speciesId: "frostcrest", level: 49 },
+      { speciesId: "frosthide", level: 50 },
+      { speciesId: "mirrormink", level: 51 },
+    ],
+    rewardCoins: 310,
+  },
+  {
+    id: "tr_r5_halvor",
+    zoneId: "r5_frostspire",
+    regionId: "r5_frostspire",
+    subAreaId: "r5_mirrorlake",
+    role: "gatekeeper",
+    displayName: "Icebridge Keeper Halvor",
+    title: "Mirrorlake Bridge Keeper",
+    visualKind: "scout_rookie",
+    portraitId: "keeper_halvor",
+    x: -9.5,
+    z: 28,
+    yaw: 0.36,
+    guardsRoute: { destination: "tr_r5_bram_trix_5", location: "at the Mirrorlake Icebridge" },
+    lineOfSightRadius: 5.8,
+    introLine: "You hauled the Icebridge Winch Crank down from the Starlight Shrine and unlocked my span! Now prove your squad can brave Crystal Gorge!",
+    victoryLine: "Steady as glacier bedrock! Cross straight into Crystal Gorge, and watch out for purple scarves around the ice camp.",
+    defeatLine: "Frozen right in your tracks! Warm up at Glacier Watch Outpost and return with Fire or Fighting counters.",
+    postDefeatLine: "Bram and Trix set up a Stray Crown ice camp deep inside Crystal Gorge. They stole the Aurora Observatory Star Lens!",
+    team: [
+      { speciesId: "frostcrest", level: 50 },
+      { speciesId: "frosthide", level: 51 },
+      { speciesId: "aurorane", level: 52 },
+    ],
+    rewardCoins: 320,
+  },
+  {
+    id: "tr_r5_nils",
+    zoneId: "r5_frostspire",
+    regionId: "r5_frostspire",
+    subAreaId: "r5_glacier",
+    role: "optional",
+    displayName: "Aurora Tracker Nils",
+    title: "Icicle Overlook Tracker",
+    visualKind: "hiker",
+    portraitId: "tracker_nils",
+    x: 68,
+    z: 46,
+    yaw: -0.9,
+    introLine: "You tracked all the way out to Icicle Overlook where rare ghost and mirage Ice Wildlings prowl! Ready for an alpine test?",
+    victoryLine: "Unbelievable reads against my rarest Frostspire partners! Grab the Crystal Glacier Key gleaming on the overlook crest behind me.",
+    defeatLine: "Icicle Overlook freezes careless squads solid! Rest by the Crystal Gorge campfire and hike back up anytime.",
+    postDefeatLine: "Fire, Steel, Rock, and Fighting moves hit Ice Wildlings super hard across the peaks.",
+    team: [
+      { speciesId: "rimeshade", level: 50 },
+      { speciesId: "aurorane", level: 51 },
+      { speciesId: "mirrormink", level: 52 },
+    ],
+    rewardCoins: 330,
+  },
+  {
+    id: "tr_r5_grunt5a",
+    zoneId: "r5_frostspire",
+    regionId: "r5_frostspire",
+    subAreaId: "r5_glacier",
+    role: "villain_grunt",
+    displayName: "Stray Crown Raider",
+    title: "Stray Crown",
+    visualKind: "stray_grunt",
+    portraitId: "stray_grunt",
+    x: 26,
+    z: 6,
+    yaw: 1.1,
+    guardsRoute: { destination: "tr_r5_bram_trix_5", location: "at the Crystal Gorge ice camp" },
+    lineOfSightRadius: 6,
+    introLine: "Freeze right there, Institute scout! Lieutenants Bram and Trix fortified this Crystal Gorge ice camp and nobody gets near our prize!",
+    victoryLine: "Gah! Blow the alpine horn! That Beacon Town explorer just cracked our outer frost watch!",
+    defeatLine: "Heh! Turn right around and march back across the icebridge!",
+    postDefeatLine: "Even if you beat me, our Ice Scout and Lieutenants Bram and Trix are dug in deep ahead with the stolen Star Lens!",
+    team: [
+      { speciesId: "frosthide", level: 50 },
+      { speciesId: "clangor", level: 51 },
+      { speciesId: "rimeshade", level: 52 },
+    ],
+    rewardCoins: 315,
+  },
+  {
+    id: "tr_r5_grunt5b",
+    zoneId: "r5_frostspire",
+    regionId: "r5_frostspire",
+    subAreaId: "r5_glacier",
+    role: "villain_grunt",
+    displayName: "Stray Crown Ice Scout",
+    title: "Stray Crown",
+    visualKind: "stray_grunt",
+    portraitId: "stray_grunt",
+    x: 38,
+    z: -6,
+    yaw: -2.2,
+    lineOfSightRadius: 6,
+    introLine: "You pushed straight through the snow drifts to our camp perimeter?! No way you are taking the Aurora Star Lens away from Bram and Trix!",
+    victoryLine: "No way! Lieutenants Bram and Trix, the Institute challenger just smashed straight into the ice camp!",
+    defeatLine: "Haha! Stopped cold in Crystal Gorge!",
+    postDefeatLine: "Bram and Trix are waiting right ahead at the camp banner with their strongest evolved Frostspire team yet!",
+    team: [
+      { speciesId: "frostcrest", level: 51 },
+      { speciesId: "scorpire", level: 52 },
+      { speciesId: "mirrormink", level: 53 },
+    ],
+    rewardCoins: 325,
+  },
+  {
+    id: "tr_r5_bram_trix_5",
+    zoneId: "r5_frostspire",
+    regionId: "r5_frostspire",
+    subAreaId: "r5_glacier",
+    role: "villain_boss",
+    displayName: "Bram & Trix",
+    title: "Stray Crown Lieutenants",
+    visualKind: "stray_bram",
+    portraitId: "stray_duo",
+    x: 52,
+    z: -16,
+    yaw: -2.1,
+    grantsFlag: "r5_camp_cleared",
+    introLine: "Bram and Trix reporting for our grand Frostspire showdown! Captain Rook ordered us to hold the Aurora Star Lens at all costs, and we trained our mightiest glacier squad to settle every score right here!",
+    victoryLine: "Impossible! Even Glaciadon and Emperime could not hold you back! Take the Aurora Star Lens, explorer. We are packing up this frost camp for good!",
+    defeatLine: "Boom! Frostspire belongs to the Stray Crown today! Warm up at camp and march back if you want another clash!",
+    postDefeatLine: "Go grab the Aurora Star Lens and climb to The Aurora Observatory. Captain Rook will be waiting for you above the clouds at Starfall Citadel!",
+    team: [
+      { speciesId: "rimeshade", level: 51 },
+      { speciesId: "barklynx", level: 52 },
+      { speciesId: "glaciadon", level: 53 },
+      { speciesId: "emperime", level: 54 },
+    ],
+    rewardCoins: 440,
+  },
+  {
+    id: "tr_r5_rival5",
+    zoneId: "r5_frostspire",
+    regionId: "r5_frostspire",
+    subAreaId: "r5_glacier",
+    role: "rival",
+    displayName: { boy: "Flint", girl: "Briar" },
+    title: "Rival Explorer",
+    visualKind: { boy: "rival_flint", girl: "rival_briar" },
+    portraitId: { boy: "rival_flint", girl: "rival_briar" },
+    x: 42,
+    z: -36,
+    yaw: 0.4,
+    lineOfSightRadius: 12,
+    grantsFlag: "rival_r5_done",
+    introLine: "Surprise! Thought you could unlock the Crystal Glacier Pass and sneak up to The Aurora Observatory without running into me? I trained my ultimate five Wildling squad across five regions for this exact rematch!",
+    victoryLine: "Unbelievable! Five regions from Beacon Town to Frostspire Peaks and you still edge me out! Go claim that fifth badge and light up the Grand Compass!",
+    defeatLine: "Hah! Finally beat you in the summit snow! Patch up at camp and catch up when you are ready!",
+    postDefeatLine: "Observatory Guard Valen watches the final frost steps northeast of here. Bring the Aurora Star Lens from the Stray Crown ice camp if his gate is still sealed!",
+    team: [
+      { speciesId: "aurorane", level: 51 },
+      { speciesId: "mirrormink", level: 52 },
+      { speciesId: "volcadrake", level: 52 },
+      { speciesId: "emperime", level: 53 },
+      { speciesId: "infernyx", level: 54 },
+    ],
+    rewardCoins: 390,
+  },
+  {
+    id: "tr_r5_valen",
+    zoneId: "r5_frostspire",
+    regionId: "r5_frostspire",
+    subAreaId: "r5_glacier",
+    role: "gatekeeper",
+    displayName: "Observatory Guard Valen",
+    title: "Aurora Gate Warden",
+    visualKind: "scout_rookie",
+    portraitId: "guard_valen",
+    x: 64,
+    z: -58,
+    yaw: Math.PI / 4,
+    guardsRoute: { destination: "tr_r5_astrid", location: "on the Aurora Observatory approach" },
+    requiresFlag: "r5_camp_cleared",
+    lineOfSightRadius: 10,
+    introLine: "You routed Bram and Trix from Crystal Gorge and brought back our Aurora Star Lens! Now prove your team can endure the summit chill on my watch!",
+    victoryLine: "Clear as starlight and sharp as glacier steel! Inside The Aurora Observatory, best all three apprentices and align both Aurora Prisms to face Warden Astrid.",
+    defeatLine: "The high mountain gale pushed your squad back! Rest at the Observatory Approach campfire and climb back up.",
+    postDefeatLine: "Defeat Apprentice Lyra, Apprentice Orion, and Apprentice Nova and ignite both Aurora Prism pedestals inside the dome.",
+    team: [
+      { speciesId: "frosthide", level: 51 },
+      { speciesId: "mirrormink", level: 52 },
+      { speciesId: "glaciadon", level: 53 },
+    ],
+    rewardCoins: 350,
+  },
+  {
+    id: "tr_r5_lyra",
+    zoneId: "r5_frostspire",
+    regionId: "r5_frostspire",
+    subAreaId: "r5_sanctum",
+    role: "sanctum_apprentice",
+    displayName: "Apprentice Lyra",
+    title: "Observatory Apprentice",
+    visualKind: "scout_rookie",
+    portraitId: "star_lyra",
+    x: 70,
+    z: -70,
+    yaw: -2.3,
+    introLine: "Welcome beneath the dome of The Aurora Observatory! I chart every shimmering ribbon across the winter sky. Show me your squad's brightest spark!",
+    victoryLine: "Radiant commands! Your Wildlings danced right through my icy mirror traps.",
+    defeatLine: "Dazzled by the aurora light! Rest by the approach campfire and return whenever you are ready.",
+    postDefeatLine: "Align both Aurora Prism pedestals and clear all three Observatory Apprentices before challenging Warden Astrid.",
+    team: [
+      { speciesId: "aurorane", level: 52 },
+      { speciesId: "mirrormink", level: 53 },
+      { speciesId: "emperime", level: 54 },
+    ],
+    rewardCoins: 360,
+  },
+  {
+    id: "tr_r5_orion",
+    zoneId: "r5_frostspire",
+    regionId: "r5_frostspire",
+    subAreaId: "r5_sanctum",
+    role: "sanctum_apprentice",
+    displayName: "Apprentice Orion",
+    title: "Observatory Apprentice",
+    visualKind: "hiker",
+    portraitId: "star_orion",
+    x: 88,
+    z: -66,
+    yaw: -2.6,
+    introLine: "Deep winter patience shapes the toughest teams on Frostspire Peaks! Step forward and test your tactics against my glacier guard!",
+    victoryLine: "Clean breakthrough! Not even my Glaciadon could hold your momentum back.",
+    defeatLine: "Solid permafrost held the observatory floor today! Patch up your team and challenge me again.",
+    postDefeatLine: "Warden Astrid's signature ace Borealux blends Ice and Fairy power. Steel and Fire moves hit it super hard!",
+    team: [
+      { speciesId: "frosthide", level: 52 },
+      { speciesId: "rimeshade", level: 53 },
+      { speciesId: "glaciadon", level: 54 },
+    ],
+    rewardCoins: 370,
+  },
+  {
+    id: "tr_r5_nova",
+    zoneId: "r5_frostspire",
+    regionId: "r5_frostspire",
+    subAreaId: "r5_sanctum",
+    role: "sanctum_apprentice",
+    displayName: "Apprentice Nova",
+    title: "Observatory Apprentice",
+    visualKind: "scout_rookie",
+    portraitId: "star_nova",
+    x: 76,
+    z: -88,
+    yaw: -1.6,
+    introLine: "You stand at the roof of the Wildreach beneath the northern lights. Best my final apprentice squad to earn an audience with Warden Astrid!",
+    victoryLine: "Starlight brilliance! Every prism in the dome shines brighter after a clash like that.",
+    defeatLine: "So close to the summit stars! Regroup at camp and step back beneath the aurora.",
+    postDefeatLine: "Warden Astrid awaits at the heart of The Aurora Observatory once both Aurora Prisms are aligned!",
+    team: [
+      { speciesId: "mirrormink", level: 53 },
+      { speciesId: "emperime", level: 54 },
+      { speciesId: "borealux", level: 55 },
+    ],
+    rewardCoins: 380,
+  },
+  {
+    id: "tr_r5_astrid",
+    zoneId: "r5_frostspire",
+    regionId: "r5_frostspire",
+    subAreaId: "r5_sanctum",
+    role: "warden",
+    displayName: "Warden Astrid",
+    title: "Frostspire Sanctum Warden",
+    visualKind: "warden_rowan",
+    portraitId: "warden_astrid",
+    x: 84,
+    z: -78,
+    yaw: -2.3,
+    requiresPuzzleFlags: ["prism_r5_1", "prism_r5_2"],
+    grantsFlag: "town_upgrade_aurora_spire",
+    introLine: "Welcome to The Aurora Observatory, challenger. You freed Crystal Gorge from the Stray Crown, aligned both Aurora Prisms, and outshone all three of my apprentices. Now face Borealux and my full five Wildling summit team!",
+    victoryLine: "Breathtaking under the northern lights! The Starfrost Badge and the final Grand Compass Shard are yours! Carry them home to Beacon Town to light the fifth and final socket on the Grand Compass for Starfall Citadel!",
+    defeatLine: "A luminous battle against the winter sky! Rest at the approach camp and step back beneath my dome for round two.",
+    postDefeatLine: "Five Frontier Badges shine on your coat! Return to Beacon Town to light the fifth and final socket on the Grand Compass and awaken Starfall Citadel!",
+    team: [
+      { speciesId: "mirrormink", level: 53 },
+      { speciesId: "rimeshade", level: 54 },
+      { speciesId: "emperime", level: 54 },
+      { speciesId: "glaciadon", level: 55 },
+      { speciesId: "borealux", level: 56 },
+    ],
+    rewardCoins: 720,
+    rewardBadgeId: "badge_starfrost",
+  },
 ];
 
 export interface FriendlyNpcDef {
@@ -2022,6 +2400,32 @@ export const FRIENDLY_NPCS: FriendlyNpcDef[] = [
     yaw: 0.9,
     role: "quest_giver",
     questId: "q_r4_sun_amber",
+  },
+  {
+    id: "npc_astronomer_soren",
+    zoneId: "r5_frostspire",
+    name: "Astronomer Soren",
+    title: "Glacier Watch Stargazer",
+    visualKind: "hiker",
+    portraitId: "astronomer_soren",
+    x: -80,
+    z: 66,
+    yaw: 0.7,
+    role: "quest_giver",
+    questId: "q_r5_frost_crystals",
+  },
+  {
+    id: "npc_guide_freya",
+    zoneId: "r5_frostspire",
+    name: "Mountain Guide Freya",
+    title: "Frostspire Trail Guide",
+    visualKind: "villager",
+    portraitId: "guide_freya",
+    x: -86,
+    z: 62,
+    yaw: 0.9,
+    role: "quest_giver",
+    questId: "q_r5_aurora_prism",
   },
 ];
 
@@ -2450,6 +2854,78 @@ export const WORLD_COLLECTIBLES: WorldCollectibleDef[] = [
     colorHex: "#ef4444",
     kind: "crystal",
   },
+  // Zone 5 Scenic Quest Collectibles
+  {
+    id: "item_frost_crystal_1",
+    itemId: "frost_crystal",
+    label: "Starfrost Ice Crystal",
+    zoneId: "r5_frostspire",
+    x: -58,
+    z: 36,
+    colorHex: "#7ee8fa",
+    kind: "shard",
+  },
+  {
+    id: "item_frost_crystal_2",
+    itemId: "frost_crystal",
+    label: "Starfrost Ice Crystal",
+    zoneId: "r5_frostspire",
+    x: -36,
+    z: -18,
+    colorHex: "#7ee8fa",
+    kind: "shard",
+  },
+  {
+    id: "item_frost_crystal_3",
+    itemId: "frost_crystal",
+    label: "Starfrost Ice Crystal",
+    zoneId: "r5_frostspire",
+    x: 56,
+    z: 34,
+    colorHex: "#7ee8fa",
+    kind: "shard",
+  },
+  {
+    id: "item_aurora_prism",
+    itemId: "aurora_prism_shard",
+    label: "Glacier Aurora Prism",
+    zoneId: "r5_frostspire",
+    x: -74,
+    z: -48,
+    colorHex: "#c4b5fd",
+    kind: "crystal",
+  },
+  // Zone 5 Progression Gate Key Collectibles
+  {
+    id: "col_r5_ice_crank",
+    itemId: "r5_ice_crank",
+    label: "Icebridge Winch Crank",
+    zoneId: "r5_frostspire",
+    x: -84,
+    z: -74,
+    colorHex: "#5ec2f2",
+    kind: "crystal",
+  },
+  {
+    id: "col_r5_glacier_key",
+    itemId: "r5_glacier_key",
+    label: "Crystal Glacier Key",
+    zoneId: "r5_frostspire",
+    x: 82,
+    z: 58,
+    colorHex: "#38bdf8",
+    kind: "crystal",
+  },
+  {
+    id: "col_r5_star_lens",
+    itemId: "r5_star_lens",
+    label: "Aurora Star Lens",
+    zoneId: "r5_frostspire",
+    x: 56,
+    z: -18,
+    colorHex: "#a5f3fc",
+    kind: "crystal",
+  },
 ];
 
 export interface ProgressionGateDef {
@@ -2731,6 +3207,80 @@ export const PROGRESSION_GATES: ProgressionGateDef[] = [
     unlockedBanner:
       "With Captain Rook routed and the Obsidian Forge Igniter blazing, the Obsidian Forge Ramp Gate stands wide open!",
   },
+  {
+    id: "gate_r5_icebridge",
+    zoneId: "r5_frostspire",
+    label: "Mirrorlake Icebridge Gate",
+    x: -4,
+    z: 28,
+    yaw: Math.atan2(16, -4),
+    halfWidth: 3.8,
+    blockDepth: 1.8,
+    approachSign: -1,
+    requiredCollectibles: ["col_r5_ice_crank"],
+    autoBypassTrainers: ["tr_r5_halvor", "tr_r5_bram_trix_5", "tr_r5_rival5", "tr_r5_valen", "tr_r5_astrid"],
+    autoBypassBadges: ["badge_starfrost"],
+    gatedTrainers: ["tr_r5_halvor"],
+    lockedSpeaker: "Icebridge Keeper Halvor",
+    lockedRole: "Mirrorlake Bridge Keeper",
+    lockedPortraitId: "keeper_halvor",
+    lockedLines: [
+      "Hold steady, climber! The frozen gate guarding the Mirrorlake Icebridge will not turn without its missing Icebridge Winch Crank.",
+      "Someone carried the crank far northwest past Glacier Hiker Ingrid up to the ancient Starlight Shrine. Track it down and bring it back to open this crossing!",
+    ],
+    unlockedBanner:
+      "You found the Icebridge Winch Crank! The Mirrorlake Icebridge Gate is now unlocked straight into Crystal Gorge!",
+  },
+  {
+    id: "gate_r5_glacier",
+    zoneId: "r5_frostspire",
+    label: "Crystal Glacier Pass Gate",
+    x: 30,
+    z: -24,
+    yaw: 0,
+    halfWidth: 4.6,
+    blockDepth: 1.8,
+    approachSign: 1,
+    requiredCollectibles: ["col_r5_glacier_key"],
+    autoBypassTrainers: ["tr_r5_rival5", "tr_r5_valen", "tr_r5_astrid"],
+    autoBypassBadges: ["badge_starfrost"],
+    gatedTrainers: ["tr_r5_rival5"],
+    lockedSpeaker: "Aurora Tracker Nils",
+    lockedRole: "Icicle Overlook Tracker",
+    lockedPortraitId: "tracker_nils",
+    lockedLines: [
+      "Steady there, explorer! The ice crystal barrier across the northern Crystal Glacier Pass stays sealed without the Crystal Glacier Key.",
+      "Climb southeast up to Icicle Overlook past my watch post to recover the key gleaming on the frosted ridge!",
+    ],
+    unlockedBanner:
+      "You recovered the Crystal Glacier Key! The Crystal Glacier Pass Gate is now unlocked toward the snowy northern approach!",
+  },
+  {
+    id: "gate_r5_observatory",
+    zoneId: "r5_frostspire",
+    label: "Aurora Observatory Gate",
+    x: 62,
+    z: -56,
+    yaw: Math.atan2(11, -11),
+    halfWidth: 4.4,
+    blockDepth: 1.8,
+    approachSign: -1,
+    requiredCollectibles: ["col_r5_star_lens"],
+    requiredFlags: ["r5_camp_cleared"],
+    autoBypassTrainers: ["tr_r5_valen", "tr_r5_astrid"],
+    autoBypassBadges: ["badge_starfrost"],
+    gatedTrainers: ["tr_r5_valen", "tr_r5_lyra", "tr_r5_orion", "tr_r5_nova", "tr_r5_astrid"],
+    gatedSwitches: ["sw_r5_1", "sw_r5_2"],
+    lockedSpeaker: "Observatory Guard Valen",
+    lockedRole: "Aurora Gate Warden",
+    lockedPortraitId: "guard_valen",
+    lockedLines: [
+      "Hold at the approach to The Aurora Observatory, challenger! Warden Astrid keeps the dome sealed while our telescope lens is missing.",
+      "Drive Bram and Trix out of the Stray Crown Ice Camp in Crystal Gorge and recover the Aurora Star Lens to unbar this gate!",
+    ],
+    unlockedBanner:
+      "With the Stray Crown Ice Camp cleared and the Aurora Star Lens restored, the Aurora Observatory Gate stands wide open!",
+  },
 ];
 
 export function isProgressionGateOpen(
@@ -2843,7 +3393,7 @@ export interface SanctumSwitchDef {
   zoneId: PlayableZoneId;
   x: number;
   z: number;
-  kind: "rune_plate" | "crystal_mirror" | "forge_bellows";
+  kind: "rune_plate" | "crystal_mirror" | "forge_bellows" | "aurora_prism";
 }
 
 export const SANCTUM_SWITCHES: SanctumSwitchDef[] = [
@@ -2900,6 +3450,24 @@ export const SANCTUM_SWITCHES: SanctumSwitchDef[] = [
     x: 94,
     z: -80,
     kind: "forge_bellows",
+  },
+  {
+    id: "sw_r5_1",
+    flagId: "prism_r5_1",
+    label: "West Aurora Prism",
+    zoneId: "r5_frostspire",
+    x: 72,
+    z: -88,
+    kind: "aurora_prism",
+  },
+  {
+    id: "sw_r5_2",
+    flagId: "prism_r5_2",
+    label: "East Aurora Prism",
+    zoneId: "r5_frostspire",
+    x: 94,
+    z: -68,
+    kind: "aurora_prism",
   },
 ];
 
@@ -3050,35 +3618,63 @@ export function getNpcTurnInInfo(npcId: string): NpcTurnInInfo {
       regionId: "r4_cindersteppe",
     };
   }
+  if (npcId === "npc_astronomer_soren") {
+    return {
+      npcId,
+      npcName: "Astronomer Soren",
+      location: "Glacier Watch Outpost in Frostspire Peaks",
+      shortLocation: "Glacier Watch Outpost",
+      portraitId: "astronomer_soren",
+      zoneId: "r5_frostspire",
+      regionId: "r5_frostspire",
+    };
+  }
+  if (npcId === "npc_guide_freya") {
+    return {
+      npcId,
+      npcName: "Mountain Guide Freya",
+      location: "Glacier Watch Outpost in Frostspire Peaks",
+      shortLocation: "Glacier Watch Outpost",
+      portraitId: "guide_freya",
+      zoneId: "r5_frostspire",
+      regionId: "r5_frostspire",
+    };
+  }
   return {
     npcId,
     npcName: friendly?.name ?? "Professor Ares",
     location:
-      friendly?.zoneId === "r4_cindersteppe"
-        ? "Redrock Outpost"
-        : friendly?.zoneId === "r3_canopy"
-          ? "Fernhollow Camp"
-          : friendly?.zoneId === "r2_driftglass"
-            ? "Saltpray Post"
-            : "Beacon Town",
+      friendly?.zoneId === "r5_frostspire"
+        ? "Glacier Watch Outpost"
+        : friendly?.zoneId === "r4_cindersteppe"
+          ? "Redrock Outpost"
+          : friendly?.zoneId === "r3_canopy"
+            ? "Fernhollow Camp"
+            : friendly?.zoneId === "r2_driftglass"
+              ? "Saltpray Post"
+              : "Beacon Town",
     shortLocation:
-      friendly?.zoneId === "r4_cindersteppe"
-        ? "Redrock Outpost"
-        : friendly?.zoneId === "r3_canopy"
-          ? "Fernhollow Camp"
-          : friendly?.zoneId === "r2_driftglass"
-            ? "Saltpray Post"
-            : "Beacon Town",
+      friendly?.zoneId === "r5_frostspire"
+        ? "Glacier Watch Outpost"
+        : friendly?.zoneId === "r4_cindersteppe"
+          ? "Redrock Outpost"
+          : friendly?.zoneId === "r3_canopy"
+            ? "Fernhollow Camp"
+            : friendly?.zoneId === "r2_driftglass"
+              ? "Saltpray Post"
+              : "Beacon Town",
     portraitId: friendly?.portraitId,
     zoneId: friendly?.zoneId ?? "r1_sunmeadow",
     regionId:
-      friendly?.zoneId === "r4_cindersteppe"
-        ? "r4_cindersteppe"
-        : friendly?.zoneId === "r3_canopy"
-          ? "r3_canopy"
-          : friendly?.zoneId === "r2_driftglass"
-            ? "r2_driftglass"
-            : "beacon_town",
+      friendly?.zoneId === "r5_frostspire"
+        ? "r5_frostspire"
+        : friendly?.zoneId === "r4_cindersteppe"
+          ? "r4_cindersteppe"
+          : friendly?.zoneId === "r3_canopy"
+            ? "r3_canopy"
+            : friendly?.zoneId === "r2_driftglass"
+              ? "r2_driftglass"
+              : "beacon_town",
   };
 }
 
@@ -3430,6 +4026,76 @@ export const WILDREACH_QUESTS: QuestDef[] = [
     rewardOrbs: 6,
     rewardBerries: 4,
   },
+  {
+    id: "q_main_ice_camp",
+    type: "main_story",
+    regionId: "r5_frostspire",
+    title: "The Crystal Gorge Ice Camp",
+    description: "Defeat Bram and Trix at the Stray Crown Ice Camp in Crystal Gorge to reclaim the Aurora Star Lens, then report back to Astronomer Soren at Glacier Watch Outpost.",
+    giverNpcId: "npc_astronomer_soren",
+    objective: { kind: "flag", flagId: "r5_camp_cleared" },
+    rewardCoins: 320,
+    rewardOrbs: 6,
+  },
+  {
+    id: "q_main_frostspire",
+    type: "sanctum_trial",
+    regionId: "r5_frostspire",
+    title: "Secrets of Frostspire Peaks",
+    description: "Traverse Mirrorlake Pass and Crystal Gorge to earn the Starfrost Badge at The Aurora Observatory, then report back to Professor Ares in Beacon Town.",
+    giverNpcId: "prof_ares",
+    objective: { kind: "earn_badge", badgeId: "badge_starfrost" },
+    rewardCoins: 520,
+    rewardOrbs: 8,
+  },
+  {
+    id: "q_r5_frost_crystals",
+    type: "town_request",
+    regionId: "r5_frostspire",
+    title: "Starfrost Crystal Readings",
+    description: "Gather three shimmering Starfrost Ice Crystals scattered across Mirrorlake Pass and Crystal Gorge for Astronomer Soren at Glacier Watch Outpost.",
+    giverNpcId: "npc_astronomer_soren",
+    objective: { kind: "collect_item", itemId: "frost_crystal", count: 3 },
+    rewardCoins: 260,
+    rewardOrbs: 5,
+    rewardTonics: 2,
+  },
+  {
+    id: "q_r5_aurora_prism",
+    type: "town_request",
+    regionId: "r5_frostspire",
+    title: "Freya's Glacier Aurora Prism",
+    description: "Recover a rare Glacier Aurora Prism along the northwest Starlight Shrine ridge past Glacier Hiker Ingrid and bring it to Mountain Guide Freya at Glacier Watch Outpost.",
+    giverNpcId: "npc_guide_freya",
+    objective: { kind: "collect_item", itemId: "aurora_prism_shard", count: 1 },
+    rewardCoins: 240,
+    rewardBerries: 4,
+    rewardTonics: 2,
+  },
+  {
+    id: "q_r5_atlas_25",
+    type: "field_atlas",
+    regionId: "r5_frostspire",
+    title: "Frostspire Field Survey",
+    description: "Chart twenty five unique Wildlings in your Field Atlas and share your alpine findings with Astronomer Soren at Glacier Watch Outpost.",
+    giverNpcId: "npc_astronomer_soren",
+    objective: { kind: "atlas_count", count: 25 },
+    rewardCoins: 420,
+    rewardOrbs: 6,
+    rewardBerries: 4,
+  },
+  {
+    id: "q_r5_peaks_master",
+    type: "sanctum_trial",
+    regionId: "r5_frostspire",
+    title: "Frostspire Peaks Champion",
+    description: "Defeat every trainer across Frostspire Peaks and report your sweep to Astronomer Soren at Glacier Watch Outpost.",
+    giverNpcId: "npc_astronomer_soren",
+    objective: { kind: "region_trainers", regionId: "r5_frostspire" },
+    rewardCoins: 540,
+    rewardOrbs: 8,
+    rewardBerries: 5,
+  },
 ];
 
 export interface DailyVillagerQuestDef {
@@ -3450,7 +4116,7 @@ export const DAILY_VILLAGER_QUESTS: DailyVillagerQuestDef[] = [
   {
     questKey: "solve_10",
     title: "Campfire Warmup",
-    giverNpcIds: ["camp_cook", "npc_smith_tavi"],
+    giverNpcIds: ["camp_cook", "npc_smith_tavi", "npc_guide_freya"],
     giverName: "Camp Cook Bramwell",
     pitchLine:
       "Nothing warms up Beacon Town like sharp math! Knock out 20 math solves today and I'll pack your satchel with Coins and XP Berries.",
@@ -3487,7 +4153,7 @@ export const DAILY_VILLAGER_QUESTS: DailyVillagerQuestDef[] = [
   {
     questKey: "topic_explorer",
     title: "Four Trail Sampler",
-    giverNpcIds: ["miller_hale", "old_sal", "camp_cook", "npc_prospector_dara"],
+    giverNpcIds: ["miller_hale", "old_sal", "camp_cook", "npc_prospector_dara", "npc_astronomer_soren"],
     giverName: "Old Miller Hale",
     pitchLine:
       "Curious explorers catch every wind that blows! Practice 4 different math topics today and stop by for a special frontier reward.",
@@ -3581,9 +4247,11 @@ export function isCompassBadgeActivated(
     (state.currentZoneId === "r2_driftglass" ||
       state.currentZoneId === "r3_canopy" ||
       state.currentZoneId === "r4_cindersteppe" ||
+      state.currentZoneId === "r5_frostspire" ||
       state.badges.includes("badge_tidecrest") ||
       state.badges.includes("badge_lantern") ||
-      state.badges.includes("badge_emberstone"))
+      state.badges.includes("badge_emberstone") ||
+      state.badges.includes("badge_starfrost"))
   ) {
     return true;
   }
@@ -3591,15 +4259,26 @@ export function isCompassBadgeActivated(
     badgeId === "badge_tidecrest" &&
     (state.currentZoneId === "r3_canopy" ||
       state.currentZoneId === "r4_cindersteppe" ||
+      state.currentZoneId === "r5_frostspire" ||
       state.badges.includes("badge_lantern") ||
-      state.badges.includes("badge_emberstone"))
+      state.badges.includes("badge_emberstone") ||
+      state.badges.includes("badge_starfrost"))
   ) {
     return true;
   }
   if (
     badgeId === "badge_lantern" &&
     (state.currentZoneId === "r4_cindersteppe" ||
-      state.badges.includes("badge_emberstone"))
+      state.currentZoneId === "r5_frostspire" ||
+      state.badges.includes("badge_emberstone") ||
+      state.badges.includes("badge_starfrost"))
+  ) {
+    return true;
+  }
+  if (
+    badgeId === "badge_emberstone" &&
+    (state.currentZoneId === "r5_frostspire" ||
+      state.badges.includes("badge_starfrost"))
   ) {
     return true;
   }
@@ -3894,8 +4573,78 @@ export function getActiveObjectiveSummary(state: {
     };
   }
 
+  if (state.currentZoneId !== "r5_frostspire" && !badge("badge_starfrost")) {
+    return {
+      title: "Journey to Frostspire Peaks",
+      detail: "Activate the Frostspire Way Arch beyond The Obsidian Forge",
+    };
+  }
+
+  if (!badge("badge_starfrost")) {
+    if (!has("tr_r5_bjorn")) {
+      return {
+        title: "Explore Glacier Watch Outpost",
+        detail: "Meet Astronomer Soren at Glacier Watch Outpost and challenge Trail Scout Bjorn",
+      };
+    }
+    if (!has("tr_r5_halvor")) {
+      return {
+        title: "Cross Mirrorlake Pass",
+        detail: "Unlock the Mirrorlake Icebridge Gate and battle Icebridge Keeper Halvor",
+      };
+    }
+    if (!flag("r5_camp_cleared")) {
+      return {
+        title: "The Crystal Gorge Ice Camp",
+        detail: "Defeat Bram and Trix in Crystal Gorge and reclaim the Aurora Star Lens",
+      };
+    }
+    if (!rivalHasLeft("tr_r5_rival5", state)) {
+      return {
+        title: "Rival in Crystal Gorge!",
+        detail: "Unlock the Crystal Glacier Pass Gate and face your rival before the observatory",
+      };
+    }
+    if (!has("tr_r5_valen")) {
+      return {
+        title: "Ascend to the Aurora Observatory",
+        detail: "Unlock the Aurora Observatory Gate and challenge Observatory Guard Valen",
+      };
+    }
+    const r5Remaining = remainingApprentices("tr_r5_astrid", state.defeatedTrainers);
+    if (r5Remaining.length) {
+      return {
+        title: "The Aurora Observatory",
+        detail: `Defeat ${r5Remaining.map((t) => t.displayName).join(" and ")} inside the observatory`,
+      };
+    }
+    if (!flag("prism_r5_1") || !flag("prism_r5_2")) {
+      return {
+        title: "Align the Aurora Prisms",
+        detail: "Activate both Aurora Prism pedestals inside The Aurora Observatory",
+      };
+    }
+    if (charted < 25) {
+      return {
+        title: "Chart Twenty Five Wildlings",
+        detail: `Chart ${25 - charted} more unique Wildling${25 - charted === 1 ? "" : "s"} across the frontier before facing Warden Astrid`,
+      };
+    }
+    return {
+      title: "Challenge Warden Astrid",
+      detail: "Defeat Warden Astrid's five Wildling team inside The Aurora Observatory",
+    };
+  }
+
+  if (!isCompassBadgeActivated("badge_starfrost", state)) {
+    return {
+      title: "Light the Final Compass Socket",
+      detail: "Return to Beacon Town and set the Starfrost Badge into the fifth socket on the Grand Compass ring",
+    };
+  }
+
   return {
-    title: "Four Frontier Badges Earned!",
-    detail: "Complete basin quests, evolve your squad, and prepare for Frostspire Peaks",
+    title: "All Five Frontier Badges Lit!",
+    detail: "The Grand Compass blazes at full power in Beacon Town as Starfall Citadel awakens above the clouds",
   };
 }

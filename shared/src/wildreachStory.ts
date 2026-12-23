@@ -54,6 +54,8 @@ export type StoryMilestoneId =
   | "lantern_badge"
   | "gorge_cleared"
   | "emberstone_badge"
+  | "ice_camp_cleared"
+  | "starfrost_badge"
   | "first_catch"
   | "way_arch_unlocked";
 
@@ -682,6 +684,72 @@ export function getQuestTurnInDialogue(
         ],
       };
 
+    case "q_main_ice_camp":
+      return {
+        speaker: "Astronomer Soren",
+        role: "Quest Complete",
+        portraitId: "astronomer_soren",
+        lines: [
+          `You marched right into Crystal Gorge, defeated Bram and Trix's evolved frost squad, and brought back our stolen Aurora Star Lens, ${player}?!`,
+          `Every stargazer at Glacier Watch Outpost is cheering beneath the aurora! Here is your expedition reward: ${rewardText}!`,
+        ],
+      };
+
+    case "q_main_frostspire":
+      return {
+        speaker: "Professor Ares",
+        role: "Quest Complete",
+        portraitId: "prof_ares",
+        lines: [
+          `The Starfrost Badge straight from Warden Astrid's Aurora Observatory, ${player}! All five Frontier Badges shining together at last!`,
+          `Carry that Starfrost Badge straight to the Grand Compass ring in Beacon Town plaza so we can light the fifth and final socket for Starfall Citadel! First, take this master expedition bounty: ${rewardText}!`,
+        ],
+      };
+
+    case "q_r5_frost_crystals":
+      return {
+        speaker: "Astronomer Soren",
+        role: "Quest Complete",
+        portraitId: "astronomer_soren",
+        lines: [
+          `Look at the clear glacier blue refraction inside these three Starfrost Ice Crystals, ${player}! They chime in exact harmony with the northern lights!`,
+          `My frost prism charts for Beacon Town are complete thanks to you. Put ${rewardText} straight into your pack!`,
+        ],
+      };
+
+    case "q_r5_aurora_prism":
+      return {
+        speaker: "Mountain Guide Freya",
+        role: "Quest Complete",
+        portraitId: "guide_freya",
+        lines: [
+          `A true Glacier Aurora Prism straight off the northwest Starlight Shrine ridge, ${player}! Look how it splits snowlight into teal and violet ribbons!`,
+          `Every climber at Glacier Watch Outpost will spot our trail lantern through the heaviest blizzard now! Take ${rewardText} from my alpine pack with huge thanks!`,
+        ],
+      };
+
+    case "q_r5_atlas_25":
+      return {
+        speaker: "Astronomer Soren",
+        role: "Quest Complete",
+        portraitId: "astronomer_soren",
+        lines: [
+          `Twenty five unique Wildlings logged in your Field Atlas, ${player}! From waddling Snowdle to rare Mirrormink and haunting Rimeshade, your field notes are extraordinary!`,
+          `The entire Frontier Institute will study these pages for decades. Take ${rewardText} for the climb ahead!`,
+        ],
+      };
+
+    case "q_r5_peaks_master":
+      return {
+        speaker: "Astronomer Soren",
+        role: "Quest Complete",
+        portraitId: "astronomer_soren",
+        lines: [
+          `Every single trainer from Glacier Watch Outpost to the summit dome of The Aurora Observatory defeated by your squad, ${player}?!`,
+          `Even Observatory Guard Valen sent a lantern salute down the ridge! Here is Frostspire Peaks' highest reward: ${rewardText}!`,
+        ],
+      };
+
     default:
       return {
         speaker: giver.npcName,
@@ -706,6 +774,17 @@ export function getDailyQuestTurnInDialogue(
   const rewardText = dq ? formatQuestRewardSummary(dq) : "a daily bonus";
 
   if (questKey === "solve_10") {
+    if (npcId === "npc_guide_freya") {
+      return {
+        speaker: info.npcName,
+        role: "Daily Request Complete",
+        portraitId: info.portraitId,
+        lines: [
+          `Twenty crisp solves in the mountain air, ${player}! That kind of sharp pace melts right through alpine frost!`,
+          `Here is your Campfire Warmup bonus from Glacier Watch Outpost: ${rewardText}. Stay warm out on the ridges!`,
+        ],
+      };
+    }
     if (npcId === "npc_smith_tavi") {
       return {
         speaker: info.npcName,
@@ -788,6 +867,18 @@ export function getDailyQuestTurnInDialogue(
     };
   }
 
+  if (npcId === "npc_astronomer_soren") {
+    return {
+      speaker: info.npcName,
+      role: "Daily Request Complete",
+      portraitId: info.portraitId,
+      lines: [
+        `Four different math trails charted beneath the northern sky, ${player}! Like mapping four constellations in a single clear evening!`,
+        `Here is your Four Trail Sampler payout from Glacier Watch Outpost: ${rewardText}!`,
+      ],
+    };
+  }
+
   return {
     speaker: info.npcName,
     role: "Daily Request Complete",
@@ -848,6 +939,26 @@ export function getFriendlyNpcDialogue(
           lines: [
             `We really need your help exploring what's waking up beyond the Veil, ${player}. Ready to meet your first Wildling partner?`,
             "Step right up here at Survey Hall whenever you're set, and let's get your expedition rolling!",
+          ],
+        };
+      }
+
+      if (hasBadge(state, "badge_starfrost")) {
+        const atlasNote =
+          discoveredCount >= 25
+            ? `And ${discoveredCount} unique Wildlings inked into your Field Atlas! You turned our blank frontier maps into a living legend.`
+            : `Your Field Atlas stands at ${discoveredCount} unique Wildlings so far. Keep roaming the frozen passes if you want every alpine species recorded!`;
+
+        return {
+          speaker: "Professor Ares",
+          role: "Lead Field Researcher",
+          portraitId: "prof_ares",
+          lines: [
+            `All five Frontier Badges shining on your coat, ${player}! Warden Astrid sent a starlight dispatch from The Aurora Observatory saying Borealux itself bowed to your team!`,
+            isCompassBadgeActivated("badge_starfrost", state)
+              ? "Every single crystal on Beacon Town's Grand Compass is blazing in harmony, and the Grand Arch is resonating straight toward Starfall Citadel above the clouds!"
+              : "Step out to the Grand Compass ring in the plaza right now and slot your Starfrost Badge into the fifth and final socket to awaken Starfall Citadel!",
+            atlasNote,
           ],
         };
       }
@@ -1554,6 +1665,134 @@ export function getFriendlyNpcDialogue(
           `Hey there, ${player}! I'm Tavi. Forgemaster Torin stationed me down at Redrock Outpost to keep travelers' gear hammered straight!`,
           "I'm trying to craft a ceremonial hammer hilt for The Obsidian Forge, and I need one rare chunk of Golden Sun Amber.",
           "Mesa Climber Nora swears a piece gleams high on the northwest Sun Mesa ledges. Bring it back and I'll share my finest forge supplies!",
+        ],
+      };
+    }
+
+    case "npc_astronomer_soren": {
+      const crystalCount = countCollectedByItemId(state, "frost_crystal");
+      const crystalsClaimed = state.claimedQuests.includes("q_r5_frost_crystals");
+      const campCleared = hasFlag(state, "r5_camp_cleared");
+      const hasStarfrost = hasBadge(state, "badge_starfrost");
+
+      if (hasStarfrost && crystalsClaimed) {
+        return {
+          speaker: "Astronomer Soren",
+          role: "Glacier Watch Stargazer",
+          portraitId: "astronomer_soren",
+          lines: [
+            `Starfrost Champion ${player}! Our Starfrost Ice Crystals are humming softly beside my telescope, and the aurora over Glacier Watch Outpost has never burned brighter!`,
+            "Carry that fifth Frontier Badge straight back to Beacon Town's Grand Compass ring. Starfall Citadel itself is waiting above the clouds!",
+          ],
+        };
+      }
+
+      if (crystalCount >= 3 && !crystalsClaimed) {
+        return {
+          speaker: "Astronomer Soren",
+          role: "Glacier Watch Stargazer",
+          portraitId: "astronomer_soren",
+          lines: [
+            `Whoa, ${player}! Are those three gleaming Starfrost Ice Crystals chiming in your pack?!`,
+            campCleared
+              ? "With the Stray Crown Ice Camp cleared too, Observatory Guard Valen is waiting up on the summit steps for your climb to Warden Astrid!"
+              : "Watch your footing past the Mirrorlake Icebridge, though. Bram and Trix fortified an ice camp inside Crystal Gorge and swiped our Aurora Star Lens.",
+          ],
+        };
+      }
+
+      if (hasStarfrost) {
+        return {
+          speaker: "Astronomer Soren",
+          role: "Glacier Watch Stargazer",
+          portraitId: "astronomer_soren",
+          lines: [
+            `You actually defeated Warden Astrid and Borealux beneath The Aurora Observatory dome, ${player}! All five Frontier Badges belong to you!`,
+            crystalCount > 0
+              ? `You already gathered ${crystalCount} Starfrost Ice Crystal${crystalCount === 1 ? "" : "s"}. Bring ${3 - crystalCount} more whenever you roam back through Mirrorlake Pass and Crystal Gorge.`
+              : "If you sweep back across Mirrorlake Pass and Crystal Gorge, bring me three Starfrost Ice Crystals for my telescope readings!",
+          ],
+        };
+      }
+
+      if (campCleared) {
+        return {
+          speaker: "Astronomer Soren",
+          role: "Glacier Watch Stargazer",
+          portraitId: "astronomer_soren",
+          lines: [
+            `You sent Bram and Trix packing out of Crystal Gorge and reclaimed our Aurora Star Lens, ${player}! The whole outpost cheered when the ice camp banners came down!`,
+            crystalCount > 0
+              ? `Now unlock the Crystal Glacier Pass and carry that Aurora Star Lens up to Warden Astrid. Oh, and you already hold ${crystalCount} of my three Starfrost Ice Crystals!`
+              : "Carry that Aurora Star Lens north toward The Aurora Observatory and Warden Astrid. Keep an eye out for three Starfrost Ice Crystals along the frozen passes too!",
+          ],
+        };
+      }
+
+      if (crystalCount > 0) {
+        const remaining = 3 - crystalCount;
+        return {
+          speaker: "Astronomer Soren",
+          role: "Glacier Watch Stargazer",
+          portraitId: "astronomer_soren",
+          lines: [
+            `Welcome back inside the walls of Glacier Watch Outpost, ${player}! I spot ${crystalCount} shimmering Starfrost Ice Crystal${crystalCount === 1 ? "" : "s"} in your satchel already!`,
+            `Collect ${remaining} more across Mirrorlake Pass and Crystal Gorge. And stay sharp east of the icebridge: Bram and Trix built a Stray Crown ice camp around our stolen Aurora Star Lens!`,
+          ],
+        };
+      }
+
+      return {
+        speaker: "Astronomer Soren",
+        role: "Glacier Watch Stargazer",
+        portraitId: "astronomer_soren",
+        lines: [
+          `Welcome to Glacier Watch Outpost, ${player}! I'm Astronomer Soren, charting the northern lights across Frostspire Peaks.`,
+          "Bad trouble east in Crystal Gorge, though. Stray Crown Lieutenants Bram and Trix pitched an ice camp and stole the Aurora Star Lens right off Warden Astrid's observatory!",
+          "If you also find three shimmering Starfrost Ice Crystals across Mirrorlake Pass and Crystal Gorge, bring them back here for a generous frontier reward!",
+        ],
+      };
+    }
+
+    case "npc_guide_freya": {
+      const prismFound = countCollectedByItemId(state, "aurora_prism_shard") >= 1;
+      const prismClaimed = state.claimedQuests.includes("q_r5_aurora_prism");
+      const hasStarfrost = hasBadge(state, "badge_starfrost");
+
+      if (prismClaimed) {
+        return {
+          speaker: "Mountain Guide Freya",
+          role: "Frostspire Trail Guide",
+          portraitId: "guide_freya",
+          lines: [
+            hasStarfrost
+              ? `That Glacier Aurora Prism lights up our entire outpost beacon, and every scout on the mountain is still talking about your battle with Warden Astrid, ${player}!`
+              : `Our snow trail lantern shines bright with that Glacier Aurora Prism thanks to you, ${player}!`,
+            "Keep Fire, Steel, Rock, and Fighting moves sharp out on the glacier. Ice Wildlings hit hard when the snow picks up!",
+          ],
+        };
+      }
+
+      if (prismFound) {
+        return {
+          speaker: "Mountain Guide Freya",
+          role: "Frostspire Trail Guide",
+          portraitId: "guide_freya",
+          lines: [
+            `Hold on, is that a real Glacier Aurora Prism gleaming in your satchel, ${player}?! You climbed past Glacier Hiker Ingrid all the way up the northwest ridge for it!`,
+            "Look at those clear teal ribbons dancing through the crystal. You just saved every mountaineer on Frostspire Peaks!",
+          ],
+        };
+      }
+
+      return {
+        speaker: "Mountain Guide Freya",
+        role: "Frostspire Trail Guide",
+        portraitId: "guide_freya",
+        lines: [
+          `Bundle up tight, ${player}! I'm Mountain Guide Freya, and I keep the snow trails clear out past our East Outpost Gate.`,
+          "I need one rare Glacier Aurora Prism to relight our blizzard guide lantern so climbers never lose the ridge in whiteouts.",
+          "Glacier Hiker Ingrid swears a prism glows along the northwest Starlight Shrine ridge. Fetch it for me and I'll share my best summit gear!",
         ],
       };
     }
@@ -2598,6 +2837,272 @@ export function getTrainerStoryScript(
         ],
       };
 
+    // ============ REGION 5: FROSTSPIRE PEAKS ============
+    case "tr_r5_bjorn":
+      return {
+        introLines: [
+          "Tighten your cloak before stepping past Glacier Watch Outpost! The wind sweeping across Mirrorlake Pass freezes sloppy squads solid.",
+          "I'm Trail Scout Bjorn. Show me four Frontier Badges actually hold up in true mountain cold!",
+        ],
+        victoryLines: [
+          `Steady stance and blazing rhythm, ${player}! The frost didn't slow your commands down by a single beat.`,
+          "The frozen path across Mirrorlake Pass is open. Check the northwest ridge too if the icebridge crank is missing!",
+        ],
+        defeatLines: [
+          "The mountain frost won this round! Ice Wildlings strike fast when the wind picks up.",
+          "Warm up by the Glacier Watch Outpost campfire right behind you and hike back out stronger!",
+        ],
+        postDefeatLines: [
+          "Icebridge Keeper Halvor guards the Mirrorlake Icebridge east of here, though rumor says his winch crank vanished.",
+          "Try climbing northwest past Glacier Hiker Ingrid toward the Starlight Shrine if that bridge gate won't budge.",
+        ],
+      };
+
+    case "tr_r5_ingrid":
+      return {
+        introLines: [
+          "Whoa, another explorer actually climbed up to the northwest Starlight Shrine trail! Most hikers turn right around at the first glacier switchback!",
+          "My alpine squad loves sparring beneath the glowing frost pines. Catch your breath and let's battle!",
+        ],
+        victoryLines: [
+          `Fearless climbing and crisp tactics, ${player}! Your Wildlings cut clean through my mountain defense.`,
+          "Push northwest past these frosted arches to reach the ancient Starlight Shrine!",
+        ],
+        defeatLines: [
+          "The high snowy ridge belongs to my squad today!",
+          "Rest up back inside Glacier Watch Outpost and climb right back up for round two!",
+        ],
+        postDefeatLines: [
+          "Watch the snow ledge just north of here for a gleaming Glacier Aurora Prism for Mountain Guide Freya.",
+          "And right beside the Starlight Shrine arch rests the missing Icebridge Winch Crank!",
+        ],
+      };
+
+    case "tr_r5_halvor":
+      return {
+        introLines: [
+          "Aha! You tracked down the Icebridge Winch Crank all the way from the Starlight Shrine and unlocked my frozen span!",
+          "Still, nobody crosses into Crystal Gorge without getting past Icebridge Keeper Halvor first. Brace for the chill!",
+        ],
+        victoryLines: [
+          `Clear as blue glacier ice, ${player}! You broke straight through my frost formation without blinking!`,
+          "Crystal Gorge stretches right ahead. Warm up at the gorge campfire if you need to, because Bram and Trix built a full Stray Crown ice camp ahead!",
+        ],
+        defeatLines: [
+          "My icebridge squad froze that round solid!",
+          "Rest at Glacier Watch Outpost and bring Fire, Steel, Rock, or Fighting counters next time!",
+        ],
+        postDefeatLines: [
+          "Bram and Trix barricaded the heart of Crystal Gorge with the stolen Aurora Star Lens.",
+          "Watch the southeast ridge trail too. Aurora Tracker Nils guards the path up to Icicle Overlook where the Crystal Glacier Key sits!",
+        ],
+      };
+
+    case "tr_r5_nils":
+      return {
+        introLines: [
+          "Sharp eyes to hike all the way up to Southeast Icicle Overlook where rare ghost and mirage Ice Wildlings roam!",
+          "My Rimeshade and Mirrormink love testing explorers who hunt off the beaten snow trail. Ready for a real alpine duel?",
+        ],
+        victoryLines: [
+          `Brilliant reads, ${player}! You dismantled my rarest Frostspire partners without losing your footing once!`,
+          "Step right up to the overlook crest behind me to claim the Crystal Glacier Key!",
+        ],
+        defeatLines: [
+          "Icicle Overlook does not yield easy!",
+          "Warm up at the Crystal Gorge campfire and trek back up whenever you want another shot.",
+        ],
+        postDefeatLines: [
+          "Glacier tip: Fire, Steel, Rock, and Fighting attacks slice right through Ice Wildlings across the whole mountain.",
+          "With that Crystal Glacier Key in hand, the Crystal Glacier Pass Gate opens straight toward the snowy northern approach!",
+        ],
+      };
+
+    case "tr_r5_grunt5a":
+      return {
+        introLines: [
+          "Hold it right there, Institute scout! Lieutenants Bram and Trix claimed Crystal Gorge for the Stray Crown!",
+          "Captain Rook told us to lock down the Aurora Star Lens so nobody lights that fifth Grand Compass socket, and you aren't getting past me!",
+        ],
+        victoryLines: [
+          "Gah! Sound the frost horn! That Beacon Town explorer just tore through our outer ice camp watch!",
+          "Lieutenants Bram and Trix, the Institute kid is marching straight for the banner!",
+        ],
+        defeatLines: [
+          "Hah! Turn around and hike back across the icebridge!",
+          "Nobody cracks a Stray Crown alpine blockade!",
+        ],
+        postDefeatLines: [
+          "Our Ice Scout and both Lieutenants are right inside the camp with fully evolved frost monsters.",
+          "Hope your coat is warm, because Bram and Trix are done playing nice!",
+        ],
+      };
+
+    case "tr_r5_grunt5b":
+      return {
+        introLines: [
+          "You beat our outer raider and pushed straight into the Stray Crown Ice Camp?!",
+          "No way you're snatching the Aurora Star Lens back for The Aurora Observatory! My glacier patrol is stopping you cold!",
+        ],
+        victoryLines: [
+          "No way! My whole frost patrol knocked flat in minutes!",
+          "Lieutenants Bram and Trix, the Beacon Town challenger broke right into camp!",
+        ],
+        defeatLines: [
+          "Boom! Stopped cold inside the snow drifts!",
+          "Climb back to the campfire and leave Crystal Gorge to the Stray Crown!",
+        ],
+        postDefeatLines: [
+          "Bram and Trix are waiting right ahead beside the Aurora Star Lens crate.",
+          "They brought Rimeshade, Barklynx, Glaciadon, and Emperime. Give it everything you've got!",
+        ],
+      };
+
+    case "tr_r5_bram_trix_5":
+      return {
+        introLines: [
+          `Trix: Well look who braved five entire regions of snow and fire, Bram. Our legendary Beacon Town rival, ${player}!`,
+          "Bram: Hahaha, no holding back this time! Captain Rook already pushed ahead for Starfall Citadel, and we caught Glaciadon and Emperime to guard this Aurora Star Lens!",
+          "Trix: Five zones of unfinished business end right here in Crystal Gorge. Show us everything you learned on the frontier!",
+        ],
+        victoryLines: [
+          "Bram: Whoa! Even Glaciadon AND Emperime couldn't stop this kid?! Honestly... respect!",
+          `Trix: Fine! You win, ${player}! Take the Aurora Star Lens from our camp crate and earn your fifth badge.`,
+          "Trix: We're packing up our Frostspire tents for good. Just remember, Captain Rook won't go down half this cheerful when Starfall Citadel opens!",
+        ],
+        defeatLines: [
+          "Bram: Booooom! Frostspire belongs to Bram and Trix today!",
+          "Trix: That's what peak glacier power feels like! Warm up at camp and march back when you're ready!",
+        ],
+        postDefeatLines: [
+          "Bram: Grab that glowing Aurora Star Lens right behind us and go show Warden Astrid what you've got!",
+          "Trix: Don't disappoint us up at Starfall Citadel after beating us five regions straight, explorer.",
+        ],
+      };
+
+    case "tr_r5_rival5":
+      return {
+        introLines: [
+          `Surprise, ${player}! Bet you thought unlocking the Crystal Glacier Pass meant a quiet jog straight up to The Aurora Observatory!`,
+          "Remember that morning in Beacon Town when we grabbed our very first partners? Five regions later, we're both standing at the snowy roof of the Wildreach!",
+          "Before either of us challenges Warden Astrid and lights the fifth Grand Compass socket, let's have the greatest rival clash of our lives!",
+        ],
+        victoryLines: [
+          `Hahaha... alright, ${player}, you earned that crown fair and square across all five regions!`,
+          "Go knock Warden Astrid off her observatory dome and light up that fifth Grand Compass socket in Beacon Town. I'll race you to Starfall Citadel!",
+        ],
+        defeatLines: [
+          "Yes!! Summit snow belongs to me today!",
+          "Warm up at camp and come back swinging, because I'm not waiting forever at the observatory steps!",
+        ],
+        postDefeatLines: [
+          "Observatory Guard Valen watches the final approach northeast of here, and you'll need the Aurora Star Lens from Bram and Trix's ice camp to unbar his gate.",
+          "Go win the Starfrost Badge, alright? Beacon Town is waiting to see all five sockets blaze!",
+        ],
+      };
+
+    case "tr_r5_valen":
+      return {
+        introLines: [
+          "You drove Bram and Trix clean out of Crystal Gorge and carried our Aurora Star Lens all the way up the ridge!",
+          "Before I open the frosted stairs to The Aurora Observatory, show me your squad can stand steady in summit wind!",
+        ],
+        victoryLines: [
+          `Clear as northern starlight, ${player}! The Aurora Observatory welcomes a true frontier challenger!`,
+          "Inside the dome, best Apprentice Lyra, Apprentice Orion, and Apprentice Nova, and align both Aurora Prism pedestals to face Warden Astrid!",
+        ],
+        defeatLines: [
+          "The summit wind pushed your squad back down the steps!",
+          "Rest up at the Observatory Approach campfire right behind you and climb back up.",
+        ],
+        postDefeatLines: [
+          "Remember: defeat all three Observatory Apprentices AND activate both Aurora Prism pedestals to rouse Warden Astrid!",
+          "Keep Fire, Steel, Rock, and Fighting moves sharp beneath the dome.",
+        ],
+      };
+
+    case "tr_r5_lyra":
+      return {
+        introLines: [
+          "Welcome beneath the brass rings of The Aurora Observatory! I am Apprentice Lyra, keeper of the star charts.",
+          "Every ribbon of northern light guides my Aurorane, Mirrormink, and Emperime. Let's see how bright your tactics shine!",
+        ],
+        victoryLines: [
+          "Luminous strategy! You saw straight through every mirror reflection I cast.",
+          "Align both Aurora Prism pedestals and clear my fellow apprentices to earn Warden Astrid's trial!",
+        ],
+        defeatLines: [
+          "Dazzled by the aurora dome today!",
+          "Catch your breath by the approach campfire and step back beneath the stars!",
+        ],
+        postDefeatLines: [
+          "Fire and Fighting moves shatter Ice and Steel partners like Emperime fast.",
+          "Two more apprentices and two Aurora Prisms stand between you and Warden Astrid!",
+        ],
+      };
+
+    case "tr_r5_orion":
+      return {
+        introLines: [
+          "Only granite and glacier ice endure a thousand winters at this altitude. I am Apprentice Orion.",
+          "Step forward and show me if your team can crack the sturdiest permafrost guard in Frostspire Peaks!",
+        ],
+        victoryLines: [
+          "Clean breakthrough! Even my Glaciadon bowed before your timing and grit!",
+          "Warden Astrid is watching from the observatory center with a proud smile.",
+        ],
+        defeatLines: [
+          "Solid permafrost holds the observatory floor today!",
+          "Warm up at camp, adjust your counters, and test my glacier line again!",
+        ],
+        postDefeatLines: [
+          "Warden Astrid's ace Borealux blends Ice and Fairy power. Steel and Fire moves hit it super hard!",
+          "Make sure both Aurora Prism pedestals are shining before stepping up to Warden Astrid.",
+        ],
+      };
+
+    case "tr_r5_nova":
+      return {
+        introLines: [
+          "You stand at the highest Sanctum in the Wildreach beneath the dancing aurora. I am Apprentice Nova.",
+          "Face my Mirrormink, Emperime, and Borealux to prove you're ready for the fifth and final Frontier Warden!",
+        ],
+        victoryLines: [
+          "Brilliant from start to finish! Not a single flicker of doubt across the whole duel!",
+          "Ignite both Aurora Prisms if you haven't yet, and step right up to Warden Astrid!",
+        ],
+        defeatLines: [
+          "So close to the summit constellations! One slip cost you the match.",
+          "Rest up and step back beneath the astrolabe dome whenever you're ready!",
+        ],
+        postDefeatLines: [
+          "Warden Astrid commands five peak Frostspire partners led by her legendary Borealux.",
+          "Bring answers for Ice, Fairy, Steel, Rock, Psychic, and Ghost types!",
+        ],
+      };
+
+    case "tr_r5_astrid":
+      return {
+        introLines: [
+          `Welcome beneath The Aurora Observatory, ${player}. I am Warden Astrid, guardian of Frostspire Peaks and keeper of the fifth Frontier Sanctum.`,
+          "You drove the Stray Crown out of Crystal Gorge, restored our Aurora Star Lens, aligned both Aurora Prisms, and outshone every one of my apprentices.",
+          "Now let the northern lights bear witness. Face Borealux and my full five Wildling summit team for the Starfrost Badge!",
+        ],
+        victoryLines: [
+          `Magnificent beneath the stars, ${player}! Even Borealux spreads its wings in salute to your bond and courage!`,
+          "Take the Starfrost Badge and the final Grand Compass Shard! All five Frontier Badges now shine on your coat!",
+          "Carry the Starfrost Badge straight back to Beacon Town and light the fifth and final socket on the Grand Compass ring! Once all five crystals blaze in unison, the sky road to Starfall Citadel will awaken!",
+        ],
+        defeatLines: [
+          "A breathtaking clash beneath the aurora! Your squad pushed my summit team to the very edge.",
+          "Warm up by the Observatory Approach campfire, tune your counters, and step back beneath my dome!",
+        ],
+        postDefeatLines: [
+          "All five Frontier Badges gleam together at last! Return to Beacon Town to light the fifth and final socket on the Grand Compass for Starfall Citadel!",
+          "My observatory builders are also sending crystal stone back to Beacon Town to raise a shimmering Aurora Spire in your honor!",
+        ],
+      };
+
     default:
       return null;
   }
@@ -3156,6 +3661,101 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
       ],
     }),
   },
+  {
+    id: "beat_r5_frostspire_arrival",
+    flagId: "story_beat_frostspire_arrival",
+    zoneId: "r5_frostspire",
+    trigger: {
+      kind: "near",
+      x: -88,
+      z: 76,
+      radius: 24,
+      requiresStarter: true,
+    },
+    build: (state) => {
+      const player = getPlayerName(state);
+      return {
+        speaker: "Professor Ares",
+        role: "Summit Expedition",
+        portraitId: "prof_ares",
+        lines: [
+          `Whoa, look at those dancing teal ribbons across the sky, ${player}! Snow dusted pines, frozen Mirrorlake Pass, and walled Glacier Watch Outpost waiting right ahead. Welcome to Frostspire Peaks!`,
+          "Meet Astronomer Soren and Mountain Guide Freya inside the outpost walls, chart the brand new Ice Wildlings, and find out what Bram and Trix are up to out in Crystal Gorge!",
+        ],
+      };
+    },
+  },
+  {
+    id: "beat_r5_starlight_shrine",
+    flagId: "story_beat_starlight_shrine",
+    zoneId: "r5_frostspire",
+    trigger: {
+      kind: "near",
+      x: -84,
+      z: -74,
+      radius: 24,
+      requiresStarter: true,
+    },
+    build: () => ({
+      speaker: "Field Atlas Note",
+      role: "Starlight Shrine",
+      lines: [
+        "Sculpted frost crystals crown an ancient alpine archway on the northwest ridge, framing the quiet Starlight Shrine.",
+        "Crisp aurora light reflects off the sturdy Icebridge Winch Crank resting beside the shrine stones, just what Icebridge Keeper Halvor's frozen crossing needs!",
+      ],
+    }),
+  },
+  {
+    id: "beat_r5_crystal_gorge",
+    flagId: "story_beat_crystal_gorge",
+    zoneId: "r5_frostspire",
+    trigger: {
+      kind: "area",
+      areaLabel: "Crystal Gorge",
+      requiresStarter: true,
+    },
+    build: (state) => {
+      if (hasFlag(state, "r5_camp_cleared")) {
+        return {
+          speaker: "Field Atlas Note",
+          role: "Crystal Gorge",
+          lines: [
+            "Fresh mountain snow drifts peacefully through the blue glacier spires of Crystal Gorge now that Bram and Trix packed up their camp.",
+            "With the Aurora Star Lens recovered, the ascent northeast toward The Aurora Observatory stands clear!",
+          ],
+        };
+      }
+      return {
+        speaker: "Field Atlas Note",
+        role: "Crystal Gorge",
+        lines: [
+          "Towering cyan glacier crystals glow across Crystal Gorge, echoing with the shouting of Stray Crown frost raiders.",
+          "Bram and Trix fortified an ice camp ahead around the stolen Aurora Star Lens, and rumor says the Crystal Glacier Key rests up on Southeast Icicle Overlook!",
+        ],
+      };
+    },
+  },
+  {
+    id: "beat_r5_aurora_observatory",
+    flagId: "story_beat_aurora_observatory",
+    zoneId: "r5_frostspire",
+    trigger: {
+      kind: "near",
+      x: 84,
+      z: -78,
+      radius: 24,
+      requiresStarter: true,
+    },
+    build: () => ({
+      speaker: "Warden Astrid",
+      role: "The Aurora Observatory",
+      portraitId: "warden_astrid",
+      lines: [
+        "Welcome to the roof of the Wildreach, explorer. You have ascended to The Aurora Observatory, fifth and highest Frontier Sanctum.",
+        "Best Apprentice Lyra, Apprentice Orion, and Apprentice Nova and align both Aurora Prism pedestals beneath my astrolabe dome to challenge me for the Starfrost Badge!",
+      ],
+    }),
+  },
 ];
 
 export function findNextStoryDiscoveryBeat(ctx: {
@@ -3317,15 +3917,51 @@ export function getMilestoneDialogue(
           "My smiths are already hauling dark volcanic stone through the Way Arch to set a gleaming Forge Anvil right beside Beacon Town plaza in your name!",
         ],
       };
+
+    case "ice_camp_cleared":
+      return {
+        speaker: "Astronomer Soren",
+        role: "Glacier Watch Stargazer",
+        portraitId: "astronomer_soren",
+        lines: [
+          `You drove Bram and Trix clean out of Crystal Gorge and rescued our stolen Aurora Star Lens, ${player}!`,
+          "The whole mountain can breathe easy now that the Stray Crown ice camp is broken for good!",
+          "Carry that Aurora Star Lens north past the Crystal Glacier Pass and ascend straight to Warden Astrid at The Aurora Observatory!",
+        ],
+      };
+
+    case "starfrost_badge":
+      return {
+        speaker: "Warden Astrid",
+        role: "Frostspire Sanctum Warden",
+        portraitId: "warden_astrid",
+        lines: [
+          `Radiant victory beneath the northern lights, ${player}! The Starfrost Badge and the final Grand Compass Shard are officially yours!`,
+          "Carry that Starfrost Badge straight back to Beacon Town and lock it into the fifth and final socket on the Grand Compass ring! When all five frontier crystals blaze together, Starfall Citadel will awaken above the clouds!",
+          "My observatory artisans are already sending crystal frost stone back to Beacon Town to raise a shimmering Aurora Spire in your honor!",
+        ],
+      };
   }
 }
 
 export function getCompassActivationDialogue(
-  badgeId: "badge_sunleaf" | "badge_tidecrest" | "badge_lantern" | "badge_emberstone",
+  badgeId: "badge_sunleaf" | "badge_tidecrest" | "badge_lantern" | "badge_emberstone" | "badge_starfrost",
   state: MonsterSaveState,
 ): StoryDialoguePayload {
   const player = getPlayerName(state);
   const rival = getRivalTokens(state.gender);
+  if (badgeId === "badge_starfrost") {
+    return {
+      speaker: "Professor Ares",
+      role: "Lead Field Researcher",
+      portraitId: "prof_ares",
+      lines: [
+        `WE DID IT, ${player}! ALL FIVE GRAND COMPASS CRYSTALS ARE BLAZING IN PERFECT HARMONY! Look at that glacier blue Starfrost beam joining the others high above Beacon Town!`,
+        "Warden Astrid kept her promise too. A shimmering Aurora Spire now rises beside the plaza, and the whole town is cheering your name!",
+        `Feel the ground humming beneath the Grand Arch to the north! Every rune on the ancient circle is awake at last, and the sky road toward Starfall Citadel is starting to form above the clouds where ${rival.name} and Captain Rook await!`,
+      ],
+    };
+  }
   if (badgeId === "badge_sunleaf") {
     return {
       speaker: "Professor Ares",

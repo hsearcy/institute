@@ -760,7 +760,7 @@ export const ActionSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("set_zone"),
     profileId: z.string().min(1),
-    zoneId: z.enum(["r1_sunmeadow", "r2_driftglass", "r3_canopy", "r4_cindersteppe"]),
+    zoneId: z.enum(["r1_sunmeadow", "r2_driftglass", "r3_canopy", "r4_cindersteppe", "r5_frostspire"]),
   }),
   z.object({
     type: z.literal("learn_move"),

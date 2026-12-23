@@ -67,6 +67,9 @@ const EXPECTED_GATE_IDS = [
   "gate_r4_gorge",
   "gate_r4_quarry",
   "gate_r4_forge",
+  "gate_r5_icebridge",
+  "gate_r5_glacier",
+  "gate_r5_observatory",
 ] as const;
 
 const NEW_KEY_COLLECTIBLE_IDS = [
@@ -80,10 +83,13 @@ const NEW_KEY_COLLECTIBLE_IDS = [
   "col_r4_gorge_winch",
   "col_r4_quarry_seal",
   "col_r4_forge_igniter",
+  "col_r5_ice_crank",
+  "col_r5_glacier_key",
+  "col_r5_star_lens",
 ] as const;
 
 describe("Wildreach progression gates", () => {
-  test("defines all 10 progression gates and their required key collectibles", () => {
+  test("defines all 13 progression gates and their required key collectibles", () => {
     expect(PROGRESSION_GATES.map((g) => g.id)).toEqual([...EXPECTED_GATE_IDS]);
 
     for (const colId of NEW_KEY_COLLECTIBLE_IDS) {
@@ -102,7 +108,7 @@ describe("Wildreach progression gates", () => {
     }
   });
 
-  test("all 10 gates start locked on a fresh save and unlock once exact collectibles or flags are obtained", () => {
+  test("all 13 gates start locked on a fresh save and unlock once exact collectibles or flags are obtained", () => {
     const fresh = makeGateState();
     for (const gate of PROGRESSION_GATES) {
       expect(isProgressionGateOpen(gate, fresh), `${gate.id} should start locked`).toBe(false);
@@ -137,6 +143,24 @@ describe("Wildreach progression gates", () => {
         makeGateState({
           collectedItems: ["col_r4_forge_igniter"],
           storyFlags: ["r4_gorge_cleared"],
+        }),
+      ),
+    ).toBe(true);
+
+    // Zone 5 observatory gate stays locked if only collectible OR only flag is present
+    const obsGate = PROGRESSION_GATES.find((g) => g.id === "gate_r5_observatory")!;
+    expect(
+      isProgressionGateOpen(obsGate, makeGateState({ collectedItems: ["col_r5_star_lens"] })),
+    ).toBe(false);
+    expect(
+      isProgressionGateOpen(obsGate, makeGateState({ storyFlags: ["r5_camp_cleared"] })),
+    ).toBe(false);
+    expect(
+      isProgressionGateOpen(
+        obsGate,
+        makeGateState({
+          collectedItems: ["col_r5_star_lens"],
+          storyFlags: ["r5_camp_cleared"],
         }),
       ),
     ).toBe(true);
@@ -218,11 +242,14 @@ describe("Wildreach progression gates", () => {
       ).toBeNull();
     }
 
-    // Lighthouse Point Campfire at (104, -30) and Zone 4 campfires must stay completely unblocked
+    // Lighthouse Point Campfire at (104, -30) and Zone 4/5 campfires must stay completely unblocked
     expect(findBlockingProgressionGate("r2_driftglass", 104, -30, fresh)).toBeNull();
     expect(findBlockingProgressionGate("r4_cindersteppe", -84, 70, fresh)).toBeNull();
     expect(findBlockingProgressionGate("r4_cindersteppe", 24, 24, fresh)).toBeNull();
     expect(findBlockingProgressionGate("r4_cindersteppe", 54, -46, fresh)).toBeNull();
+    expect(findBlockingProgressionGate("r5_frostspire", -84, 70, fresh)).toBeNull();
+    expect(findBlockingProgressionGate("r5_frostspire", 24, 24, fresh)).toBeNull();
+    expect(findBlockingProgressionGate("r5_frostspire", 54, -46, fresh)).toBeNull();
   });
 
   test("gated trainers and sanctum switches stay locked until their gate opens", () => {
@@ -246,6 +273,24 @@ describe("Wildreach progression gates", () => {
     expect(findLockedGateForTrainer("tr_r4_torin", fresh)?.id).toBe("gate_r4_forge");
     expect(findLockedGateForSwitch("sw_r4_1", fresh)?.id).toBe("gate_r4_forge");
     expect(findLockedGateForSwitch("sw_r4_2", fresh)?.id).toBe("gate_r4_forge");
+    expect(findLockedGateForTrainer("tr_r5_halvor", fresh)?.id).toBe("gate_r5_icebridge");
+    expect(findLockedGateForTrainer("tr_r5_rival5", fresh)?.id).toBe("gate_r5_glacier");
+    expect(findLockedGateForTrainer("tr_r5_valen", fresh)?.id).toBe("gate_r5_observatory");
+    expect(findLockedGateForTrainer("tr_r5_lyra", fresh)?.id).toBe("gate_r5_observatory");
+    expect(findLockedGateForTrainer("tr_r5_orion", fresh)?.id).toBe("gate_r5_observatory");
+    expect(findLockedGateForTrainer("tr_r5_nova", fresh)?.id).toBe("gate_r5_observatory");
+    expect(findLockedGateForTrainer("tr_r5_astrid", fresh)?.id).toBe("gate_r5_observatory");
+    expect(findLockedGateForSwitch("sw_r5_1", fresh)?.id).toBe("gate_r5_observatory");
+    expect(findLockedGateForSwitch("sw_r5_2", fresh)?.id).toBe("gate_r5_observatory");
+
+    const obsUnlocked = makeGateState({
+      collectedItems: ["col_r5_star_lens"],
+      storyFlags: ["r5_camp_cleared"],
+    });
+    expect(findLockedGateForTrainer("tr_r5_valen", obsUnlocked)).toBeNull();
+    expect(findLockedGateForTrainer("tr_r5_astrid", obsUnlocked)).toBeNull();
+    expect(findLockedGateForSwitch("sw_r5_1", obsUnlocked)).toBeNull();
+    expect(findLockedGateForSwitch("sw_r5_2", obsUnlocked)).toBeNull();
 
     const forgeUnlocked = makeGateState({
       collectedItems: ["col_r4_forge_igniter"],
@@ -406,6 +451,10 @@ describe("Wildreach progression gates", () => {
       "beat_r4_sun_mesa_shrine",
       "beat_r4_amber_gorge",
       "beat_r4_obsidian_forge",
+      "beat_r5_frostspire_arrival",
+      "beat_r5_starlight_shrine",
+      "beat_r5_crystal_gorge",
+      "beat_r5_aurora_observatory",
     ]) {
       const beat = STORY_DISCOVERY_BEATS.find((b) => b.id === beatId)!;
       const payload = beat.build(makeStoryState());

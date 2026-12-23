@@ -250,6 +250,83 @@ describe("wildreachStory", () => {
           ],
         }),
       },
+      {
+        label: "frost_mid",
+        state: makeState({
+          currentZoneId: "r5_frostspire",
+          badges: ["badge_sunleaf", "badge_tidecrest", "badge_lantern", "badge_emberstone"],
+          storyFlags: ["r1_mill_cleared", "r2_prism_recovered", "r3_pillars_cleared", "r4_gorge_cleared"],
+          collectedItems: ["item_frost_crystal_1", "item_aurora_prism"],
+        }),
+      },
+      {
+        label: "ice_camp_cleared",
+        state: makeState({
+          currentZoneId: "r5_frostspire",
+          badges: ["badge_sunleaf", "badge_tidecrest", "badge_lantern", "badge_emberstone"],
+          storyFlags: [
+            "r1_mill_cleared",
+            "r2_prism_recovered",
+            "r3_pillars_cleared",
+            "r4_gorge_cleared",
+            "r5_camp_cleared",
+          ],
+          collectedItems: [
+            "item_frost_crystal_1",
+            "item_frost_crystal_2",
+            "item_frost_crystal_3",
+            "item_aurora_prism",
+          ],
+        }),
+      },
+      {
+        label: "starfrost_earned",
+        state: makeState({
+          currentZoneId: "r5_frostspire",
+          badges: [
+            "badge_sunleaf",
+            "badge_tidecrest",
+            "badge_lantern",
+            "badge_emberstone",
+            "badge_starfrost",
+          ],
+          storyFlags: [
+            "r1_mill_cleared",
+            "r2_prism_recovered",
+            "r3_pillars_cleared",
+            "r4_gorge_cleared",
+            "r5_camp_cleared",
+          ],
+          claimedQuests: ["q_r5_frost_crystals", "q_r5_aurora_prism"],
+          discoveredSpecies: [
+            "emberfox",
+            "twigkin",
+            "dewshell",
+            "voltkit",
+            "pebblit",
+            "puffowl",
+            "briarstag",
+            "barkit",
+            "barklynx",
+            "wispoot",
+            "hollowoot",
+            "saplet",
+            "snapbud",
+            "fernwhisk",
+            "mothwick",
+            "cindermole",
+            "coalback",
+            "cindernewt",
+            "clinket",
+            "miragynx",
+            "snowdle",
+            "frostcrest",
+            "snowtusk",
+            "snowyn",
+            "mirrormink",
+          ],
+        }),
+      },
     ];
 
     for (const npc of FRIENDLY_NPCS) {
@@ -318,8 +395,8 @@ describe("wildreachStory", () => {
   });
 
   test("discovery beats have unique IDs/flags, dash-free text, and match area/near/milestone triggers", () => {
-    expect(STORY_DISCOVERY_BEATS.length).toBeGreaterThanOrEqual(20);
-    expect(STORY_DISCOVERY_BEATS.length).toBeLessThanOrEqual(26);
+    expect(STORY_DISCOVERY_BEATS.length).toBeGreaterThanOrEqual(24);
+    expect(STORY_DISCOVERY_BEATS.length).toBeLessThanOrEqual(30);
 
     const ids = new Set<string>();
     const flags = new Set<string>();
@@ -522,6 +599,59 @@ describe("wildreachStory", () => {
       areaLabel: "The Obsidian Forge",
     });
     expect(obsidianForge?.beat.id).toBe("beat_r4_obsidian_forge");
+
+    // Frostspire Peaks arrival & area/near triggers
+    const frostArrival = findNextStoryDiscoveryBeat({
+      state: makeState({ starterChosen: true, currentZoneId: "r5_frostspire" }),
+      zoneId: "r5_frostspire",
+      x: -88,
+      z: 76,
+      areaLabel: "Glacier Watch Outpost",
+    });
+    expect(frostArrival?.beat.id).toBe("beat_r5_frostspire_arrival");
+
+    const starlightShrine = findNextStoryDiscoveryBeat({
+      state: makeState({
+        starterChosen: true,
+        currentZoneId: "r5_frostspire",
+        storyFlags: ["story_beat_frostspire_arrival"],
+      }),
+      zoneId: "r5_frostspire",
+      x: -84,
+      z: -74,
+      areaLabel: "Mirrorlake Pass",
+    });
+    expect(starlightShrine?.beat.id).toBe("beat_r5_starlight_shrine");
+
+    const crystalGorge = findNextStoryDiscoveryBeat({
+      state: makeState({
+        starterChosen: true,
+        currentZoneId: "r5_frostspire",
+        storyFlags: ["story_beat_frostspire_arrival", "story_beat_starlight_shrine"],
+      }),
+      zoneId: "r5_frostspire",
+      x: 36,
+      z: 12,
+      areaLabel: "Crystal Gorge",
+    });
+    expect(crystalGorge?.beat.id).toBe("beat_r5_crystal_gorge");
+
+    const auroraObservatory = findNextStoryDiscoveryBeat({
+      state: makeState({
+        starterChosen: true,
+        currentZoneId: "r5_frostspire",
+        storyFlags: [
+          "story_beat_frostspire_arrival",
+          "story_beat_starlight_shrine",
+          "story_beat_crystal_gorge",
+        ],
+      }),
+      zoneId: "r5_frostspire",
+      x: 84,
+      z: -78,
+      areaLabel: "The Aurora Observatory",
+    });
+    expect(auroraObservatory?.beat.id).toBe("beat_r5_aurora_observatory");
   });
 
   test("all milestone dialogues are vibrant and dash-free", () => {
@@ -535,6 +665,8 @@ describe("wildreachStory", () => {
       "lantern_badge",
       "gorge_cleared",
       "emberstone_badge",
+      "ice_camp_cleared",
+      "starfrost_badge",
     ];
 
     for (const id of milestones) {
@@ -544,7 +676,13 @@ describe("wildreachStory", () => {
       assertCleanPayload(girlPayload, `milestone:${id}:girl`);
     }
 
-    for (const badgeId of ["badge_sunleaf", "badge_tidecrest", "badge_lantern", "badge_emberstone"] as const) {
+    for (const badgeId of [
+      "badge_sunleaf",
+      "badge_tidecrest",
+      "badge_lantern",
+      "badge_emberstone",
+      "badge_starfrost",
+    ] as const) {
       assertCleanPayload(
         getCompassActivationDialogue(badgeId, makeState({ gender: "boy", name: "Alex" })),
         `compass:${badgeId}:boy`,
@@ -619,7 +757,9 @@ describe("wildreachStory", () => {
     expect(WAY_ARCHES.find((a) => a.id === "arch_r4_to_r5")).toMatchObject({
       x: 102,
       z: -94,
-      targetZoneId: null,
+      targetZoneId: "r5_frostspire",
+      targetSpawnX: -88,
+      targetSpawnZ: 76,
       unlockRequiresBadgeId: "badge_emberstone",
       targetRegionName: "Frostspire Peaks",
     });
@@ -716,8 +856,135 @@ describe("wildreachStory", () => {
       currentZoneId: "r4_cindersteppe",
       discoveredCount: 25,
     });
-    expect(objDone.title).toContain("Four Frontier Badges");
+    expect(objDone.title).toContain("Frostspire");
     expect(ANY_DASH.test(`${objDone.title} ${objDone.detail}`)).toBe(false);
+  });
+
+  test("Area 5 Frostspire Peaks data, apprentices, switches, way arches, collectibles, quests, and objectives are complete and dash-free", () => {
+    expect(REGION_PODS.r5_frostspire.playableZoneId).toBe("r5_frostspire");
+    expect(REGION_PODS.r5_frostspire.spawnX).toBe(-88);
+    expect(REGION_PODS.r5_frostspire.spawnZ).toBe(76);
+    expect(REGION_PODS.r5_frostspire.subAreas.length).toBe(4);
+
+    expect(WAY_ARCHES.find((a) => a.id === "arch_r4_to_r5")?.targetZoneId).toBe("r5_frostspire");
+    expect(WAY_ARCHES.find((a) => a.id === "arch_r5_to_r4")).toMatchObject({
+      x: -102,
+      z: 82,
+      yaw: 2.2,
+      targetZoneId: "r4_cindersteppe",
+      targetSpawnX: 88,
+      targetSpawnZ: -86,
+      unlockRequiresBadgeId: null,
+    });
+    expect(WAY_ARCHES.find((a) => a.id === "arch_r5_to_r6")).toMatchObject({
+      x: 102,
+      z: -94,
+      yaw: -0.82,
+      targetZoneId: null,
+      unlockRequiresBadgeId: "badge_starfrost",
+      targetRegionName: "Skybound Isles",
+    });
+
+    const r5Trainers = TRAINERS.filter((t) => t.zoneId === "r5_frostspire");
+    expect(r5Trainers.length).toBe(13);
+    for (const t of r5Trainers) {
+      const nameStr =
+        typeof t.displayName === "string" ? t.displayName : `${t.displayName.boy} ${t.displayName.girl}`;
+      for (const s of [nameStr, t.title, t.introLine, t.victoryLine, t.defeatLine, t.postDefeatLine]) {
+        expect(ANY_DASH.test(s), `r5 trainer ${t.id} has dash: ${s}`).toBe(false);
+      }
+    }
+
+    expect(remainingApprentices("tr_r5_astrid", []).map((t) => t.id)).toEqual([
+      "tr_r5_lyra",
+      "tr_r5_orion",
+      "tr_r5_nova",
+    ]);
+    expect(
+      remainingApprentices("tr_r5_astrid", ["tr_r5_lyra", "tr_r5_orion", "tr_r5_nova"]),
+    ).toEqual([]);
+
+    expect(SANCTUM_SWITCHES.find((s) => s.id === "sw_r5_1")).toMatchObject({
+      flagId: "prism_r5_1",
+      x: 72,
+      z: -88,
+      kind: "aurora_prism",
+    });
+    expect(SANCTUM_SWITCHES.find((s) => s.id === "sw_r5_2")).toMatchObject({
+      flagId: "prism_r5_2",
+      x: 94,
+      z: -68,
+      kind: "aurora_prism",
+    });
+
+    const r5Collectibles = WORLD_COLLECTIBLES.filter((c) => c.zoneId === "r5_frostspire");
+    expect(r5Collectibles.length).toBe(7);
+    for (const c of r5Collectibles) {
+      expect(ANY_DASH.test(c.label), `r5 collectible ${c.id} has dash`).toBe(false);
+    }
+
+    const r5Quests = WILDREACH_QUESTS.filter((q) => q.regionId === "r5_frostspire");
+    expect(r5Quests.map((q) => q.id)).toEqual([
+      "q_main_ice_camp",
+      "q_main_frostspire",
+      "q_r5_frost_crystals",
+      "q_r5_aurora_prism",
+      "q_r5_atlas_25",
+      "q_r5_peaks_master",
+    ]);
+    for (const q of r5Quests) {
+      expect(ANY_DASH.test(q.title), `r5 quest ${q.id} title has dash`).toBe(false);
+      expect(ANY_DASH.test(q.description), `r5 quest ${q.id} desc has dash`).toBe(false);
+    }
+
+    const baseBadges = ["badge_sunleaf", "badge_tidecrest", "badge_lantern", "badge_emberstone"];
+    const baseFlags = [
+      "compass_sunleaf_lit",
+      "compass_tidecrest_lit",
+      "compass_lantern_lit",
+      "compass_emberstone_lit",
+    ];
+    const objAstrid = getActiveObjectiveSummary({
+      starterChosen: true,
+      badges: baseBadges,
+      defeatedTrainers: [
+        "tr_r5_bjorn",
+        "tr_r5_halvor",
+        "tr_r5_bram_trix_5",
+        "tr_r5_rival5",
+        "tr_r5_valen",
+        "tr_r5_lyra",
+        "tr_r5_orion",
+        "tr_r5_nova",
+      ],
+      storyFlags: [...baseFlags, "r5_camp_cleared", "prism_r5_1", "prism_r5_2"],
+      currentZoneId: "r5_frostspire",
+      discoveredCount: 25,
+    });
+    expect(objAstrid.title).toContain("Warden Astrid");
+    expect(ANY_DASH.test(`${objAstrid.title} ${objAstrid.detail}`)).toBe(false);
+
+    const objCompass5 = getActiveObjectiveSummary({
+      starterChosen: true,
+      badges: [...baseBadges, "badge_starfrost"],
+      defeatedTrainers: [],
+      storyFlags: baseFlags,
+      currentZoneId: "r5_frostspire",
+      discoveredCount: 25,
+    });
+    expect(objCompass5.title).toContain("Final Compass Socket");
+    expect(ANY_DASH.test(`${objCompass5.title} ${objCompass5.detail}`)).toBe(false);
+
+    const objAllLit = getActiveObjectiveSummary({
+      starterChosen: true,
+      badges: [...baseBadges, "badge_starfrost"],
+      defeatedTrainers: [],
+      storyFlags: [...baseFlags, "compass_starfrost_lit"],
+      currentZoneId: "r5_frostspire",
+      discoveredCount: 30,
+    });
+    expect(objAllLit.title).toContain("All Five Frontier Badges");
+    expect(ANY_DASH.test(`${objAllLit.title} ${objAllLit.detail}`)).toBe(false);
   });
 
   test("new Beacon Town gate, rival intro, and first hunt tutorial helpers cover boy/girl and starters with zero dashes", () => {

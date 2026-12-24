@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Group, Vector3 } from "three";
-import { createOwnedMonster, getActiveObjectiveSummary, normalizeMonsterSave, TRAINERS } from "@institute/shared";
+import { createOwnedMonster, getActiveObjectiveSummary, normalizeMonsterSave, rivalHasLeft, TRAINERS } from "@institute/shared";
 import { MonsterGame } from "../src/monsters/MonsterGame";
 
 const rivals = TRAINERS.filter(t => t.role === "rival");
@@ -12,16 +12,26 @@ const before = [
   ["tr_r5_bjorn", "tr_r5_halvor", "tr_r5_bram_trix_5"],
 ];
 for (const [i, def] of rivals.entries()) {
-  test(`${def.id}: a loss advances the same objective as a win without needing win credit`, () => {
-    const state = { currentZoneId: def.zoneId, badges: ["badge_sunleaf", "badge_tidecrest", "badge_lantern", "badge_emberstone"].slice(0, i),
-      defeatedTrainers: before[i], storyFlags: ["r3_pillars_cleared", "r4_gorge_cleared", "r5_camp_cleared"] };
-    const objective = getActiveObjectiveSummary(state);
-    expect(objective.title).toContain("Rival");
-    const won = getActiveObjectiveSummary({ ...state, defeatedTrainers: [...before[i], def.id] });
-    expect(won).not.toEqual(objective);
-    expect(getActiveObjectiveSummary({ ...state, storyFlags: [...state.storyFlags, def.grantsFlag!] })).toEqual(won);
-    expect(getActiveObjectiveSummary({ ...state, storyFlags: [...state.storyFlags, rivals[(i+1)%rivals.length].grantsFlag!] })).toEqual(objective);
-  });
+  if (i < before.length) {
+    test(`${def.id}: a loss advances the same objective as a win without needing win credit`, () => {
+      const state = { currentZoneId: def.zoneId, badges: ["badge_sunleaf", "badge_tidecrest", "badge_lantern", "badge_emberstone"].slice(0, i),
+        defeatedTrainers: before[i], storyFlags: ["r3_pillars_cleared", "r4_gorge_cleared", "r5_camp_cleared"] };
+      const objective = getActiveObjectiveSummary(state);
+      expect(objective.title).toContain("Rival");
+      const won = getActiveObjectiveSummary({ ...state, defeatedTrainers: [...before[i], def.id] });
+      expect(won).not.toEqual(objective);
+      expect(getActiveObjectiveSummary({ ...state, storyFlags: [...state.storyFlags, def.grantsFlag!] })).toEqual(won);
+      expect(getActiveObjectiveSummary({ ...state, storyFlags: [...state.storyFlags, rivals[(i+1)%rivals.length].grantsFlag!] })).toEqual(objective);
+    });
+  } else {
+    test(`${def.id}: a loss marks the non-linear Citadel rival ambush cleared just like a win`, () => {
+      const base = { defeatedTrainers: [] as string[], storyFlags: [] as string[] };
+      expect(rivalHasLeft(def.id, base)).toBe(false);
+      expect(rivalHasLeft(def.id, { ...base, defeatedTrainers: [def.id] })).toBe(true);
+      expect(rivalHasLeft(def.id, { ...base, storyFlags: [def.grantsFlag!] })).toBe(true);
+      expect(rivalHasLeft(def.id, { ...base, storyFlags: [rivals[0].grantsFlag!] })).toBe(false);
+    });
+  }
 
   for (const result of ["win", "loss"]) {
     test(`${def.id}: ${result} shows a parting shot, then runs from the battle spot`, async () => {

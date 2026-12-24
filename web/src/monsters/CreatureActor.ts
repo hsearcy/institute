@@ -46,7 +46,10 @@ export function castStyleForVfx(vfx: string): CastStyle {
     case "starlight":
     case "leafstorm":
     case "windburst":
+    case "dragonbreath":
       return "channel";
+    case "cometburst":
+      return "slam";
     case "starlight_horn":
     case "gust":
     case "tackle":
@@ -64,6 +67,7 @@ export function hitStyleForVfx(vfx: string): HitStyle {
     case "shards":
     case "crystalburst":
     case "iceburst":
+    case "cometburst":
       return "crush";
     case "starlight_horn":
     case "sparkburst":
@@ -76,6 +80,7 @@ export function hitStyleForVfx(vfx: string): HitStyle {
     case "lightning":
     case "leafstorm":
     case "starlight":
+    case "dragonbreath":
       return "channel";
     default:
       return "push";
@@ -88,6 +93,12 @@ export function massForSpecies(speciesId: string): number {
       return 2.52;
     case "glaciadon":
       return 2.58;
+    case "aetherion":
+      return 2.48;
+    case "solarex":
+      return 2.34;
+    case "celestallion":
+      return 2.16;
     case "craghorn":
       return 2.45;
     case "abysshell":

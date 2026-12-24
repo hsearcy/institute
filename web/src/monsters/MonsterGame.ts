@@ -190,13 +190,16 @@ function rangedPaletteOverride(
     case "frost":
     case "iceburst":
       return el === "ice" ? undefined : palette;
+    case "dragonbreath":
+    case "cometburst":
+      return el === "dragon" ? undefined : palette;
     case "gust":
     case "windburst":
       return el === "flying" || el === "normal" ? undefined : palette;
     case "starlight":
     case "starlight_horn":
       // Keep signature sapphire/gold starlight for grass/normal/water/electric starlight moves;
-      // vividly tint dark/ghost/psychic/fairy/poison/fire/bug/steel/fighting variants!
+      // vividly tint dark/ghost/psychic/fairy/poison/fire/bug/steel/fighting/dragon variants!
       return el === "dark" ||
         el === "ghost" ||
         el === "psychic" ||
@@ -205,7 +208,8 @@ function rangedPaletteOverride(
         el === "fire" ||
         el === "bug" ||
         el === "steel" ||
-        el === "fighting"
+        el === "fighting" ||
+        el === "dragon"
         ? palette
         : undefined;
     default:
@@ -904,6 +908,15 @@ export class MonsterGame {
     }
     if (this.activeZoneId === "r2_driftglass") {
       this.sound.setMusicZone("coast");
+      return;
+    }
+    if (this.activeZoneId === "c1_starfall_citadel") {
+      const inCloudgate =
+        this.tamerPos.x >= -24 &&
+        this.tamerPos.x <= 24 &&
+        this.tamerPos.z >= 68 &&
+        this.tamerPos.z <= 106;
+      this.sound.setMusicZone(inCloudgate ? "town" : "valley");
       return;
     }
     if (
@@ -2412,19 +2425,23 @@ export class MonsterGame {
         ? { x: 102, z: 134 }
         : trainerId === "tr_r2_rival2"
           ? { x: 112, z: 8 }
-          : trainerId === "tr_r4_rival4" || trainerId === "tr_r5_rival5"
-            ? { x: 54, z: -46 }
-            : { x: 52, z: -46 };
+          : trainerId === "tr_c1_rival6"
+            ? { x: 68, z: 12 }
+            : trainerId === "tr_r4_rival4" || trainerId === "tr_r5_rival5"
+              ? { x: 54, z: -46 }
+              : { x: 52, z: -46 };
     const fallbackTarget =
       trainerId === "tr_r1_rival1"
         ? { x: 114, z: 112 }
         : trainerId === "tr_r2_rival2"
           ? { x: 108, z: -12 }
-          : trainerId === "tr_r5_rival5"
-            ? { x: 32, z: -28 }
-            : trainerId === "tr_r4_rival4"
-              ? { x: 42, z: -24 }
-              : { x: 34, z: -24 };
+          : trainerId === "tr_c1_rival6"
+            ? { x: 36, z: 14 }
+            : trainerId === "tr_r5_rival5"
+              ? { x: 32, z: -28 }
+              : trainerId === "tr_r4_rival4"
+                ? { x: 42, z: -24 }
+                : { x: 34, z: -24 };
     let dx = primaryTarget.x - this.tamerPos.x;
     let dz = primaryTarget.z - this.tamerPos.z;
     let dist = Math.hypot(dx, dz);
@@ -2441,7 +2458,8 @@ export class MonsterGame {
     const spawnDist =
       trainerId === "tr_r3_rival3" ||
       trainerId === "tr_r4_rival4" ||
-      trainerId === "tr_r5_rival5"
+      trainerId === "tr_r5_rival5" ||
+      trainerId === "tr_c1_rival6"
         ? 13.5
         : 15.0;
     const sx = this.tamerPos.x + (dx / dist) * spawnDist;
@@ -7547,9 +7565,15 @@ export class MonsterGame {
       const lines = [...(trainerScript?.victoryLines ?? [defeatedTrainer.def.victoryLine])];
       if (earnedBadgeId && BADGES[earnedBadgeId as keyof typeof BADGES]) {
         const b = BADGES[earnedBadgeId as keyof typeof BADGES];
-        lines.push(
-          `You received the ${b.name} and the ${b.wayKeyName}! Return to Beacon Town and set the ${b.name} into the Grand Compass ring to wake its crystal!`,
-        );
+        if (earnedBadgeId === "badge_starfall") {
+          lines.push(
+            `You received the ${b.name} and the ${b.wayKeyName}! You are the Chapter One Champion of Starfall Citadel!`,
+          );
+        } else {
+          lines.push(
+            `You received the ${b.name} and the ${b.wayKeyName}! Return to Beacon Town and set the ${b.name} into the Grand Compass ring to wake its crystal!`,
+          );
+        }
       }
       const milestoneId =
         earnedBadgeId === "badge_sunleaf"
@@ -7562,15 +7586,17 @@ export class MonsterGame {
                 ? "emberstone_badge"
                 : earnedBadgeId === "badge_starfrost"
                   ? "starfrost_badge"
-                  : defeatedTrainer.def.grantsFlag === "r1_mill_cleared"
-                    ? "mill_cleared"
-                    : defeatedTrainer.def.grantsFlag === "r2_prism_recovered"
-                      ? "prism_recovered"
-                      : defeatedTrainer.def.grantsFlag === "r4_gorge_cleared"
-                        ? "gorge_cleared"
-                        : defeatedTrainer.def.grantsFlag === "r5_camp_cleared"
-                          ? "ice_camp_cleared"
-                          : null;
+                  : earnedBadgeId === "badge_starfall"
+                    ? "starfall_crown"
+                    : defeatedTrainer.def.grantsFlag === "r1_mill_cleared"
+                      ? "mill_cleared"
+                      : defeatedTrainer.def.grantsFlag === "r2_prism_recovered"
+                        ? "prism_recovered"
+                        : defeatedTrainer.def.grantsFlag === "r4_gorge_cleared"
+                          ? "gorge_cleared"
+                          : defeatedTrainer.def.grantsFlag === "r5_camp_cleared"
+                            ? "ice_camp_cleared"
+                            : null;
       const milestone = milestoneId ? getMilestoneDialogue(milestoneId, this.state) : null;
       defeatedTrainer.npc.actor.playEmote("cheer");
       this.ui.showDialogue({
@@ -8857,7 +8883,8 @@ export class MonsterGame {
     if (
       this.activeZoneId === "r2_driftglass" ||
       this.activeZoneId === "r4_cindersteppe" ||
-      this.activeZoneId === "r5_frostspire"
+      this.activeZoneId === "r5_frostspire" ||
+      this.activeZoneId === "c1_starfall_citadel"
     ) {
       return "dirt";
     }
@@ -9923,7 +9950,15 @@ export class MonsterGame {
                 this.tamerPos.x <= 56 &&
                 this.tamerPos.z <= -26 &&
                 this.tamerPos.z >= -48));
-          if (inR1Choke || inR2Choke || inR3Choke || inR4Choke || inR5Choke) {
+          const inC1Choke =
+            n.trainer.id === "tr_c1_rival6" &&
+            this.activeZoneId === "c1_starfall_citadel" &&
+            (dist < 12.5 ||
+              (this.tamerPos.x >= 42 &&
+                this.tamerPos.x <= 64 &&
+                this.tamerPos.z >= 2 &&
+                this.tamerPos.z <= 22));
+          if (inR1Choke || inR2Choke || inR3Choke || inR4Choke || inR5Choke || inC1Choke) {
             rivalAmbushNpc = n;
           }
         } else if (n.trainer.guardsRoute) {

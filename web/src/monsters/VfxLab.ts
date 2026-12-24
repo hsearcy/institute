@@ -32,6 +32,8 @@ const VFX_CASTERS: Record<MonsterMove["vfx"], { caster: MonsterSpeciesId; target
   windburst: { caster: "puffowl", target: "voltkit" },
   starlight_horn: { caster: "briarstag", target: "voltkit" },
   starlight: { caster: "briarstag", target: "pebblit" },
+  dragonbreath: { caster: "aetherion", target: "celestallion" },
+  cometburst: { caster: "solarex", target: "astravern" },
 };
 
 export interface VfxLabHandle {

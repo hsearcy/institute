@@ -396,6 +396,65 @@ test("Frostspire Peaks has dense wilderness coverage, safe Glacier Watch Outpost
   expect(rolls.every(r => rollWild(glacier, "snowdle", () => r).speciesId !== "snowdle")).toBe(true);
 });
 
+test("Starfall Citadel has 48-54 diverse habitats, safe Cloudgate Landing clearance, native Stage 1-2/rare Dragon-Astral species, and excludes Stage 3 finals", () => {
+  expect(SCRIPTED.c1_starfall_citadel).toEqual([]);
+  expect(isInSafeSettlement("c1_starfall_citadel", 0, 88)).toBe(true);
+  expect(isInSafeSettlement("c1_starfall_citadel", -10, 84)).toBe(true);
+  expect(isInSafeSettlement("c1_starfall_citadel", 14, 88)).toBe(true);
+  expect(isInSafeSettlement("c1_starfall_citadel", 0, 76)).toBe(true);
+  expect(isInSafeSettlement("c1_starfall_citadel", 0, 56)).toBe(false);
+  expect(isInSafeSettlement("c1_starfall_citadel", -68, 22)).toBe(false);
+
+  const citadelSites = HABITATS.c1_starfall_citadel;
+  expect(citadelSites.length).toBeGreaterThanOrEqual(48);
+  expect(citadelSites.length).toBeLessThanOrEqual(54);
+
+  for (const site of citadelSites) {
+    expect(isInSafeSettlement("c1_starfall_citadel", site.x, site.z, 2.0)).toBe(false);
+    expect(terrainHeight(site.x, site.z, "c1_starfall_citadel")).toBeGreaterThanOrEqual(0.15);
+    expect(site.x).toBeGreaterThanOrEqual(-130);
+    expect(site.x).toBeLessThanOrEqual(130);
+    expect(site.z).toBeGreaterThanOrEqual(-120);
+    expect(site.z).toBeLessThanOrEqual(120);
+    expect(site.min).toBeGreaterThanOrEqual(52);
+    expect(site.max).toBeLessThanOrEqual(60);
+  }
+
+  const citadelSpecies = new Set(citadelSites.flatMap(s => Object.keys(s.weights)));
+  for (const native of [
+    "nebuleap",
+    "astragale",
+    "solcub",
+    "heliogrif",
+    "cosmip",
+    "astravern",
+    "chronobell",
+    "lunaplume",
+  ]) {
+    expect(citadelSpecies.has(native)).toBe(true);
+  }
+  for (const crossZone of [
+    "miragynx",
+    "rimeshade",
+    "mirrormink",
+    "fernwhisk",
+    "briarstag",
+    "galeblade",
+    "voltkit",
+    "prismite",
+  ]) {
+    expect(citadelSpecies.has(crossZone)).toBe(true);
+  }
+  // Keep Stage 3 finals strictly out of wild spawns (Trainers & Captain Rook only!)
+  for (const stage3 of ["celestallion", "solarex", "aetherion"]) {
+    expect(citadelSpecies.has(stage3)).toBe(false);
+  }
+
+  const outer = citadelSites.find(s => s.id === "cloudgateouter-0")!;
+  const rolls = Array.from({ length: 100 }, (_, i) => (i + 0.5) / 100);
+  expect(rolls.every(r => rollWild(outer, "nebuleap", () => r).speciesId !== "nebuleap")).toBe(true);
+});
+
 test("each Warden checks only their own apprentices and honors existing victories", () => {
   for (const [leader, a, b] of [["tr_r1_rowan", "tr_r1_fern", "tr_r1_jasper"], ["tr_r2_mara", "tr_r2_penn", "tr_r2_cora"]]) {
     expect(remainingApprentices(leader, []).map(t => t.id)).toEqual([a, b]);

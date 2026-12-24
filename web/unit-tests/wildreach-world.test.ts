@@ -418,7 +418,85 @@ test("Frostspire Peaks story locations, chests, Mirrorlake Icebridge, and Aurora
   assert(terrainHeight(102, -94, "r5_frostspire") > 3.3);
 });
 
-test("all 13 progression gates are physically unbypassable when locked and passable when unlocked (real BFS audit)", () => {
+test("Starfall Citadel story locations, chests, skybridges, and Starfall Dais have dry, walkable ground", () => {
+  const citadelPoints: Array<[string, number, number]> = [
+    ["spawn", 0, 88],
+    ["arch_c1_to_r1", 0, 102],
+    ["camp_cloudgate", 12, 82],
+    ["camp_sunburst", -68, 22],
+    ["camp_prism_obs", 68, 22],
+    ["camp_dais_approach", -14, -58],
+    ["npc_c1_ares", -10, 84],
+    ["npc_c1_celeste", 0, 76],
+    ["npc_c1_orin", 14, 88],
+    ["tr_c1_iris", -56, 30],
+    ["tr_c1_grunt6a", -82, 8],
+    ["tr_c1_bram_trix", -88, -6],
+    ["tr_c1_aurelia", -92, -14],
+    ["tr_c1_cyrus", 56, 30],
+    ["tr_c1_rival6", 52, 12],
+    ["tr_c1_vesper", 92, -14],
+    ["tr_c1_callum", 0, -14],
+    ["tr_c1_rook", 0, -82],
+    ["col_c1_sun_seal", -94, -18],
+    ["col_c1_moon_seal", 94, -18],
+    ["col_c1_comet_seal", 0, -24],
+    ["col_c1_tablet_1", -92, 66],
+    ["col_c1_tablet_2", 92, 66],
+    ["col_c1_tablet_3", -24, -12],
+    ["col_c1_sky_shard_1", -66, 38],
+    ["col_c1_sky_shard_2", 66, 38],
+    ["col_c1_sky_shard_3", 24, -12],
+    ["chest_1", -28, 92],
+    ["chest_2", -108, 62],
+    ["chest_3", 108, 62],
+    ["chest_4", -104, 18],
+    ["chest_5", 104, 18],
+    ["chest_6", 0, 38],
+    ["chest_7", 22, -62],
+  ];
+
+  for (const [label, x, z] of citadelPoints) {
+    const y = terrainHeight(x, z, "c1_starfall_citadel");
+    const slope = terrainSlope(x, z, "c1_starfall_citadel");
+    assert(y >= 0.15, `Citadel point ${label} (${x}, ${z}) height ${y} < 0.15`);
+    assert(slope < 0.4, `Citadel point ${label} (${x}, ${z}) slope ${slope} >= 0.4`);
+  }
+
+  // Entire playable floating sky-sanctuary stays dry
+  for (let x = -135; x <= 135; x += 10) {
+    for (let z = -125; z <= 125; z += 10) {
+      assert(terrainHeight(x, z, "c1_starfall_citadel") >= 0.15, `Citadel floor dry at (${x}, ${z})`);
+    }
+  }
+
+  // South Cloudbridge, West/East Marble Skybridges, and Grand North Starbridge ramp transition smoothly
+  const spans: Array<[string, number, number, number, number]> = [
+    ["south_cloudbridge", 0, 68, 0, 44],
+    ["west_skybridge", -46, 16, -22, 16],
+    ["east_skybridge", 22, 16, 46, 16],
+    ["grand_north_starbridge", 0, -34, 0, -56],
+  ];
+  for (const [name, x0, z0, x1, z1] of spans) {
+    const steps = 32;
+    let prevY = terrainHeight(x0, z0, "c1_starfall_citadel");
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const x = x0 + (x1 - x0) * t;
+      const z = z0 + (z1 - z0) * t;
+      const y = terrainHeight(x, z, "c1_starfall_citadel");
+      assert(y >= 0.15, `${name} step ${i} dry`);
+      assert(Math.abs(y - prevY) < 0.12, `${name} step ${i} smooth delta=${Math.abs(y - prevY)}`);
+      prevY = y;
+    }
+  }
+
+  // The Starfall Dais summit sits elevated above Central Skycourt
+  assert(terrainHeight(0, -82, "c1_starfall_citadel") > 3.4);
+  assert(terrainHeight(0, -96, "c1_starfall_citadel") > 3.4);
+});
+
+test("all 14 progression gates are physically unbypassable when locked and passable when unlocked (real BFS audit)", () => {
   const prevWindow = (globalThis as any).window;
   const prevDocument = (globalThis as any).document;
   const noop = () => {};
@@ -453,6 +531,7 @@ test("all 13 progression gates are physically unbypassable when locked and passa
       r3_canopy: [-130, 130, -120, 120],
       r4_cindersteppe: [-135, 135, -125, 125],
       r5_frostspire: [-135, 135, -125, 125],
+      c1_starfall_citadel: [-135, 135, -125, 125],
     };
 
     const zoneCollidersCache = new Map<
@@ -706,6 +785,13 @@ test("all 13 progression gates are physically unbypassable when locked and passa
           collectedItems: ["col_r5_ice_crank", "col_r5_glacier_key"],
         },
       },
+      {
+        gateId: "gate_c1_dais",
+        zoneId: "c1_starfall_citadel",
+        start: [0, 88],
+        goal: [0, -82],
+        preState: { badges: [], storyFlags: [], defeatedTrainers: [], collectedItems: [] },
+      },
     ];
 
     for (const c of cases) {
@@ -807,6 +893,35 @@ test("all 13 progression gates are physically unbypassable when locked and passa
     assert.equal(canWalkBetween("r5_frostspire", [54, -46], [102, -94], postObservatoryState), true, "Skybound Way Arch opens after gate_r5_observatory unlocks");
     assert.equal(canWalkBetween("r5_frostspire", [84, -78], [74, -86], postObservatoryState), true, "West Aurora Prism switch reachable inside Observatory");
     assert.equal(canWalkBetween("r5_frostspire", [84, -78], [92, -70], postObservatoryState), true, "East Aurora Prism switch reachable inside Observatory");
+
+    // Zone 6 (Starfall Citadel) Cloudgate Landing enclosure, non-linear 3-seal & SW/SE Secret Overlook reachability, and BFS-sealed gate_c1_dais:
+    assert.equal(canWalkBetween("c1_starfall_citadel", [0, 88], [0, 14], emptyState), true, "Cloudgate Landing exits cleanly through North Gate to Central Skycourt");
+    assert.equal(canWalkBetween("c1_starfall_citadel", [0, 88], [-28, 92], emptyState), true, "Cloudgate Spire Cache reachable by looping around outside balustrade");
+    assert.equal(canWalkBetween("c1_starfall_citadel", [0, 88], [-92, 66], emptyState), true, "SW Secret Cloud Overlook (Lore Tablet 1) reachable from Cloudgate Landing");
+    assert.equal(canWalkBetween("c1_starfall_citadel", [0, 88], [92, 66], emptyState), true, "SE Secret Cloud Overlook (Lore Tablet 2) reachable from Cloudgate Landing");
+    assert.equal(canWalkBetween("c1_starfall_citadel", [0, 88], [-94, -18], emptyState), true, "Sun Constellation Seal reachable before gate_c1_dais unlocks");
+    assert.equal(canWalkBetween("c1_starfall_citadel", [0, 88], [94, -18], emptyState), true, "Moon Constellation Seal reachable before gate_c1_dais unlocks");
+    assert.equal(canWalkBetween("c1_starfall_citadel", [0, 88], [0, -24], emptyState), true, "Comet Constellation Seal reachable before gate_c1_dais unlocks");
+    assert.equal(canWalkBetween("c1_starfall_citadel", [0, 88], [-14, -58], emptyState), false, "Starfall Dais Approach campfire sealed before all 3 seals are collected");
+    assert.equal(canWalkBetween("c1_starfall_citadel", [0, 88], [0, -82], emptyState), false, "Captain Rook on Starfall Dais sealed before all 3 seals are collected");
+
+    const twoSealsState: ProgressionGateState = {
+      badges: [],
+      storyFlags: [],
+      defeatedTrainers: [],
+      collectedItems: ["col_c1_sun_seal", "col_c1_moon_seal"],
+    };
+    assert.equal(canWalkBetween("c1_starfall_citadel", [0, 88], [0, -82], twoSealsState), false, "Starfall Dais remains sealed with only 2 of 3 Constellation Seals");
+
+    const allThreeSealsState: ProgressionGateState = {
+      badges: [],
+      storyFlags: [],
+      defeatedTrainers: [],
+      collectedItems: ["col_c1_sun_seal", "col_c1_moon_seal", "col_c1_comet_seal"],
+    };
+    assert.equal(canWalkBetween("c1_starfall_citadel", [0, 88], [-14, -58], allThreeSealsState), true, "Starfall Dais Approach campfire opens once all 3 seals are collected");
+    assert.equal(canWalkBetween("c1_starfall_citadel", [0, 88], [0, -82], allThreeSealsState), true, "Captain Rook on Starfall Dais opens once all 3 seals are collected");
+    assert.equal(canWalkBetween("c1_starfall_citadel", [0, 88], [22, -62], allThreeSealsState), true, "Starfall Dais Sovereign Chest opens once all 3 seals are collected");
   } finally {
     (globalThis as any).window = prevWindow;
     (globalThis as any).document = prevDocument;

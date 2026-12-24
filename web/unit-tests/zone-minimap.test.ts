@@ -23,8 +23,8 @@ const close = (actual: number, expected: number, eps = 1e-6) => {
 };
 
 describe("ZoneMinimap coordinate projection (north-up)", () => {
-  test("maps zone bounds corners accurately for all 5 playable zones", () => {
-    for (const zoneId of ["r1_sunmeadow", "r2_driftglass", "r3_canopy", "r4_cindersteppe", "r5_frostspire"] as const) {
+  test("maps zone bounds corners accurately for all 6 playable zones", () => {
+    for (const zoneId of ["r1_sunmeadow", "r2_driftglass", "r3_canopy", "r4_cindersteppe", "r5_frostspire", "c1_starfall_citadel"] as const) {
       const b = ZONE_BOUNDS[zoneId];
       // Northwest corner (-X, -Z) -> (0, 0)
       const nw = worldToZoneUv(b.minX, b.minZ, zoneId);
@@ -141,6 +141,20 @@ describe("ZoneMinimap coordinate projection (north-up)", () => {
     assert.ok(skyboundArch.v < observatory.v && observatory.v < crystalGorge.v);
   });
 
+  test("places Starfall Citadel landmarks in accurate cardinal positions and uses world radius 95", () => {
+    assert.equal(getMinimapWorldRadius("c1_starfall_citadel"), 95);
+    assert.deepEqual(ZONE_BOUNDS.c1_starfall_citadel, { minX: -135, maxX: 135, minZ: -125, maxZ: 125 });
+
+    const cloudgate = worldToZoneUv(0, 88, "c1_starfall_citadel");
+    const skycourt = worldToZoneUv(0, 18, "c1_starfall_citadel");
+    const sunburst = worldToZoneUv(-72, 12, "c1_starfall_citadel");
+    const prism = worldToZoneUv(72, 12, "c1_starfall_citadel");
+    const dais = worldToZoneUv(0, -78, "c1_starfall_citadel");
+
+    assert.ok(sunburst.u < skycourt.u && skycourt.u < prism.u);
+    assert.ok(dais.v < skycourt.v && skycourt.v < cloudgate.v);
+  });
+
   test("projects cardinal offsets accurately on the player-centered minimap", () => {
     const radiusPx = 66;
     const worldRadius = DEFAULT_MINIMAP_WORLD_RADIUS;
@@ -254,7 +268,7 @@ describe("ZoneMinimap sub-area labels and headless rendering safety", () => {
       "r2_driftglass map labels must include The Leaning Lighthouse",
     );
 
-    for (const zoneId of ["r1_sunmeadow", "r2_driftglass", "r3_canopy", "r4_cindersteppe", "r5_frostspire"] as const) {
+    for (const zoneId of ["r1_sunmeadow", "r2_driftglass", "r3_canopy", "r4_cindersteppe", "r5_frostspire", "c1_starfall_citadel"] as const) {
       const labels = getZoneMapLabels(zoneId);
       assert.ok(labels.length > 0, `Zone ${zoneId} should have map labels`);
       for (const label of labels) {
@@ -403,5 +417,26 @@ describe("ZoneMinimap sub-area labels and headless rendering safety", () => {
     renderZoneMapToCanvas(mockCanvas, frostFrame);
     assert.ok(drawnTexts.includes("Frostspire Peaks"), "should draw Frostspire Peaks zone title");
     assert.ok(drawnTexts.includes("Glacier Watch Outpost"), "should draw Glacier Watch Outpost label");
+
+    drawnTexts.length = 0;
+    const citadelFrame: ZoneMinimapFrame = {
+      zoneId: "c1_starfall_citadel",
+      playerX: 0,
+      playerZ: 88,
+      playerYaw: Math.PI,
+      areaLabel: "Cloudgate Landing",
+      markers: [
+        { x: 12, z: 82, kind: "campfire", label: "Cloudgate Landing" },
+        { x: -68, z: 22, kind: "campfire", label: "Sunburst Cloister" },
+        { x: 68, z: 22, kind: "campfire", label: "Prism Observatory" },
+        { x: -14, z: -58, kind: "campfire", label: "Starfall Dais Approach" },
+        { x: 0, z: -82, kind: "warden" },
+        { x: 0, z: 102, kind: "wayarch" },
+      ],
+    };
+    renderZoneMapToCanvas(mockCanvas, citadelFrame);
+    assert.ok(drawnTexts.includes("Starfall Citadel"), "should draw Starfall Citadel zone title");
+    assert.ok(drawnTexts.includes("Cloudgate Landing"), "should draw Cloudgate Landing label");
+    assert.ok(drawnTexts.includes("The Starfall Dais"), "should draw The Starfall Dais label");
   });
 });

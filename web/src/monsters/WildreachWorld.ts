@@ -120,12 +120,14 @@ const COAST = "r2_driftglass";
 const CANOPY = "r3_canopy";
 const CINDER = "r4_cindersteppe";
 const FROST = "r5_frostspire";
+const CITADEL = "c1_starfall_citadel";
 const bounds: Record<PlayableZoneId, [number, number, number, number]> = {
   [VALLEY]: [-190, 260, -105, 315],
   [COAST]: [-165, 175, -125, 135],
   [CANOPY]: [-130, 130, -120, 120],
   [CINDER]: [-135, 135, -125, 125],
   [FROST]: [-135, 135, -125, 125],
+  [CITADEL]: [-135, 135, -125, 125],
 };
 let activeZone: PlayableZoneId = VALLEY;
 const stoneLift = [0, 0];
@@ -153,6 +155,12 @@ const camps: Record<PlayableZoneId, WorldCampfire[]> = {
     { id: "camp_glacier_watch", label: "Glacier Watch Outpost", x: -84, z: 70 },
     { id: "camp_crystal_gorge", label: "Crystal Gorge", x: 24, z: 24 },
     { id: "camp_observatory_approach", label: "Aurora Observatory Approach", x: 54, z: -46 },
+  ],
+  [CITADEL]: [
+    { id: "camp_cloudgate", label: "Cloudgate Landing", x: 12, z: 82 },
+    { id: "camp_sunburst", label: "Sunburst Cloister", x: -68, z: 22 },
+    { id: "camp_prism_obs", label: "Prism Observatory", x: 68, z: 22 },
+    { id: "camp_dais_approach", label: "Starfall Dais Approach", x: -14, z: -58 },
   ],
 };
 
@@ -199,15 +207,25 @@ function treasures(zone: PlayableZoneId): WorldChest[] {
                 ["East Rim Spire Cache", 112, 20],
                 ["Obsidian Forge Rim Chest", 44, -84],
               ]
-            : [
-                ["Glacier Watch Cache", -108, 50],
-                ["Starlight Shrine Hoard", -104, -88],
-                ["Snowdrift Basin Stash", -42, 92],
-                ["Icicle Overlook Cache", 94, 72],
-                ["Crystal Gorge Ice Chest", 64, -8],
-                ["East Glacier Spire Cache", 112, 20],
-                ["Observatory Rim Chest", 44, -84],
-              ];
+            : zone === FROST
+              ? [
+                  ["Glacier Watch Cache", -108, 50],
+                  ["Starlight Shrine Hoard", -104, -88],
+                  ["Snowdrift Basin Stash", -42, 92],
+                  ["Icicle Overlook Cache", 94, 72],
+                  ["Crystal Gorge Ice Chest", 64, -8],
+                  ["East Glacier Spire Cache", 112, 20],
+                  ["Observatory Rim Chest", 44, -84],
+                ]
+              : [
+                  ["Cloudgate Spire Cache", -28, 92],
+                  ["Sunburst Secret Cache", -108, 62],
+                  ["Prism Secret Cache", 108, 62],
+                  ["West Cloister Vault", -104, 18],
+                  ["East Prism Vault", 104, 18],
+                  ["Skycourt Starlight Chest", 0, 38],
+                  ["Starfall Dais Sovereign Chest", 22, -62],
+                ];
   return places.map(([label, x, z], i) => ({
     id: zone + "_chest_" + (i + 1),
     label,
@@ -578,6 +596,109 @@ function onFrostBridge(x: number, z: number, pad = 0): boolean {
   return false;
 }
 
+function citadelFloor(x: number, z: number) {
+  // Floating radial twilight sky-sanctuary terraces over sunken golden cloud chasms (dry marble everywhere >= 0.65m)
+  const baseShelf =
+    1.12 +
+    0.12 * sin(0.045 * x + 0.4) * cos(0.048 * z - 0.3) +
+    0.08 * sin(0.075 * z + 0.04 * x);
+
+  // Cloudgate Landing safe settlement (x in [-24..24], z in [68..106])
+  const cloudgate =
+    (1 - smoothstep(abs(x), 24, 34)) *
+    (1 - smoothstep(abs(z - 87), 20, 30));
+
+  // South Cloudbridge connecting Cloudgate North Gate (0, 68) to Central Skycourt (0, 44)
+  const southBridge = segmentInfo(x, z, 0, 68, 0, 44);
+  const southBridgeMask = 1 - smoothstep(southBridge.dist, 5.2, 9.2);
+
+  // Central Skycourt radial terrace & North Starwalk to Comet Seal (0, -24)
+  const skycourt = 1 - smoothstep(hypot(x / 36, (z - 12) / 36), 0.72, 1.18);
+  const cometPad = 1 - smoothstep(hypot(x / 20, (z + 20) / 16), 0.6, 1.15);
+
+  // West Terrace (Sunburst Cloister) & East Terrace (Prism Observatory)
+  const sunburst = 1 - smoothstep(hypot((x + 78) / 42, (z - 8) / 42), 0.76, 1.18);
+  const sunSealPad = 1 - smoothstep(hypot(x + 94, z + 18), 10, 22);
+  const prism = 1 - smoothstep(hypot((x - 78) / 42, (z - 8) / 42), 0.76, 1.18);
+  const moonSealPad = 1 - smoothstep(hypot(x - 94, z + 18), 10, 22);
+
+  // SW & SE Secret Cloud Overlooks (holding Starfall Lore Tablets 1 & 2 at (-92, 66) & (92, 66))
+  const swOverlook = 1 - smoothstep(hypot((x + 92) / 34, (z - 72) / 30), 0.68, 1.15);
+  const seOverlook = 1 - smoothstep(hypot((x - 92) / 34, (z - 72) / 30), 0.68, 1.15);
+
+  // Sunken sky-chasm gulleys between Central Skycourt and West/East terraces (bridged cleanly at z = 16)
+  const westChasm =
+    (1 - smoothstep(abs(x + 36), 3.2, 9.0)) *
+    (1 - smoothstep(abs(z - 8), 26, 40)) *
+    smoothstep(abs(z - 16), 3.6, 8.5);
+  const eastChasm =
+    (1 - smoothstep(abs(x - 36), 3.2, 9.0)) *
+    (1 - smoothstep(abs(z - 8), 26, 40)) *
+    smoothstep(abs(z - 16), 3.6, 8.5);
+
+  // North Cloud Chasm along z ≈ -44 separating the terraces from The Starfall Dais (bridged ONLY at x = 0!)
+  const northChasm =
+    (1 - smoothstep(abs(z + 44), 3.2, 10.5)) *
+    smoothstep(abs(x), 5.6, 11.5);
+
+  // Grand North Starbridge ascending smoothly from (0, -34) through gate_c1_dais (0, -48) up to The Starfall Dais (0, -56)
+  const northBridge = segmentInfo(x, z, 0, -34, 0, -56);
+  const northBridgeMask = 1 - smoothstep(northBridge.dist, 5.4, 9.6);
+
+  // The Starfall Dais royal floating summit (x in [-46..46], z in [-108..-48])
+  const dais =
+    (1 - smoothstep(abs(x), 45, 56)) *
+    (1 - smoothstep(abs(z + 80), 28, 38));
+
+  let y = baseShelf;
+  y = lerp(y, 1.25, cloudgate);
+  y = lerp(y, 1.56, max(swOverlook, seOverlook));
+  y = lerp(y, 1.85, skycourt);
+  y = lerp(y, 1.95, max(sunburst, prism));
+  y = lerp(y, 2.25, cometPad);
+  y = lerp(y, 2.35, max(sunSealPad, moonSealPad));
+  y = lerp(y, 0.72, max(westChasm, eastChasm, northChasm) * 0.78);
+  y = lerp(y, lerp(1.25, 1.85, smoothstep(southBridge.t, 0, 1)), southBridgeMask);
+  y = lerp(y, lerp(2.25, 3.55, smoothstep(northBridge.t, 0, 1)), northBridgeMask);
+  y = lerp(y, 3.55, dais * (1 - northBridgeMask * 0.55));
+  return y;
+}
+
+const CITADEL_BRIDGE_SPECS = [
+  { x0: -46, z0: 16, x1: -22, z1: 16, halfW: 3.6, arch: 0.24 },
+  { x0: 22, z0: 16, x1: 46, z1: 16, halfW: 3.6, arch: 0.24 },
+] as const;
+
+const citadelBridges = CITADEL_BRIDGE_SPECS.map((b) => ({
+  ...b,
+  y0: citadelFloor(b.x0, b.z0),
+  y1: citadelFloor(b.x1, b.z1),
+  len: hypot(b.x1 - b.x0, b.z1 - b.z0),
+}));
+
+function citadelBridgeHeight(x: number, z: number): number | null {
+  for (const b of citadelBridges) {
+    const dx = b.x1 - b.x0;
+    const dz = b.z1 - b.z0;
+    const proj = ((x - b.x0) * dx + (z - b.z0) * dz) / (b.len * b.len);
+    if (proj < 0 || proj > 1) continue;
+    const px = b.x0 + dx * proj;
+    const pz = b.z0 + dz * proj;
+    if (hypot(x - px, z - pz) <= b.halfW) {
+      return lerp(b.y0, b.y1, proj) + b.arch * sin(PI * proj);
+    }
+  }
+  return null;
+}
+
+function onCitadelBridge(x: number, z: number, pad = 0): boolean {
+  for (const b of citadelBridges) {
+    const { dist } = segmentInfo(x, z, b.x0, b.z0, b.x1, b.z1);
+    if (dist <= b.halfW + pad) return true;
+  }
+  return false;
+}
+
 const plazaFloor = 0.35;
 const compassPlaza = { z: -52, radius: 5.55 };
 const atlasPlaza = { z: -40, radius: 5.4 };
@@ -602,6 +723,11 @@ export function terrainHeight(x: number, z: number, zoneId: PlayableZoneId = act
     const bridge = frostBridgeHeight(x, z);
     if (bridge !== null) return bridge;
     return frostFloor(x, z);
+  }
+  if (zoneId === CITADEL) {
+    const bridge = citadelBridgeHeight(x, z);
+    if (bridge !== null) return bridge;
+    return citadelFloor(x, z);
   }
   if (abs(x) < compassPlaza.radius && z < -34 && z > -58) {
     const plaza = z < -46 ? compassPlaza : atlasPlaza;
@@ -890,6 +1016,82 @@ const frostTrails: Point[][] = [
 ];
 function frostTrailDistance(x: number, z: number) {
   return pathDistance(x, z, frostTrails);
+}
+const citadelTrails: Point[][] = [
+  // Main Central Spine: Cloudgate Return Arch -> Cloudgate Plaza -> North Gate -> Central Skycourt -> Star Knight Callum -> Comet Seal -> Grand North Starbridge (gate_c1_dais) -> Starfall Dais -> Captain Rook
+  [
+    [0, 102],
+    [0, 88],
+    [0, 76],
+    [0, 68],
+    [0, 44],
+    [0, 16],
+    [0, -14],
+    [0, -24],
+    [0, -48],
+    [0, -64],
+    [0, -82],
+  ],
+  // West Terrace Loop: Central Skycourt -> West Skybridge -> Sunburst Cloister -> Sun Seal Sanctuary
+  [
+    [0, 16],
+    [-22, 16],
+    [-44, 16],
+    [-68, 22],
+    [-56, 30],
+    [-68, 22],
+    [-82, 8],
+    [-88, -6],
+    [-92, -14],
+    [-94, -18],
+  ],
+  // East Terrace Loop: Central Skycourt -> East Skybridge -> Rival Ambush -> Prism Observatory -> Moon Seal Sanctuary
+  [
+    [0, 16],
+    [22, 16],
+    [44, 16],
+    [52, 12],
+    [68, 22],
+    [56, 30],
+    [68, 22],
+    [84, 6],
+    [92, -14],
+    [94, -18],
+  ],
+  // SW Secret Cloud Overlook Trail (Cloudgate Outer -> SW Secret Ledge -> Sunburst South Terrace)
+  [
+    [0, 56],
+    [-34, 62],
+    [-66, 64],
+    [-92, 66],
+    [-80, 48],
+    [-66, 38],
+    [-68, 22],
+  ],
+  // SE Secret Cloud Overlook Trail (Cloudgate Outer -> SE Secret Ledge -> Prism South Terrace)
+  [
+    [0, 56],
+    [34, 62],
+    [66, 64],
+    [92, 66],
+    [80, 48],
+    [66, 38],
+    [68, 22],
+  ],
+  // Central Skycourt East/West Overlooks (Lore Tablet 3 & Sky Shard 3)
+  [
+    [-24, -12],
+    [0, -14],
+    [24, -12],
+  ],
+  // Starfall Dais Approach Campfire Spur
+  [
+    [0, -58],
+    [-14, -58],
+  ],
+];
+function citadelTrailDistance(x: number, z: number) {
+  return pathDistance(x, z, citadelTrails);
 }
 
 function randomStream(seed: number) {
@@ -1208,14 +1410,25 @@ function landscape(zoneId: PlayableZoneId, art: Art, parent: THREE.Group) {
   const canopy = zoneId === CANOPY;
   const cinder = zoneId === CINDER;
   const frost = zoneId === FROST;
-  const floor = coast ? coastFloor : canopy ? canopyFloor : cinder ? cinderFloor : frost ? frostFloor : valleyFloor;
-  const cx = coast ? 5 : canopy || cinder || frost ? 0 : 35;
-  const cz = coast ? 5 : canopy || cinder || frost ? 0 : 105;
+  const citadel = zoneId === CITADEL;
+  const floor = coast
+    ? coastFloor
+    : canopy
+      ? canopyFloor
+      : cinder
+        ? cinderFloor
+        : frost
+          ? frostFloor
+          : citadel
+            ? citadelFloor
+            : valleyFloor;
+  const cx = coast ? 5 : canopy || cinder || frost || citadel ? 0 : 35;
+  const cz = coast ? 5 : canopy || cinder || frost || citadel ? 0 : 105;
   const land = coast
     ? new THREE.PlaneGeometry(380, 300, 190, 150).rotateX(-PI / 2).translate(cx, 0, cz)
     : canopy
       ? new THREE.PlaneGeometry(290, 270, 145, 135).rotateX(-PI / 2)
-      : cinder || frost
+      : cinder || frost || citadel
         ? new THREE.PlaneGeometry(300, 280, 150, 140).rotateX(-PI / 2)
         : new THREE.PlaneGeometry(480, 450, 240, 225).rotateX(-PI / 2).translate(cx, 0, cz);
   const pos = land.attributes.position;
@@ -1223,9 +1436,35 @@ function landscape(zoneId: PlayableZoneId, art: Art, parent: THREE.Group) {
   const depths = new Float32Array(pos.count);
   const color = new THREE.Color(),
     sand = new THREE.Color(0xffd08a),
-    path = new THREE.Color(canopy ? 0x916742 : cinder ? 0xf0c282 : frost ? 0x5d5654 : 0xdfaa67);
-  const green = new THREE.Color(coast ? 0x90d98a : canopy ? 0x4f9749 : cinder ? 0xd97d46 : frost ? 0x8ea8c2 : 0xa7d548),
-    bluegrass = new THREE.Color(coast ? 0x32847c : canopy ? 0x206141 : cinder ? 0xb45735 : frost ? 0x577290 : 0x288562),
+    path = new THREE.Color(
+      canopy ? 0x916742 : cinder ? 0xf0c282 : frost ? 0x5d5654 : citadel ? 0x53627a : 0xdfaa67,
+    );
+  const green = new THREE.Color(
+      coast
+        ? 0x90d98a
+        : canopy
+          ? 0x4f9749
+          : cinder
+            ? 0xd97d46
+            : frost
+              ? 0x8ea8c2
+              : citadel
+                ? 0x8290a6
+                : 0xa7d548,
+    ),
+    bluegrass = new THREE.Color(
+      coast
+        ? 0x32847c
+        : canopy
+          ? 0x206141
+          : cinder
+            ? 0xb45735
+            : frost
+              ? 0x577290
+              : citadel
+                ? 0x62708a
+                : 0x288562,
+    ),
     wheat = new THREE.Color(0xfac555), mossBed = new THREE.Color(0x3c9869);
   const chalk = new THREE.Color(0xcabfa8),
     cliff = new THREE.Color(0xcf7949);
@@ -1240,8 +1479,11 @@ function landscape(zoneId: PlayableZoneId, art: Art, parent: THREE.Group) {
     alpineSlate = new THREE.Color(0x364a63),
     auroraSnow = new THREE.Color(0x4ea39b),
     crevasseCyan = new THREE.Color(0x2d8ec4);
+  const citadelShadow = new THREE.Color(0x3a4864),
+    citadelGold = new THREE.Color(0xc69d4b),
+    citadelAstral = new THREE.Color(0x56598c);
   const rng = randomStream(831);
-  const sea = canopy || cinder || frost ? null : land.clone();
+  const sea = canopy || cinder || frost || citadel ? null : land.clone();
   art.water.uniforms.valley.value = zoneId === VALLEY;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i),
@@ -1297,6 +1539,23 @@ function landscape(zoneId: PlayableZoneId, art: Art, parent: THREE.Group) {
       color.lerp(auroraSnow, auroraSheen * (0.34 + 0.28 * mottling));
       color.lerp(crevasseCyan, crevasseMask * (0.55 + 0.35 * mottling));
       color.lerp(path, 1 - smoothstep(frostTrailDistance(x, z) + 0.48 * mottling, 1.9, 3.8));
+    } else if (citadel) {
+      // Anti-glare twilight-gold marble & slate sky-sanctuary (sunlit ~0x8290a6, flagstone trails ~0x53627a, shadowed ledges ~0x3a4864, burnished gold inlays ~0xc69d4b)
+      const ledgeDrop = 1 - smoothstep(y, 0.92, 1.48);
+      const daisGold =
+        (1 - smoothstep(hypot(x / 34, (z + 82) / 26), 0.3, 1.15)) * 0.42;
+      const sunSanctuaryGold =
+        (1 - smoothstep(hypot(x + 94, z + 18), 5.5, 19.0)) * 0.46;
+      const moonSanctuaryIndigo =
+        (1 - smoothstep(hypot(x - 94, z + 18), 5.5, 22.0)) * 0.48;
+      const skycourtInlay =
+        (1 - smoothstep(hypot(x / 22, (z - 14) / 22), 0.35, 1.1)) * 0.32;
+      const cometIndigo =
+        (1 - smoothstep(hypot(x, z + 24), 5.0, 18.0)) * 0.42;
+      color.lerp(citadelShadow, ledgeDrop * (0.65 + 0.25 * (1 - mottling)));
+      color.lerp(citadelAstral, max(moonSanctuaryIndigo, cometIndigo) * (0.62 + 0.24 * mottling));
+      color.lerp(citadelGold, max(daisGold, sunSanctuaryGold, skycourtInlay) * (0.48 + 0.32 * mottling));
+      color.lerp(path, 1 - smoothstep(citadelTrailDistance(x, z) + 0.42 * mottling, 2.1, 4.1));
     } else if (canopy) {
       const hollowGlow = 1 - smoothstep(hypot((x - 62) / 48, (z + 62) / 46), 0.55, 1.3);
       const boughLift = smoothstep(y, 1.6, 2.6);
@@ -1360,8 +1619,38 @@ function landscape(zoneId: PlayableZoneId, art: Art, parent: THREE.Group) {
     addCinderPerimeter(parent, art);
   } else if (frost) {
     addFrostPerimeter(parent, art);
+  } else if (citadel) {
+    addCitadelPerimeter(parent, art);
   }
   return { water, ground };
+}
+
+// Floating distant twilight-gold sky-spire silhouettes surrounding Starfall Citadel (zero ocean border).
+function addCitadelPerimeter(parent: THREE.Group, _art: Art) {
+  const rng = randomStream(919);
+  const islandGroup = new THREE.Group();
+  islandGroup.name = "Starfall Distant Sky Spires";
+  const stoneGeo = new THREE.ConeGeometry(1, 1, 7);
+  const spireMat = new THREE.MeshLambertMaterial({ color: 0x4b5575 });
+  const capMat = new THREE.MeshLambertMaterial({ color: 0x8290a6 });
+  for (let i = 0; i < 28; i++) {
+    const a = (i * TAU) / 28 + (rng() - 0.5) * 0.12;
+    const dist = 166 + rng() * 58;
+    const ix = cos(a) * dist;
+    const iz = sin(a) * dist;
+    const w = 9 + rng() * 14;
+    const h = 14 + rng() * 22;
+    const rock = new THREE.Mesh(stoneGeo, spireMat);
+    rock.position.set(ix, -2.5 - h * 0.22, iz);
+    rock.rotation.set(PI, rng() * TAU, 0);
+    rock.scale.set(w, h, w * 0.86);
+    const cap = new THREE.Mesh(stoneGeo, capMat);
+    cap.position.set(ix, -2.5 + h * 0.34, iz);
+    cap.rotation.set(0, rng() * TAU, 0);
+    cap.scale.set(w * 0.92, h * 0.22, w * 0.78);
+    islandGroup.add(rock, cap);
+  }
+  parent.add(islandGroup);
 }
 
 // Towering snow-capped alpine granite peaks + cool aurora-cyan mist Veil ringing Frostspire Peaks (no ocean border).
@@ -1875,6 +2164,7 @@ function populateWilds(zone: Zone) {
   const canopy = id === CANOPY;
   const cinder = id === CINDER;
   const frost = id === FROST;
+  const citadel = id === CITADEL;
   const near = (x: number, z: number, r: number, list: Circle[]) =>
     list.some((p) => (x - p.x) ** 2 + (z - p.z) ** 2 < (p.r + r) ** 2);
   const species = new Set<number>();
@@ -1934,8 +2224,8 @@ function populateWilds(zone: Zone) {
       }
   }
   const [left, right, north, south] = bounds[id];
-  const totalSamples = coast ? 22000 : canopy ? 26000 : cinder || frost ? 22000 : 54000;
-  const largeLimit = coast ? 1500 : canopy ? 1750 : cinder || frost ? 1450 : 2500;
+  const totalSamples = coast ? 22000 : canopy ? 26000 : cinder || frost ? 22000 : citadel ? 12000 : 54000;
+  const largeLimit = coast ? 1500 : canopy ? 1750 : cinder || frost ? 1450 : citadel ? 680 : 2500;
   for (let i = 0; i < totalSamples; i++) {
     const x = lerp(left, right, rng()),
       z = lerp(north, south, rng()),
@@ -1995,6 +2285,23 @@ function populateWilds(zone: Zone) {
         abs(x - 4) < 5.0 ||
         (x >= 4 && abs(z + 24) < 4.5) ||
         frostTrailDistance(x, z) < (large ? 4.6 : 2.3)
+      )
+        continue;
+    } else if (citadel) {
+      if (
+        onCitadelBridge(x, z, large ? 3.5 : 1.5) ||
+        (x >= -29 && x <= 29 && z >= 62 && z <= 112) ||
+        (x >= -50 && x <= 50 && z <= -43) ||
+        abs(z + 48) < 6.5 ||
+        hypot(x, z - 14) < 18 ||
+        hypot(x, z + 24) < 12 ||
+        hypot(x + 94, z + 18) < 13 ||
+        hypot(x - 94, z + 18) < 13 ||
+        hypot(x + 92, z - 66) < 11 ||
+        hypot(x - 92, z - 66) < 11 ||
+        hypot(x + 68, z - 22) < 9.5 ||
+        hypot(x - 68, z - 22) < 9.5 ||
+        citadelTrailDistance(x, z) < (large ? 5.2 : 2.6)
       )
         continue;
     } else if (canopy) {
@@ -2113,6 +2420,33 @@ function populateWilds(zone: Zone) {
           shadow(x, y, z, h * 0.42);
           block(x, z, 0.86);
         }
+      } else if (citadel) {
+        // ZERO mossy rocks or meadow bushes in Starfall Citadel! Use sculpted prism obelisks (W 2.228 x H 4.136) & star braziers (W 1.234 x H 3.280) sparingly on open ledges.
+        if (patch > 0.42 && i % 4 === 0) {
+          species.add(0);
+          const h = 3.4 + rng() * 2.0;
+          kit.glb("/assets/world/starfall-prism-obelisk.glb", {
+            x,
+            y: y - 0.06,
+            z,
+            yaw: rng() * TAU,
+            targetHeight: h,
+          });
+          shadow(x, y, z, h * 0.34);
+          block(x, z, h * 0.24);
+        } else if (patch < -0.62 && i % 5 === 0) {
+          species.add(1);
+          const h = 2.8 + rng() * 0.8;
+          kit.glb("/assets/world/starfall-star-brazier.glb", {
+            x,
+            y: y - 0.04,
+            z,
+            yaw: rng() * TAU,
+            targetHeight: h,
+          });
+          shadow(x, y, z, h * 0.32);
+          block(x, z, 0.72);
+        }
       } else if (patch > (canopy ? 0.12 : 0.45) && (!coast || x < -54 || x > 96 || abs(z) > 62)) {
         const treeKind = coast ? 2 : canopy ? (i % 4 === 0 ? 0 : 2) : i % 3;
         const treeScale = canopy ? 0.92 + rng() * 0.72 : 0.78 + rng() * 0.65;
@@ -2138,7 +2472,7 @@ function populateWilds(zone: Zone) {
           targetHeight: (canopy ? 1.12 : 0.95) + rng() * 0.48,
         });
       }
-    } else if (patch > (cinder || frost ? -0.25 : -0.88)) {
+    } else if (!citadel && patch > (cinder || frost ? -0.25 : -0.88)) {
       const s = (canopy ? 0.68 : cinder || frost ? 0.44 : 0.55) + rng() * (cinder || frost ? 0.42 : 0.8);
       part(
         "grass",
@@ -5804,6 +6138,571 @@ function frostZone(zone: Zone, root: THREE.Group) {
     snowMat.dispose();
   });
 }
+
+// Starfall Citadel architectural thresholds ONLY using Astra 6.3 starfall-marble-arch.glb
+// (packed bbox W 9.900 x H 6.500 x D 2.720, walkable inner width 63.43%, soffit 4.620m; outer pillars at +-0.409 * targetWidth).
+// ZERO random open-field arches! Outer pillar colliders added cleanly after populateWilds().
+const CITADEL_ARCHES: readonly (readonly [number, number, number, number])[] = [
+  [0, 68, 0, 15.0], // Cloudgate Landing North Gateway (9.51m clear inner width!)
+  [-44, 16, PI / 2, 13.8], // West Sunburst Cloister Entry (8.75m clear inner width!)
+  [44, 16, PI / 2, 13.8], // East Prism Observatory Entry (8.75m clear inner width!)
+  [0, -48, 0, 15.0], // North Starfall Dais Stairway framing gate_c1_dais (9.51m clear inner width!)
+];
+
+function citadelZone(zone: Zone, root: THREE.Group) {
+  const {
+    art,
+    kit: { box, round, ring, line, halo, moving, shadow, glb },
+    height,
+    block,
+    story,
+    ticks,
+    rng,
+  } = zone;
+
+  const marbleLight = 0x8290a6;
+  const marbleSlate = 0x53627a;
+  const marbleShadow = 0x3a4864;
+  const burnishedGold = 0xc69d4b;
+  const astralViolet = 0x7357d6;
+  const starGold = 0xffdd8c;
+  const moonSilver = 0xb8c4ff;
+  const cometCyan = 0x82e6ff;
+
+  // Modular starfall-balustrade-wall.glb perimeter spans (exact 4.000m packed span x 1.798m finial height)
+  const addBalustradeSpan = (
+    x0: number,
+    z0: number,
+    x1: number,
+    z1: number,
+    outwardYaw: number,
+    opts?: { wallH?: number; colliderRadius?: number },
+  ) => {
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    const len = hypot(dx, dz);
+    if (len < 1.0) return;
+    const steps = Math.max(1, Math.round(len / 4.0));
+    const segLen = len / steps;
+    const wallH = opts?.wallH ?? 2.05;
+    const colR = opts?.colliderRadius ?? 0.95;
+    for (let i = 0; i < steps; i++) {
+      const t = (i + 0.5) / steps;
+      const wx = x0 + dx * t;
+      const wz = z0 + dz * t;
+      const wy = height(wx, wz);
+      glb("/assets/world/starfall-balustrade-wall.glb", {
+        x: wx,
+        y: wy - 0.05,
+        z: wz,
+        yaw: outwardYaw,
+        targetWidth: segLen + 0.12,
+        targetHeight: wallH,
+      });
+      const cCount = Math.max(2, Math.ceil(segLen / 1.35));
+      for (let c = 0; c < cCount; c++) {
+        const ct = (i + (c + 0.5) / cCount) / steps;
+        block(x0 + dx * ct, z0 + dz * ct, colR);
+      }
+    }
+  };
+
+  // Sculpted starfall-star-brazier.glb (packed W 1.234 x H 3.280 x D 1.234, baked emissive flame + additive halo, ZERO PointLights!)
+  const addStarBrazier = (x: number, z: number, h = 3.5, flameCol = starGold, collide = true) => {
+    const y = height(x, z);
+    glb("/assets/world/starfall-star-brazier.glb", {
+      x,
+      y: y - 0.04,
+      z,
+      yaw: x * 0.17 + z * 0.11,
+      targetHeight: h,
+    });
+    const glow = halo(flameCol, x, y + h * 0.86, z, 2.4);
+    ticks.push((_, t) => {
+      glow.scale.setScalar(art.reduced.matches ? 2.4 : 2.4 + 0.25 * sin(t * 2.6 + x * 0.3 + z * 0.2));
+    });
+    if (collide) block(x, z, 0.82);
+  };
+
+  // 1. Walled/Balustraded Safe Settlement: Cloudgate Landing (x in [-24, 24], z in [68, 106])
+  // Paved marble-and-burnished-gold central plaza & ceremonial avenue from arch_c1_to_r1 (0, 102) north through North Gate (0, 68)
+  const cgY = height(0, 87);
+  const cgPavers = [marbleLight, 0x76859c, 0x677790, 0x8b98ae, marbleSlate];
+  for (let row = -14; row <= 14; row++) {
+    for (let col = -13; col <= 13; col++) {
+      const dx = col * 1.48 + (row & 1) * 0.74;
+      const dz = row * 1.15;
+      if (abs(dx) > 21.5 || abs(dz) > 16.5) continue;
+      const dist = hypot(dx, dz);
+      const onRoad = abs(dx) < 3.6;
+      const isTrim = abs(dist - 8.2) < 0.75 || (onRoad && abs(abs(dx) - 3.2) < 0.6);
+      const tint = isTrim ? burnishedGold : onRoad ? marbleSlate : cgPavers[(col + 2 * row + 50) % 5];
+      box(tint, dx, cgY - 0.04, 87 + dz, 1.42, 0.1, 1.08, art.stone);
+    }
+  }
+  ring(burnishedGold, 0, cgY + 0.03, 87, 8.2, art.paint);
+  ring(starGold, 0, cgY + 0.035, 87, 4.1, art.jewel);
+
+  // 4-sided Cloudgate Landing balustrade perimeter enclosing [-24..24, 68..106] with single wide North Gate (x in [-6.8, +6.8] at z = 68)
+  addBalustradeSpan(-24, 68, -6.8, 68, PI); // North wall west of North Gate
+  addBalustradeSpan(6.8, 68, 24, 68, PI); // North wall east of North Gate
+  addBalustradeSpan(-24, 106, 24, 106, 0); // South wall behind Cloudgate Return Arch
+  addBalustradeSpan(-24, 68, -24, 106, -PI / 2); // West wall
+  addBalustradeSpan(24, 68, 24, 106, PI / 2); // East wall
+
+  // 4 Corner Star Braziers on Cloudgate Landing's walls + 2 flanking North Gate posts
+  for (const [bx, bz] of [
+    [-24, 68],
+    [24, 68],
+    [-24, 106],
+    [24, 106],
+  ]) {
+    addStarBrazier(bx, bz, 4.2, starGold, true);
+  }
+  for (const sx of [-7.0, 7.0]) {
+    addStarBrazier(sx, 66.2, 3.6, starGold, false);
+  }
+  // Ceremonial prism obelisks flanking Cloudgate Landing's inner court (strictly clear of NPCs & campfire)
+  for (const [ox, oz] of [
+    [-19, 74],
+    [19, 74],
+    [-19, 98],
+    [19, 98],
+  ]) {
+    const oy = height(ox, oz);
+    glb("/assets/world/starfall-prism-obelisk.glb", {
+      x: ox,
+      y: oy - 0.06,
+      z: oz,
+      yaw: Math.atan2(-ox, 87 - oz),
+      targetHeight: 4.8,
+    });
+    halo(starGold, ox, oy + 4.1, oz, 2.0);
+    block(ox, oz, 1.2);
+  }
+
+  // 2. South Cloudbridge (Cloudgate North Gate (0, 68) -> Central Skycourt (0, 44))
+  for (let i = 0; i <= 14; i++) {
+    const t = i / 14;
+    const pz = lerp(67, 44, t);
+    const py = height(0, pz);
+    box(i % 2 ? marbleLight : marbleSlate, 0, py - 0.08, pz, 8.6, 0.2, 1.85, art.stone);
+    box(burnishedGold, -4.1, py + 0.04, pz, 0.34, 0.12, 1.8, art.paint);
+    box(burnishedGold, 4.1, py + 0.04, pz, 0.34, 0.12, 1.8, art.paint);
+    if (i === 4 || i === 10) {
+      addStarBrazier(-4.8, pz, 3.2, starGold, true);
+      addStarBrazier(4.8, pz, 3.2, starGold, true);
+    }
+  }
+
+  // 3. Central Skycourt (0, 14) & North Starwalk leading to Comet Seal Sanctuary (0, -24)
+  const scY = height(0, 14);
+  round(marbleShadow, 0, scY - 0.16, 14, 15.6, 0.28, art.stone, "disc");
+  round(marbleLight, 0, scY - 0.05, 14, 14.8, 0.14, art.stone, "disc");
+  ring(burnishedGold, 0, scY + 0.03, 14, 14.0, art.paint);
+  ring(astralViolet, 0, scY + 0.04, 14, 7.6, art.jewel);
+  for (let i = 0; i < 8; i++) {
+    const a = (i * PI) / 4;
+    box(
+      i % 2 ? marbleSlate : burnishedGold,
+      cos(a) * 10.2,
+      scY + 0.01,
+      14 + sin(a) * 10.2,
+      7.2,
+      0.06,
+      0.34,
+      i % 2 ? art.stone : art.paint,
+      0,
+      -a,
+    );
+  }
+  for (const [ox, oz] of [
+    [-14, 28],
+    [14, 28],
+    [-14, 0],
+    [14, 0],
+  ]) {
+    const oy = height(ox, oz);
+    glb("/assets/world/starfall-prism-obelisk.glb", {
+      x: ox,
+      y: oy - 0.06,
+      z: oz,
+      yaw: Math.atan2(-ox, 14 - oz),
+      targetHeight: 5.4,
+    });
+    halo(astralViolet, ox, oy + 4.6, oz, 2.3);
+    block(ox, oz, 1.35);
+  }
+
+  // Comet Seal Sanctuary dais at (0, -24) + Central Skycourt West/East Overlook medallions (-24, -12) & (24, -12)
+  const cometY = height(0, -24);
+  round(marbleShadow, 0, cometY - 0.12, -24, 7.2, 0.24, art.stone, "disc");
+  round(marbleSlate, 0, cometY - 0.04, -24, 6.4, 0.12, art.stone, "disc");
+  ring(cometCyan, 0, cometY + 0.04, -24, 5.6, art.jewel);
+  for (const sx of [-7.8, 7.8]) {
+    addStarBrazier(sx, -24, 3.6, cometCyan, true);
+  }
+  for (const [ox, oz, col] of [
+    [-24, -12, starGold],
+    [24, -12, cometCyan],
+  ] as const) {
+    const oy = height(ox, oz);
+    round(marbleSlate, ox, oy - 0.05, oz, 4.4, 0.14, art.stone, "disc");
+    ring(col, ox, oy + 0.03, oz, 3.8, art.jewel);
+  }
+
+  // 4. West & East Marble Skybridges spanning the cloud chasms to Sunburst Cloister & Prism Observatory
+  for (const b of citadelBridges) {
+    const dx = b.x1 - b.x0;
+    const dz = b.z1 - b.z0;
+    const ux = dx / b.len;
+    const uz = dz / b.len;
+    const rx = -uz;
+    const rz = ux;
+    const bYaw = Math.atan2(dx, dz);
+    const steps = 16;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const px = b.x0 + dx * t;
+      const pz = b.z0 + dz * t;
+      const py = lerp(b.y0, b.y1, t) + b.arch * sin(PI * t);
+      box(
+        i % 2 ? marbleLight : marbleSlate,
+        px,
+        py - 0.12,
+        pz,
+        b.halfW * 2.04,
+        0.24,
+        b.len / steps + 0.12,
+        art.stone,
+        0,
+        bYaw,
+      );
+      if (i % 4 === 0 || i === steps) {
+        for (const side of [-1, 1]) {
+          const sx = px + rx * side * (b.halfW + 0.18);
+          const sz = pz + rz * side * (b.halfW + 0.18);
+          round(marbleShadow, sx, py + 0.58, sz, 0.2, 1.45, art.stone);
+          if (i === 0 || i === steps || i === 8) {
+            halo(b.x0 < 0 ? starGold : moonSilver, sx, py + 1.45, sz, 1.5);
+          }
+        }
+      }
+      if (i < steps) {
+        const nt = (i + 1) / steps;
+        const nx = b.x0 + dx * nt;
+        const nz = b.z0 + dz * nt;
+        const ny = lerp(b.y0, b.y1, nt) + b.arch * sin(PI * nt);
+        for (const side of [-1, 1]) {
+          const off = side * (b.halfW + 0.18);
+          line(
+            burnishedGold,
+            [px + rx * off, py + 1.15, pz + rz * off],
+            [nx + rx * off, ny + 1.15, nz + rz * off],
+            0.07,
+            art.paint,
+          );
+        }
+      }
+      if (i >= 2 && i <= steps - 2 && i % 2 === 0) {
+        for (const side of [-1, 1]) {
+          block(px + rx * side * (b.halfW + 0.52), pz + rz * side * (b.halfW + 0.52), 0.35);
+        }
+      }
+    }
+  }
+
+  // 5. West Terrace (Sunburst Cloister, Sun Seal at (-94, -18)) & East Terrace (Prism Observatory, Moon Seal at (94, -18))
+  const buildSealSanctuary = (cx: number, cz: number, accent: number, haloCol: number) => {
+    const sy = height(cx, cz);
+    zone.reserved.push({ x: cx, z: cz, r: 9.5 });
+    round(marbleShadow, cx, sy - 0.16, cz, 8.6, 0.28, art.stone, "disc");
+    round(marbleLight, cx, sy - 0.05, cz, 7.8, 0.14, art.stone, "disc");
+    ring(burnishedGold, cx, sy + 0.03, cz, 7.2, art.paint);
+    ring(accent, cx, sy + 0.04, cz, 4.4, art.jewel);
+    for (let i = 0; i < 5; i++) {
+      const a = (i * TAU) / 5 + (cx < 0 ? 0.65 : -0.65);
+      const px = cx + cos(a) * 10.2;
+      const pz = cz + sin(a) * 10.2;
+      // Leave approach lane from the sanctuary guardian open!
+      if (pz > cz + 3.0 && abs(px - cx) < 6.5) continue;
+      const h = 5.2 + (i % 2) * 0.9;
+      glb("/assets/world/starfall-prism-obelisk.glb", {
+        x: px,
+        y: height(px, pz) - 0.06,
+        z: pz,
+        yaw: a + PI,
+        targetHeight: h,
+      });
+      halo(haloCol, px, height(px, pz) + h * 0.84, pz, 2.5);
+      block(px, pz, h * 0.24);
+    }
+  };
+  buildSealSanctuary(-94, -18, starGold, starGold); // Sun Constellation Seal Sanctuary
+  buildSealSanctuary(94, -18, moonSilver, astralViolet); // Moon Constellation Seal Sanctuary
+
+  // SW & SE Secret Cloud Overlook stone pavilions framing Lore Tablets 1 & 2 (-92, 66) & (92, 66)
+  for (const sx of [-92, 92]) {
+    const sy = height(sx, 66);
+    round(marbleShadow, sx, sy - 0.12, 66, 6.8, 0.22, art.stone, "disc");
+    round(marbleSlate, sx, sy - 0.04, 66, 6.1, 0.12, art.stone, "disc");
+    ring(burnishedGold, sx, sy + 0.03, 66, 5.4, art.paint);
+    addStarBrazier(sx - 6.6, 66, 3.2, starGold, true);
+    addStarBrazier(sx + 6.6, 66, 3.2, starGold, true);
+  }
+
+  // 6. Architectural Threshold Arches ONLY (4 real thresholds using starfall-marble-arch.glb)
+  for (const [ax, az, ayaw, aw] of CITADEL_ARCHES) {
+    const ay = height(ax, az);
+    glb("/assets/world/starfall-marble-arch.glb", {
+      x: ax,
+      y: ay - 0.1,
+      z: az,
+      yaw: ayaw,
+      targetWidth: aw,
+    });
+    for (const dx of [-aw * 0.409, aw * 0.409]) {
+      zone.reserved.push({ x: ax + dx * cos(ayaw), z: az - dx * sin(ayaw), r: 2.5 });
+    }
+  }
+
+  // 7. BFS-Sealed North Summit: The Starfall Dais (x in [-46, 46], z in [-108, -48])
+  // Completely separated from Central/West/East terraces along z = -48 EXCEPT the single Grand North Starbridge (x in [-6..+6], z = -48)
+  // plugged 100% tight by gate_c1_dais (halfWidth: 6.0, blockDepth: 2.0)!
+  zone.reserved.push(
+    { x: 0, z: -48, r: 6.2 },
+    { x: -14, z: -58, r: 4.8 },
+    { x: 0, z: -82, r: 6.0 },
+    { x: 0, z: -96, r: 6.5 },
+  );
+
+  // Continuous solid balustrade + chasm barrier from West Veil (-135, -48) -> (-7.2, -48) and (+7.2, -48) -> East Veil (+135, -48)
+  addBalustradeSpan(-46, -48, -7.2, -48, 0, { wallH: 2.25, colliderRadius: 1.25 });
+  addBalustradeSpan(7.2, -48, 46, -48, 0, { wallH: 2.25, colliderRadius: 1.25 });
+  // Outer cloud-chasm edge solid seal west of Dais (-135..-46) & east of Dais (46..135) along z = -48
+  addBalustradeSpan(-135, -48, -46, -48, 0, { wallH: 2.0, colliderRadius: 1.35 });
+  addBalustradeSpan(46, -48, 135, -48, 0, { wallH: 2.0, colliderRadius: 1.35 });
+
+  // Starfall Dais West, East, and North perimeter balustrades enclosing [-46..46, -108..-48]
+  addBalustradeSpan(-46, -108, -46, -48, -PI / 2, { wallH: 2.25, colliderRadius: 1.1 });
+  addBalustradeSpan(46, -108, 46, -48, PI / 2, { wallH: 2.25, colliderRadius: 1.1 });
+  addBalustradeSpan(-46, -108, 46, -108, PI, { wallH: 2.25, colliderRadius: 1.1 });
+
+  // Grand North Starbridge carved marble stairway ascending from (0, -34) through gate_c1_dais (0, -48) up to (0, -56)
+  for (let i = 0; i <= 16; i++) {
+    const t = i / 16;
+    const pz = lerp(-34, -56, t);
+    const py = height(0, pz);
+    box(i % 2 ? marbleLight : marbleSlate, 0, py - 0.1, pz, 11.4, 0.22, 1.55, art.stone);
+    box(burnishedGold, -5.5, py + 0.04, pz, 0.36, 0.14, 1.5, art.paint);
+    box(burnishedGold, 5.5, py + 0.04, pz, 0.36, 0.14, 1.5, art.paint);
+  }
+
+  // Three Constellation Seal Light Beacons flanking gate_c1_dais (light up as player collects Sun, Moon, and Comet Seals!)
+  const sunSealBeacon = moving("c1_sun_seal_beacon", -7.8, height(-7.8, -46.2) + 3.4, -46.2, () => {
+    halo(starGold, 0, 0, 0, 4.6);
+    halo(0xfff4c4, 0, 0, 0, 2.4, true);
+  });
+  const moonSealBeacon = moving("c1_moon_seal_beacon", 7.8, height(7.8, -46.2) + 3.4, -46.2, () => {
+    halo(moonSilver, 0, 0, 0, 4.6);
+    halo(astralViolet, 0, 0, 0, 2.6, true);
+  });
+  const cometSealBeacon = moving("c1_comet_seal_beacon", 0, height(0, -48) + 9.2, -48, () => {
+    halo(cometCyan, 0, 0, 0, 5.4);
+    halo(starGold, 0, 0, 0, 3.0, true);
+  });
+  addStarBrazier(-7.8, -46.2, 3.6, starGold, false);
+  addStarBrazier(7.8, -46.2, 3.6, moonSilver, false);
+  story.push((p) => {
+    sunSealBeacon.visible = p.collectedItems.includes("col_c1_sun_seal");
+    moonSealBeacon.visible = p.collectedItems.includes("col_c1_moon_seal");
+    cometSealBeacon.visible = p.collectedItems.includes("col_c1_comet_seal");
+  });
+
+  // Radiant non-PointLight celestial floor sigil centered on Captain Rook's championship arena (0, -82)
+  const daisY = height(0, -82);
+  round(marbleShadow, 0, daisY - 0.16, -82, 22.4, 0.28, art.stone, "disc");
+  round(marbleSlate, 0, daisY - 0.05, -82, 21.4, 0.14, art.stone, "disc");
+  ring(burnishedGold, 0, daisY + 0.03, -82, 20.6, art.paint);
+  ring(astralViolet, 0, daisY + 0.04, -82, 13.8, art.jewel);
+  ring(starGold, 0, daisY + 0.045, -82, 7.6, art.jewel);
+  for (let i = 0; i < 8; i++) {
+    const a = (i * PI) / 4;
+    box(
+      i % 2 === 0 ? burnishedGold : astralViolet,
+      cos(a) * 14.0,
+      daisY + 0.02,
+      -82 + sin(a) * 14.0,
+      12.4,
+      0.06,
+      i % 2 === 0 ? 0.34 : 0.22,
+      i % 2 === 0 ? art.paint : art.jewel,
+      0,
+      -a,
+    );
+  }
+
+  // Monumental Starfall Astrolabe Spire (packed W 2.728 x H 4.577 x D 2.728 -> at H=10.6m base radius = 3.16m) behind Captain Rook at (0, -96)
+  const spireY = height(0, -96);
+  glb("/assets/world/starfall-astrolabe-spire.glb", {
+    x: 0,
+    y: spireY - 0.06,
+    z: -96,
+    yaw: 0,
+    targetHeight: 10.6,
+  });
+  shadow(0, spireY, -96, 6.4);
+  block(0, -96, 3.2);
+  const spireHalo = halo(starGold, 0, spireY + 7.2, -96, 6.8);
+  const spireCrown = halo(astralViolet, 0, spireY + 10.2, -96, 8.6, true);
+  ticks.push((_, t) => {
+    spireHalo.scale.setScalar(art.reduced.matches ? 6.8 : 6.8 + 0.55 * sin(t * 1.9));
+    spireCrown.scale.setScalar(art.reduced.matches ? 8.6 : 8.6 + 0.65 * cos(t * 1.4));
+  });
+
+  // Flanking Prism Obelisk monoliths & Star Braziers framing The Starfall Dais
+  for (const [ox, oz, oh] of [
+    [-16, -90, 6.4],
+    [16, -90, 6.4],
+    [-26, -78, 5.8],
+    [26, -78, 5.8],
+  ]) {
+    const oy = height(ox, oz);
+    glb("/assets/world/starfall-prism-obelisk.glb", {
+      x: ox,
+      y: oy - 0.06,
+      z: oz,
+      yaw: Math.atan2(-ox, -82 - oz),
+      targetHeight: oh,
+    });
+    halo(astralViolet, ox, oy + oh * 0.84, oz, 2.8);
+    block(ox, oz, oh * 0.25);
+  }
+  for (const [bx, bz] of [
+    [-9, -62],
+    [9, -62],
+    [-14, -72],
+    [14, -72],
+    [-46, -48],
+    [46, -48],
+    [-46, -108],
+    [46, -108],
+  ]) {
+    addStarBrazier(bx, bz, 4.2, starGold, true);
+  }
+
+  // 8. 1-Draw-Call GPU Shader Drifting Golden Cloud Sea below the floating sanctuary edges (ZERO PointLights!)
+  const cloudSeaGeo = new THREE.PlaneGeometry(820, 820, 48, 48).rotateX(-PI / 2);
+  const cloudSeaMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: { time: art.wind, dusk: art.dusk },
+    vertexShader: `
+      uniform float time;
+      varying vec2 vWorldXZ;
+      varying float vWave;
+      void main() {
+        vec3 p = position;
+        float w1 = sin(p.x * 0.022 + time * 0.16) * cos(p.z * 0.019 - time * 0.12);
+        float w2 = sin((p.x + p.z) * 0.041 - time * 0.22) * 0.5;
+        p.y += (w1 + w2) * 2.1;
+        vWave = w1 * 0.5 + 0.5;
+        vWorldXZ = p.xz;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      }`,
+    fragmentShader: `
+      uniform float time, dusk;
+      varying vec2 vWorldXZ;
+      varying float vWave;
+      void main() {
+        vec2 uv = vWorldXZ * 0.012;
+        float billow = 0.5 + 0.28 * sin(uv.x * 5.2 + time * 0.14 + sin(uv.y * 4.1 - time * 0.1))
+                           + 0.22 * cos(uv.y * 6.4 - time * 0.11 + cos(uv.x * 3.8));
+        float dist = length(vWorldXZ);
+        float outerFade = 1.0 - smoothstep(230.0, 405.0, dist);
+        vec3 twilightIndigo = vec3(0.32, 0.36, 0.54);
+        vec3 warmGold = vec3(0.84, 0.66, 0.44);
+        vec3 creamCrest = vec3(0.95, 0.82, 0.64);
+        vec3 col = mix(twilightIndigo, warmGold, smoothstep(0.24, 0.72, billow * 0.7 + vWave * 0.3));
+        col = mix(col, creamCrest, smoothstep(0.68, 0.96, billow) * (0.72 - 0.25 * dusk));
+        gl_FragColor = vec4(col, outerFade * 0.88);
+      }`,
+  });
+  const cloudSea = new THREE.Mesh(cloudSeaGeo, cloudSeaMat);
+  cloudSea.name = "Starfall Golden Cloud Sea";
+  cloudSea.position.y = -4.2;
+  cloudSea.frustumCulled = false;
+  root.add(cloudSea);
+
+  // 9. 1-Draw-Call GPU Shader Twinkling Astral Stardust & Golden Twilight Motes (ZERO PointLights!)
+  const moteCount = 210;
+  const mPos = new Float32Array(moteCount * 3);
+  const mSeeds = new Float32Array(moteCount * 3);
+  for (let i = 0; i < moteCount; i++) {
+    const isSkyStar = i < 90;
+    const mx = isSkyStar ? -170 + rng() * 340 : -120 + rng() * 240;
+    const mz = isSkyStar ? -160 + rng() * 320 : -110 + rng() * 215;
+    const my = isSkyStar ? 22 + rng() * 34 : height(clamp(mx, -134, 134), clamp(mz, -124, 124)) + 0.9 + rng() * 8.5;
+    mPos[i * 3] = mx;
+    mPos[i * 3 + 1] = my;
+    mPos[i * 3 + 2] = mz;
+    mSeeds[i * 3] = rng() * TAU;
+    mSeeds[i * 3 + 1] = 0.65 + rng() * 1.15;
+    mSeeds[i * 3 + 2] = isSkyStar ? 1.0 : 0.0;
+  }
+  const moteGeo = new THREE.BufferGeometry();
+  moteGeo.setAttribute("position", new THREE.BufferAttribute(mPos, 3));
+  moteGeo.setAttribute("aSeed", new THREE.BufferAttribute(mSeeds, 3));
+  const moteMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: { time: art.wind, dusk: art.dusk },
+    vertexShader: `
+      attribute vec3 aSeed;
+      uniform float time, dusk;
+      varying float vBlink;
+      varying float vKind;
+      void main() {
+        vec3 p = position;
+        float ph = aSeed.x + time * aSeed.y;
+        if (aSeed.z < 0.5) {
+          p.x += sin(ph * 0.55) * 1.5;
+          p.y += sin(ph * 0.85) * 0.9;
+          p.z += cos(ph * 0.48) * 1.3;
+        }
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp((68.0 + 38.0 * aSeed.z + 18.0 * dusk) / max(1.5, -mv.z), 2.5, 14.0);
+        vBlink = (0.48 + 0.52 * sin(ph * 2.1)) * (0.76 + 0.24 * dusk);
+        vKind = aSeed.z;
+      }`,
+    fragmentShader: `
+      varying float vBlink;
+      varying float vKind;
+      void main() {
+        vec2 d = gl_PointCoord - 0.5;
+        float r2 = dot(d, d);
+        if (r2 > 0.25) discard;
+        float core = exp(-r2 * 22.0);
+        vec3 goldSpark = vec3(1.0, 0.88, 0.54);
+        vec3 starTint = vec3(0.76, 0.72, 1.0);
+        vec3 col = mix(goldSpark, starTint, vKind);
+        gl_FragColor = vec4(col * (1.1 + core * 0.8), core * vBlink);
+      }`,
+  });
+  const starMotes = new THREE.Points(moteGeo, moteMat);
+  starMotes.name = "Starfall Twilight Stardust";
+  starMotes.frustumCulled = false;
+  root.add(starMotes);
+
+  zone.cleanup.push(() => {
+    cloudSeaGeo.dispose();
+    cloudSeaMat.dispose();
+    moteGeo.dispose();
+    moteMat.dispose();
+  });
+}
 function ways(zone: Zone) {
   const {
     id,
@@ -6039,7 +6938,17 @@ function buildZone(
     colliders,
     reserved,
     rng: randomStream(
-      id === VALLEY ? 129 : id === COAST ? 768 : id === CANOPY ? 943 : id === CINDER ? 1123 : 1381,
+      id === VALLEY
+        ? 129
+        : id === COAST
+          ? 768
+          : id === CANOPY
+            ? 943
+            : id === CINDER
+              ? 1123
+              : id === FROST
+                ? 1381
+                : 1627,
     ),
     height: (x, z) => terrainHeight(x, z, id),
     block: (x, z, r) => colliders.push({ x, z, r }),
@@ -6066,8 +6975,10 @@ function buildZone(
     canopyZone(zone, root);
   } else if (id === CINDER) {
     cinderZone(zone, root);
-  } else {
+  } else if (id === FROST) {
     frostZone(zone, root);
+  } else {
+    citadelZone(zone, root);
   }
   for (const gate of PROGRESSION_GATES.filter((g) => g.zoneId === id)) {
     const { x, z } = gate;
@@ -6111,11 +7022,15 @@ function buildZone(
     for (const [ax, az, yaw, aw] of FROST_ARCHES) {
       for (const dx of [-aw * 0.41, aw * 0.41]) zone.block(ax + dx * cos(yaw), az - dx * sin(yaw), 1.45);
     }
+  } else if (id === CITADEL) {
+    for (const [ax, az, yaw, aw] of CITADEL_ARCHES) {
+      for (const dx of [-aw * 0.409, aw * 0.409]) zone.block(ax + dx * cos(yaw), az - dx * sin(yaw), 1.35);
+    }
   }
   const groveTriangles = kit.finish();
   // Separate seed: visual density must never advance the world-generation RNG.
   const flowers =
-    id === CANOPY || id === CINDER || id === FROST
+    id === CANOPY || id === CINDER || id === FROST || id === CITADEL
       ? () => {}
       : wayside(root, art.grass, id === COAST, randomStream(412), (x, z) => {
           if (id === COAST) {
@@ -6136,7 +7051,7 @@ function buildZone(
           return y;
         });
   const details =
-    id === CANOPY || id === CINDER || id === FROST
+    id === CANOPY || id === CINDER || id === FROST || id === CITADEL
       ? () => {}
       : fieldDetails(root, id === COAST, zone.height, creek, art.ripples);
   // Add solid banks after tree generation so scenery elsewhere doesn't move.
@@ -6209,6 +7124,13 @@ function areaName(x: number, z: number, id: PlayableZoneId) {
     if (x >= 52 && z >= 26) return "Icicle Overlook";
     if (x >= 4) return "Crystal Gorge";
     return "Mirrorlake Pass";
+  }
+  if (id === CITADEL) {
+    if (x >= -24 && x <= 24 && z >= 68 && z <= 106) return "Cloudgate Landing";
+    if (z <= -48 && abs(x) <= 48) return "The Starfall Dais";
+    if (x <= -42) return "Sunburst Cloister";
+    if (x >= 42) return "Prism Observatory";
+    return "Central Skycourt";
   }
   if (x >= -162 && x <= -84 && z >= -34 && z <= 42) return "Saltpray Post";
   if (x < -10) return "Shellwind Beach";
@@ -6307,6 +7229,7 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
     [CANOPY]: treasures(CANOPY),
     [CINDER]: treasures(CINDER),
     [FROST]: treasures(FROST),
+    [CITADEL]: treasures(CITADEL),
   };
   let zone: ReturnType<typeof buildZone>;
   let current: PlayableZoneId = VALLEY;
@@ -6478,10 +7401,15 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
     cinderMist = new THREE.Color(0xc97b52),
     frostMist = new THREE.Color(0x2c4a6e),
     frostZenith = new THREE.Color(0x162b4d),
-    frostGroundBounce = new THREE.Color(0x2c425e);
+    frostGroundBounce = new THREE.Color(0x2c425e),
+    citadelMist = new THREE.Color(0x5b6488),
+    citadelZenith = new THREE.Color(0x1b244c),
+    citadelHaze = new THREE.Color(0xc48b6e),
+    citadelGroundBounce = new THREE.Color(0x465178);
   const sunlight = new THREE.Color(0xffc775),
     cinderSun = new THREE.Color(0xffa95a),
     frostSun = new THREE.Color(0xffe6c7),
+    citadelSun = new THREE.Color(0xffd9a8),
     skyBounce = new THREE.Color(0x7ecaff);
   function applyDayNight() {
     if (mood === "slateStudio") return;
@@ -6541,6 +7469,7 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
     const canopy = current === CANOPY;
     const cinder = current === CINDER;
     const frost = current === FROST;
+    const citadel = current === CITADEL;
     const mistColor = coast
       ? seaMist
       : canopy
@@ -6549,22 +7478,38 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
           ? cinderMist
           : frost
             ? frostMist
-            : morningMist;
+            : citadel
+              ? citadelMist
+              : morningMist;
     fog.color.lerp(
       mistColor,
-      day * (canopy ? 0.64 + 0.2 * curSunsetFactor : frost ? 0.68 + 0.14 * curSunsetFactor : 0.58 + 0.26 * curSunsetFactor),
+      day *
+        (canopy
+          ? 0.64 + 0.2 * curSunsetFactor
+          : frost || citadel
+            ? 0.72 + 0.14 * curSunsetFactor
+            : 0.58 + 0.26 * curSunsetFactor),
     );
     if (frost) {
       // Crisp, clear alpine mountain air — keep midground razor-sharp with zero whiteout glare!
       fog.density = fog.density * 0.44 + 0.0016 + 0.001 * curSunsetFactor;
+    } else if (citadel) {
+      // Light indigo-violet twilight horizon fog — midground architecture & Wildlings stay razor-sharp!
+      fog.density = fog.density * 0.4 + 0.0019 + 0.0008 * curSunsetFactor;
+      art.starAlpha.value = max(art.starAlpha.value, 0.55);
     } else {
       fog.density += (coast ? .0048 : canopy ? .0062 : cinder ? .0054 : .0068) + .0025 * curSunsetFactor;
     }
     sun.color.lerp(
-      cinder ? cinderSun : frost ? frostSun : sunlight,
-      day * (coast ? .24 : canopy ? .52 : cinder ? .56 : frost ? .52 : .46),
+      cinder ? cinderSun : frost ? frostSun : citadel ? citadelSun : sunlight,
+      day * (coast ? .24 : canopy ? .52 : cinder ? .56 : frost || citadel ? .56 : .46),
     );
-    sun.intensity *= frost ? 0.78 + day * (0.04 + 0.16 * curSunsetFactor) : 1 + day * (.12 + .37 * curSunsetFactor);
+    sun.intensity *=
+      frost
+        ? 0.78 + day * (0.04 + 0.16 * curSunsetFactor)
+        : citadel
+          ? 0.8 + day * (0.05 + 0.14 * curSunsetFactor)
+          : 1 + day * (.12 + .37 * curSunsetFactor);
     if (cinder) {
       art.haze.value.lerp(cinderMist, day * 0.42);
       hemi.groundColor.lerp(cinderMist, day * 0.48);
@@ -6572,11 +7517,16 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
       art.zenith.value.lerp(frostZenith, day * 0.52);
       art.haze.value.lerp(frostMist, day * 0.58);
       hemi.groundColor.lerp(frostGroundBounce, day * 0.68);
+    } else if (citadel) {
+      // Warm golden-hour twilight horizon blending into starlit indigo zenith (zero glare!)
+      art.zenith.value.lerp(citadelZenith, 0.68);
+      art.haze.value.lerp(citadelHaze, 0.64);
+      hemi.groundColor.lerp(citadelGroundBounce, 0.66);
     }
-    hemi.color.lerp(skyBounce, day * (canopy ? .34 : cinder ? .24 : frost ? .32 : .56));
-    hemi.intensity *= frost ? 0.72 * (1 - .12 * day) : 1 - .16 * day;
-    ambient.intensity *= frost ? 0.65 * (1 - .42 * day) : 1 - .48 * day;
-    fill.intensity *= frost ? 0.72 * (1 - .24 * day) : 1 - .29 * day;
+    hemi.color.lerp(skyBounce, day * (canopy ? .34 : cinder ? .24 : frost || citadel ? .32 : .56));
+    hemi.intensity *= frost ? 0.72 * (1 - .12 * day) : citadel ? 0.76 * (1 - .1 * day) : 1 - .16 * day;
+    ambient.intensity *= frost ? 0.65 * (1 - .42 * day) : citadel ? 0.72 * (1 - .38 * day) : 1 - .48 * day;
+    fill.intensity *= frost ? 0.72 * (1 - .24 * day) : citadel ? 0.74 * (1 - .22 * day) : 1 - .29 * day;
     scene.environmentIntensity = lerp(.8, 0.28, curNightFactor);
 
     updateShadowFocus(focus.x, focus.z);
@@ -6625,6 +7575,9 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
     if (id === CANOPY || id === CINDER || id === FROST) {
       const hasSpawn = pod.spawnX !== 0 || pod.spawnZ !== 0;
       return { x: hasSpawn ? pod.spawnX : -88, z: hasSpawn ? pod.spawnZ : 76, yaw: 0.7 };
+    }
+    if (id === CITADEL) {
+      return { x: pod.spawnX, z: pod.spawnZ, yaw: PI };
     }
     return { x: pod.spawnX, z: pod.spawnZ, yaw: id === VALLEY ? 0 : PI / 2 };
   }

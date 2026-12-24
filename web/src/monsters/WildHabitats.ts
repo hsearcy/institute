@@ -58,6 +58,11 @@ const TERRITORIAL_WILD_SPECIES = new Set<MonsterSpeciesId>([
   "emperime",
   "rimeshade",
   "mirrormink",
+  "solcub",
+  "heliogrif",
+  "cosmip",
+  "astravern",
+  "chronobell",
 ]);
 
 const WATER_SPECIALISTS = new Set<MonsterSpeciesId>([
@@ -119,6 +124,14 @@ export function isInSafeSettlement(
       z <= 89 + margin
     );
   }
+  if (zoneId === "c1_starfall_citadel") {
+    return (
+      x >= -24 - margin &&
+      x <= 24 + margin &&
+      z >= 68 - margin &&
+      z <= 106 + margin
+    );
+  }
   return false;
 }
 
@@ -155,6 +168,7 @@ export const SCRIPTED: Record<PlayableZoneId, WildSpawnSpec[]> = {
   r3_canopy: [],
   r4_cindersteppe: [],
   r5_frostspire: [],
+  c1_starfall_citadel: [],
 };
 
 const bank = { puffowl: 5, burrpup: 5, nappaw: 4, pipwool: 4, cheeknut: 3, mallowbun: 1 };
@@ -349,6 +363,40 @@ export const HABITATS: Record<PlayableZoneId, HabitatSite[]> = {
     ...sites("observatoryrim", 50, 53, { frostcrest: 6, frosthide: 6, aurorane: 6, mirrormink: 4, rimeshade: 4, hollowoot: 3, clangor: 3, snowyn: 2, snowdle: 2 }, [
       [42, -74, 7.5], [52, -38, 6.5], [92, -46, 7.0], [58, -86, 7.0],
       [74, -112, 7.5], [116, -78, 7.5], [120, -112, 7.0],
+    ]),
+  ],
+  c1_starfall_citadel: [
+    // Cloudgate Outer Terraces (outside Cloudgate Landing walls x in [-24..24], z in [68..106] with >= 2m clearance)
+    ...sites("cloudgateouter", 52, 55, { nebuleap: 6, solcub: 6, cosmip: 5, galeblade: 3, voltkit: 3, prismite: 3, chronobell: 1 }, [
+      [-42, 82, 7.0], [42, 82, 7.0], [-42, 108, 7.0], [42, 108, 7.0],
+      [-48, 56, 7.0], [48, 56, 7.0], [-20, 52, 6.5], [20, 52, 6.5],
+    ]),
+    // SW & SE Secret Cloud Overlooks (ultra-rare Lunaplume + high-level frontier favorites!)
+    ...sites("cloudoverlooks", 54, 58, { nebuleap: 5, astragale: 4, solcub: 4, cosmip: 4, lunaplume: 3, fernwhisk: 3, briarstag: 2, miragynx: 2, rimeshade: 2 }, [
+      [-80, 74, 7.0], [-108, 74, 7.0], [-82, 98, 7.0], [-112, 98, 7.0], [-112, 48, 7.0],
+      [80, 74, 7.0], [108, 74, 7.0], [82, 98, 7.0], [112, 98, 7.0], [112, 48, 7.0],
+    ]),
+    // West Sunburst Cloister Terraces (Stage 1 & 2 Sun/Fairy/Dragon natives + cross-zone favorites)
+    ...sites("sunburstcloister", 53, 57, { solcub: 6, heliogrif: 5, nebuleap: 5, astragale: 5, cosmip: 4, miragynx: 3, galeblade: 3, voltkit: 2, chronobell: 2 }, [
+      [-58, 12, 7.0], [-82, 30, 7.0], [-108, 28, 7.0], [-112, -4, 7.0],
+      [-70, -18, 7.0], [-110, -28, 7.0], [-62, -32, 7.0], [-42, -26, 6.5],
+      [-90, 44, 6.5], [-44, 38, 6.5],
+    ]),
+    // East Prism Observatory Terraces (rare Chronobell in prism niches + Astravern + Mirror/Ice rares!)
+    ...sites("prismobservatory", 53, 57, { cosmip: 6, astravern: 5, nebuleap: 5, astragale: 4, heliogrif: 4, chronobell: 4, mirrormink: 3, rimeshade: 3, prismite: 3 }, [
+      [58, 12, 7.0], [82, 30, 7.0], [108, 28, 7.0], [112, -4, 7.0],
+      [70, -18, 7.0], [110, -28, 7.0], [62, -32, 7.0], [42, -26, 6.5],
+      [90, 44, 6.5], [44, 38, 6.5],
+    ]),
+    // Central Skycourt & Starwalk Ledges (Stage 2 astral alphas + Chronobell + rare Lunaplume)
+    ...sites("skycourt", 55, 59, { astragale: 6, heliogrif: 6, astravern: 6, cosmip: 4, chronobell: 3, lunaplume: 2, briarstag: 2, fernwhisk: 2, miragynx: 2 }, [
+      [-20, 26, 6.5], [20, 26, 6.5], [-24, 6, 6.5], [24, 6, 6.5],
+      [-22, -28, 6.5], [22, -28, 6.5],
+    ]),
+    // North Starfall Dais Rim & Outer Cloud Bastions (Lv 56-60 Stage 2 + rares; Stage 3 finals reserved for Trainers & Rook!)
+    ...sites("starfallrim", 56, 60, { astragale: 6, heliogrif: 6, astravern: 6, chronobell: 3, lunaplume: 3, rimeshade: 3, mirrormink: 3, miragynx: 2 }, [
+      [-32, -62, 6.5], [32, -62, 6.5], [-34, -92, 6.5], [34, -92, 6.5],
+      [-20, -100, 6.0], [20, -100, 6.0],
     ]),
   ],
 };

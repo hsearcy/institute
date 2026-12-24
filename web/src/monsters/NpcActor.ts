@@ -75,6 +75,14 @@ export const NPC_GLB_PATHS: Record<NpcVisualKind, string> = {
   keeper_halvor: "/assets/npcs/keeper_halvor.glb",
   guard_valen: "/assets/npcs/guard_valen.glb",
   star_apprentice_f: "/assets/npcs/star_apprentice_f.glb",
+  // Zone 6 Starfall Citadel NPCs & Trainers
+  archivist_celeste: "/assets/npcs/archivist_celeste.glb",
+  cloudsmith_orin: "/assets/npcs/cloudsmith_orin.glb",
+  sage_aurelia: "/assets/npcs/sage_aurelia.glb",
+  sage_vesper: "/assets/npcs/sage_vesper.glb",
+  knight_callum: "/assets/npcs/knight_callum.glb",
+  acolyte_iris: "/assets/npcs/acolyte_iris.glb",
+  acolyte_cyrus: "/assets/npcs/acolyte_cyrus.glb",
 };
 
 function loadNpcGlbTemplate(url: string): Promise<NpcGlbTemplate | null> {
@@ -217,6 +225,14 @@ const styles: Record<NpcVisualKind, Style> = {
   keeper_halvor:        { height: 1.84, skin: 0xe2ad86, hair: 0x7d8a9c, coat: 0x335370, accent: 0x99d9f8, smile: "warm" },
   guard_valen:          { height: 1.82, skin: 0xdca580, hair: 0x3c485e, coat: 0x2c436b, accent: 0x73c4f5, smile: "bold" },
   star_apprentice_f:    { height: 1.70, skin: 0xf0bf9e, hair: 0x453b63, coat: 0x354d82, accent: 0x9be4ff, smile: "warm" },
+  // Zone 6 Starfall Citadel NPCs & Trainers
+  archivist_celeste:    { height: 1.78, skin: 0xe8b594, hair: 0xd9dfeb, coat: 0x3a3b6e, accent: 0xe6b84c, smile: "warm" },
+  cloudsmith_orin:      { height: 1.84, skin: 0xc98a5b, hair: 0x4a3d42, coat: 0x46516d, accent: 0xf0b842, smile: "laugh" },
+  sage_aurelia:         { height: 1.80, skin: 0xd99c6b, hair: 0xc97b32, coat: 0xc88d32, accent: 0xfff0b8, smile: "warm" },
+  sage_vesper:          { height: 1.80, skin: 0xeec0a4, hair: 0xbac4de, coat: 0x3c346b, accent: 0x9fa8f7, smile: "warm" },
+  knight_callum:        { height: 1.86, skin: 0xd89f74, hair: 0x39334d, coat: 0x4b427a, accent: 0xeec45c, smile: "bold" },
+  acolyte_iris:         { height: 1.70, skin: 0xf0bd99, hair: 0x7d4c8c, coat: 0x484d82, accent: 0xf2c65a, smile: "warm" },
+  acolyte_cyrus:        { height: 1.74, skin: 0xd99f72, hair: 0x313b5c, coat: 0x3b4875, accent: 0x8ad4ff, smile: "bold" },
 };
 
 function canvasMap(size: number, paint: (ctx: CanvasRenderingContext2D) => void) {
@@ -252,6 +268,10 @@ function faceMap(kind: NpcVisualKind) {
     "forge_apprentice_f",
     "alpine_hiker_f",
     "star_apprentice_f",
+    "archivist_celeste",
+    "sage_aurelia",
+    "sage_vesper",
+    "acolyte_iris",
   ].includes(kind);
   return canvasMap(256, c => {
     const oval = (color: string | CanvasGradient, x: number, y: number, w: number, h: number) => {

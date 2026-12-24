@@ -35,6 +35,7 @@ export function getMinimapWorldRadius(zoneId: PlayableZoneId): number {
   if (zoneId === "r3_canopy") return 95;
   if (zoneId === "r4_cindersteppe") return 95;
   if (zoneId === "r5_frostspire") return 95;
+  if (zoneId === "c1_starfall_citadel") return 95;
   return DEFAULT_MINIMAP_WORLD_RADIUS;
 }
 
@@ -230,6 +231,16 @@ export function getZoneMapLabels(
         x: 102,
         z: -94,
       });
+    }
+  } else if (zoneId === "c1_starfall_citadel") {
+    if (labels.length === 0) {
+      labels.push(
+        { id: "c1_cloudgate", name: "Cloudgate Landing", x: 0, z: 88 },
+        { id: "c1_sunburst", name: "Sunburst Cloister", x: -72, z: 12 },
+        { id: "c1_prism_spire", name: "Prism Observatory", x: 72, z: 12 },
+        { id: "c1_overlooks", name: "Central Skycourt", x: 0, z: 18 },
+        { id: "c1_dais", name: "The Starfall Dais", x: 0, z: -78 },
+      );
     }
   }
   return labels;
@@ -547,6 +558,52 @@ const FROST_PEAKS: readonly (readonly [number, number, number])[] = [
   [26, -86, 6.8],
 ];
 
+// Starfall Citadel (c1_starfall_citadel) radial floating marble walkways & bridges
+const CITADEL_TRAILS: readonly (readonly Point2[])[] = [
+  [
+    [0, 102],
+    [0, 88],
+    [0, 68],
+    [0, 44],
+    [0, 16],
+    [0, -14],
+    [0, -24],
+    [0, -48],
+    [0, -82],
+  ],
+  [
+    [0, 16],
+    [-44, 16],
+    [-68, 22],
+    [-82, 8],
+    [-94, -18],
+  ],
+  [
+    [0, 16],
+    [44, 16],
+    [52, 12],
+    [68, 22],
+    [94, -18],
+  ],
+  [
+    [0, 56],
+    [-34, 62],
+    [-92, 66],
+    [-68, 22],
+  ],
+  [
+    [0, 56],
+    [34, 62],
+    [92, 66],
+    [68, 22],
+  ],
+  [
+    [-24, -12],
+    [0, -14],
+    [24, -12],
+  ],
+];
+
 // ---------- Terrain Backing Canvas Cache ----------
 
 const TERRAIN_TEX_LONG_EDGE = 304;
@@ -638,12 +695,13 @@ function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
   const isCanopy = zoneId === "r3_canopy";
   const isCinder = zoneId === "r4_cindersteppe";
   const isFrost = zoneId === "r5_frostspire";
-  const isDryLand = isCanopy || isCinder || isFrost;
+  const isCitadel = zoneId === "c1_starfall_citadel";
+  const isDryLand = isCanopy || isCinder || isFrost || isCitadel;
   const contourThresholds = isCoast
     ? [1.25, 1.85, 2.35]
     : isCanopy
       ? [1.15, 1.85, 2.35, 2.95]
-      : isCinder || isFrost
+      : isCinder || isFrost || isCitadel
         ? [1.2, 1.8, 2.35, 3.05]
         : [1.05, 1.8, 2.45, 3.05];
 
@@ -750,6 +808,32 @@ function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
         if (Math.abs(wx - 4) < 3.6 && Math.abs(wz - 26) > 4.2) {
           const crevGlow = Math.max(0, 1 - Math.abs(wx - 4) / 3.6);
           [r, g, bl] = mixRgb(r, g, bl, 76, 186, 235, crevGlow * 0.72);
+        }
+      } else if (isCitadel) {
+        // Starfall Citadel: twilight indigo cloud-chasm troughs -> sunlit alabaster-slate marble terraces -> burnished gold sanctuary accents
+        const wx = b.minX + ((px + 0.5) / texW) * worldW;
+        const wz = b.minZ + ((py + 0.5) / texH) * worldH;
+        const daisGlow = Math.max(0, 1 - Math.hypot(wx / 42, (wz + 82) / 30));
+        const sunGlow = Math.max(0, 1 - Math.hypot(wx + 94, wz + 18) / 22);
+        const moonGlow = Math.max(0, 1 - Math.hypot(wx - 94, wz + 18) / 22);
+        if (h < 1.15) {
+          const chasmT = Math.max(0, Math.min(1, (h - 0.68) / 0.47));
+          [r, g, bl] = mixRgb(64, 76, 112, 108, 122, 152, chasmT);
+        } else if (h <= 2.35) {
+          const terraceT = (h - 1.15) / 1.2;
+          [r, g, bl] = mixRgb(130, 144, 168, 156, 166, 188, terraceT);
+        } else {
+          const summitT = Math.min(1, (h - 2.35) / 1.25);
+          [r, g, bl] = mixRgb(156, 166, 188, 178, 168, 156, summitT);
+        }
+        if (daisGlow > 0) {
+          [r, g, bl] = mixRgb(r, g, bl, 198, 162, 92, daisGlow * 0.35);
+        }
+        if (sunGlow > 0) {
+          [r, g, bl] = mixRgb(r, g, bl, 224, 178, 86, sunGlow * 0.42);
+        }
+        if (moonGlow > 0) {
+          [r, g, bl] = mixRgb(r, g, bl, 144, 132, 224, moonGlow * 0.42);
         }
       } else if (isCanopy) {
         // Whispering Canopy: deep emerald moss forest floor -> sunlit boughs -> twilight-gold Treetop Ring.
@@ -1593,6 +1677,138 @@ function createTerrainCanvas(zoneId: PlayableZoneId): HTMLCanvasElement | null {
       ctx.stroke();
     }
     ctx.restore();
+  } else if (zoneId === "c1_starfall_citadel") {
+    // 1. Flagstone marble trails connecting Cloudgate Landing, Central Skycourt, Sunburst, Prism, Overlooks & Dais
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    for (const trail of CITADEL_TRAILS) {
+      ctx.beginPath();
+      for (let i = 0; i < trail.length; i++) {
+        const [px, py] = toPx(trail[i]![0], trail[i]![1]);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.strokeStyle = "rgba(42, 52, 82, 0.55)";
+      ctx.lineWidth = Math.max(2.8, 5.6 * scaleX);
+      ctx.stroke();
+
+      ctx.strokeStyle = "rgba(218, 224, 238, 0.88)";
+      ctx.lineWidth = Math.max(1.6, 3.2 * scaleX);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.save();
+    // 2. Walled Cloudgate Landing safe settlement: x in [-24, 24], z in [68, 106], North Gate at z = 68, x in [-6.8, 6.8]
+    const [cgX, cgY] = toPx(-24, 68);
+    const [cgX2, cgY2] = toPx(24, 106);
+    const [cgGateL] = toPx(-6.8, 68);
+    const [cgGateR] = toPx(6.8, 68);
+    ctx.fillStyle = "rgba(186, 198, 218, 0.82)";
+    ctx.fillRect(cgX, cgY, cgX2 - cgX, cgY2 - cgY);
+    ctx.strokeStyle = "#c69d4b";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(cgGateL, cgY);
+    ctx.lineTo(cgX, cgY);
+    ctx.lineTo(cgX, cgY2);
+    ctx.lineTo(cgX2, cgY2);
+    ctx.lineTo(cgX2, cgY);
+    ctx.lineTo(cgGateR, cgY);
+    ctx.stroke();
+
+    // 3. West & East Marble Skybridges spanning the cloud chasms
+    for (const [x0, x1] of [
+      [-46, -22],
+      [22, 46],
+    ] as const) {
+      const [bx0, by0] = toPx(x0, 16);
+      const [bx1, by1] = toPx(x1, 16);
+      const bThick = Math.max(4.0, 7.2 * scaleX);
+      ctx.strokeStyle = "#3a4864";
+      ctx.lineWidth = bThick + 1.8;
+      ctx.beginPath();
+      ctx.moveTo(bx0, by0);
+      ctx.lineTo(bx1, by1);
+      ctx.stroke();
+      ctx.strokeStyle = "#c69d4b";
+      ctx.lineWidth = bThick - 0.8;
+      ctx.beginPath();
+      ctx.moveTo(bx0, by0);
+      ctx.lineTo(bx1, by1);
+      ctx.stroke();
+    }
+
+    // 4. Central Skycourt compass medallion + 3 Constellation Seal Sanctuaries (Sun, Moon, Comet)
+    const [scX, scY] = toPx(0, 14);
+    ctx.fillStyle = "rgba(115, 87, 214, 0.24)";
+    ctx.strokeStyle = "#c69d4b";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(scX, scY, Math.max(7.5, 14.8 * scaleX), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    for (const [sx, sz, fill, stroke] of [
+      [-94, -18, "rgba(245, 184, 61, 0.42)", "#c69d4b"],
+      [94, -18, "rgba(184, 156, 247, 0.42)", "#7357d6"],
+      [0, -24, "rgba(115, 215, 255, 0.42)", "#4ca6d8"],
+    ] as const) {
+      const [px, py] = toPx(sx, sz);
+      ctx.fillStyle = fill;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(px, py, Math.max(4.6, 8.2 * scaleX), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 5. BFS-Sealed North Summit Barrier along z = -48 (leaving ONLY Grand North Starbridge x in [-6, +6] for gate_c1_dais)
+    const [bl0x, bY] = toPx(-135, -48);
+    const [bl1x] = toPx(-6.8, -48);
+    const [br0x] = toPx(6.8, -48);
+    const [br1x] = toPx(135, -48);
+    ctx.strokeStyle = "rgba(198, 157, 75, 0.85)";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(bl0x, bY);
+    ctx.lineTo(bl1x, bY);
+    ctx.moveTo(br0x, bY);
+    ctx.lineTo(br1x, bY);
+    ctx.stroke();
+
+    // 6. The Starfall Dais royal summit rectangle (x in [-46, 46], z in [-108, -48]) + Celestial Arena + Astrolabe Spire
+    const [dX, dY] = toPx(-46, -108);
+    const [dX2, dY2] = toPx(46, -48);
+    ctx.fillStyle = "rgba(92, 102, 138, 0.44)";
+    ctx.strokeStyle = "#c69d4b";
+    ctx.lineWidth = 1.8;
+    ctx.fillRect(dX, dY, dX2 - dX, dY2 - dY);
+    ctx.strokeRect(dX, dY, dX2 - dX, dY2 - dY);
+
+    const [daX, daY] = toPx(0, -82);
+    const daR = Math.max(11.5, 21.4 * scaleX);
+    ctx.fillStyle = "rgba(115, 87, 214, 0.26)";
+    ctx.strokeStyle = "#e6b84c";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(daX, daY, daR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Monumental Starfall Astrolabe Spire marker behind Captain Rook at (0, -96)
+    const [spX, spY] = toPx(0, -96);
+    ctx.fillStyle = "#ffe28a";
+    ctx.strokeStyle = "#4b2eb8";
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.arc(spX, spY, Math.max(3.4, 4.4 * scaleX), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
   } else {
     // r2_driftglass: Saltpray Post harbor town plaza, long Fishing Pier & Sea Stack Causeway, Tidecave arch & Leaning Lighthouse.
     ctx.save();
@@ -2342,7 +2558,9 @@ export class ZoneMinimap {
             ? "#9c4b2c"
             : frame.zoneId === "r5_frostspire"
               ? "#5a8db5"
-              : "#6c8f58";
+              : frame.zoneId === "c1_starfall_citadel"
+                ? "#3a4668"
+                : "#6c8f58";
     ctx.fillRect(0, 0, size, size);
 
     // Draw cached painterly terrain backing aligned to player center
@@ -2554,7 +2772,9 @@ export function renderZoneMapToCanvas(
           ? "#9c4b2c"
           : frame.zoneId === "r5_frostspire"
             ? "#5a8db5"
-            : "#7ca864";
+            : frame.zoneId === "c1_starfall_citadel"
+              ? "#3a4668"
+              : "#7ca864";
   roundRectPath(ctx, mapX, mapY, mapW, mapH, 8);
   ctx.fill();
   ctx.restore();

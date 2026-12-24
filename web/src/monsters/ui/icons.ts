@@ -288,6 +288,21 @@ export const ELEMENT_THEMES: Record<MonsterElement, ElementTheme> = {
     portraitRing: "#5ec2f2",
     portraitTint: "#eefaff",
   },
+  dragon: {
+    label: "DRAGON",
+    pillBg: "#7357d6",
+    pillBorder: "#432c96",
+    pillText: "#f8f5ff",
+    btnTop: "#9478f2",
+    btnBottom: "#6649c9",
+    btnShadow: "#3d268c",
+    btnRing: "#ebe3ff",
+    powerTop: "#8b6cf0",
+    powerBottom: "#5638b8",
+    powerShadow: "#2f1b78",
+    portraitRing: "#7357d6",
+    portraitTint: "#f2eeff",
+  },
 };
 
 export function elementIconSvg(element: MonsterElement, size = 16): string {
@@ -327,6 +342,8 @@ export function elementIconSvg(element: MonsterElement, size = 16): string {
       return `<svg ${s}><path d="M2.8 12c2.4-4 5.6-6 9.2-6s6.8 2 9.2 6c-2.4 4-5.6 6-9.2 6s-6.8-2-9.2-6Z" fill="currentColor"/><circle cx="12" cy="12" r="3.2" fill="#ffeaf4"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/></svg>`;
     case "ice":
       return `<svg ${s}><path d="M12 2.4v19.2M3.7 7.2l16.6 9.6M20.3 7.2 3.7 16.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M9.6 4.4 12 6.6l2.4-2.2M9.6 19.6 12 17.4l2.4 2.2M5.2 10.6 7.8 9.6 6.8 7M18.8 13.4 16.2 14.4l1 2.6M17.2 7 16.2 9.6l2.6 1M6.8 17l1-2.6-2.6-1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.2" fill="#f0fcff" stroke="currentColor" stroke-width="1.4"/></svg>`;
+    case "dragon":
+      return `<svg ${s}><path d="M12 2.4 15.2 7.2 21 5.6 17.8 11.4 20.6 15.6 15.2 16 12 21.6 8.8 16 3.4 15.6 6.2 11.4 3 5.6 8.8 7.2 12 2.4Z" fill="currentColor"/><path d="M12 7.4 14.2 11.8 12 16.4 9.8 11.8 12 7.4Z" fill="#ffe79e"/></svg>`;
   }
 }
 

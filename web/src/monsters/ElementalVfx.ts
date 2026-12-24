@@ -163,6 +163,7 @@ const palette = {
   water: [0x062f46, 0x079ebd, 0xc6ffff],
   crystal: [0x100934, 0x8835db, 0xffeeff],
   ice: [0x10335c, 0x5ec2f2, 0xf2fdff],
+  dragon: [0x241459, 0x7357d6, 0xffe8a6],
   wind: [0x534229, 0x9fb876, 0xffda89],
   starlight: [0x171743, 0x0dbaa8, 0xffe496],
 };
@@ -636,6 +637,7 @@ export function createElementalVfx(
     if (vfx === "lightning" || vfx === "sparkburst") return "electric";
     if (vfx === "shards" || vfx === "crystalburst") return "crystal";
     if (vfx === "frost" || vfx === "iceburst") return "ice";
+    if (vfx === "dragonbreath" || vfx === "cometburst") return "dragon";
     if (
       vfx === "gust" ||
       vfx === "windburst" ||
@@ -803,7 +805,13 @@ export function createElementalVfx(
           "crystal",
           "wind",
           "starlight",
-        ].indexOf(element === "ice" ? "crystal" : element),
+        ].indexOf(
+          element === "ice"
+            ? "crystal"
+            : element === "dragon"
+              ? "starlight"
+              : element,
+        ),
       );
       m.renderOrder = -1;
       track((t) => {
@@ -2268,13 +2276,28 @@ export function createElementalVfx(
       vfx === "lightning" ||
       vfx === "crystalburst" ||
       vfx === "iceburst" ||
+      vfx === "cometburst" ||
       vfx === "starlight";
     const trailLength = direct && !radialImpact ? Math.hypot(travelDirX, travelDirZ) : 0;
     const wake = {
       dirX: travelDirX,
       dirZ: travelDirZ,
-      element: el === "ice" ? ("crystal" as const) : el,
-      tintHex: el === "water" ? 0x98efff : el === "ice" ? 0x8ce8ff : el === "starlight" ? 0xc0faff : colors[1],
+      element:
+        el === "ice"
+          ? ("crystal" as const)
+          : el === "dragon"
+            ? ("starlight" as const)
+            : el,
+      tintHex:
+        el === "water"
+          ? 0x98efff
+          : el === "ice"
+            ? 0x8ce8ff
+            : el === "dragon"
+              ? 0xa48bff
+              : el === "starlight"
+                ? 0xc0faff
+                : colors[1],
     };
     let struck = false;
     track((t) => {
@@ -3382,6 +3405,123 @@ export function createElementalVfx(
       spray("chip", burst ? 12 : 16);
       spray("star", burst ? 14 : 9);
     }
+    function dragonAttack(comet: boolean) {
+      if (!comet) {
+        // Dragonbreath: sweeping royal indigo-violet astral energy beam + spiraling plasma rings + starlight bursts
+        const beamVec = to.clone().sub(from);
+        const beamLen = Math.max(0.4, beamVec.length());
+        const beamDir = beamVec.clone().normalize();
+        const beamGeo = surface(24, 18, (u, v) => {
+          const r = (0.14 + 0.34 * v) * (0.92 + 0.14 * sin(v * 14.0 + u * tau * 2.0));
+          return polar(tau * u, r, v * beamLen);
+        });
+        const outerBeam = mesh("flame", beamGeo, 0);
+        const coreBeam = mesh("bolt", beamGeo, 1, [0x4c2eb8, 0xb89eff, 0xfff3c4]);
+        outerBeam.position.copy(from);
+        coreBeam.position.copy(from);
+        outerBeam.quaternion.setFromUnitVectors(new V(0, 1, 0), beamDir);
+        coreBeam.quaternion.setFromUnitVectors(new V(0, 1, 0), beamDir);
+        track((t) => {
+          const extend = sat(t / (hit * 0.85));
+          const fade = sat(t * 9) * sat((1.05 - t) * 3.8);
+          outerBeam.scale.set(0.85 + 0.35 * peak(t), Math.max(0.05, extend), 0.85 + 0.35 * peak(t));
+          coreBeam.scale.set(0.42 + 0.22 * peak(t), Math.max(0.05, extend), 0.42 + 0.22 * peak(t));
+          outerBeam.rotateY(0.08);
+          show(outerBeam, fade * 0.92);
+          show(coreBeam, fade);
+        });
+        for (let i = 0; i < 6; i++) {
+          const ringGeo = new THREE.TorusGeometry(0.46 + 0.08 * (i % 3), 0.045, 10, 28);
+          const ringMesh = mesh("bolt", ringGeo, i, [0x3d2294, 0x997dff, 0xffe8a6]);
+          ringMesh.quaternion.setFromUnitVectors(new V(0, 0, 1), beamDir);
+          track((t) => {
+            const delay = i * 0.055;
+            const u = sat((t - delay) / (hit + 0.18 - delay));
+            ringMesh.position.copy(from).addScaledVector(beamDir, beamLen * u);
+            const sc = (0.45 + 1.05 * u) * sin(PI * u);
+            ringMesh.scale.setScalar(Math.max(0.01, sc));
+            show(ringMesh, sin(PI * u));
+          });
+        }
+        const impactOrb = mesh("flash", sphere, 2, [0x3d2294, 0x8f74f0, 0xfff2c6]);
+        impactOrb.position.copy(to);
+        track((t) => {
+          const u = sat((t - hit + 0.04) / 0.46);
+          impactOrb.scale.setScalar(0.35 + 1.35 * sin(PI * u));
+          show(impactOrb, sin(PI * u) * 0.86);
+        });
+        for (let i = 0; i < 8; i++)
+          puff(
+            ahead(i * 2.1, 0.95),
+            hit - 0.06 + rand(i) * 0.08,
+            0.54,
+            i % 2 ? 0x9c82ff : 0xffe6a3,
+            0.78,
+          );
+        spray("star", 18);
+      } else {
+        // Cometburst: blazing golden-violet celestial comet plunging from upper sky + astral shockwave ring on impact
+        const skyStart = to.clone().add(new V((from.x - to.x) * 0.42, 6.2, (from.z - to.z) * 0.42));
+        const cometHead = mesh("flash", sphere, 0, [0x4024a3, 0xb88cff, 0xfff7cc]);
+        const cometTailGeo = surface(20, 14, (u, v) =>
+          polar(tau * u, 0.52 * (1 - v) * (1 - 0.3 * v), v * 3.1),
+        );
+        const cometTail = mesh("flame", cometTailGeo, 1, [0x2a146b, 0x7e5ce6, 0xffe08a]);
+        const diveDir = to.clone().sub(skyStart).normalize();
+        cometTail.quaternion.setFromUnitVectors(new V(0, 1, 0), diveDir.clone().negate());
+        track((t) => {
+          const u = sat(t / hit);
+          const ease = u * u * (0.4 + 0.6 * u);
+          const p = skyStart.clone().lerp(to, ease);
+          cometHead.position.copy(p);
+          cometTail.position.copy(p);
+          const alive = sat((hit + 0.06 - t) * 18);
+          cometHead.scale.setScalar((0.36 + 0.24 * u) * alive);
+          cometTail.scale.set(0.85 * alive, (0.65 + 0.55 * u) * alive, 0.85 * alive);
+          show(cometHead, u > 0 ? alive : 0);
+          show(cometTail, u > 0 ? alive * 0.9 : 0);
+        });
+        for (let i = 0; i < 4; i++) {
+          const shard = mesh("gem", cuts[i % 3], i, [0x3d2294, 0x997dff, 0xffe8a6]);
+          const sideOffset = polar(i * (PI / 2) + 0.5, 0.9 + 0.4 * rand(i), 0.6 * rand(i + 2));
+          const sStart = skyStart.clone().add(sideOffset);
+          const sEnd = to.clone().add(polar(i * (PI / 2), 0.72, 0.1));
+          const sDir = sEnd.clone().sub(sStart).normalize();
+          shard.quaternion.setFromUnitVectors(new V(0, 1, 0), sDir);
+          track((t) => {
+            const delay = 0.04 + i * 0.04;
+            const u = sat((t - delay) / (hit - delay));
+            shard.position.copy(sStart).lerp(sEnd, u * u);
+            const sc = sat((hit + 0.05 - t) * 16) * (u > 0 ? 1 : 0);
+            shard.scale.set(0.24 * sc, 0.58 * sc, 0.24 * sc);
+            show(shard, sc);
+          });
+        }
+        // Expanding golden-violet astral shockwave rings on comet touchdown
+        for (let r = 0; r < 2; r++) {
+          const waveGeo = new THREE.TorusGeometry(0.55, r === 0 ? 0.09 : 0.05, 10, 36);
+          const waveMesh = mesh("bolt", waveGeo, r + 4, r === 0 ? [0x3b2294, 0x8f74f0, 0xffe8a6] : [0x6e47c9, 0xffd269, 0xfffbe0]);
+          waveMesh.rotation.x = PI * 0.5;
+          waveMesh.position.copy(floor(to)).add(new V(0, 0.22 + r * 0.18, 0));
+          track((t) => {
+            const u = sat((t - hit + 0.02 - r * 0.05) / 0.52);
+            const sc = 0.45 + 3.4 * (1 - (1 - u) * (1 - u));
+            waveMesh.scale.set(sc, sc, 1);
+            show(waveMesh, u > 0 && u < 1 ? (1 - u) * (1 - u) * 0.95 : 0);
+          });
+        }
+        for (let i = 0; i < 10; i++)
+          puff(
+            ahead(i * 2.3, 1.15),
+            hit - 0.05 + rand(i) * 0.09,
+            0.66,
+            i % 2 ? 0xffd778 : 0x997dff,
+            0.92,
+          );
+        spray("chip", 10);
+        spray("star", 22);
+      }
+    }
     function foliageAttack(roots: boolean) {
       if (!roots) {
         const band = mesh(
@@ -3701,6 +3841,10 @@ export function createElementalVfx(
       case "iceburst":
       case "frost":
         frostAttack(vfx === "iceburst");
+        break;
+      case "dragonbreath":
+      case "cometburst":
+        dragonAttack(vfx === "cometburst");
         break;
       case "leafstorm":
       case "vines":

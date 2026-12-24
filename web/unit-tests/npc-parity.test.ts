@@ -58,6 +58,16 @@ const NEW_36_VISUAL_KINDS: readonly NpcVisualKind[] = [
   "star_apprentice_f",
 ];
 
+const ZONE6_VISUAL_KINDS: readonly NpcVisualKind[] = [
+  "archivist_celeste",
+  "cloudsmith_orin",
+  "sage_aurelia",
+  "sage_vesper",
+  "knight_callum",
+  "acolyte_iris",
+  "acolyte_cyrus",
+];
+
 const GENERIC_VISUAL_KINDS = new Set<NpcVisualKind>([
   "villager",
   "hiker",
@@ -66,9 +76,13 @@ const GENERIC_VISUAL_KINDS = new Set<NpcVisualKind>([
 ]);
 
 describe("NPC portrait & 3D model parity", () => {
-  test("all 36 new NpcVisualKind entries map to /assets/npcs/<kind>.glb", () => {
+  test("all 36 new NpcVisualKind entries plus 7 Zone 6 entries map to /assets/npcs/<kind>.glb", () => {
     expect(NEW_36_VISUAL_KINDS).toHaveLength(36);
     for (const kind of NEW_36_VISUAL_KINDS) {
+      expect(NPC_GLB_PATHS[kind]).toBe(`/assets/npcs/${kind}.glb`);
+    }
+    expect(ZONE6_VISUAL_KINDS).toHaveLength(7);
+    for (const kind of ZONE6_VISUAL_KINDS) {
       expect(NPC_GLB_PATHS[kind]).toBe(`/assets/npcs/${kind}.glb`);
     }
   });
@@ -211,6 +225,13 @@ describe("NPC portrait & 3D model parity", () => {
       tr_r5_valen: "guard_valen",
       tr_r5_lyra: "star_apprentice_f",
       tr_r5_nova: "star_apprentice_f",
+      // Zone 6
+      tr_c1_iris: "acolyte_iris",
+      tr_c1_cyrus: "acolyte_cyrus",
+      tr_c1_aurelia: "sage_aurelia",
+      tr_c1_vesper: "sage_vesper",
+      tr_c1_callum: "knight_callum",
+      tr_c1_rook: "captain_rook",
     };
 
     const byId = new Map(TRAINERS.map((t) => [t.id, t]));

@@ -92,6 +92,8 @@ const SPELL_CAST_KEY: Record<MonsterMove["vfx"], string> = {
   windburst: "wind-cast",
   starlight_horn: "starlight-cast",
   starlight: "starlight-cast",
+  dragonbreath: "starlight-cast",
+  cometburst: "fire-cast",
 };
 
 const SPELL_IMPACT_KEY: Record<MonsterMove["vfx"], string> = {
@@ -114,6 +116,8 @@ const SPELL_IMPACT_KEY: Record<MonsterMove["vfx"], string> = {
   windburst: "windburst-impact",
   starlight_horn: "starlight-horn-impact",
   starlight: "starlight-impact",
+  dragonbreath: "starlight-impact",
+  cometburst: "fireburst-impact",
 };
 
 /**

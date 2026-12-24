@@ -11492,6 +11492,7 @@ export const MonsterProfileSchema = z.object({
   cloakColor: z.enum(CLOAK_COLOR_IDS),
   gradeBand: z.enum(GRADE_BANDS),
   gender: z.enum(["boy", "girl"]).default("boy"),
+  curriculumId: z.string().min(1).default("math"),
   createdAt: z.number().int(),
   starterChosen: z.boolean(),
   monsterCount: z.number().int().min(0),
@@ -11544,6 +11545,7 @@ export const MonsterSaveStateSchema = z.object({
   cloakColor: z.enum(CLOAK_COLOR_IDS),
   gradeBand: z.enum(GRADE_BANDS),
   gender: z.enum(["boy", "girl"]).default("boy"),
+  curriculumId: z.string().min(1).default("math"),
   starterChosen: z.boolean(),
   orbs: z.number().int().min(0),
   xpBerries: z.number().int().min(0),
@@ -11629,6 +11631,10 @@ export function normalizeMonsterSave(
         ? raw.gradeBand
         : "k1",
     gender: raw.gender === "girl" ? "girl" : "boy",
+    curriculumId:
+      typeof raw.curriculumId === "string" && raw.curriculumId.trim().length > 0
+        ? raw.curriculumId.trim()
+        : "math",
     starterChosen: Boolean(raw.starterChosen),
     orbs: typeof raw.orbs === "number" ? Math.max(0, raw.orbs) : 10,
     xpBerries: typeof raw.xpBerries === "number" ? Math.max(0, raw.xpBerries) : 2,

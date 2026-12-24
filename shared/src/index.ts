@@ -2,6 +2,11 @@
 // schema across the boundary — validated at runtime — so a malformed problem can
 // never slip through (the v1 tutor's worst bug class was JS↔Ruby schema drift).
 import { z } from "zod";
+import {
+  ConceptCardVisualSchema,
+  FreeTextInputSchema,
+  checkFreeTextLocal,
+} from "./curriculum.ts";
 
 /** The legacy per-skill ladder, kept for attempt rows and mastery stats. */
 export const SKILLS = [
@@ -142,6 +147,8 @@ export const ProblemVisualSchema = z.discriminatedUnion("kind", [
     patternItems: z.array(z.string()).optional(),
     showQuestionSlot: z.boolean().optional(),
   }),
+  /** Structured concept card / pathway visual for custom knowledge-graph subjects. */
+  ConceptCardVisualSchema,
 ]);
 export type ProblemVisual = z.infer<typeof ProblemVisualSchema>;
 
@@ -181,6 +188,8 @@ export const ProblemInputSchema = z.discriminatedUnion("kind", [
     minute: z.number().int().min(0).max(59),
     is24Hour: z.boolean().optional(),
   }),
+  /** Active-recall free text with LLM semantic grading and 4-option fallback after 2 misses. */
+  FreeTextInputSchema,
 ]);
 export type ProblemInput = z.infer<typeof ProblemInputSchema>;
 
@@ -195,20 +204,20 @@ export const ProblemSchema = z.object({
   topicLabel: z.string().optional(),
   /** He has never met this topic: show the worked demonstration first. */
   newTopic: z.boolean().optional(),
-  /** Written form shown on screen, e.g. "8 + 7" or a short word problem. */
-  prompt: z.string().min(1).max(220),
+  /** Written form shown on screen, e.g. "8 + 7" or a short conceptual scenario. */
+  prompt: z.string().min(1).max(400),
   /** Kid-friendly spoken form the tutor reads, e.g. "What is eight plus seven?". */
-  spoken: z.string().min(1).max(320),
+  spoken: z.string().min(1).max(480),
   /** The correct numeric answer (integers, signed integers, decimals, or canonical numeric code for non-numeric choices). */
   answer: z.number().min(-1_000_000).max(1_000_000),
-  /** Optional display/canonical answer text for fractions ("3/4"), times ("2:45"), or named choices ("Triangle"). */
-  answerText: z.string().max(60).optional(),
+  /** Optional display/canonical answer text for fractions ("3/4"), times ("2:45"), or concept answers. */
+  answerText: z.string().max(240).optional(),
   /** Optional input mode (defaults to plain numeric input when absent). */
   input: ProblemInputSchema.optional(),
   /** 0..1 difficulty, for telemetry and adaptivity. */
   difficulty: z.number().min(0).max(1),
-  /** A warm, kid-friendly strategy hint (e.g. make-a-ten), shown if he gets stuck. */
-  hint: z.string().max(260).optional(),
+  /** A warm, helpful strategy hint, shown if the learner gets stuck. */
+  hint: z.string().max(360).optional(),
   /** Optional on-screen context (see ProblemVisualSchema). */
   visual: ProblemVisualSchema.optional(),
   /** Fuller context shown only when he asks for help (or after a second miss),
@@ -229,6 +238,9 @@ export function formatCorrectAnswer(p: Pick<Problem, "answer" | "answerText" | "
   if (p.input?.kind === "time") {
     return `${p.input.hour}:${String(p.input.minute).padStart(2, "0")}`;
   }
+  if (p.input?.kind === "free_text") {
+    return p.input.expectedAnswer;
+  }
   return String(p.answer);
 }
 
@@ -243,6 +255,13 @@ export function checkProblemAnswer(
 
   if (mode?.kind === "choice") {
     return cleaned.toLowerCase() === mode.correctValue.trim().toLowerCase();
+  }
+
+  if (mode?.kind === "free_text") {
+    return (
+      checkFreeTextLocal(mode, cleaned, false) ||
+      checkFreeTextLocal(mode, cleaned, true)
+    );
   }
 
   if (mode?.kind === "fraction") {
@@ -798,6 +817,7 @@ export type TopicTimeline = z.infer<typeof TopicTimelineSchema>;
 
 // ---- Curated skill graph (Marble taxonomy) ---------------------------------
 export * from "./topics.ts";
+export * from "./curriculum.ts";
 
 export * from "./rpg";
 export * from "./rpgLoot";

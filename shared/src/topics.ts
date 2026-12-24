@@ -102,6 +102,8 @@ export const GenSpecSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("chart_read"), chartType: z.enum(["pictogram", "bar", "scaled_bar"]) }),
   z.object({ kind: z.literal("stat_measure"), stat: z.enum(["mode", "median"]) }),
   z.object({ kind: z.literal("chance_word") }),
+  // ---- Custom Knowledge Graph conceptual topics ----
+  z.object({ kind: z.literal("concept"), subgraphId: z.string().optional() }),
 ]);
 export type GenSpec = z.infer<typeof GenSpecSchema>;
 
@@ -121,6 +123,12 @@ export const TopicSchema = z.object({
   /** Soft-edge remediation targets: NOT unlock gates — where the tutor steps
    *  down to when the child keeps missing this topic. */
   helpPrereqs: z.array(z.string()),
+  /** Optional subgraph id for hierarchical macro-curricula (e.g. "cell_biology"). */
+  subgraphId: z.string().optional(),
+  /** Optional concept anchors / mechanisms used for question generation & grading. */
+  keyConcepts: z.array(z.string()).optional(),
+  /** Optional common misconceptions used to craft sharp distractors and feedback. */
+  misconceptions: z.array(z.string()).optional(),
 });
 export type Topic = z.infer<typeof TopicSchema>;
 

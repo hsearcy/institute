@@ -7,6 +7,7 @@ import {
   ZONE_BOUNDS,
   getMinimapWorldRadius,
   getZoneMapLabels,
+  isMarkerVisibleThroughFog,
   playerArrowAngle,
   playerFacingVector,
   renderZoneMapToCanvas,
@@ -14,6 +15,12 @@ import {
   worldToZoneUv,
   type ZoneMinimapFrame,
 } from "../src/monsters/ui/ZoneMinimap";
+import {
+  ZoneFogTracker,
+  decodeFogBits,
+  encodeFogBits,
+  isWorldRevealed,
+} from "../src/monsters/ui/MapFog";
 
 const close = (actual: number, expected: number, eps = 1e-6) => {
   assert.ok(
@@ -438,5 +445,83 @@ describe("ZoneMinimap sub-area labels and headless rendering safety", () => {
     assert.ok(drawnTexts.includes("Starfall Citadel"), "should draw Starfall Citadel zone title");
     assert.ok(drawnTexts.includes("Cloudgate Landing"), "should draw Cloudgate Landing label");
     assert.ok(drawnTexts.includes("The Starfall Dais"), "should draw The Starfall Dais label");
+  });
+
+  test("hides unexplored markers & labels under local map fog until revealed, and persists across encode/decode", () => {
+    const tracker = new ZoneFogTracker();
+    tracker.loadProfile("fog-test");
+    tracker.seedZoneOnEnter("c1_starfall_citadel");
+
+    const snap = tracker.getSnapshot("c1_starfall_citadel");
+    assert.equal(snap.fullyCharted, false);
+    assert.ok(snap.chartedPct > 0 && snap.chartedPct < 50, "fresh zone starts mostly fogged");
+
+    // Cloudgate Landing (safe town) is revealed, while far north Starfall Dais is hidden
+    assert.equal(isWorldRevealed(snap.bits, "c1_starfall_citadel", 0, 88), true);
+    assert.equal(isWorldRevealed(snap.bits, "c1_starfall_citadel", 0, -82), false);
+
+    // Warden & chests under fog stay hidden; town quest turn-in pins stay visible
+    assert.equal(
+      isMarkerVisibleThroughFog({ x: 0, z: -82, kind: "warden" }, snap),
+      false,
+    );
+    assert.equal(
+      isMarkerVisibleThroughFog({ x: 0, z: 76, kind: "npc_turnin" }, snap),
+      true,
+    );
+
+    // Walking to Starfall Dais reveals it and increments version
+    const prevVersion = snap.version;
+    assert.equal(tracker.revealAt("c1_starfall_citadel", 0, -82), true);
+    const snapAfter = tracker.getSnapshot("c1_starfall_citadel");
+    assert.ok(snapAfter.version > prevVersion);
+    assert.equal(isWorldRevealed(snapAfter.bits, "c1_starfall_citadel", 0, -82), true);
+    assert.equal(
+      isMarkerVisibleThroughFog({ x: 0, z: -82, kind: "warden" }, snapAfter),
+      true,
+    );
+
+    // Base64 persistence round-trips cleanly
+    const encoded = encodeFogBits(snapAfter.bits);
+    const decoded = decodeFogBits(encoded);
+    assert.equal(isWorldRevealed(decoded, "c1_starfall_citadel", 0, -82), true);
+    assert.equal(isWorldRevealed(decoded, "c1_starfall_citadel", -94, -18), false);
+
+    // Headless render hides unrevealed sub-area labels and shows % Charted in header
+    const drawnTexts: string[] = [];
+    const mockCtx: Record<string, unknown> = {
+      save() {}, restore() {}, setTransform() {}, clearRect() {}, fillRect() {},
+      strokeRect() {}, beginPath() {}, closePath() {}, moveTo() {}, lineTo() {},
+      arc() {}, arcTo() {}, ellipse() {}, quadraticCurveTo() {}, fill() {}, stroke() {}, clip() {},
+      translate() {}, rotate() {}, drawImage() {},
+      createRadialGradient() { return { addColorStop() {} }; },
+      createLinearGradient() { return { addColorStop() {} }; },
+      measureText(text: string) { return { width: text.length * 7 }; },
+      strokeText() {},
+      fillText(text: string) { drawnTexts.push(text); },
+    };
+    const mockCanvas = {
+      width: 680, height: 500, clientWidth: 680, clientHeight: 500,
+      getContext() { return mockCtx; },
+    } as unknown as HTMLCanvasElement;
+
+    renderZoneMapToCanvas(mockCanvas, {
+      zoneId: "c1_starfall_citadel",
+      playerX: 0,
+      playerZ: 88,
+      playerYaw: Math.PI,
+      areaLabel: "Cloudgate Landing",
+      markers: [
+        { x: 12, z: 82, kind: "campfire" },
+        { x: 0, z: -82, kind: "warden" },
+      ],
+      fog: snap,
+    });
+    assert.ok(drawnTexts.includes("Cloudgate Landing"), "revealed town label should draw");
+    assert.ok(!drawnTexts.includes("The Starfall Dais"), "fogged Dais label should stay hidden");
+    assert.ok(
+      drawnTexts.some((t) => t.includes("% Charted")),
+      "local map header should show % Charted progress",
+    );
   });
 });

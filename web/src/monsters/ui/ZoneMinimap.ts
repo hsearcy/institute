@@ -1,6 +1,12 @@
 import { REGION_PODS, ZONE_BOUNDS, type PlayableZoneId } from "@institute/shared";
 import { terrainHeight } from "../WildreachWorld";
 import type { MapLayout, MapRect } from "./MapViewport";
+import {
+  FOG_GRID_SIZE,
+  getFogBit,
+  isWorldRevealed,
+  type MapFogSnapshot,
+} from "./MapFog";
 
 export interface MinimapMarker {
   x: number;
@@ -24,6 +30,118 @@ export interface ZoneMinimapFrame {
   playerYaw: number;
   areaLabel: string;
   markers: MinimapMarker[];
+  fog?: MapFogSnapshot;
+}
+
+const FOG_CANVAS_SIZE = 192;
+const fogCanvasCache = new Map<
+  PlayableZoneId,
+  { version: number; canvas: HTMLCanvasElement }
+>();
+
+/**
+ * Generates and caches a soft-edged storybook Veil fog mask for a zone.
+ * Re-rasterizes only when the zone's fog exploration version increments.
+ */
+function getFogOverlayCanvas(fog: MapFogSnapshot): HTMLCanvasElement | null {
+  if (fog.fullyCharted || typeof document === "undefined") return null;
+  const cached = fogCanvasCache.get(fog.zoneId);
+  if (cached && cached.version === fog.version) return cached.canvas;
+
+  const canvas = cached?.canvas ?? document.createElement("canvas");
+  if (canvas.width !== FOG_CANVAS_SIZE || canvas.height !== FOG_CANVAS_SIZE) {
+    canvas.width = FOG_CANVAS_SIZE;
+    canvas.height = FOG_CANVAS_SIZE;
+  }
+  const fctx = canvas.getContext("2d");
+  if (!fctx) return null;
+
+  const W = FOG_CANVAS_SIZE;
+  const H = FOG_CANVAS_SIZE;
+  fctx.clearRect(0, 0, W, H);
+  fctx.globalCompositeOperation = "source-over";
+
+  // Storybook Veil mist palette tailored softly to each biome's cartography
+  const isCitadel = fog.zoneId === "c1_starfall_citadel";
+  const isFrost = fog.zoneId === "r5_frostspire";
+  const baseGrad = fctx.createLinearGradient(0, 0, W, H);
+  if (isCitadel) {
+    baseGrad.addColorStop(0, "rgba(210, 214, 232, 0.96)");
+    baseGrad.addColorStop(1, "rgba(182, 188, 216, 0.96)");
+  } else if (isFrost) {
+    baseGrad.addColorStop(0, "rgba(222, 232, 242, 0.96)");
+    baseGrad.addColorStop(1, "rgba(198, 214, 228, 0.96)");
+  } else {
+    baseGrad.addColorStop(0, "rgba(235, 225, 202, 0.96)");
+    baseGrad.addColorStop(1, "rgba(218, 204, 174, 0.96)");
+  }
+  fctx.fillStyle = baseGrad;
+  fctx.fillRect(0, 0, W, H);
+
+  // Subtle painted cloud swirls across the Veil fog so uncharted space feels handcrafted
+  for (let i = 0; i < 28; i++) {
+    const cx = ((i * 53 + 17) % 100) * 0.01 * W;
+    const cy = ((i * 37 + 29) % 100) * 0.01 * H;
+    const rx = 14 + (i % 5) * 6;
+    const ry = rx * 0.62;
+    const g = fctx.createRadialGradient(cx, cy, 1, cx, cy, rx);
+    g.addColorStop(0, isCitadel ? "rgba(242, 240, 255, 0.34)" : "rgba(255, 250, 238, 0.36)");
+    g.addColorStop(1, "rgba(255, 250, 238, 0)");
+    fctx.save();
+    fctx.translate(cx, cy);
+    fctx.scale(1, ry / rx);
+    fctx.fillStyle = g;
+    fctx.beginPath();
+    fctx.arc(0, 0, rx, 0, Math.PI * 2);
+    fctx.fill();
+    fctx.restore();
+  }
+
+  // Faint antique cartography grid lines inside the mist
+  fctx.strokeStyle = isCitadel ? "rgba(86, 94, 134, 0.12)" : "rgba(124, 98, 66, 0.11)";
+  fctx.lineWidth = 0.8;
+  for (let g = 1; g < 6; g++) {
+    const p = (g / 6) * W;
+    fctx.beginPath();
+    fctx.moveTo(p, 0);
+    fctx.lineTo(p, H);
+    fctx.moveTo(0, p);
+    fctx.lineTo(W, p);
+    fctx.stroke();
+  }
+
+  // Carve smooth feathered exploration cutouts for every uncovered grid cell
+  fctx.globalCompositeOperation = "destination-out";
+  const cellPx = W / FOG_GRID_SIZE;
+  const brushR = cellPx * 1.85;
+  for (let gz = 0; gz < FOG_GRID_SIZE; gz++) {
+    const cy = (gz + 0.5) * cellPx;
+    for (let gx = 0; gx < FOG_GRID_SIZE; gx++) {
+      if (!getFogBit(fog.bits, gx, gz)) continue;
+      const cx = (gx + 0.5) * cellPx;
+      const cut = fctx.createRadialGradient(cx, cy, cellPx * 0.48, cx, cy, brushR);
+      cut.addColorStop(0, "rgba(0, 0, 0, 1)");
+      cut.addColorStop(0.62, "rgba(0, 0, 0, 0.88)");
+      cut.addColorStop(1, "rgba(0, 0, 0, 0)");
+      fctx.fillStyle = cut;
+      fctx.beginPath();
+      fctx.arc(cx, cy, brushR, 0, Math.PI * 2);
+      fctx.fill();
+    }
+  }
+  fctx.globalCompositeOperation = "source-over";
+
+  fogCanvasCache.set(fog.zoneId, { version: fog.version, canvas });
+  return canvas;
+}
+
+export function isMarkerVisibleThroughFog(
+  marker: MinimapMarker,
+  fog: MapFogSnapshot | undefined,
+): boolean {
+  if (!fog || fog.fullyCharted) return true;
+  if (marker.kind === "npc_turnin" || marker.kind === "compass_ready") return true;
+  return isWorldRevealed(fog.bits, fog.zoneId, marker.x, marker.z);
 }
 
 export { ZONE_BOUNDS, type ZoneBounds } from "@institute/shared";
@@ -2572,6 +2690,12 @@ export class ZoneMinimap {
       const dstW = (b.maxX - b.minX) * pxPerWorld;
       const dstH = (b.maxZ - b.minZ) * pxPerWorld;
       ctx.drawImage(terrain, dstX, dstY, dstW, dstH);
+
+      // Storybook Veil fog over uncharted territory
+      const fogOverlay = frame.fog ? getFogOverlayCanvas(frame.fog) : null;
+      if (fogOverlay) {
+        ctx.drawImage(fogOverlay, dstX, dstY, dstW, dstH);
+      }
     }
 
     // Subtle concentric range ring for spatial feel
@@ -2581,11 +2705,11 @@ export class ZoneMinimap {
     ctx.arc(cx, cy, innerR * 0.54, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Draw markers sorted by priority
+    // Draw markers sorted by priority (only revealed landmarks show through the fog)
     const chestMaxWorldDist = Math.min(worldRadius * 0.72, 78);
-    const sorted = [...frame.markers].sort(
-      (a, b) => MARKER_PRIORITY[a.kind] - MARKER_PRIORITY[b.kind],
-    );
+    const sorted = frame.markers
+      .filter((m) => isMarkerVisibleThroughFog(m, frame.fog))
+      .sort((a, b) => MARKER_PRIORITY[a.kind] - MARKER_PRIORITY[b.kind]);
 
     for (let i = 0; i < sorted.length; i++) {
       const m = sorted[i]!;
@@ -2746,12 +2870,19 @@ export function renderZoneMapToCanvas(
   ctx.fillText(pod.name, 43, 23);
   const nameWidth = ctx.measureText(pod.name).width;
 
-  if (frame.areaLabel) {
+  const rightHeaderText = frame.fog
+    ? frame.areaLabel && frame.areaLabel !== pod.name
+      ? `${frame.areaLabel} · ${frame.fog.chartedPct}% Charted`
+      : `${frame.fog.chartedPct}% Charted`
+    : frame.areaLabel && frame.areaLabel !== pod.name
+      ? frame.areaLabel
+      : "";
+  if (rightHeaderText) {
     ctx.fillStyle = "#6c5a4e";
     ctx.font = `600 ${Math.min(12.5, Math.max(10.5, Math.round(cssW * 0.019)))}px "Nunito", sans-serif`;
     ctx.textAlign = "right";
-    if (frame.areaLabel !== pod.name && nameWidth + ctx.measureText(frame.areaLabel).width < cssW - 70) {
-      ctx.fillText(frame.areaLabel, cssW - 17, 23);
+    if (nameWidth + ctx.measureText(rightHeaderText).width < cssW - 70) {
+      ctx.fillText(rightHeaderText, cssW - 17, 23);
     }
   }
 
@@ -2788,6 +2919,12 @@ export function renderZoneMapToCanvas(
     ctx.drawImage(terrain, mapX, mapY, mapW, mapH);
   }
 
+  // Storybook Veil fog overlay hides unexplored terrain until charted
+  const fogOverlay = frame.fog ? getFogOverlayCanvas(frame.fog) : null;
+  if (fogOverlay) {
+    ctx.drawImage(fogOverlay, mapX, mapY, mapW, mapH);
+  }
+
   // Soft interior parchment edge frame
   const edgeGrad = ctx.createRadialGradient(
     mapX + mapW * 0.5,
@@ -2802,19 +2939,27 @@ export function renderZoneMapToCanvas(
   ctx.fillStyle = edgeGrad;
   ctx.fillRect(mapX, mapY, mapW, mapH);
 
-  // 4. Sub-area labels from REGION_PODS[zoneId].subAreas (+ Beacon Town in r1_sunmeadow)
+  // 4. Sub-area labels from REGION_PODS[zoneId].subAreas (only revealed areas shown!)
   const labelFontSize = Math.min(18, Math.max(11, Math.round(mapW * 0.02)));
   ctx.font = `700 ${labelFontSize}px "Fredoka", "Nunito", sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.lineJoin = "round";
 
+  const visibleMarkers = frame.markers.filter((m) => isMarkerVisibleThroughFog(m, frame.fog));
   const playerPos = project(frame.playerX, frame.playerZ);
-  const occupied = frame.markers.map(m => ({ ...project(m.x, m.z), w: 11, h: 11 }));
+  const occupied = visibleMarkers.map(m => ({ ...project(m.x, m.z), w: 11, h: 11 }));
   occupied.push({ ...playerPos, w: 17, h: 17 });
   const subLabels = getZoneMapLabels(frame.zoneId);
   for (let i = 0; i < subLabels.length; i++) {
     const area = subLabels[i]!;
+    if (
+      frame.fog &&
+      !frame.fog.fullyCharted &&
+      !isWorldRevealed(frame.fog.bits, frame.zoneId, area.x, area.z)
+    ) {
+      continue;
+    }
     const pos = project(area.x, area.z);
     // Split long compound titles cleanly around "&" on narrower canvases
     const lines =
@@ -2849,9 +2994,9 @@ export function renderZoneMapToCanvas(
     }
   }
 
-  // 5. All markers sorted by priority
+  // 5. All revealed markers sorted by priority
   const markerScale = Math.min(1.25, Math.max(0.88, mapW / 440));
-  const sorted = [...frame.markers].sort(
+  const sorted = [...visibleMarkers].sort(
     (a, b) => MARKER_PRIORITY[a.kind] - MARKER_PRIORITY[b.kind],
   );
   for (let i = 0; i < sorted.length; i++) {

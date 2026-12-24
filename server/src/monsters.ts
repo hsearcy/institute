@@ -1362,20 +1362,45 @@ export function createMonsterRoutes(db: Database): Hono {
   // A delayed pagehide must never undo travel, restore a deleted profile or
   // replace party and quest changes made while the explorer was walking.
   const checkpoint = z.object({
-    profileId: z.string().min(1), visit: z.number().int().nonnegative().safe(), position: FieldPositionSchema,
+    profileId: z.string().min(1),
+    visit: z.number().int().nonnegative().safe(),
+    position: FieldPositionSchema,
+    exploredFog: z.string().max(1024).optional(),
   });
   routes.post("/position", async (c) => {
     const parsed = checkpoint.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ saved: false }, 400);
-    const { profileId, visit, position } = parsed.data;
-    const result = db.query(`
-      UPDATE monster_saves SET state_json = json_set(state_json, '$.position', json(?))
-      WHERE profile_id = ? AND profile_id IN (SELECT profile_id FROM monster_profiles WHERE deleted_at IS NULL)
-        AND json_extract(state_json, '$.starterChosen') = 1
-        AND COALESCE(json_extract(state_json, '$.currentZoneId'), 'r1_sunmeadow') = ?
-        AND COALESCE(json_extract(state_json, '$.positionVisit'), 0) = ?
-        AND COALESCE(json_extract(state_json, '$.position.seq'), 0) < ?
-    `).run(JSON.stringify(position), profileId, position.zoneId, visit, position.seq);
+    const { profileId, visit, position, exploredFog } = parsed.data;
+    const result = exploredFog
+      ? db.query(`
+          UPDATE monster_saves
+          SET state_json = json_set(
+            state_json,
+            '$.position', json(?),
+            '$.exploredFog', json_set(COALESCE(json_extract(state_json, '$.exploredFog'), json('{}')), '$.' || ?, ?)
+          )
+          WHERE profile_id = ? AND profile_id IN (SELECT profile_id FROM monster_profiles WHERE deleted_at IS NULL)
+            AND json_extract(state_json, '$.starterChosen') = 1
+            AND COALESCE(json_extract(state_json, '$.currentZoneId'), 'r1_sunmeadow') = ?
+            AND COALESCE(json_extract(state_json, '$.positionVisit'), 0) = ?
+            AND COALESCE(json_extract(state_json, '$.position.seq'), 0) < ?
+        `).run(
+          JSON.stringify(position),
+          position.zoneId,
+          exploredFog,
+          profileId,
+          position.zoneId,
+          visit,
+          position.seq,
+        )
+      : db.query(`
+          UPDATE monster_saves SET state_json = json_set(state_json, '$.position', json(?))
+          WHERE profile_id = ? AND profile_id IN (SELECT profile_id FROM monster_profiles WHERE deleted_at IS NULL)
+            AND json_extract(state_json, '$.starterChosen') = 1
+            AND COALESCE(json_extract(state_json, '$.currentZoneId'), 'r1_sunmeadow') = ?
+            AND COALESCE(json_extract(state_json, '$.positionVisit'), 0) = ?
+            AND COALESCE(json_extract(state_json, '$.position.seq'), 0) < ?
+        `).run(JSON.stringify(position), profileId, position.zoneId, visit, position.seq);
     return c.json({ saved: result.changes === 1 }, result.changes ? 200 : 409);
   });
 

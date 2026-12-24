@@ -808,18 +808,36 @@ export class MathGateClient {
     }
   }
 
-  savePosition(profileId: string, visit: number, position: FieldPosition) {
+  savePosition(
+    profileId: string,
+    visit: number,
+    position: FieldPosition,
+    exploredFog?: string,
+  ) {
     // Cache synchronously before mobile browsers freeze the page. Never copy
     // the in-memory party or rewards over a newer save for this explorer.
     const cached = readLocalSave(profileId);
     if (cached && cached.currentZoneId === position.zoneId && (cached.positionVisit ?? 0) === visit &&
         position.seq > (cached.position?.seq ?? 0)) {
       try {
-        localStorage.setItem(`${LOCAL_SAVE_PREFIX}${profileId}`, JSON.stringify({ ...cached, position }));
+        const nextFog = exploredFog
+          ? { ...(cached.exploredFog ?? {}), [position.zoneId]: exploredFog }
+          : cached.exploredFog;
+        localStorage.setItem(
+          `${LOCAL_SAVE_PREFIX}${profileId}`,
+          JSON.stringify({ ...cached, position, ...(nextFog ? { exploredFog: nextFog } : {}) }),
+        );
       } catch { /* The server can still save when storage is unavailable. */ }
     }
     void fetchJson("/monsters/position", {
-      method: "POST", keepalive: true, body: JSON.stringify({ profileId, visit, position }),
+      method: "POST",
+      keepalive: true,
+      body: JSON.stringify({
+        profileId,
+        visit,
+        position,
+        ...(exploredFog ? { exploredFog } : {}),
+      }),
     }).catch(() => { /* Retry a newer local checkpoint at the next login. */ });
   }
 

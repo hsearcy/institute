@@ -11570,6 +11570,7 @@ export const MonsterSaveStateSchema = z.object({
   currentZoneId: FieldZone.default("r1_sunmeadow"),
   positionVisit: z.number().int().nonnegative().optional(),
   position: FieldPositionSchema.optional(),
+  exploredFog: z.record(z.string(), z.string()).optional(),
   updatedAt: z.number().int(),
 });
 export type MonsterSaveState = z.infer<typeof MonsterSaveStateSchema>;
@@ -11652,6 +11653,16 @@ export function normalizeMonsterSave(
     ...(Number.isSafeInteger(raw.positionVisit) && (raw.positionVisit ?? 0) > 0
       ? { positionVisit: raw.positionVisit } : {}),
     ...(position?.success && position.data.zoneId === zone ? { position: position.data } : {}),
+    ...(raw.exploredFog && typeof raw.exploredFog === "object"
+      ? {
+          exploredFog: Object.fromEntries(
+            Object.entries(raw.exploredFog).filter(
+              (pair): pair is [string, string] =>
+                typeof pair[0] === "string" && typeof pair[1] === "string",
+            ),
+          ),
+        }
+      : {}),
     updatedAt: typeof raw.updatedAt === "number" ? raw.updatedAt : Date.now(),
   };
 }

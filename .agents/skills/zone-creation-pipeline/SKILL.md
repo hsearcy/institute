@@ -1,6 +1,6 @@
 ---
 name: zone-creation-pipeline
-description: Mandatory end-to-end blueprint, swarm orchestration, and QA verification workflow for building a new playable Zone (region) in Institute: The Wildreach. Orchestrates Wildling 4-view character sheet approval (3-stage evolutions preferred), rich wildling encounter variety, portrait-matched Astra 6.3 human NPC & Wildling/world prop modeling, fresh curiosity-driven story & progression balance, walled safe-settlement towns, anti-glare biome lighting, BFS-sealed progression gates, and live playtest verification. Use ALWAYS whenever planning or building a new Wildreach zone.
+description: Mandatory end-to-end blueprint, swarm orchestration, and QA verification workflow for building a new playable Zone (region) in Institute: The Wildreach. Orchestrates Wildling 4-view character sheet approval (3-stage evolutions preferred), rich wildling encounter variety, portrait-matched Astra 6.3 human NPC & Wildling/world prop modeling, unique Astra 6.3 Town & Wild Zone music composition, fresh curiosity-driven story & progression balance, walled safe-settlement towns, anti-glare biome lighting, BFS-sealed progression gates, and live playtest verification. Use ALWAYS whenever planning or building a new Wildreach zone.
 ---
 
 # Zone Creation & Verification Pipeline
@@ -41,6 +41,7 @@ Once sheets are approved, spin up a clean 8-worker `/swarm` using fresh zone-pre
 | `z<N>-wildlings-c` | `inherit` | 3–4 assigned Wildlings (disjoint set). |
 | `z<N>-world-props` | `inherit` | 5 new Astra 6.3 biome props/landmarks: `poc/inkwell-target/sculpts/<id>.js`, `web/public/assets/world/<id>.glb`. Posts exact packed bbox + arch walkable clearance % to `@z<N>-world-biome`. |
 | `z<N>-npc-art` | `inherit` | All new zone NPCs: 256×256 portraits (`web/public/assets/portraits/npc-<id>.webp`), true-alpha `srgba` dialogue busts (`busts/npc-<id>.webp`), AND portrait-matched Astra 6.3 3D human NPC models (`poc/inkwell-target/sculpts/npc-<id>.js` → `web/public/assets/npcs/npc-<id>.glb`) for unique/story NPCs (or delegate to a dedicated `z<N>-npc-models` worker when sculpting many distinct human NPCs in parallel!). |
+| `z<N>-music` | `inherit` | **Unique Zone Soundtrack (2 bespoke Astra 6.3 tracks):** `web/src/monsters/music/tracks/<slug>.ts` (`town_<slug>` for the walled safe town + `<slug>` for the wild biome), composed via Astra 6.3 (`codex exec -m gpt-6.3-astra`) with 2–3 iterative passes auditing WAV + piano-roll/waveform critic PNG via `bun run scripts/audit-zone-music.ts`. |
 | `z<N>-verifier` | `inherit` | **Read-only** auditor. Audits each batch as it posts `[done]`, routes defects directly to the owning `@worker`, and runs the final integrated audit on unified `master`. |
 
 ### Critical Execution Rules for Workers & Coordinator
@@ -112,6 +113,15 @@ Every item below came from a real playtest defect caught in Zones 1–5 — bake
 - **Dash-free kid-facing copy:** **Zero `-`, `–`, or `—`** anywhere in spoken or on-screen text (guarded by `server/src/nodashes.test.ts`).
 - **NPC dialogue busts (`z<N>-npc-art`):** Every bust (`web/public/assets/portraits/busts/npc-<id>.webp`) MUST be true-alpha `srgba` WebP with all 4 corners `alpha = 0`, aspect ratio `0.70–0.92`, AND **visually inspected zoomed-in on a `#1a1625` dark backdrop** (and/or bright magenta) to catch and clear every enclosed cream background pocket (hair loops, scarves, collars, props)!
 
+### 6. Unique Zone & Town Music (Mandatory Astra 6.3 Composition!)
+- **NEVER reuse another town's or wild zone's music!** Every playable zone MUST ship **two brand-new original themes** in `web/src/monsters/music/tracks/<slug>.ts`, registered in `MUSIC_TRACK_DEFS` (`ZoneMusicSynth.ts`) and mapped in `ZONE_MUSIC_MAP` (`web/src/monsters/music/routing.ts`):
+  1. **`town_<slug>`** — A cozy, distinct safe-settlement town theme (32+ bars, A/A'/B/C form, calm inviting tempo `86–104 BPM`) reflecting the town's architecture and culture.
+  2. **`<slug>`** — A sweeping, memorable wild-biome exploration theme (40+ bars, A/A'/B/C/Reprise form, adventurous tempo `112–132 BPM`) reflecting the biome's atmosphere.
+- **Astra 6.3 Iterative Composition Workflow:**
+  - Compose with **Astra 6.3** (`codex exec -m gpt-6.3-astra`) using its own distinct key signature, instrumentation balance (from `VOICES`: `flute`, `reed`, `piano`, `harp`, `strings`, `mallet`, `brass`, `bass`, `celesta`, `lute`), breathing melodies with natural rests, `>= 85%` strong-beat chord-tone alignment, `0` harsh downbeat clashes, and seamless loop pickup back to bar 0.
+  - Run **at least 2–3 iterative self-critique passes** with `bun run scripts/audit-zone-music.ts town_<slug>,<slug>`, visually inspecting `/tmp/music-renders/<id>-critic.png` (piano-roll contour, voice separation, section RMS contrast, zero clipping) until every track prints `[PASS]`.
+- **Enforced automatically:** `web/unit-tests/zone-music.test.ts` fails if ANY two playable zones share a town track, wild track, or melody fingerprint!
+
 ---
 
 ## Phase 3: Mandatory Integrated QA Audit & Live Playtest Gate
@@ -127,7 +137,8 @@ Before considering a zone ready to push:
   - `0` `THREE.PointLight`s in `WildreachWorld.ts`.
   - `0` dashes (`server/src/nodashes.test.ts`).
   - `0` double-learn collisions (`shared/src/monsters.test.ts`).
-  - Full unit test suite + all N progression gates + town East Gate & outer cache BFS tests PASS (`bun test shared/src/monsters.test.ts shared/src/wildreachStory.test.ts shared/src/progressionGates.test.ts server/src/monsters.test.ts server/src/nodashes.test.ts web/unit-tests/wildreach-world.test.ts web/unit-tests/wild-habitats.test.ts web/unit-tests/zone-minimap.test.ts web/unit-tests/beaconIntro.test.ts web/unit-tests/rivalExit.test.ts`).
+  - Full unit test suite + all N progression gates + town East Gate & outer cache BFS tests + unique music parity PASS (`bun test shared/src/monsters.test.ts shared/src/wildreachStory.test.ts shared/src/progressionGates.test.ts server/src/monsters.test.ts server/src/nodashes.test.ts web/unit-tests/wildreach-world.test.ts web/unit-tests/wild-habitats.test.ts web/unit-tests/zone-minimap.test.ts web/unit-tests/beaconIntro.test.ts web/unit-tests/rivalExit.test.ts web/unit-tests/npc-parity.test.ts web/unit-tests/zone-music.test.ts`).
+  - `bun run scripts/audit-zone-music.ts town_<slug>,<slug>` passes with `[PASS]` and 0 warnings.
   - `bun run --cwd web build` (`tsc && vite build`) passes with 0 errors.
 
 ### 2. Local Playtest & 3D Lineup Showcase (Before Pushing!)

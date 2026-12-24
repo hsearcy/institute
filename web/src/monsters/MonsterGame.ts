@@ -5,6 +5,8 @@ import { closeStrikeFor, type CloseStrike } from "./CloseStrike";
 import type { StrikeRecovery } from "./StrikeRecovery";
 import { Graphics, graphicsKey, graphicsLabels, initialGraphics, renderScale, type GraphicsMode } from "./Graphics";
 import { HABITATS, SCRIPTED, isInSafeSettlement, rollWild, type HabitatSite, type WildSpawnSpec } from "./WildHabitats";
+import { resolveExploreMusicZone } from "./music/routing";
+import { ZoneFogTracker } from "./ui/MapFog";
 import {
   BADGES,
   BADGE_ORDER,
@@ -666,6 +668,7 @@ export class MonsterGame {
   private elapsed = 0;
   private hudSyncTimer = 0;
   private minimapSyncTimer = 0;
+  private mapFog = new ZoneFogTracker();
   private lastPerfNowMs = 0;
   private graphics = new Graphics(initialGraphics());
   private readonly meter = new URLSearchParams(location.search).has("stats") ? document.createElement("output") : null;
@@ -906,30 +909,13 @@ export class MonsterGame {
       this.sound.setMusicZone("town");
       return;
     }
-    if (this.activeZoneId === "r2_driftglass") {
-      this.sound.setMusicZone("coast");
-      return;
-    }
-    if (this.activeZoneId === "c1_starfall_citadel") {
-      const inCloudgate =
-        this.tamerPos.x >= -24 &&
-        this.tamerPos.x <= 24 &&
-        this.tamerPos.z >= 68 &&
-        this.tamerPos.z <= 106;
-      this.sound.setMusicZone(inCloudgate ? "town" : "valley");
-      return;
-    }
-    if (
-      this.activeZoneId === "r3_canopy" ||
-      this.activeZoneId === "r4_cindersteppe" ||
-      this.activeZoneId === "r5_frostspire"
-    ) {
-      this.sound.setMusicZone("valley");
-      return;
-    }
-    const inTown =
-      this.tamerPos.z < -21.5 && Math.abs(this.tamerPos.x) < 33;
-    this.sound.setMusicZone(inTown ? "town" : "valley");
+    this.sound.setMusicZone(
+      resolveExploreMusicZone(
+        this.activeZoneId ?? "r1_sunmeadow",
+        this.tamerPos.x,
+        this.tamerPos.z,
+      ),
+    );
   }
 
   private wildlingTargetHeight(
@@ -1042,6 +1028,23 @@ export class MonsterGame {
       this.world.resolveWorldPosition(this.tamerPos, 0.55);
     }
     const { x: sx, z: sz } = this.tamerPos;
+    // Seed local map fog for the safe settlement town + any already-cleared landmarks in this zone
+    const priorPoints: Array<{ x: number; z: number }> = [{ x: sx, z: sz }];
+    if (this.state) {
+      const defeated = new Set(this.state.defeatedTrainers);
+      for (const tr of TRAINERS) {
+        if (tr.zoneId === zoneId && defeated.has(tr.id)) {
+          priorPoints.push({ x: tr.x, z: tr.z });
+        }
+      }
+      const opened = new Set(this.state.chestsOpened);
+      for (const ch of this.world.chests) {
+        if (opened.has(ch.id)) {
+          priorPoints.push({ x: ch.x, z: ch.z });
+        }
+      }
+    }
+    this.mapFog?.seedZoneOnEnter(zoneId, priorPoints);
     this.camLookTarget.set(sx, this.tamerPos.y + 1.35, sz);
     const syaw = spawn.yaw ?? defaultSpawn.yaw;
     this.tamerYaw = syaw;
@@ -1634,7 +1637,8 @@ export class MonsterGame {
   private beginFieldVisit(saveArrival = false) {
     if (!this.state) return;
     this.checkpoint = new FieldCheckpoint(this.state, this.fieldPose(),
-      (id, visit, position) => this.client.savePosition(id, visit, position));
+      (id, visit, position) =>
+        this.client.savePosition(id, visit, position, this.mapFog?.getEncoded(position.zoneId)));
     if (saveArrival) this.checkpoint.flush(performance.now(), true);
   }
 
@@ -1733,6 +1737,7 @@ export class MonsterGame {
 
   private async enterProfile(st: MonsterSaveState) {
     this.state = st;
+    this.mapFog?.loadProfile(st.profileId, st.exploredFog);
     setLastPlayedProfileId(st.profileId);
     this.client.setProfile(st.profileId, st.gradeBand);
     await this.loadTamer(st.gender);
@@ -3434,6 +3439,8 @@ export class MonsterGame {
       });
     }
 
+    this.mapFog?.revealAt(this.activeZoneId, this.tamerPos.x, this.tamerPos.z);
+
     return {
       zoneId: this.activeZoneId,
       playerX: this.tamerPos.x,
@@ -3441,6 +3448,7 @@ export class MonsterGame {
       playerYaw: this.tamerYaw,
       areaLabel: this.world.getSubAreaLabel(this.tamerPos.x, this.tamerPos.z),
       markers,
+      fog: this.mapFog?.getSnapshot(this.activeZoneId),
     };
   }
 

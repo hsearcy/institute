@@ -1,5 +1,5 @@
 // Talks to the tutor server. The shared schema types flow across the boundary.
-import type { State, TopicTimeline } from '@institute/shared';
+import type { CurriculumSubgraph, State, TopicTimeline } from '@institute/shared';
 import { API, PROFILE } from './config';
 
 async function post<T>(path: string, body: unknown): Promise<T> {
@@ -43,6 +43,12 @@ export async function redeemCrazyCoin(requestId?: string): Promise<
 
 // ---- parent mastery dashboard --------------------------------------------------
 
+export type MasterySubgraph = CurriculumSubgraph & {
+  mastered?: number;
+  practicing?: number;
+  open?: number;
+};
+
 export type MasteryTopic = {
   id: string;
   name: string;
@@ -56,9 +62,18 @@ export type MasteryTopic = {
   fluentMs: number | null;
   assessmentPrompt: string;
   skips?: number;
+  subgraphId?: string;
 };
 
-export type Mastery = { profileId: string; topics: MasteryTopic[]; crazyCoins: number; dimes?: number };
+export type Mastery = {
+  profileId: string;
+  topics: MasteryTopic[];
+  crazyCoins: number;
+  dimes?: number;
+  curriculumId?: string;
+  curriculumTitle?: string;
+  subgraphs?: MasterySubgraph[];
+};
 
 /** Fetch the topic-mastery graph for the parent dashboard. Returns null on
  *  failure so the overlay can show a gentle notice; never throws. */

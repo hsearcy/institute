@@ -747,6 +747,9 @@ export class MonsterGame {
     this.ui = new OverlayManager(mount, {
       onSelectProfile: (pid) => void this.selectProfile(pid),
       onCreateProfile: (inp) => void this.createProfile(inp),
+      onListCurriculumGraphs: () => this.client.listCurriculumGraphs(),
+      onGenerateCurriculumGraph: (req) => this.client.generateCurriculumGraph(req),
+      onIngestLocalSourceFile: (path) => this.client.ingestLocalSourceFile(path),
       onCustomizeProfile: (prof, updates) => void this.customizeProfile(prof, updates),
       onDeleteProfile: (prof, confirmName) => this.deleteProfile(prof, confirmName),
       onInspectStarter: (sp) => this.focusStarter(sp),
@@ -1676,6 +1679,7 @@ export class MonsterGame {
     cloakColor: MonsterSaveState["cloakColor"];
     gradeBand: MonsterSaveState["gradeBand"];
     gender: PlayerGender;
+    curriculumId?: string;
   }) {
     const created = await this.client.createProfile(input);
     await this.enterProfile(created.state);
@@ -1726,6 +1730,8 @@ export class MonsterGame {
       onFetchExplain: (p: Problem) => this.client.fetchExplain(p),
       onFetchWalkthrough: (p: Problem) => this.client.fetchWalkthrough(p),
       onRecordSkip: (p: Problem) => void this.client.recordSkip(p),
+      onGradeFreeText: (req: Parameters<MathGateClient["gradeConceptAnswer"]>[0]) =>
+        this.client.gradeConceptAnswer(req),
     };
   }
 
@@ -2060,6 +2066,7 @@ export class MonsterGame {
             placementMode: true,
             onSpeak: (t) => this.client.speakText(t),
             onStopSpeech: () => this.client.stopSpeech(),
+            onGradeFreeText: (req) => this.client.gradeConceptAnswer(req),
             onResolve: (r) => resolve(r),
           });
         });

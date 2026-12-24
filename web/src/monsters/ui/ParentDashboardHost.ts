@@ -1,5 +1,6 @@
 import {
   CLOAK_COLORS,
+  MATH_CURRICULUM_ID,
   type DeletedMonsterProfile,
   type MonsterSaveState,
   type State,
@@ -19,6 +20,7 @@ import type {
 import { buildVoyage, type Voyage } from "../../rpg/masteryMapModel";
 import type { Mastery } from "../../rpg/tutor";
 import type { MathGateClient } from "../MathGateClient";
+import { openKnowledgeGraphModal } from "./KnowledgeGraphModal";
 import {
   pickInitialWatershedTopic,
   renderWatershedPanel,
@@ -48,10 +50,16 @@ export class ParentDashboardHost {
 
   private panel: ParentPanel = "parent";
   private disposed = false;
+  private masteryData: Mastery | null = null;
   private watershedVoyage: Voyage | null = null;
   private watershedSelectedId: string | null = null;
   private watershedTrayOpen = false;
+  private activeSubgraphId: string | null = null;
+  private subgraphRoadmapOpen = true;
+  private expandingTopicId: string | null = null;
+  private watershedNotice: string | null = null;
   private watershedResizeObserver: ResizeObserver | null = null;
+  private disposeModal: (() => void) | null = null;
   private deletedProfiles: DeletedMonsterProfile[] = [];
   private restoreNotice: string | null = null;
   private restoringProfileId: string | null = null;
@@ -96,6 +104,18 @@ export class ParentDashboardHost {
     void this.showParent();
   }
 
+  private currentCurriculumId(): string {
+    return (
+      this.masteryData?.curriculumId ??
+      this.state.curriculumId ??
+      MATH_CURRICULUM_ID
+    );
+  }
+
+  private isCustomCurriculum(): boolean {
+    return this.currentCurriculumId() !== MATH_CURRICULUM_ID;
+  }
+
   private adaptCopy(html: string): string {
     let out = html
       .replaceAll(
@@ -103,6 +123,32 @@ export class ParentDashboardHost {
         "Days you solved at least one problem",
       )
       .replaceAll("Open the voyage map", "Open skill map");
+    if (this.isCustomCurriculum()) {
+      const title = this.masteryData?.curriculumTitle || "Knowledge Graph";
+      out = out
+        .replaceAll("PARENT JOURNAL", "LEARNING JOURNAL")
+        .replaceAll("MATH MASTERY", this.escapeText(title.toUpperCase()))
+        .replaceAll("Math records", "Study records")
+        .replaceAll("Could not load math records.", "Could not load study records.")
+        .replaceAll(
+          "No math topics are available yet.",
+          "No topics are available yet.",
+        )
+        .replaceAll(
+          "See what he knows, what he is practicing, and what comes next.",
+          "Track your mastery, active recall progress, and what unlocks next.",
+        )
+        .replaceAll("<strong>Ask him</strong>", "<strong>Check recall</strong>")
+        .replaceAll(
+          "See how long he has been on each topic, which days he practiced it, and how much active time he spent.",
+          "See how long you spent on each topic, which days you studied, and active recall fluency.",
+        )
+        .replaceAll(
+          "Once he answers his first problem",
+          "Once you complete your first recall check",
+        );
+      return out;
+    }
     if (this.state.gender === "girl") {
       out = out
         .replaceAll("See what he knows, what he is practicing, and what comes next.", "See what she knows, what she is practicing, and what comes next.")
@@ -137,6 +183,7 @@ export class ParentDashboardHost {
       this.client.listDeletedProfiles(),
     ]);
     if (this.disposed || this.panel !== "parent") return;
+    this.masteryData = mastery;
     this.deletedProfiles = deletedProfiles;
 
     const rawHtml = renderParentJournal(
@@ -161,6 +208,9 @@ export class ParentDashboardHost {
 
     const closeHtml = `<button type="button" class="iw-btn iw-btn-secondary iw-btn-sm iw-parent-top-close" data-action="close">Close</button>`;
     const deletedSectionHtml = this.renderDeletedProfilesSection(false);
+    const newGraphBtnHtml = this.isCustomCurriculum()
+      ? `<button type="button" data-action="new-graph">+ New Topic Graph</button>`
+      : "";
     const html = this.adaptCopy(rawHtml)
       .replace('<header class="rpg-journal-heading">', `<header class="rpg-journal-heading">${closeHtml}`)
       .replace(/<div class="rpg-journal-stats">[\s\S]*?<\/div>/, cleanStatsHtml)
@@ -168,6 +218,10 @@ export class ParentDashboardHost {
       .replace(
         '<details class="rpg-journal-rewards rpg-journal-records">',
         '<details class="rpg-journal-rewards rpg-journal-records" open>',
+      )
+      .replace(
+        '<button data-action="mastery-map">Open skill map</button>',
+        `${newGraphBtnHtml}<button data-action="mastery-map">Open skill map</button>`,
       )
       .replace(
         '<footer class="rpg-button-row">',
@@ -341,13 +395,37 @@ export class ParentDashboardHost {
     }
   }
 
+  private rebuildWatershedVoyage() {
+    if (!this.masteryData) {
+      this.watershedVoyage = null;
+      this.watershedSelectedId = null;
+      return;
+    }
+    const allTopics = this.masteryData.topics ?? [];
+    const filteredTopics = this.activeSubgraphId
+      ? allTopics.filter((t) => t.subgraphId === this.activeSubgraphId)
+      : allTopics;
+    this.watershedVoyage = buildVoyage(filteredTopics);
+    if (
+      !this.watershedSelectedId ||
+      !this.watershedVoyage.topics.some((t) => t.id === this.watershedSelectedId)
+    ) {
+      this.watershedSelectedId =
+        pickInitialWatershedTopic(this.watershedVoyage)?.id ?? null;
+    }
+  }
+
   private async showMasteryMap() {
     this.disposeWatershed();
     this.panel = "mastery-map";
     this.shell.dataset.panel = "mastery-map";
     this.root.dataset.parentView = "mastery-map";
     this.root.scrollTop = 0;
-    this.content.innerHTML = `<div class="iw-ws-panel"><header class="iw-ws-header"><p class="rpg-eyebrow">PARENT JOURNAL · ${this.state.name}</p><h2 id="rpg-dialog-title">Wildreach Skill Watershed</h2><p>Charting the habitats...</p></header></div>`;
+    const loadingEyebrow = this.isCustomCurriculum() ? "LEARNING JOURNAL" : "PARENT JOURNAL";
+    const loadingTitle = this.isCustomCurriculum()
+      ? `${this.escapeText(this.masteryData?.curriculumTitle || "Knowledge")} Skill Map`
+      : "Wildreach Skill Watershed";
+    this.content.innerHTML = `<div class="iw-ws-panel"><header class="iw-ws-header"><p class="rpg-eyebrow">${loadingEyebrow} · ${this.escapeText(this.state.name)}</p><h2 id="rpg-dialog-title">${loadingTitle}</h2><p>Charting the habitats...</p></header></div>`;
 
     const { mastery } = await this.client.fetchLegacyParentBundle(
       this.state.profileId,
@@ -355,15 +433,10 @@ export class ParentDashboardHost {
     );
     if (this.disposed || this.panel !== "mastery-map") return;
 
-    this.watershedVoyage = mastery ? buildVoyage(mastery.topics) : null;
-    if (
-      !this.watershedSelectedId ||
-      !this.watershedVoyage?.topics.some((t) => t.id === this.watershedSelectedId)
-    ) {
-      this.watershedSelectedId = this.watershedVoyage
-        ? (pickInitialWatershedTopic(this.watershedVoyage)?.id ?? null)
-        : null;
-    }
+    this.masteryData = mastery;
+    this.watershedNotice = null;
+    this.subgraphRoadmapOpen = Boolean(mastery?.subgraphs && mastery.subgraphs.length > 0);
+    this.rebuildWatershedVoyage();
     this.watershedTrayOpen = false;
     this.renderWatershed();
   }
@@ -379,6 +452,14 @@ export class ParentDashboardHost {
         voyage: this.watershedVoyage,
         selectedTopicId: this.watershedSelectedId,
         trayOpen: this.watershedTrayOpen,
+        curriculumId: this.currentCurriculumId(),
+        curriculumTitle: this.masteryData?.curriculumTitle,
+        subgraphs: this.masteryData?.subgraphs,
+        activeSubgraphId: this.activeSubgraphId,
+        subgraphRoadmapOpen: this.subgraphRoadmapOpen,
+        expandingTopicId: this.expandingTopicId,
+        noticeText: this.watershedNotice,
+        canGenerateGraph: true,
       }),
     );
 
@@ -401,12 +482,159 @@ export class ParentDashboardHost {
       .forEach((list) => list.addEventListener("scroll", redraw, { passive: true }));
   }
 
+  private async handleExpandTopic(topicId: string) {
+    if (this.expandingTopicId || !this.isCustomCurriculum()) return;
+    const graphId = this.currentCurriculumId();
+    this.expandingTopicId = topicId;
+    this.watershedNotice = null;
+    this.renderWatershed();
+    try {
+      const res = await this.client.expandGraphNode(graphId, topicId, {
+        count: 3,
+        webResearch: false,
+        sources: [],
+      });
+      if (this.disposed) return;
+      const { mastery } = await this.client.fetchLegacyParentBundle(
+        this.state.profileId,
+        this.state.name,
+      );
+      if (this.disposed) return;
+      this.masteryData = mastery;
+      this.expandingTopicId = null;
+      this.rebuildWatershedVoyage();
+      const addedCount = res.addedTopics?.length ?? 0;
+      this.watershedNotice =
+        addedCount > 0
+          ? `Expanded with ${addedCount} deeper topic${addedCount === 1 ? "" : "s"}!`
+          : "Expansion complete!";
+      this.renderWatershed();
+    } catch (err) {
+      if (this.disposed) return;
+      this.expandingTopicId = null;
+      this.watershedNotice =
+        err instanceof Error && err.message
+          ? `Could not expand topic: ${err.message}`
+          : "Could not expand this topic right now.";
+      this.renderWatershed();
+    }
+  }
+
+  private openSubgraphGeneratorModal(subgraphId: string) {
+    const subgraphs = this.masteryData?.subgraphs ?? [];
+    const target = subgraphs.find((s) => s.id === subgraphId);
+    if (!target) return;
+    const graphId = this.currentCurriculumId();
+    const graphTitle = this.masteryData?.curriculumTitle || graphId;
+    const prereqTitles = target.prereqSubgraphIds
+      .map((pid) => subgraphs.find((s) => s.id === pid)?.title ?? pid)
+      .filter(Boolean);
+
+    this.disposeModal?.();
+    this.disposeModal = openKnowledgeGraphModal(this.shell, {
+      mode: "generate_subgraph",
+      graphId,
+      graphTitle,
+      subgraph: target,
+      prereqTitles,
+      onGenerateSubgraph: (gid, sid, req) =>
+        this.client.generateSubgraph(gid, sid, req),
+      onIngestFile: (path) => this.client.ingestLocalSourceFile(path),
+      onGenerated: async (result) => {
+        this.disposeModal = null;
+        if (this.disposed) return;
+        const { mastery } = await this.client.fetchLegacyParentBundle(
+          this.state.profileId,
+          this.state.name,
+        );
+        if (this.disposed) return;
+        this.masteryData = mastery;
+        this.activeSubgraphId = result.subgraph.id;
+        this.watershedSelectedId = null;
+        this.rebuildWatershedVoyage();
+        this.watershedNotice = `Generated ${result.subgraph.title}: ${result.addedTopics} topics and ${result.addedItems} active recall items ready!`;
+        if (this.panel === "mastery-map") {
+          this.renderWatershed();
+        }
+      },
+      onClose: () => {
+        this.disposeModal = null;
+      },
+    });
+  }
+
+  private openNewGraphModal() {
+    this.disposeModal?.();
+    this.disposeModal = openKnowledgeGraphModal(this.shell, {
+      mode: "create_graph",
+      onGenerateGraph: (req) => this.client.generateCurriculumGraph(req),
+      onIngestFile: (path) => this.client.ingestLocalSourceFile(path),
+      onCreated: async (graph) => {
+        this.disposeModal = null;
+        if (this.disposed) return;
+        try {
+          await this.client.setProfileCurriculum(
+            this.state.profileId,
+            graph.graphId,
+          );
+          this.state.curriculumId = graph.graphId;
+        } catch {
+          /* non-fatal */
+        }
+        if (this.disposed) return;
+        this.activeSubgraphId = null;
+        this.watershedSelectedId = null;
+        await this.showMasteryMap();
+        if (!this.disposed) {
+          this.watershedNotice = `Created and switched to ${graph.title} (${graph.topicCount} topics ready)!`;
+          this.renderWatershed();
+        }
+      },
+      onClose: () => {
+        this.disposeModal = null;
+      },
+    });
+  }
+
   private handleClick = (event: MouseEvent) => {
     const target = event.target as Element | null;
     if (!target) return;
 
-    // Watershed interactive SVG lakes/stones, focus cards, and skill tray
+    // Watershed interactive SVG lakes/stones, subgraph roadmap, expand button, focus cards, and skill tray
     if (this.panel === "mastery-map") {
+      const toggleSubgraphs = target.closest<HTMLElement>("[data-ws-toggle-subgraphs]");
+      if (toggleSubgraphs) {
+        this.subgraphRoadmapOpen = !this.subgraphRoadmapOpen;
+        this.renderWatershed();
+        return;
+      }
+      const newGraphBtn = target.closest<HTMLElement>("[data-ws-new-graph]");
+      if (newGraphBtn) {
+        this.openNewGraphModal();
+        return;
+      }
+      const filterSubgraph = target.closest<HTMLElement>("[data-ws-subgraph-filter]");
+      if (filterSubgraph) {
+        const nextId = filterSubgraph.getAttribute("data-ws-subgraph-filter") || null;
+        this.activeSubgraphId = nextId === this.activeSubgraphId ? null : nextId;
+        this.watershedSelectedId = null;
+        this.watershedNotice = null;
+        this.rebuildWatershedVoyage();
+        this.renderWatershed();
+        return;
+      }
+      const genSubgraph = target.closest<HTMLElement>("[data-ws-subgraph-generate]");
+      if (genSubgraph) {
+        const sgId = genSubgraph.getAttribute("data-ws-subgraph-generate");
+        if (sgId) this.openSubgraphGeneratorModal(sgId);
+        return;
+      }
+      const expandTopic = target.closest<HTMLElement>("[data-ws-expand-topic]");
+      if (expandTopic) {
+        const tid = expandTopic.getAttribute("data-ws-expand-topic");
+        if (tid) void this.handleExpandTopic(tid);
+        return;
+      }
       const toggleTray = target.closest<HTMLElement>("[data-ws-toggle-tray]");
       if (toggleTray) {
         this.watershedTrayOpen = !this.watershedTrayOpen;
@@ -484,12 +712,17 @@ export class ParentDashboardHost {
       case "mastery-map":
         void this.showMasteryMap();
         break;
+      case "new-graph":
+        this.openNewGraphModal();
+        break;
     }
   };
 
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.disposeModal?.();
+    this.disposeModal = null;
     this.disposeWatershed();
     this.root.removeEventListener("click", this.handleClick);
     this.shell.remove();

@@ -1,13 +1,29 @@
 import {
+  BIOMEDICAL_CURRICULUM_ID,
+  BIOMEDICAL_SCIENCE_SUBGRAPHS,
   DAILY_VILLAGER_QUESTS,
+  DEFAULT_ADULT_MASTERY_RULES,
+  DEFAULT_MATH_MASTERY_RULES,
+  MATH_CURRICULUM_ID,
+  TOPICS,
   undefeatedChestGuard,
   MAX_PARTY_SIZE,
   MONSTER_SPECIES,
   PROFILE_SOFT_DELETE_RETENTION_MS,
   TONIC_IDS,
   UseTonicActionSchema,
+  checkFreeTextLocal,
   resetFieldPosition,
+  type CurriculumGraphDetail,
+  type CurriculumGraphSummary,
+  type CurriculumSubgraph,
+  type ExpandNodeRequest,
   type FieldPosition,
+  type GenerateGraphRequest,
+  type GenerateSubgraphRequest,
+  type GradeConceptRequest,
+  type GradeConceptResponse,
+  type Topic,
   type UseTonicAction,
   type ShopItemDef,
   buyShopItem,
@@ -388,6 +404,7 @@ function writeLocalSave(state: MonsterSaveState) {
       cloakColor: normalized.cloakColor,
       gradeBand: normalized.gradeBand,
       gender: normalized.gender,
+      curriculumId: normalized.curriculumId ?? MATH_CURRICULUM_ID,
       createdAt: list.find((p) => p.profileId === normalized.profileId)?.createdAt ?? Date.now(),
       starterChosen: normalized.starterChosen,
       monsterCount: normalized.monsters.length,
@@ -416,6 +433,7 @@ export interface ParentMasteryTopic {
   fluentMs: number | null;
   assessmentPrompt: string;
   skips?: number;
+  subgraphId?: string;
 }
 
 export interface DailyQuestItem {
@@ -664,12 +682,14 @@ export class MathGateClient {
     cloakColor: CloakColorId;
     gradeBand: GradeBand;
     gender?: PlayerGender;
+    curriculumId?: string;
   }): Promise<{ profile: MonsterProfile; state: MonsterSaveState }> {
     const gender: PlayerGender = input.gender === "girl" ? "girl" : "boy";
+    const curriculumId = input.curriculumId?.trim() || MATH_CURRICULUM_ID;
     try {
       const res = await fetchJson<{ profile: MonsterProfile; state: MonsterSaveState }>(
         "/monsters/profiles",
-        { method: "POST", body: JSON.stringify({ ...input, gender }) },
+        { method: "POST", body: JSON.stringify({ ...input, gender, curriculumId }) },
       );
       this.online = true;
       const normalized = normalizeMonsterSave(res.state);
@@ -689,6 +709,7 @@ export class MathGateClient {
         cloakColor: input.cloakColor,
         gradeBand: input.gradeBand,
         gender,
+        curriculumId,
         starterChosen: false,
         orbs: 10,
         xpBerries: 2,
@@ -713,6 +734,7 @@ export class MathGateClient {
         cloakColor: state.cloakColor,
         gradeBand: state.gradeBand,
         gender,
+        curriculumId,
         createdAt: Date.now(),
         starterChosen: false,
         monsterCount: 0,
@@ -720,6 +742,217 @@ export class MathGateClient {
         badgesCount: 0,
       };
       return { profile, state };
+    }
+  }
+
+  async setProfileCurriculum(
+    profileId: string,
+    curriculumId: string,
+  ): Promise<{ ok: true; curriculumId: string }> {
+    const cleanId = curriculumId.trim() || MATH_CURRICULUM_ID;
+    try {
+      const res = await fetchJson<{ ok: true; curriculumId: string }>(
+        `/monsters/profiles/${encodeURIComponent(profileId)}/curriculum`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ curriculumId: cleanId }),
+        },
+      );
+      this.online = true;
+      const cached = readLocalSave(profileId);
+      if (cached) {
+        writeLocalSave({ ...cached, curriculumId: res.curriculumId, updatedAt: Date.now() });
+      }
+      return res;
+    } catch (err) {
+      if (err instanceof HttpStatusError) {
+        this.online = true;
+        throw err;
+      }
+      this.online = false;
+      const cached = readLocalSave(profileId);
+      if (cached) {
+        writeLocalSave({ ...cached, curriculumId: cleanId, updatedAt: Date.now() });
+      }
+      return { ok: true, curriculumId: cleanId };
+    }
+  }
+
+  async listCurriculumGraphs(): Promise<CurriculumGraphSummary[]> {
+    try {
+      const res = await fetchJson<{ graphs: CurriculumGraphSummary[] }>(
+        "/graphs",
+        undefined,
+        5000,
+      );
+      this.online = true;
+      return res.graphs ?? [];
+    } catch {
+      this.online = false;
+      return [
+        {
+          graphId: MATH_CURRICULUM_ID,
+          title: "Math",
+          subject: "Mathematics",
+          description: "Adaptive elementary math trail from counting through fractions, decimals, and geometry.",
+          audience: "kid",
+          builtIn: true,
+          topicCount: TOPICS.length,
+          readySubgraphs: 0,
+          totalSubgraphs: 0,
+          masteryRules: DEFAULT_MATH_MASTERY_RULES,
+          createdAt: 0,
+        },
+        {
+          graphId: BIOMEDICAL_CURRICULUM_ID,
+          title: "Biomedical Science",
+          subject: "Biomedical Science",
+          description: "Hierarchical biomedical curriculum from Chemistry and Cell Biology to Pharmacology and Therapeutics.",
+          audience: "adult",
+          builtIn: true,
+          topicCount: 0,
+          readySubgraphs: 1,
+          totalSubgraphs: BIOMEDICAL_SCIENCE_SUBGRAPHS.length,
+          masteryRules: DEFAULT_ADULT_MASTERY_RULES,
+          createdAt: 0,
+        },
+      ];
+    }
+  }
+
+  async getCurriculumGraph(graphId: string): Promise<CurriculumGraphDetail | null> {
+    try {
+      const res = await fetchJson<CurriculumGraphDetail>(
+        `/graphs/${encodeURIComponent(graphId)}`,
+        undefined,
+        6000,
+      );
+      this.online = true;
+      return res;
+    } catch {
+      return null;
+    }
+  }
+
+  async generateCurriculumGraph(
+    req: GenerateGraphRequest,
+  ): Promise<{ graph: CurriculumGraphDetail }> {
+    const res = await fetchJson<{ graph: CurriculumGraphDetail }>(
+      "/graphs/generate",
+      {
+        method: "POST",
+        body: JSON.stringify(req),
+      },
+      120_000,
+    );
+    this.online = true;
+    return res;
+  }
+
+  async generateSubgraph(
+    graphId: string,
+    subgraphId: string,
+    req: GenerateSubgraphRequest,
+  ): Promise<{
+    graph: CurriculumGraphDetail;
+    subgraph: CurriculumSubgraph;
+    addedTopics: number;
+    addedItems: number;
+  }> {
+    const res = await fetchJson<{
+      graph: CurriculumGraphDetail;
+      subgraph: CurriculumSubgraph;
+      addedTopics: number;
+      addedItems: number;
+    }>(
+      `/graphs/${encodeURIComponent(graphId)}/subgraphs/${encodeURIComponent(subgraphId)}/generate`,
+      {
+        method: "POST",
+        body: JSON.stringify(req),
+      },
+      120_000,
+    );
+    this.online = true;
+    return res;
+  }
+
+  async expandGraphNode(
+    graphId: string,
+    topicId: string,
+    req: ExpandNodeRequest,
+  ): Promise<{ graph: CurriculumGraphDetail; addedTopics: Topic[] }> {
+    const res = await fetchJson<{ graph: CurriculumGraphDetail; addedTopics: Topic[] }>(
+      `/graphs/${encodeURIComponent(graphId)}/topics/${encodeURIComponent(topicId)}/expand`,
+      {
+        method: "POST",
+        body: JSON.stringify(req),
+      },
+      90_000,
+    );
+    this.online = true;
+    return res;
+  }
+
+  async ingestLocalSourceFile(
+    path: string,
+  ): Promise<{ label: string; content: string }> {
+    const res = await fetchJson<{ label: string; content: string }>(
+      "/graphs/ingest-file",
+      {
+        method: "POST",
+        body: JSON.stringify({ path }),
+      },
+      10_000,
+    );
+    this.online = true;
+    return res;
+  }
+
+  async gradeConceptAnswer(
+    req: Omit<GradeConceptRequest, "profileId"> & { profileId?: string },
+  ): Promise<GradeConceptResponse> {
+    const payload: GradeConceptRequest = {
+      ...req,
+      profileId: req.profileId ?? this.profileId,
+    };
+    if (
+      checkFreeTextLocal(
+        {
+          expectedAnswer: payload.expectedAnswer,
+          acceptedAnswers: payload.acceptedAnswers ?? [],
+          fallbackCorrectValue: payload.expectedAnswer,
+        },
+        payload.userAnswer,
+        false,
+      )
+    ) {
+      return {
+        correct: true,
+        partial: false,
+        feedback: `Spot on! ${payload.expectedAnswer}`,
+        matchedLocal: true,
+      };
+    }
+    try {
+      const res = await fetchJson<GradeConceptResponse>(
+        "/tutor/grade",
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        },
+        15_000,
+      );
+      this.online = true;
+      return res;
+    } catch {
+      this.online = false;
+      return {
+        correct: false,
+        partial: false,
+        feedback:
+          "Offline mode could not match that phrasing. Refine your key term or try again.",
+        matchedLocal: false,
+      };
     }
   }
 

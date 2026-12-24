@@ -2,8 +2,13 @@ import { graphicsLabels, graphicsMode, type GraphicsMode } from "../Graphics";
 import {
   BADGES,
   BADGE_ORDER,
+  BIOMEDICAL_CURRICULUM_ID,
+  BIOMEDICAL_SCIENCE_SUBGRAPHS,
   CLOAK_COLORS,
   DAILY_VILLAGER_QUESTS,
+  DEFAULT_ADULT_MASTERY_RULES,
+  DEFAULT_MATH_MASTERY_RULES,
+  MATH_CURRICULUM_ID,
   dailyQuestClaimId,
   ELEMENT_LABELS,
   elementMultiplier,
@@ -22,6 +27,7 @@ import {
   TRAINERS,
   WILDREACH_QUESTS,
   WORLD_COLLECTIBLES,
+  checkFreeTextLocal,
   checkProblemAnswer,
   formatCorrectAnswer,
   getActiveMonsterMoves,
@@ -39,7 +45,12 @@ import {
   monsterXpForNextLevel,
   xpBerryAmount,
   type CloakColorId,
+  type CurriculumGraphDetail,
+  type CurriculumGraphSummary,
+  type GenerateGraphRequest,
   type GradeBand,
+  type GradeConceptRequest,
+  type GradeConceptResponse,
   type MonsterElement,
   type MonsterMove,
   type MonsterProfile,
@@ -67,6 +78,7 @@ import {
   type WorkshopTopicOption,
   type WorkshopWeDoProblem,
 } from "@institute/shared";
+import { openKnowledgeGraphModal } from "./KnowledgeGraphModal";
 import {
   ELEMENT_THEMES,
   UI_ICONS,
@@ -207,6 +219,9 @@ export interface MathGatePromptOpts {
   onFetchExplain?: (problem: Problem) => Promise<string | null>;
   onFetchWalkthrough?: (problem: Problem) => Promise<string | null>;
   onRecordSkip?: (problem: Problem) => void;
+  onGradeFreeText?: (
+    req: Omit<GradeConceptRequest, "profileId">,
+  ) => Promise<GradeConceptResponse>;
 }
 
 export interface ExploreTutorialOverlayOpts {
@@ -318,7 +333,15 @@ export interface OverlayCallbacks {
     cloakColor: CloakColorId;
     gradeBand: GradeBand;
     gender: PlayerGender;
+    curriculumId?: string;
   }) => void;
+  onListCurriculumGraphs?: () => Promise<CurriculumGraphSummary[]>;
+  onGenerateCurriculumGraph?: (
+    req: GenerateGraphRequest,
+  ) => Promise<{ graph: CurriculumGraphDetail }>;
+  onIngestLocalSourceFile?: (
+    path: string,
+  ) => Promise<{ label: string; content: string }>;
   onCustomizeProfile?: (
     profile: MonsterProfile,
     updates: { name: string; cloakColor: CloakColorId; gender: PlayerGender },
@@ -527,10 +550,74 @@ function isRawArithmeticExpression(prompt: string, inputKind?: string): boolean 
   ) {
     return false;
   }
-  if (inputKind === "choice" || inputKind === "time" || inputKind === "fraction") {
+  if (
+    inputKind === "choice" ||
+    inputKind === "time" ||
+    inputKind === "fraction" ||
+    inputKind === "free_text"
+  ) {
     return false;
   }
   return true;
+}
+
+const DEFAULT_CURRICULUM_GRAPHS: CurriculumGraphSummary[] = [
+  {
+    graphId: MATH_CURRICULUM_ID,
+    title: "Math",
+    subject: "Mathematics",
+    description: "Adaptive math trail from counting through fractions, decimals, and geometry.",
+    audience: "kid",
+    builtIn: true,
+    topicCount: 122,
+    readySubgraphs: 0,
+    totalSubgraphs: 0,
+    masteryRules: DEFAULT_MATH_MASTERY_RULES,
+    createdAt: 0,
+  },
+  {
+    graphId: BIOMEDICAL_CURRICULUM_ID,
+    title: "Biomedical Science",
+    subject: "Biomedical Science",
+    description: "Cell Biology ready, 13 more subgraphs spanning Biochemistry, Physiology, Immunology, and Pharmacology.",
+    audience: "adult",
+    builtIn: true,
+    topicCount: 0,
+    readySubgraphs: 1,
+    totalSubgraphs: BIOMEDICAL_SCIENCE_SUBGRAPHS.length,
+    masteryRules: DEFAULT_ADULT_MASTERY_RULES,
+    createdAt: 0,
+  },
+];
+
+function formatCurriculumLabel(
+  curriculumId: string | undefined,
+  graphs: readonly CurriculumGraphSummary[],
+): string {
+  const id = curriculumId?.trim() || MATH_CURRICULUM_ID;
+  const hit = graphs.find((g) => g.graphId === id);
+  if (hit) return hit.title;
+  if (id === BIOMEDICAL_CURRICULUM_ID) return "Biomedical Science";
+  if (id === MATH_CURRICULUM_ID) return "Math";
+  return id
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+function describeCurriculumGraph(g: CurriculumGraphSummary): string {
+  if (g.totalSubgraphs > 0) {
+    const remaining = Math.max(0, g.totalSubgraphs - g.readySubgraphs);
+    const readyPart =
+      g.graphId === BIOMEDICAL_CURRICULUM_ID && g.readySubgraphs === 1
+        ? "Cell Biology ready"
+        : `${g.readySubgraphs} of ${g.totalSubgraphs} subgraphs ready`;
+    const morePart = remaining > 0 ? `, ${remaining} more subgraphs` : ", all subgraphs ready";
+    return `${g.title} · ${readyPart}${morePart}`;
+  }
+  if (g.topicCount > 0) {
+    return `${g.title} · ${g.topicCount} topics ready`;
+  }
+  return g.description || `${g.title} · Active recall knowledge graph`;
 }
 
 function formatPromptForDock(problem: Problem): string {
@@ -558,6 +645,8 @@ export class OverlayManager {
   private exploreTutorialOnClick: (() => void) | null = null;
   private lastExploreTutorialKey: string | null = null;
   private lastTopLeftKey: string | null = null;
+  private curriculumGraphs: CurriculumGraphSummary[] = [...DEFAULT_CURRICULUM_GRAPHS];
+  private profilePickerSeq = 0;
   private lastTopRightKey: string | null = null;
   private lastWorldStripKey: string | null = null;
 
@@ -865,6 +954,7 @@ export class OverlayManager {
   }
 
   showProfilePicker(profiles: MonsterProfile[]) {
+    const pickerSeq = ++this.profilePickerSeq;
     this.setModeVisibility("profile");
     this.modalLayer.innerHTML = "";
     this.modalLayer.classList.remove("iw-hidden");
@@ -907,11 +997,18 @@ export class OverlayManager {
       const heroAvatarHtml = heroProfile.leadSpeciesId
         ? portraitHtml(heroProfile.leadSpeciesId, "iw-continue-avatar")
         : `<div class="iw-continue-orb" style="--hero-swatch:${heroSwatch};">${UI_ICONS.orb(32)}</div>`;
+      const heroCurriculumId = heroProfile.curriculumId ?? MATH_CURRICULUM_ID;
+      const heroIsCustom = heroCurriculumId !== MATH_CURRICULUM_ID;
+      const heroTrackBadgeHtml = heroIsCustom
+        ? `<span class="iw-curriculum-badge" data-curriculum-badge="${escapeHtml(heroCurriculumId)}">${escapeHtml(formatCurriculumLabel(heroCurriculumId, this.curriculumGraphs))}</span>`
+        : "";
       const heroSubtitleHtml =
         heroProfile.monsterCount > 0
           ? `${heroProfile.monsterCount} Wildling${heroProfile.monsterCount === 1 ? "" : "s"} · ${escapeHtml(heroLeadName)}${heroBadgesStr}`
           : heroProfile.starterChosen
-            ? `New Adventure · ${escapeHtml(GRADE_BAND_META[heroProfile.gradeBand].label)}`
+            ? heroIsCustom
+              ? `New Adventure · ${escapeHtml(formatCurriculumLabel(heroCurriculumId, this.curriculumGraphs))}`
+              : `New Adventure · ${escapeHtml(GRADE_BAND_META[heroProfile.gradeBand].label)}`
             : "New Explorer";
 
       const heroBtn = el("button", "iw-continue-hero") as HTMLButtonElement;
@@ -923,6 +1020,7 @@ export class OverlayManager {
           <span class="iw-continue-title-row">
             <span class="iw-swatch iw-continue-swatch" style="background:${heroSwatch}"></span>
             <span class="iw-continue-title">Continue as ${escapeHtml(heroProfile.name)}</span>
+            ${heroTrackBadgeHtml}
           </span>
           <span class="iw-continue-sub">${heroSubtitleHtml}</span>
         </span>
@@ -990,6 +1088,11 @@ export class OverlayManager {
         const lastPlayedPillHtml = isLastPlayed
           ? `<span class="iw-last-played-pill">Last Played</span>`
           : "";
+        const profCurriculumId = p.curriculumId ?? MATH_CURRICULUM_ID;
+        const profIsCustom = profCurriculumId !== MATH_CURRICULUM_ID;
+        const profMetaPrimaryHtml = profIsCustom
+          ? `<span class="iw-curriculum-badge" data-curriculum-badge="${escapeHtml(profCurriculumId)}">${escapeHtml(formatCurriculumLabel(profCurriculumId, this.curriculumGraphs))}</span>`
+          : `<span>${escapeHtml(p.starterChosen ? GRADE_BAND_META[p.gradeBand].label : "New Explorer")}</span>`;
 
         card.innerHTML = `
           ${avatarHtml}
@@ -999,7 +1102,7 @@ export class OverlayManager {
               <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(p.name)}</span>
             </div>
             <div class="iw-profile-meta-row">
-              <span>${escapeHtml(p.starterChosen ? GRADE_BAND_META[p.gradeBand].label : "New Explorer")}</span>
+              ${profMetaPrimaryHtml}
               ${lastPlayedPillHtml}
             </div>
             <div style="font-size:11.5px;color:#c95218;margin-top:2px;font-weight:800;">
@@ -1122,13 +1225,138 @@ export class OverlayManager {
     colorField.appendChild(swatchRow);
     formBox.appendChild(colorField);
 
-    const chosenGrade: GradeBand = "k1";
+    let chosenCurriculumId: string = MATH_CURRICULUM_ID;
+    const trackField = el("div", "iw-field iw-track-field");
+    trackField.appendChild(el("label", "", "Learning Track"));
+    const trackRow = el("div", "iw-track-picker");
+    trackRow.setAttribute("data-track-picker", "true");
+    trackField.appendChild(trackRow);
+    formBox.appendChild(trackField);
+
     const placementNote = el(
       "div",
       "iw-placement-note",
       "Professor Ares will run a quick Field Check at Survey Hall to match your Wildreach trail.",
     );
-    formBox.appendChild(placementNote);
+    const trackInfoBox = el("div", "iw-track-desc iw-hidden");
+    formBox.append(placementNote, trackInfoBox);
+
+    const syncTrackNotes = () => {
+      const isMath = chosenCurriculumId === MATH_CURRICULUM_ID;
+      placementNote.classList.toggle("iw-hidden", !isMath);
+      trackInfoBox.classList.toggle("iw-hidden", isMath);
+      if (!isMath) {
+        const g = this.curriculumGraphs.find((x) => x.graphId === chosenCurriculumId);
+        trackInfoBox.innerHTML = "";
+        if (g) {
+          trackInfoBox.appendChild(
+            el("div", "iw-track-desc-title", describeCurriculumGraph(g)),
+          );
+          if (g.description) {
+            trackInfoBox.appendChild(el("div", "iw-track-desc-body", g.description));
+          }
+        } else {
+          trackInfoBox.appendChild(
+            el(
+              "div",
+              "iw-track-desc-title",
+              formatCurriculumLabel(chosenCurriculumId, this.curriculumGraphs),
+            ),
+          );
+        }
+      }
+    };
+
+    const renderTrackOptions = () => {
+      trackRow.innerHTML = "";
+      const graphs = this.curriculumGraphs.length
+        ? this.curriculumGraphs
+        : DEFAULT_CURRICULUM_GRAPHS;
+      for (const g of graphs) {
+        const btn = el(
+          "button",
+          `iw-track-btn${g.graphId === chosenCurriculumId ? " is-selected" : ""}`,
+        ) as HTMLButtonElement;
+        btn.type = "button";
+        btn.setAttribute("data-track-choice", g.graphId);
+        const titleSpan = el("span", "iw-track-btn-title", g.title);
+        const subText =
+          g.graphId === MATH_CURRICULUM_ID
+            ? "Adaptive Math"
+            : g.totalSubgraphs > 0
+              ? `${g.readySubgraphs}/${g.totalSubgraphs} subgraphs`
+              : `${g.topicCount} topics`;
+        const subSpan = el("span", "iw-track-btn-sub", subText);
+        btn.append(titleSpan, subSpan);
+        btn.onclick = () => {
+          chosenCurriculumId = g.graphId;
+          renderTrackOptions();
+        };
+        trackRow.appendChild(btn);
+      }
+
+      if (this.cb.onGenerateCurriculumGraph) {
+        const addBtn = el("button", "iw-track-btn is-add") as HTMLButtonElement;
+        addBtn.type = "button";
+        addBtn.setAttribute("data-open-new-graph", "true");
+        addBtn.append(
+          el("span", "iw-track-btn-title", "+ New Topic Graph"),
+          el("span", "iw-track-btn-sub", "AI + your notes"),
+        );
+        addBtn.onclick = () => {
+          openKnowledgeGraphModal(this.modalLayer, {
+            mode: "create_graph",
+            onGenerateGraph: (req) => this.cb.onGenerateCurriculumGraph!(req),
+            onIngestFile: this.cb.onIngestLocalSourceFile,
+            onCreated: (detail) => {
+              const summary: CurriculumGraphSummary = {
+                graphId: detail.graphId,
+                title: detail.title,
+                subject: detail.subject,
+                description: detail.description,
+                audience: detail.audience,
+                builtIn: detail.builtIn,
+                topicCount: detail.topicCount,
+                readySubgraphs: detail.readySubgraphs,
+                totalSubgraphs: detail.totalSubgraphs,
+                masteryRules: detail.masteryRules,
+                createdAt: detail.createdAt,
+              };
+              const exists = this.curriculumGraphs.some((x) => x.graphId === summary.graphId);
+              this.curriculumGraphs = exists
+                ? this.curriculumGraphs.map((x) =>
+                    x.graphId === summary.graphId ? summary : x,
+                  )
+                : [...this.curriculumGraphs, summary];
+              chosenCurriculumId = summary.graphId;
+              renderTrackOptions();
+            },
+          });
+        };
+        trackRow.appendChild(addBtn);
+      }
+      syncTrackNotes();
+    };
+    renderTrackOptions();
+
+    if (this.cb.onListCurriculumGraphs) {
+      void this.cb
+        .onListCurriculumGraphs()
+        .then((fetched) => {
+          if (this.profilePickerSeq !== pickerSeq || !fetched || fetched.length === 0) return;
+          this.curriculumGraphs = fetched;
+          renderTrackOptions();
+          modal
+            .querySelectorAll<HTMLElement>("[data-curriculum-badge]")
+            .forEach((badge) => {
+              const cid = badge.getAttribute("data-curriculum-badge") ?? undefined;
+              badge.textContent = formatCurriculumLabel(cid, this.curriculumGraphs);
+            });
+        })
+        .catch(() => {
+          /* keep defaults */
+        });
+    }
 
     const setCreateFormOpen = (open: boolean) => {
       formBox.classList.toggle("iw-hidden", !open);
@@ -1167,6 +1395,8 @@ export class OverlayManager {
     createBtn.style.flex = "1";
     createBtn.onclick = () => {
       const name = nameInput.value.trim() || "Explorer";
+      const chosenGrade: GradeBand =
+        chosenCurriculumId === MATH_CURRICULUM_ID ? "k1" : "g45";
       this.seenDemoTopics.clear();
       this.modalLayer.classList.add("iw-hidden");
       this.cb.onCreateProfile({
@@ -1174,6 +1404,7 @@ export class OverlayManager {
         cloakColor: chosenColor,
         gradeBand: chosenGrade,
         gender: chosenGender,
+        curriculumId: chosenCurriculumId,
       });
     };
     nameInput.onkeydown = (e) => {
@@ -3116,7 +3347,10 @@ export class OverlayManager {
         wrap.appendChild(actRow);
         card.appendChild(wrap);
 
-        const fallback = `The answer is ${correctDisplay}. ${opts.problem.hint ?? "Let's try the next one!"}`;
+        const fallback =
+          opts.problem.input?.kind === "free_text"
+            ? `${opts.problem.input.expectedAnswer}. ${opts.problem.hint ?? opts.problem.input.rubric}`
+            : `The answer is ${correctDisplay}. ${opts.problem.hint ?? "Let's try the next one!"}`;
         const finishWalkthroughText = (text: string) => {
           if (isStale()) return;
           scriptEl.textContent = text;
@@ -3138,7 +3372,13 @@ export class OverlayManager {
         }
       };
 
-      const skipBtn = el("button", "iw-math-mini-btn", "I don't know");
+      const skipBtn = el(
+        "button",
+        "iw-math-mini-btn",
+        isPlacement && opts.problem.input?.kind === "free_text"
+          ? "Not sure yet"
+          : "I don't know",
+      );
       skipBtn.type = "button";
       skipBtn.setAttribute("data-math-skip", "true");
       skipBtn.onclick = () => {
@@ -3185,11 +3425,13 @@ export class OverlayManager {
       card.appendChild(topMeta);
 
       const formattedPrompt = formatPromptForDock(opts.problem);
-      const promptEl = el(
-        "div",
-        formattedPrompt.length > 26 ? "iw-math-prompt is-long" : "iw-math-prompt",
-        formattedPrompt,
-      );
+      const promptClass =
+        formattedPrompt.length > 80 || opts.problem.input?.kind === "free_text"
+          ? "iw-math-prompt is-long is-concept"
+          : formattedPrompt.length > 26
+            ? "iw-math-prompt is-long"
+            : "iw-math-prompt";
+      const promptEl = el("div", promptClass, formattedPrompt);
 
       const feedback = el("div", "iw-math-feedback iw-hidden");
 
@@ -3292,6 +3534,360 @@ export class OverlayManager {
       };
 
       const mode = opts.problem.input;
+
+      // ---- Input Mode 0: Free-Text Active Recall + 2-Miss 4-Choice Scaffold ----
+      if (mode?.kind === "free_text") {
+        const mainRow = el("div", "iw-math-main-row is-choice is-concept-row");
+        mainRow.appendChild(promptEl);
+        card.appendChild(mainRow);
+        card.appendChild(visualSlot);
+        card.appendChild(hintBox);
+
+        const recallWrap = el("div", "iw-free-text-wrap");
+        const textarea = el("textarea", "iw-free-text-input") as HTMLTextAreaElement;
+        textarea.rows = 2;
+        textarea.maxLength = 500;
+        textarea.placeholder = mode.placeholder ?? "Type your answer from memory...";
+        textarea.setAttribute("data-free-text-input", "true");
+        textarea.setAttribute("aria-label", "Active recall answer");
+
+        const actionBar = el("div", "iw-free-text-actions");
+        const submitBtn = el(
+          "button",
+          "iw-btn iw-btn-emerald iw-btn-sm",
+          submitLabelForAction(opts.actionLabel, opts.placementMode),
+        ) as HTMLButtonElement;
+        submitBtn.type = "button";
+        submitBtn.setAttribute("data-free-text-submit", "true");
+
+        const keyHint = el(
+          "span",
+          "iw-free-text-keyhint",
+          "Enter to submit · Shift+Enter for new line",
+        );
+
+        let showChoicesBtn: HTMLButtonElement | null = null;
+        if (isPlacement && mode.fallbackOptions.length > 0) {
+          showChoicesBtn = el(
+            "button",
+            "iw-math-mini-btn",
+            "Show 4 choices",
+          ) as HTMLButtonElement;
+          showChoicesBtn.type = "button";
+          showChoicesBtn.setAttribute("data-free-text-show-choices", "true");
+        }
+
+        const rightActions = el("div", "iw-free-text-right-actions");
+        if (showChoicesBtn) rightActions.appendChild(showChoicesBtn);
+        rightActions.appendChild(submitBtn);
+        actionBar.append(keyHint, rightActions);
+        recallWrap.append(textarea, actionBar);
+        card.appendChild(recallWrap);
+
+        const fallbackSlot = el("div", "iw-free-text-fallback iw-hidden");
+        card.appendChild(fallbackSlot);
+        card.appendChild(feedback);
+
+        let grading = false;
+        let fallbackRevealed = false;
+        const choiceBtns: HTMLButtonElement[] = [];
+
+        focusPrimaryInput = () => {
+          if (!fallbackRevealed && !textarea.disabled) {
+            textarea.focus({ preventScroll: true });
+          }
+        };
+        disableControls = () => {
+          textarea.disabled = true;
+          submitBtn.disabled = true;
+          if (showChoicesBtn) showChoicesBtn.disabled = true;
+          for (const b of choiceBtns) b.disabled = true;
+        };
+
+        const settleRecallSuccess = (
+          feedbackText: string,
+          wasAided: boolean,
+          wasFirstTry: boolean,
+        ) => {
+          settled = true;
+          clearKeyListener();
+          disableControls();
+          hintBtn.disabled = true;
+          skipBtn.disabled = true;
+          const solveMs = Math.round(performance.now() - startedAt);
+          feedback.className = "iw-math-feedback is-right";
+          feedback.textContent = feedbackText;
+          window.setTimeout(() => {
+            if (isStale()) return;
+            closeDock();
+            opts.onResolve({
+              correct: true,
+              firstTry: isPlacement ? true : wasFirstTry,
+              aided: isPlacement ? wasAided : wasAided,
+              usedWalkthrough: false,
+              solveMs,
+              answer: opts.problem.answer,
+            });
+          }, isPlacement ? 480 : 620);
+        };
+
+        const revealFallbackChoices = (bannerText: string) => {
+          if (fallbackRevealed) return;
+          fallbackRevealed = true;
+          aided = true;
+          recallWrap.classList.add("iw-hidden");
+          textarea.disabled = true;
+          submitBtn.disabled = true;
+          if (showChoicesBtn) showChoicesBtn.disabled = true;
+
+          fallbackSlot.innerHTML = "";
+          fallbackSlot.classList.remove("iw-hidden");
+          fallbackSlot.appendChild(
+            el("div", "iw-free-text-fallback-banner", bannerText),
+          );
+
+          const count = mode.fallbackOptions.length;
+          const gridClass =
+            count === 2
+              ? "iw-choice-grid is-cols-2"
+              : count === 3
+                ? "iw-choice-grid is-cols-3"
+                : "iw-choice-grid";
+          const grid = el("div", gridClass);
+          choiceBtns.length = 0;
+
+          mode.fallbackOptions.forEach((opt, idx) => {
+            const btn = el("button", "iw-choice-btn") as HTMLButtonElement;
+            btn.type = "button";
+            btn.setAttribute("data-choice-value", opt.value);
+            btn.setAttribute("data-math-choice", String(idx + 1));
+            btn.setAttribute("aria-label", opt.label);
+
+            const idxBadge = el("span", "iw-choice-idx", String(idx + 1));
+            const textWrap = el("span", "iw-choice-text");
+            textWrap.appendChild(el("span", "iw-choice-label", opt.label));
+            if (opt.sublabel) {
+              textWrap.appendChild(el("span", "iw-choice-sub", opt.sublabel));
+            }
+            btn.append(idxBadge, textWrap);
+
+            btn.onclick = () => {
+              if (settled || isStale()) return;
+              const isCorrect = checkFreeTextLocal(mode, opt.value, true);
+              if (isCorrect) {
+                btn.classList.add("is-correct");
+                settleRecallSuccess(
+                  isPlacement
+                    ? "Nice! Concept locked in!"
+                    : `Locked in! ${correctDisplay}`,
+                  true,
+                  false,
+                );
+                return;
+              }
+              if (isPlacement) {
+                settled = true;
+                clearKeyListener();
+                disableControls();
+                hintBtn.disabled = true;
+                skipBtn.disabled = true;
+                btn.classList.add("is-placement-noted");
+                const solveMs = Math.round(performance.now() - startedAt);
+                feedback.className = "iw-math-feedback is-retry";
+                feedback.textContent = "Good try! Moving on...";
+                window.setTimeout(() => {
+                  if (isStale()) return;
+                  closeDock();
+                  opts.onResolve({
+                    correct: false,
+                    firstTry: false,
+                    aided: true,
+                    usedWalkthrough: false,
+                    solveMs,
+                    answer: 0,
+                  });
+                }, 460);
+                return;
+              }
+              wrongCount += 1;
+              lastWrongNum = 0;
+              btn.classList.add("is-wrong");
+              shakeEl(btn);
+              enterWalkthrough(false);
+            };
+
+            choiceBtns.push(btn);
+            grid.appendChild(btn);
+          });
+
+          fallbackSlot.appendChild(grid);
+
+          clearKeyListener();
+          const onFallbackKeyDown = (e: KeyboardEvent) => {
+            if (settled || isStale()) return;
+            if (e.metaKey || e.ctrlKey || e.altKey) return;
+            const active = document.activeElement;
+            if (
+              active &&
+              (active.tagName === "INPUT" || active.tagName === "TEXTAREA")
+            ) {
+              return;
+            }
+            const num = Number(e.key);
+            if (Number.isInteger(num) && num >= 1 && num <= choiceBtns.length) {
+              e.preventDefault();
+              e.stopPropagation();
+              choiceBtns[num - 1].click();
+            }
+          };
+          window.addEventListener("keydown", onFallbackKeyDown);
+          this.mathKeyCleanup = () =>
+            window.removeEventListener("keydown", onFallbackKeyDown);
+        };
+
+        if (showChoicesBtn) {
+          showChoicesBtn.onclick = () => {
+            if (settled || grading || isStale()) return;
+            revealFallbackChoices("Pick the best match:");
+          };
+        }
+
+        const submitFreeText = async () => {
+          if (settled || grading || fallbackRevealed || isStale()) return;
+          const rawText = textarea.value.trim();
+          if (!rawText) {
+            shakeEl(textarea);
+            textarea.focus();
+            return;
+          }
+
+          if (checkFreeTextLocal(mode, rawText, false)) {
+            settleRecallSuccess(
+              isPlacement
+                ? "Spot on! Recall locked in!"
+                : `Spot on! ${correctDisplay}`,
+              aided,
+              wrongCount === 0,
+            );
+            return;
+          }
+
+          grading = true;
+          textarea.disabled = true;
+          submitBtn.disabled = true;
+          if (showChoicesBtn) showChoicesBtn.disabled = true;
+          feedback.className = "iw-math-feedback is-checking";
+          feedback.textContent = "Checking...";
+
+          let grade: GradeConceptResponse;
+          try {
+            if (opts.onGradeFreeText) {
+              grade = await opts.onGradeFreeText({
+                problemId: opts.problem.id,
+                topicId: opts.problem.topicId,
+                prompt: opts.problem.prompt,
+                userAnswer: rawText,
+                expectedAnswer: mode.expectedAnswer,
+                acceptedAnswers: mode.acceptedAnswers ?? [],
+                rubric: mode.rubric,
+                attemptNumber: wrongCount + 1,
+              });
+            } else {
+              grade = {
+                correct: false,
+                partial: false,
+                feedback:
+                  opts.problem.hint ??
+                  "Not quite. Focus on the core mechanism and try again.",
+                matchedLocal: false,
+              };
+            }
+          } catch {
+            grade = {
+              correct: false,
+              partial: false,
+              feedback:
+                opts.problem.hint ??
+                "Could not verify online. Refine the key term or try again.",
+              matchedLocal: false,
+            };
+          }
+
+          if (isStale() || settled) return;
+          grading = false;
+
+          if (grade.correct) {
+            settleRecallSuccess(
+              grade.feedback || `Spot on! ${correctDisplay}`,
+              aided,
+              wrongCount === 0,
+            );
+            return;
+          }
+
+          if (isPlacement) {
+            settled = true;
+            clearKeyListener();
+            disableControls();
+            hintBtn.disabled = true;
+            skipBtn.disabled = true;
+            const solveMs = Math.round(performance.now() - startedAt);
+            feedback.className = "iw-math-feedback is-retry";
+            feedback.textContent = grade.feedback || "Good try! Moving on...";
+            window.setTimeout(() => {
+              if (isStale()) return;
+              closeDock();
+              opts.onResolve({
+                correct: false,
+                firstTry: false,
+                aided: false,
+                usedWalkthrough: false,
+                solveMs,
+                answer: 0,
+              });
+            }, 650);
+            return;
+          }
+
+          wrongCount += 1;
+          lastWrongNum = 0;
+
+          if (wrongCount === 1) {
+            textarea.disabled = false;
+            submitBtn.disabled = false;
+            shakeEl(textarea);
+            feedback.className = "iw-math-feedback is-retry";
+            feedback.textContent = `${grade.feedback} (1 recall try left before 4 choices appear)`;
+            textarea.focus();
+            textarea.select();
+            return;
+          }
+
+          expandHelpVisual();
+          feedback.className = "iw-math-feedback is-retry";
+          feedback.textContent = grade.feedback;
+          revealFallbackChoices("Here are 4 choices to help lock it in:");
+        };
+
+        submitBtn.onclick = () => void submitFreeText();
+        textarea.onkeydown = (e) => {
+          e.stopPropagation();
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            void submitFreeText();
+          }
+        };
+
+        if (wrongCount >= 2 && !isPlacement) {
+          expandHelpVisual();
+          revealFallbackChoices("Here are 4 choices to help lock it in:");
+        } else {
+          window.setTimeout(() => {
+            if (!isStale() && !settled && !fallbackRevealed) textarea.focus();
+          }, 30);
+        }
+        return;
+      }
 
       // ---- Input Mode 1: Multiple Choice ----
       if (mode?.kind === "choice") {

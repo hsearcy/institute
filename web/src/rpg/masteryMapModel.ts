@@ -60,9 +60,12 @@ export function buildVoyage(topics: readonly MasteryTopic[]): Voyage {
     return depth;
   };
   const domains = [...new Set(topics.map(topic => topic.domain))];
-  const meanDepth = (domain: string) => { const list = topics.filter(t => t.domain === domain); return list.reduce((sum, t) => sum + depthOf(t), 0) / list.length; };
+  const meanDepth = (domain: string) => {
+    const list = topics.filter(t => t.domain === domain);
+    return list.length ? list.reduce((sum, t) => sum + depthOf(t), 0) / list.length : 0;
+  };
   const rank = (domain: string) => { const i = VOYAGE_ROUTE.indexOf(domain); return i < 0 ? VOYAGE_ROUTE.length + meanDepth(domain) : i; };
-  domains.sort((a, b) => rank(a) - rank(b));
+  domains.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 
   const all: VoyageTopic[] = [];
   const islands = domains.map((domain, index): VoyageIsland => {

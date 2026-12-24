@@ -1,10 +1,16 @@
-import type { MonsterSpeciesId, PlayerGender } from "@institute/shared";
+import {
+  MATH_CURRICULUM_ID,
+  type MonsterSpeciesId,
+  type PlayerGender,
+} from "@institute/shared";
 import {
   chainOf,
   type Voyage,
+  type VoyageIsland,
   type VoyageStatus,
   type VoyageTopic,
 } from "../../rpg/masteryMapModel";
+import type { MasterySubgraph } from "../../rpg/tutor";
 import { escapeHtml as esc } from "../../rpg/icons";
 import { portraitUrl } from "./icons";
 
@@ -111,15 +117,97 @@ const HABITAT_THEMES: Record<string, HabitatTheme> = {
   },
 };
 
-const FALLBACK_THEME: HabitatTheme = {
-  habitat: "Wildreach Frontier",
-  short: "Skills",
-  wildling: "Twigkin",
-  speciesId: "twigkin",
-  color: "#4a8b78",
-  soft: "#e4f4ef",
-  dark: "#205244",
-};
+const DYNAMIC_PALETTES: readonly Omit<HabitatTheme, "short">[] = [
+  {
+    habitat: "Verdant Basin",
+    wildling: "Twigkin",
+    speciesId: "twigkin",
+    color: "#2f9e5b",
+    soft: "#e2f6ea",
+    dark: "#195c34",
+  },
+  {
+    habitat: "Cobalt Estuary",
+    wildling: "Dewshell",
+    speciesId: "dewshell",
+    color: "#1b8ea6",
+    soft: "#daf3f8",
+    dark: "#0f5363",
+  },
+  {
+    habitat: "Cinder Terrace",
+    wildling: "Emberfox",
+    speciesId: "emberfox",
+    color: "#dc6329",
+    soft: "#ffeadc",
+    dark: "#85330e",
+  },
+  {
+    habitat: "Amethyst Ridge",
+    wildling: "Pebblit",
+    speciesId: "pebblit",
+    color: "#7f52cc",
+    soft: "#eee4ff",
+    dark: "#47287d",
+  },
+  {
+    habitat: "Suncrest Reach",
+    wildling: "Voltkit",
+    speciesId: "voltkit",
+    color: "#c98b12",
+    soft: "#fff2cc",
+    dark: "#704903",
+  },
+  {
+    habitat: "Prism Shallows",
+    wildling: "Prismite",
+    speciesId: "prismite",
+    color: "#c4477e",
+    soft: "#ffe1ef",
+    dark: "#732046",
+  },
+  {
+    habitat: "Skyglass Perch",
+    wildling: "Puffowl",
+    speciesId: "puffowl",
+    color: "#3672c9",
+    soft: "#dfecff",
+    dark: "#1b4078",
+  },
+  {
+    habitat: "Lantern Glade",
+    wildling: "Mothwick",
+    speciesId: "mothwick",
+    color: "#1e937a",
+    soft: "#daf5ef",
+    dark: "#105748",
+  },
+  {
+    habitat: "Starfall Cove",
+    wildling: "Glimstar",
+    speciesId: "glimstar",
+    color: "#4a58c4",
+    soft: "#e4e7ff",
+    dark: "#252e75",
+  },
+  {
+    habitat: "Whisper Hollow",
+    wildling: "Wispoot",
+    speciesId: "wispoot",
+    color: "#b86b24",
+    soft: "#fcebd9",
+    dark: "#6e3c0e",
+  },
+];
+
+function hashDomain(domain: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < domain.length; i++) {
+    h ^= domain.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
 
 const STATUS_LABEL: Record<VoyageStatus, string> = {
   mastered: "Mastered",
@@ -155,7 +243,88 @@ const PANORAMIC_POOLS: PoolLayout[] = [
 ];
 
 export function habitatThemeFor(domain: string): HabitatTheme {
-  return HABITAT_THEMES[domain] ?? { ...FALLBACK_THEME, short: domain };
+  const known = HABITAT_THEMES[domain];
+  if (known) return known;
+  const palette = DYNAMIC_PALETTES[hashDomain(domain) % DYNAMIC_PALETTES.length];
+  return {
+    ...palette,
+    habitat: domain,
+    short: domain,
+  };
+}
+
+function buildDynamicPools(islands: readonly VoyageIsland[]): {
+  pools: PoolLayout[];
+  colHeaders: Array<{ x: number; label: string }>;
+} {
+  if (islands.length === 0) return { pools: [], colHeaders: [] };
+  const colCount = Math.min(4, Math.max(1, islands.length));
+  const sorted = [...islands].sort(
+    (a, b) => a.minDepth - b.minDepth || a.maxDepth - b.maxDepth || a.index - b.index,
+  );
+  const columns: VoyageIsland[][] = Array.from({ length: colCount }, () => []);
+  sorted.forEach((isl, idx) => {
+    const colIdx = Math.min(
+      colCount - 1,
+      Math.floor((idx * colCount) / sorted.length),
+    );
+    columns[colIdx].push(isl);
+  });
+
+  const colCentersByCount: Record<number, number[]> = {
+    1: [695],
+    2: [380, 1010],
+    3: [230, 695, 1160],
+    4: [152, 502, 872, 1226],
+  };
+  const colWidthsByCount: Record<number, number> = {
+    1: 300,
+    2: 260,
+    3: 232,
+    4: 208,
+  };
+  const labelsByCount: Record<number, string[]> = {
+    1: ["FOUNDATIONS"],
+    2: ["FOUNDATIONS", "SYNTHESIS"],
+    3: ["FOUNDATIONS", "CORE MECHANISMS", "SYNTHESIS"],
+    4: ["FOUNDATIONS", "CORE SYSTEMS", "INTEGRATION", "MASTERY"],
+  };
+  const centers = colCentersByCount[colCount] ?? colCentersByCount[4];
+  const poolW = colWidthsByCount[colCount] ?? 208;
+  const labels = labelsByCount[colCount] ?? labelsByCount[4];
+
+  const topY = 38;
+  const availH = 342;
+  const gap = 14;
+  const pools: PoolLayout[] = [];
+
+  columns.forEach((colIslands, cIdx) => {
+    const n = colIslands.length;
+    if (n === 0) return;
+    const rawH = Math.floor((availH - gap * (n - 1)) / n);
+    const poolH = Math.max(66, Math.min(168, rawH));
+    const totalH = poolH * n + gap * (n - 1);
+    const startY = topY + Math.max(0, (availH - totalH) / 2);
+    const maxChips =
+      poolH >= 140 ? 3 : poolH >= 110 ? 2 : poolH >= 84 ? 1 : 0;
+
+    colIslands.forEach((isl, rIdx) => {
+      pools.push({
+        domain: isl.domain,
+        x: centers[cIdx],
+        y: Math.round(startY + rIdx * (poolH + gap) + poolH / 2),
+        w: poolW,
+        h: poolH,
+        maxChips,
+      });
+    });
+  });
+
+  const colHeaders = centers.map((x, idx) => ({
+    x,
+    label: labels[idx] ?? `STAGE ${idx + 1}`,
+  }));
+  return { pools, colHeaders };
 }
 
 /** Keeps all kid-facing and journal strings free of dashes and raw template tokens. */
@@ -215,6 +384,101 @@ export interface WatershedRenderOptions {
   voyage: Voyage | null;
   selectedTopicId: string | null;
   trayOpen: boolean;
+  curriculumId?: string;
+  curriculumTitle?: string;
+  subgraphs?: MasterySubgraph[];
+  activeSubgraphId?: string | null;
+  subgraphRoadmapOpen?: boolean;
+  expandingTopicId?: string | null;
+  noticeText?: string | null;
+  canGenerateGraph?: boolean;
+}
+
+function renderSubgraphRoadmap(
+  subgraphs: readonly MasterySubgraph[],
+  activeSubgraphId: string | null | undefined,
+  canGenerateGraph: boolean,
+): string {
+  const byId = new Map(subgraphs.map((s) => [s.id, s]));
+  const tierMap = new Map<number, MasterySubgraph[]>();
+  for (const sg of subgraphs) {
+    const tier = sg.tier ?? 0;
+    const arr = tierMap.get(tier) ?? [];
+    arr.push(sg);
+    tierMap.set(tier, arr);
+  }
+  const tiers = [...tierMap.entries()].sort((a, b) => a[0] - b[0]);
+  const readyCount = subgraphs.filter((s) => s.status === "ready").length;
+
+  const tiersHtml = tiers
+    .map(([tier, items]) => {
+      const cardsHtml = items
+        .map((sg) => {
+          const isReady = sg.status === "ready";
+          const isGenerating = sg.status === "generating";
+          const isActive = isReady && activeSubgraphId === sg.id;
+          const prereqNames = sg.prereqSubgraphIds
+            .map((pid) => byId.get(pid)?.title ?? pid)
+            .filter(Boolean);
+          const statusBadge = isReady
+            ? `Ready · ${sg.mastered ?? 0}/${sg.topicCount} mastered`
+            : isGenerating
+              ? "Generating..."
+              : "Planned · Generate";
+          const cls = isReady
+            ? `iw-ws-sg-card is-ready${isActive ? " is-active" : ""}`
+            : isGenerating
+              ? "iw-ws-sg-card is-generating"
+              : "iw-ws-sg-card is-planned";
+          const dataAttr = isReady
+            ? `data-ws-subgraph-filter="${esc(sg.id)}"`
+            : isGenerating
+              ? "disabled"
+              : `data-ws-subgraph-generate="${esc(sg.id)}"`;
+          return `
+            <button type="button" class="${cls}" ${dataAttr}>
+              <div class="iw-ws-sg-head">
+                <span class="iw-ws-sg-title">${esc(sg.title)}</span>
+                <span class="iw-ws-sg-badge ${esc(sg.status)}">${esc(statusBadge)}</span>
+              </div>
+              ${
+                prereqNames.length > 0
+                  ? `<div class="iw-ws-sg-prereqs">From: ${esc(prereqNames.join(", "))}</div>`
+                  : `<div class="iw-ws-sg-prereqs">Foundation track</div>`
+              }
+            </button>
+          `;
+        })
+        .join("");
+
+      return `
+        <div class="iw-ws-sg-tier">
+          <div class="iw-ws-sg-tier-label">Tier ${tier}</div>
+          <div class="iw-ws-sg-tier-cards">${cardsHtml}</div>
+        </div>
+      `;
+    })
+    .join("");
+
+  return `
+    <div class="iw-ws-roadmap" data-ws-roadmap="true">
+      <div class="iw-ws-roadmap-head">
+        <div class="iw-ws-roadmap-title-group">
+          <span class="iw-ws-roadmap-title">Curriculum Subgraph Roadmap</span>
+          <span class="iw-ws-roadmap-sub">${readyCount} of ${subgraphs.length} subgraphs ready · Click Ready to filter or Planned to generate</span>
+        </div>
+        <div class="iw-ws-roadmap-actions">
+          <button type="button" class="iw-ws-pill iw-ws-pill-btn${!activeSubgraphId ? " is-active" : ""}" data-ws-subgraph-filter="">All Ready</button>
+          ${
+            canGenerateGraph
+              ? `<button type="button" class="iw-ws-pill iw-ws-pill-btn" data-ws-new-graph="true">+ New Topic Graph</button>`
+              : ""
+          }
+        </div>
+      </div>
+      <div class="iw-ws-roadmap-tiers">${tiersHtml}</div>
+    </div>
+  `;
 }
 
 /**
@@ -222,6 +486,19 @@ export interface WatershedRenderOptions {
  */
 export function renderWatershedPanel(opts: WatershedRenderOptions): string {
   const { profileName, voyage, trayOpen } = opts;
+  const isCustom =
+    Boolean(opts.curriculumId) && opts.curriculumId !== MATH_CURRICULUM_ID;
+  const subgraphs = opts.subgraphs ?? [];
+  const hasSubgraphs = subgraphs.length > 0;
+  const roadmapOpen = opts.subgraphRoadmapOpen ?? hasSubgraphs;
+  const activeSubgraph = opts.activeSubgraphId
+    ? subgraphs.find((s) => s.id === opts.activeSubgraphId) ?? null
+    : null;
+  const eyebrowPrefix = isCustom ? "LEARNING JOURNAL" : "PARENT JOURNAL";
+  const mainTitle = isCustom
+    ? `${opts.curriculumTitle || "Knowledge"} Skill Map`
+    : "Wildreach Skill Watershed";
+
   const closeHtml = `<button type="button" class="iw-btn iw-btn-secondary iw-btn-sm iw-parent-top-close" data-action="close">Close</button>`;
   const footer = `
     <footer class="iw-ws-footer">
@@ -238,9 +515,9 @@ export function renderWatershedPanel(opts: WatershedRenderOptions): string {
     <header class="iw-ws-header">
       ${closeHtml}
       <div class="iw-ws-header-left">
-        <p class="rpg-eyebrow">PARENT JOURNAL · ${esc(profileName)}</p>
+        <p class="rpg-eyebrow">${eyebrowPrefix} · ${esc(profileName)}</p>
         <div class="iw-ws-title-row">
-          <h2 id="rpg-dialog-title">Wildreach Skill Watershed</h2>
+          <h2 id="rpg-dialog-title">${esc(mainTitle)}</h2>
           <p class="iw-ws-subtitle">${esc(subtitle)}</p>
         </div>
       </div>
@@ -256,10 +533,25 @@ export function renderWatershedPanel(opts: WatershedRenderOptions): string {
   if (!voyage || !voyage.topics.length) {
     return `
       <div class="iw-ws-panel">
-        ${headerBase("How math topics feed into each other across Wildling habitats")}
+        ${headerBase(
+          isCustom
+            ? "Explore prerequisite pathways and generate new subgraphs as you go"
+            : "How math topics feed into each other across Wildling habitats",
+        )}
+        ${
+          hasSubgraphs
+            ? renderSubgraphRoadmap(
+                subgraphs,
+                opts.activeSubgraphId,
+                Boolean(opts.canGenerateGraph),
+              )
+            : ""
+        }
         <p class="rpg-journal-empty" role="status">${
           voyage
-            ? "No math topics are available yet. The skill watershed will appear when the learning tree is ready."
+            ? isCustom
+              ? "No topics are available in this view yet. Generate a subgraph above or pick All Ready to inspect active topics."
+              : "No math topics are available yet. The skill watershed will appear when the learning tree is ready."
             : "Could not load the skill map. Your saved progress is unchanged. Go back to the journal and try again."
         }</p>
         ${footer}
@@ -286,15 +578,35 @@ export function renderWatershedPanel(opts: WatershedRenderOptions): string {
   const totalSkills = voyage.topics.length;
   const focusTheme = habitatThemeFor(topic.domain);
 
-  // Build pool descriptors mapped to the islands present in voyage
+  // Build pool descriptors mapped to the islands present in voyage.
+  // Preserve exact panoramic coordinates for the 10 built-in Math domains;
+  // dynamically lay out columns for any custom knowledge graph domains.
   const islandByDomain = new Map(voyage.islands.map((isl) => [isl.domain, isl]));
-  const pools = PANORAMIC_POOLS.filter((p) => islandByDomain.has(p.domain)).map(
-    (p) => ({
-      ...p,
-      island: islandByDomain.get(p.domain)!,
-      theme: habitatThemeFor(p.domain),
-    }),
-  );
+  const knownDomains = new Set(PANORAMIC_POOLS.map((p) => p.domain));
+  const useStaticMathLayout =
+    !isCustom && voyage.islands.every((isl) => knownDomains.has(isl.domain));
+
+  let rawPools: PoolLayout[];
+  let colHeaders: Array<{ x: number; label: string }>;
+  if (useStaticMathLayout) {
+    rawPools = PANORAMIC_POOLS.filter((p) => islandByDomain.has(p.domain));
+    colHeaders = [
+      { x: 138, label: "HEADWATERS" },
+      { x: 472, label: "UPPER VALLEY" },
+      { x: 862, label: "MID BASIN" },
+      { x: 1224, label: "MASTERY DELTA" },
+    ];
+  } else {
+    const dyn = buildDynamicPools(voyage.islands);
+    rawPools = dyn.pools;
+    colHeaders = dyn.colHeaders;
+  }
+
+  const pools = rawPools.map((p) => ({
+    ...p,
+    island: islandByDomain.get(p.domain)!,
+    theme: habitatThemeFor(p.domain),
+  }));
   const poolByIsland = new Map(pools.map((p) => [p.island.index, p]));
 
   // Aggregate cross-domain links
@@ -516,13 +828,19 @@ export function renderWatershedPanel(opts: WatershedRenderOptions): string {
         })
         .join("");
 
-      return `
+          const shortTitleRaw = cleanText(theme.short, profileName);
+          const maxTitleChars = p.w >= 250 ? 24 : p.w >= 220 ? 20 : 18;
+          const shortTitle =
+            shortTitleRaw.length > maxTitleChars
+              ? `${shortTitleRaw.slice(0, maxTitleChars - 1)}…`
+              : shortTitleRaw;
+          return `
         <g>
           <rect x="${rx - 3}" y="${ry - 3}" width="${p.w + 6}" height="${p.h + 6}" rx="20" fill="${theme.soft}" opacity="0.65" />
           <rect class="iw-ws-click" data-ws-lake="${island.index}" data-ws-topic="${esc(leadTopic?.id ?? "")}" x="${rx}" y="${ry}" width="${p.w}" height="${p.h}" rx="17" fill="#fffdf8" stroke="${border}" stroke-width="${bw}" />
           <g class="iw-ws-click" data-ws-lake="${island.index}" data-ws-topic="${esc(leadTopic?.id ?? "")}">
             ${svgPortrait(`lake-${island.index}`, portraitUrl(theme.speciesId), rx + headerR + 8, headerY, headerR, theme.color)}
-            <text x="${rx + headerR * 2 + 15}" y="${headerY - 2}" font-family="Fredoka, sans-serif" font-size="12" font-weight="700" fill="#382b23">${esc(theme.short)}</text>
+            <text x="${rx + headerR * 2 + 15}" y="${headerY - 2}" font-family="Fredoka, sans-serif" font-size="12" font-weight="700" fill="#382b23">${esc(shortTitle)}</text>
             <text x="${rx + headerR * 2 + 15}" y="${headerY + 11}" font-family="Nunito, sans-serif" font-size="10" font-weight="800" fill="${isDn && !isFocus ? "#0d6875" : theme.dark}">${esc(subTxt)}</text>
           </g>
           ${chipsSvg}
@@ -615,10 +933,37 @@ export function renderWatershedPanel(opts: WatershedRenderOptions): string {
   const accuracyText = topic.attempts
     ? `${topic.correct} of ${topic.attempts} correct`
     : "No answers yet";
+  const readySubgraphsCount = subgraphs.filter((s) => s.status === "ready").length;
+  const colHeaderSvg = colHeaders
+    .map((c) => `<text x="${c.x}" y="20">${esc(c.label)}</text>`)
+    .join("");
+  const isExpandingThis = opts.expandingTopicId === topic.id;
+  const expandBtnHtml = isCustom
+    ? `<button type="button" class="iw-ws-expand-btn" data-ws-expand-topic="${esc(topic.id)}" ${opts.expandingTopicId ? "disabled" : ""}>${isExpandingThis ? "Expanding deeper..." : "Expand Deeper"}</button>`
+    : "";
+  const noticeBannerHtml = opts.noticeText
+    ? `<div class="iw-ws-notice-banner" role="status">${esc(opts.noticeText)}</div>`
+    : "";
 
   return `
     <div class="iw-ws-panel">
-      ${headerBase("Panoramic topic rivers synced live with the 3 column skill lens below")}
+      ${headerBase(
+        activeSubgraph
+          ? `Focused on ${activeSubgraph.title} · Click any stone or causal card below`
+          : isCustom
+            ? "Panoramic topic rivers synced live with the 3 column skill lens below"
+            : "Panoramic topic rivers synced live with the 3 column skill lens below",
+      )}
+      ${noticeBannerHtml}
+      ${
+        hasSubgraphs && roadmapOpen
+          ? renderSubgraphRoadmap(
+              subgraphs,
+              opts.activeSubgraphId,
+              Boolean(opts.canGenerateGraph),
+            )
+          : ""
+      }
       <div class="iw-ws-workbench">
         <div class="iw-ws-top">
           <div class="iw-ws-toolbar">
@@ -626,8 +971,20 @@ export function renderWatershedPanel(opts: WatershedRenderOptions): string {
               <span class="iw-ws-pill">${masteredTotal} of ${totalSkills} skills mastered</span>
               <span class="iw-ws-pill gold">Amber = Builds on (${upSet.size})</span>
               <span class="iw-ws-pill teal">Teal = Opens next (${dnSet.size})</span>
+              ${
+                activeSubgraph
+                  ? `<button type="button" class="iw-ws-pill iw-ws-pill-btn" data-ws-subgraph-filter="">Showing: ${esc(activeSubgraph.title)} · Show All</button>`
+                  : ""
+              }
             </div>
             <div class="iw-ws-toolbar-group">
+              ${
+                hasSubgraphs
+                  ? `<button type="button" class="iw-ws-pill iw-ws-pill-btn" data-ws-toggle-subgraphs="true" aria-expanded="${roadmapOpen}">${roadmapOpen ? "Hide Subgraph Map" : `Subgraph Map (${readySubgraphsCount}/${subgraphs.length} Ready)`}</button>`
+                  : opts.canGenerateGraph && isCustom
+                    ? `<button type="button" class="iw-ws-pill iw-ws-pill-btn" data-ws-new-graph="true">+ New Topic Graph</button>`
+                    : ""
+              }
               <button type="button" class="iw-ws-pill iw-ws-pill-btn" data-ws-toggle-tray aria-expanded="${trayOpen}">
                 ${trayOpen ? `Hide ${esc(focusTheme.short)} skills` : `All ${focusIsland.topics.length} ${esc(focusTheme.short)} skills`}
               </button>
@@ -635,12 +992,9 @@ export function renderWatershedPanel(opts: WatershedRenderOptions): string {
           </div>
 
           <div class="iw-ws-svg-wrap">
-            <svg class="iw-ws-svg" viewBox="0 0 1390 390" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Wildreach math topic watershed">
+            <svg class="iw-ws-svg" viewBox="0 0 1390 390" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Wildreach skill watershed">
               <g font-family="Fredoka, sans-serif" font-size="11.5" font-weight="700" fill="#547375" text-anchor="middle" opacity="0.9">
-                <text x="138" y="20">HEADWATERS</text>
-                <text x="472" y="20">UPPER VALLEY</text>
-                <text x="862" y="20">MID BASIN</text>
-                <text x="1224" y="20">MASTERY DELTA</text>
+                ${colHeaderSvg}
               </g>
               ${riversSvg}
               ${lakesSvg}
@@ -684,7 +1038,7 @@ export function renderWatershedPanel(opts: WatershedRenderOptions): string {
 
               ${
                 promptClean
-                  ? `<div class="iw-ws-prompt"><strong>Try Asking Together · </strong>${esc(promptClean)}</div>`
+                  ? `<div class="iw-ws-prompt"><strong>${isCustom ? "Check Recall · " : "Try Asking Together · "}</strong>${esc(promptClean)}</div>`
                   : ""
               }
 
@@ -692,6 +1046,7 @@ export function renderWatershedPanel(opts: WatershedRenderOptions): string {
                 <div class="iw-ws-stat-pill gold">${upSet.size} skills feed in</div>
                 <div class="iw-ws-stat-pill teal">${dnSet.size} skills open across ${rippleList.length} ${rippleList.length === 1 ? "habitat" : "habitats"}</div>
               </div>
+              ${expandBtnHtml ? `<div class="iw-ws-hero-actions">${expandBtnHtml}</div>` : ""}
             </div>
           </div>
 

@@ -1387,6 +1387,64 @@ function renderGeometryFigure(
 }
 
 // ---------------------------------------------------------------------------
+// 13. Concept Card (Custom Knowledge Graphs)
+// ---------------------------------------------------------------------------
+function renderConceptCard(
+  v: Extract<ProblemVisual, { kind: "concept_card" }>,
+): HTMLDivElement {
+  const wrap = el("div", "iw-visual-card iw-concept-card");
+
+  const head = el("div", "iw-concept-card-head");
+  if (v.badge) {
+    head.appendChild(el("span", "iw-concept-badge", v.badge));
+  }
+  head.appendChild(el("div", "iw-concept-title", v.title));
+  wrap.appendChild(head);
+
+  if (v.steps && v.steps.length > 0) {
+    const flow = el("div", "iw-concept-steps");
+    v.steps.forEach((step, idx) => {
+      const trimmed = step.trim();
+      const isUnknown = trimmed === "?" || trimmed.includes("?");
+      flow.appendChild(
+        el(
+          "span",
+          isUnknown ? "iw-concept-step is-unknown" : "iw-concept-step",
+          trimmed,
+        ),
+      );
+      if (idx < v.steps!.length - 1) {
+        const arrow = makeSvg(
+          16,
+          12,
+          `<path d="M1.5 6H13M9.5 2.5L13.5 6L9.5 9.5" fill="none" stroke="#856e5c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`,
+          "iw-concept-arrow",
+        );
+        flow.appendChild(arrow);
+      }
+    });
+    wrap.appendChild(flow);
+  }
+
+  if (v.facts && v.facts.length > 0) {
+    const table = el("div", "iw-concept-facts");
+    for (const fact of v.facts) {
+      const row = el("div", "iw-concept-fact-row");
+      row.appendChild(el("span", "iw-concept-fact-label", fact.label));
+      row.appendChild(el("span", "iw-concept-fact-value", fact.value));
+      table.appendChild(row);
+    }
+    wrap.appendChild(table);
+  }
+
+  if (v.note) {
+    wrap.appendChild(el("div", "iw-concept-note", v.note));
+  }
+
+  return wrap;
+}
+
+// ---------------------------------------------------------------------------
 // Public Entry Point
 // ---------------------------------------------------------------------------
 export function renderProblemVisual(
@@ -1418,6 +1476,8 @@ export function renderProblemVisual(
       return renderDataChart(v);
     case "geometry_figure":
       return renderGeometryFigure(v);
+    case "concept_card":
+      return renderConceptCard(v);
     default:
       return null;
   }

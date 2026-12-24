@@ -901,6 +901,9 @@ export interface SubgraphMasterySummary extends CurriculumSubgraph {
   masteredCount: number;
   practicingCount: number;
   readyCount: number;
+  mastered: number;
+  practicing: number;
+  open: number;
 }
 
 /** Per-subgraph progress counts for GET /mastery. */
@@ -933,6 +936,9 @@ export function getSubgraphMasterySummaries(
       masteredCount,
       practicingCount,
       readyCount,
+      mastered: masteredCount,
+      practicing: practicingCount,
+      open: masteredCount + practicingCount + readyCount,
     };
   });
 }

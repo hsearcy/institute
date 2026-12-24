@@ -1145,8 +1145,24 @@ app.post("/graphs/:graphId/subgraphs/:subgraphId/generate", async (c) => {
     return c.json({ error: "Invalid subgraph generation request.", issues: parsed.error.issues }, 400);
   }
   try {
+    const before = getGraphDetail(db, graphId);
+    const beforeIds = new Set((before?.topics ?? []).map((t) => t.id));
     const graph = await generateSubgraph(db, graphId, subgraphId, parsed.data, TUTOR_CONFIG);
-    return c.json({ graph });
+    const subgraph = graph.subgraphs.find((s) => s.id === subgraphId) ?? null;
+    const addedTopics = graph.topics.filter((t) => !beforeIds.has(t.id)).length;
+    const addedItemsRow = db
+      .query(
+        `SELECT COUNT(*) AS c FROM curriculum_items WHERE graph_id = ? AND topic_id IN (
+           SELECT topic_id FROM curriculum_topics WHERE graph_id = ? AND subgraph_id = ?
+         )`,
+      )
+      .get(graphId, graphId, subgraphId) as { c: number } | null;
+    return c.json({
+      graph,
+      subgraph,
+      addedTopics,
+      addedItems: addedItemsRow?.c ?? 0,
+    });
   } catch (e) {
     const msg = (e as Error)?.message ?? "Subgraph generation failed.";
     const status = msg.startsWith("Unknown ") ? 404 : 500;
@@ -1168,8 +1184,11 @@ app.post("/graphs/:graphId/topics/:topicId/expand", async (c) => {
     return c.json({ error: "Invalid expand node request.", issues: parsed.error.issues }, 400);
   }
   try {
+    const before = getGraphDetail(db, graphId);
+    const beforeIds = new Set((before?.topics ?? []).map((t) => t.id));
     const graph = await expandGraphNode(db, graphId, topicId, parsed.data, TUTOR_CONFIG);
-    return c.json({ graph });
+    const addedTopics = graph.topics.filter((t) => !beforeIds.has(t.id));
+    return c.json({ graph, addedTopics });
   } catch (e) {
     const msg = (e as Error)?.message ?? "Node expansion failed.";
     const status = msg.startsWith("Unknown ") ? 404 : 500;
@@ -1197,19 +1216,18 @@ app.post("/graphs/ingest-file", async (c) => {
   try {
     if ("path" in parsed.data) {
       const source = ingestLocalFile(parsed.data.path, parsed.data.label);
-      return c.json({ source });
+      return c.json({ label: source.label, content: source.content ?? "", source });
     }
     const cleanContent = sanitizeNoDashes(parsed.data.content).slice(0, 16_000).trim();
     if (!cleanContent) return c.json({ error: "Uploaded file content is empty." }, 400);
-    return c.json({
-      source: {
-        type: "file" as const,
-        label: sanitizeNoDashes((parsed.data.label?.trim() || parsed.data.filename).slice(0, 140)),
-        uri: parsed.data.filename,
-        content: cleanContent,
-        addedAt: Date.now(),
-      },
-    });
+    const source = {
+      type: "file" as const,
+      label: sanitizeNoDashes((parsed.data.label?.trim() || parsed.data.filename).slice(0, 140)),
+      uri: parsed.data.filename,
+      content: cleanContent,
+      addedAt: Date.now(),
+    };
+    return c.json({ label: source.label, content: source.content, source });
   } catch (e) {
     return c.json({ error: (e as Error)?.message ?? "Failed to ingest file." }, 400);
   }

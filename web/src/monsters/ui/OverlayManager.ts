@@ -4540,7 +4540,13 @@ export class OverlayManager {
           wrap.setAttribute("data-math-demo", "true");
 
           const top = el("div", "iw-math-top-row");
-          top.appendChild(el("div", "iw-math-eyebrow is-demo", "NEW MATH SKILL"));
+          top.appendChild(
+            el(
+              "div",
+              "iw-math-eyebrow is-demo",
+              opts.problem.input?.kind === "free_text" ? "NEW CONCEPT" : "NEW MATH SKILL",
+            ),
+          );
           if (opts.onCancel) {
             const backBtn = el("button", "iw-math-mini-btn", "Back");
             backBtn.type = "button";
@@ -7374,6 +7380,121 @@ export class OverlayManager {
         disable: () => btns.forEach((b) => (b.disabled = true)),
         focus: () => btns[0]?.focus({ preventScroll: true }),
         cleanupKeys: () => window.removeEventListener("keydown", onKey),
+      };
+    }
+
+    // Mode 1b: Free-Text Active Recall (unlocks 4-option fallback grid after 2 misses)
+    if (mode?.kind === "free_text") {
+      const wrap = el("div", "iw-ws-freetext-wrap");
+      const row = el("div", "iw-ws-input-row");
+      const input = el("input", "iw-math-input iw-freetext-input") as HTMLInputElement;
+      input.type = "text";
+      input.autocomplete = "off";
+      input.spellcheck = false;
+      input.placeholder = mode.placeholder || "Type your answer...";
+      input.maxLength = 220;
+      input.setAttribute("data-ws-input", "true");
+
+      const goBtn = el("button", "iw-btn iw-btn-emerald iw-ws-check-btn", "Check!");
+      goBtn.type = "button";
+      goBtn.setAttribute("data-ws-submit", "true");
+      row.append(input, goBtn);
+
+      const fallbackWrap = el("div", "iw-ws-fallback-choices iw-hidden");
+      const fallbackBtns: HTMLButtonElement[] = [];
+      let fallbackShown = false;
+      let localMisses = 0;
+
+      const revealFallback = () => {
+        if (fallbackShown || !mode.fallbackOptions.length) return;
+        fallbackShown = true;
+        fallbackWrap.classList.remove("iw-hidden");
+        fallbackWrap.innerHTML = "";
+        fallbackWrap.appendChild(
+          el("div", "iw-freetext-scaffold-label", "Pick from 4 choices:"),
+        );
+        const grid = el("div", "iw-choice-grid iw-ws-choice-grid");
+        mode.fallbackOptions.forEach((opt, idx) => {
+          const btn = el("button", "iw-choice-btn") as HTMLButtonElement;
+          btn.type = "button";
+          btn.setAttribute("data-ws-choice", String(idx + 1));
+          const idxBadge = el("span", "iw-choice-idx", String(idx + 1));
+          const tw = el("span", "iw-choice-text");
+          tw.appendChild(el("span", "iw-choice-label", opt.label));
+          if (opt.sublabel) {
+            tw.appendChild(el("span", "iw-choice-sub", opt.sublabel));
+          }
+          btn.append(idxBadge, tw);
+          btn.onclick = () => {
+            if (isStale() || btn.disabled) return;
+            const ok = checkProblemAnswer(answerSpec, opt.value);
+            if (ok) btn.classList.add("is-correct");
+            onSubmit(opt.value, () => {
+              btn.classList.add("is-wrong");
+              shakeEl(btn);
+              window.setTimeout(() => btn.classList.remove("is-wrong"), 500);
+            });
+          };
+          fallbackBtns.push(btn);
+          grid.appendChild(btn);
+        });
+        fallbackWrap.appendChild(grid);
+      };
+
+      const submitText = () => {
+        if (isStale() || goBtn.disabled) return;
+        const raw = input.value.trim();
+        if (!raw) {
+          input.focus();
+          return;
+        }
+        onSubmit(raw, () => {
+          localMisses += 1;
+          shakeEl(input);
+          if (localMisses >= 2) {
+            revealFallback();
+          } else {
+            input.select();
+            input.focus();
+          }
+        });
+      };
+
+      goBtn.onclick = submitText;
+      input.onkeydown = (e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") {
+          e.preventDefault();
+          submitText();
+        }
+      };
+
+      const onChoiceKey = (e: KeyboardEvent) => {
+        if (!fallbackShown || isStale() || e.metaKey || e.ctrlKey || e.altKey) return;
+        if (document.activeElement === input) return;
+        const n = Number(e.key);
+        if (Number.isInteger(n) && n >= 1 && n <= fallbackBtns.length) {
+          e.preventDefault();
+          e.stopPropagation();
+          fallbackBtns[n - 1].click();
+        }
+      };
+      window.addEventListener("keydown", onChoiceKey);
+
+      wrap.append(row, fallbackWrap);
+      container.appendChild(wrap);
+      window.setTimeout(() => {
+        if (!isStale()) input.focus({ preventScroll: true });
+      }, 30);
+
+      return {
+        disable: () => {
+          input.disabled = true;
+          goBtn.disabled = true;
+          fallbackBtns.forEach((b) => (b.disabled = true));
+        },
+        focus: () => input.focus({ preventScroll: true }),
+        cleanupKeys: () => window.removeEventListener("keydown", onChoiceKey),
       };
     }
 

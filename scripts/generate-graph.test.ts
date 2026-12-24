@@ -68,10 +68,10 @@ describe("biomedical_science.json curriculum pack", () => {
     }
   });
 
-  test("contains 36-42 atomic Cell Biology topics across 6 domains with a valid acyclic DAG", async () => {
+  test("contains 36-55 atomic Cell Biology topics across 6 domains with a valid acyclic DAG", async () => {
     const pack = CurriculumPackFileSchema.parse(await Bun.file(BIO_PACK_PATH).json());
     expect(pack.topics.length).toBeGreaterThanOrEqual(36);
-    expect(pack.topics.length).toBeLessThanOrEqual(42);
+    expect(pack.topics.length).toBeLessThanOrEqual(55);
 
     const domains = new Set(pack.topics.map((t) => t.domain));
     expect(domains.size).toBe(6);

@@ -588,6 +588,7 @@ const TOPIC_NODES_SCHEMA = {
 
 const GRAPH_SYNTHESIS_SYSTEM = `You are an expert curriculum architect designing an atomic, prerequisite driven Knowledge Graph (DAG) for active recall mastery.
 Rules:
+- ALWAYS start the graph with 3 to 5 truly intuitive, ground floor Level 0 root nodes (prereqs: []) that require zero prior specialized jargon and build clear mental models from first principles, then layer intermediate concepts and finally deep mechanistic topics on top of them.
 - Every node must represent one focused, testable conceptual skill (never a broad chapter dump).
 - Group nodes into 3 to 6 clean domain labels.
 - Wire hard prerequisites (prereqs) strictly as a DAG (acyclic), with 2 to 5 root entry nodes (prereqs: []).

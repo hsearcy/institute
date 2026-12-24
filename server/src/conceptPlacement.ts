@@ -88,6 +88,12 @@ export function nextConceptPlacementProbe(
   const domainIndex = new Map(domains.map((d, i) => [d, i]));
 
   const askedIds = new Set(history.map((h) => h.topicId));
+  const correctCount = history.filter((h) => h.correct).length;
+  // Early-exit for true beginners: if the learner misses the first 2 gentle probes,
+  // wrap up placement immediately and start them right at the ground-floor foundations
+  // rather than grilling them on deeper concepts they have not learned yet.
+  if (history.length >= 2 && correctCount === 0) return null;
+
   const rawMastered = new Set(history.filter((h) => h.correct).map((h) => h.topicId));
   const knownMastered = effectiveMastered(topicList, rawMastered);
 
@@ -123,11 +129,19 @@ export function nextConceptPlacementProbe(
     else unresolvedByDomain.set(t.domain, [t]);
   }
 
-  // Pick the domain with fewest probes so far (tie-breaking by largest unresolved pool).
+  // Pick the domain with fewest probes so far (tie-breaking by shallowest min depth
+  // on early probes so onboarding starts with intuitive ground-floor basics).
+  const minDepthOf = (list: Topic[]) =>
+    list.reduce((m, t) => Math.min(m, depths.get(t.id) ?? 0), Infinity);
   const rankedDomains = [...unresolvedByDomain.entries()].sort((a, b) => {
     const pa = probesByDomain.get(a[0]) ?? 0;
     const pb = probesByDomain.get(b[0]) ?? 0;
     if (pa !== pb) return pa - pb;
+    if (correctCount === 0) {
+      const ma = minDepthOf(a[1]);
+      const mb = minDepthOf(b[1]);
+      if (ma !== mb) return ma - mb;
+    }
     if (b[1].length !== a[1].length) return b[1].length - a[1].length;
     return (domainIndex.get(a[0]) ?? 0) - (domainIndex.get(b[0]) ?? 0);
   });
@@ -139,8 +153,12 @@ export function nextConceptPlacementProbe(
     return da - db || a.id.localeCompare(b.id);
   });
 
-  // Binary search: probe the median-depth unresolved topic in this domain.
-  const chosen = domainCandidates[Math.floor(domainCandidates.length / 2)]!;
+  // Start gentle at depth 0 until the learner gets a probe right; once they show
+  // prior mastery, switch to median-depth binary search to place them rapidly!
+  const chosen =
+    correctCount === 0
+      ? domainCandidates[0]!
+      : domainCandidates[Math.floor(domainCandidates.length / 2)]!;
   const depth = depths.get(chosen.id) ?? 0;
   const rung = Math.max(0, Math.min(6, Math.round((depth / maxDepth) * 6)));
   const dIdx = domainIndex.get(chosenDomain) ?? 0;
@@ -156,7 +174,7 @@ export function nextConceptPlacementProbe(
   return {
     topic: chosen,
     topicId: chosen.id,
-    difficulty: Math.max(0.3, Math.min(0.85, 0.35 + (depth / maxDepth) * 0.45)),
+    difficulty: correctCount === 0 ? 0.25 : Math.max(0.3, Math.min(0.85, 0.35 + (depth / maxDepth) * 0.45)),
     strand,
     strandLabel: chosen.domain,
     rung,

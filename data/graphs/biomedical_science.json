@@ -86,7 +86,7 @@
         "biology"
       ],
       "status": "ready",
-      "topicCount": 38,
+      "topicCount": 46,
       "tier": 1,
       "sources": [
         {
@@ -252,6 +252,296 @@
   ],
   "topics": [
     {
+      "id": "bio_cb_cell_basics",
+      "name": "What Is a Cell? Prokaryotes & Eukaryotes",
+      "kidLabel": "Cells & Nuclei",
+      "domain": "Organelles & Trafficking",
+      "ageRange": [
+        18,
+        99
+      ],
+      "description": "Every living cell has a plasma membrane, cytoplasm, DNA, and ribosomes. Eukaryotic cells (animals, plants, fungi) also enclose their DNA inside a nucleus and use membrane-bound compartments called organelles, whereas prokaryotes (bacteria) do not.",
+      "evidence": [
+        "Distinguish eukaryotic cells from prokaryotic cells by the presence of a nucleus and membrane-bound organelles",
+        "Name the four basic structures shared by all cells: plasma membrane, cytoplasm, DNA, and ribosomes",
+        "Explain why dividing a eukaryotic cell into separate rooms (organelles) allows incompatible chemical reactions to happen safely at once"
+      ],
+      "assessmentPrompt": "Can the learner explain the basic structural difference between a bacterial (prokaryotic) cell and a human (eukaryotic) cell?",
+      "legacySkill": "add_within_20",
+      "gen": {
+        "kind": "concept",
+        "subgraphId": "cell_biology"
+      },
+      "fluentMs": null,
+      "prereqs": [],
+      "helpPrereqs": [],
+      "subgraphId": "cell_biology",
+      "keyConcepts": [
+        "All cells share plasma membrane, cytoplasm, DNA, and ribosomes",
+        "Prokaryotes (bacteria) lack a membrane-bound nucleus",
+        "Eukaryotes keep DNA in a nucleus and divide labor into organelles"
+      ],
+      "misconceptions": [
+        "Thinking bacteria lack DNA or ribosomes because they have no nucleus",
+        "Thinking cell membranes only exist in animal cells"
+      ]
+    },
+    {
+      "id": "bio_cb_membrane_basics",
+      "name": "The Cell Membrane: Heads, Tails & Bilayer",
+      "kidLabel": "Membrane Basics",
+      "domain": "Membranes & Transport",
+      "ageRange": [
+        18,
+        99
+      ],
+      "description": "Cell membranes are built from a double layer (bilayer) of phospholipids. Each phospholipid has a water-loving (hydrophilic) head facing the watery outside and inside of the cell, and two water-fearing (hydrophobic) oily tails tucked together in the middle, creating a selective barrier.",
+      "evidence": [
+        "Explain why phospholipids self-assemble into a double layer with water-loving heads facing out and oily tails tucked inside",
+        "Predict that small oily or uncharged molecules (like O2) cross the membrane easily while charged ions cannot",
+        "Define hydrophilic (water loving) and hydrophobic (water fearing) in the context of a cell membrane"
+      ],
+      "assessmentPrompt": "Can the learner explain why phospholipids naturally arrange into a double layer in water?",
+      "legacySkill": "add_within_20",
+      "gen": {
+        "kind": "concept",
+        "subgraphId": "cell_biology"
+      },
+      "fluentMs": null,
+      "prereqs": [],
+      "helpPrereqs": [],
+      "subgraphId": "cell_biology",
+      "keyConcepts": [
+        "Phospholipids have hydrophilic heads and hydrophobic fatty tails",
+        "In water they form a two-layer barrier (phospholipid bilayer)",
+        "The oily core blocks charged ions and large polar molecules"
+      ],
+      "misconceptions": [
+        "Thinking the membrane is a rigid solid wall rather than a flexible fluid layer",
+        "Thinking charged ions like Na+ pass freely through the oily core"
+      ]
+    },
+    {
+      "id": "bio_cb_atp_energy_basics",
+      "name": "ATP: The Cell's Rechargeable Energy Battery",
+      "kidLabel": "ATP & Energy",
+      "domain": "Bioenergetics & Metabolism",
+      "ageRange": [
+        18,
+        99
+      ],
+      "description": "Cells cannot spend a whole glucose molecule directly to power tiny protein machines. Instead, they break down food in controlled steps to charge ATP (adenosine triphosphate), a small reusable energy carrier that releases energy when its third phosphate breaks off to become ADP.",
+      "evidence": [
+        "Identify ATP as the universal short-term energy currency of the cell",
+        "Explain that snapping off ATP's third phosphate turns it into ADP and releases usable energy",
+        "Explain why cells break down glucose in gradual steps rather than burning it all at once"
+      ],
+      "assessmentPrompt": "Can the learner explain how ATP acts like a rechargeable battery converting between ATP and ADP?",
+      "legacySkill": "add_within_20",
+      "gen": {
+        "kind": "concept",
+        "subgraphId": "cell_biology"
+      },
+      "fluentMs": null,
+      "prereqs": [],
+      "helpPrereqs": [],
+      "subgraphId": "cell_biology",
+      "keyConcepts": [
+        "ATP stands for adenosine triphosphate (three phosphates)",
+        "Breaking the third phosphate yields ADP + inorganic phosphate + usable energy",
+        "Mitochondria generate most of a eukaryotic cell's ATP from food molecules"
+      ],
+      "misconceptions": [
+        "Thinking ATP is destroyed forever once used rather than recycled from ADP",
+        "Thinking glucose powers protein pumps directly without ATP"
+      ]
+    },
+    {
+      "id": "bio_cb_organelle_tour",
+      "name": "Major Organelles: The Cell's Rooms & Jobs",
+      "kidLabel": "Organelle Tour",
+      "domain": "Organelles & Trafficking",
+      "ageRange": [
+        18,
+        99
+      ],
+      "description": "Inside a eukaryotic cell, specialized compartments handle distinct jobs: the nucleus stores DNA, ribosomes assemble proteins, the endoplasmic reticulum (ER) folds proteins and makes lipids, the Golgi apparatus modifies and ships them, mitochondria produce ATP, and lysosomes digest cellular waste.",
+      "evidence": [
+        "Match nucleus, ribosomes, ER, Golgi apparatus, mitochondria, and lysosomes to their primary cellular roles",
+        "Trace the basic protein assembly and shipping route: ribosome -> ER -> Golgi -> destination",
+        "Identify lysosomes as acidic recycling compartments filled with digestive enzymes"
+      ],
+      "assessmentPrompt": "Can the learner trace a secreted protein from where it is built to where it is packaged and shipped?",
+      "legacySkill": "add_within_20",
+      "gen": {
+        "kind": "concept",
+        "subgraphId": "cell_biology"
+      },
+      "fluentMs": null,
+      "prereqs": [
+        "bio_cb_cell_basics"
+      ],
+      "helpPrereqs": [],
+      "subgraphId": "cell_biology",
+      "keyConcepts": [
+        "Ribosomes build proteins by reading RNA instructions",
+        "Rough ER folds secreted/membrane proteins; Golgi sorts and packages them",
+        "Lysosomes break down worn-out parts and waste with digestive enzymes"
+      ],
+      "misconceptions": [
+        "Confusing the ER (initial folding and synthesis) with the Golgi (sorting and shipping)",
+        "Thinking ribosomes are membrane-bound organelles rather than RNA-protein complexes"
+      ]
+    },
+    {
+      "id": "bio_cb_diffusion_osmosis_basics",
+      "name": "Diffusion & Osmosis: How Things Move",
+      "kidLabel": "Diffusion & Osmosis",
+      "domain": "Membranes & Transport",
+      "ageRange": [
+        18,
+        99
+      ],
+      "description": "Molecules naturally spread from crowded (high concentration) areas to less crowded (low concentration) areas with zero energy spent: this is diffusion. Osmosis is the diffusion of water across a membrane toward whichever side has more dissolved solutes (salt or sugar).",
+      "evidence": [
+        "Predict the net direction of diffusion (high concentration to low concentration) with zero ATP cost",
+        "Predict whether an animal cell swells or shrinks in pure water versus very salty water",
+        "Distinguish passive transport (downhill, no ATP) from active transport (uphill, requires energy)"
+      ],
+      "assessmentPrompt": "Can the learner predict what happens to a red blood cell placed in pure water vs very salty water?",
+      "legacySkill": "add_within_20",
+      "gen": {
+        "kind": "concept",
+        "subgraphId": "cell_biology"
+      },
+      "fluentMs": null,
+      "prereqs": [
+        "bio_cb_membrane_basics"
+      ],
+      "helpPrereqs": [],
+      "subgraphId": "cell_biology",
+      "keyConcepts": [
+        "Diffusion moves molecules from high to low concentration without ATP",
+        "Osmosis is water moving across a membrane toward higher solute concentration",
+        "Active transport spends energy (like ATP) to pump molecules uphill"
+      ],
+      "misconceptions": [
+        "Thinking water moves away from dissolved salt instead of toward the saltier side",
+        "Thinking diffusion stops all molecular motion once concentrations equalize"
+      ]
+    },
+    {
+      "id": "bio_cb_cytoskeleton_basics",
+      "name": "The Cytoskeleton: Scaffolding & Protein Highways",
+      "kidLabel": "Cell Skeleton",
+      "domain": "Cytoskeleton & Motility",
+      "ageRange": [
+        18,
+        99
+      ],
+      "description": "A cell is not a floppy water balloon: an internal network of protein fibers called the cytoskeleton gives it shape, strength, and tracks for transport. Actin filaments drive movement near the edge, intermediate filaments resist stretching, and hollow microtubules act as highways for cargo-carrying motor proteins.",
+      "evidence": [
+        "Identify the three main cytoskeleton fiber families: actin filaments, intermediate filaments, and microtubules",
+        "Explain that microtubules serve as highway tracks for motor proteins hauling vesicles",
+        "Recognize that the cytoskeleton constantly rebuilds itself rather than being permanent bone"
+      ],
+      "assessmentPrompt": "Can the learner name the three cytoskeleton fiber types and distinguish their broad roles?",
+      "legacySkill": "add_within_20",
+      "gen": {
+        "kind": "concept",
+        "subgraphId": "cell_biology"
+      },
+      "fluentMs": null,
+      "prereqs": [
+        "bio_cb_cell_basics"
+      ],
+      "helpPrereqs": [],
+      "subgraphId": "cell_biology",
+      "keyConcepts": [
+        "Actin filaments (thin): cell shape changes, crawling, and muscle contraction",
+        "Intermediate filaments (rope-like): mechanical strength against tearing",
+        "Microtubules (hollow tubes): intracellular highways and mitotic spindle tracks"
+      ],
+      "misconceptions": [
+        "Thinking the cytoskeleton is rigid and static like animal bones",
+        "Thinking vesicles just randomly float to the cell edge without tracks or motors"
+      ]
+    },
+    {
+      "id": "bio_cb_signaling_basics",
+      "name": "How Cells Communicate: Signals & Receptors",
+      "kidLabel": "Cell Signals",
+      "domain": "Cell Signaling",
+      "ageRange": [
+        18,
+        99
+      ],
+      "description": "Cells coordinate by sending chemical messages called ligands (such as hormones or neurotransmitters). When a ligand fits into a matching receptor protein on a target cell's surface, the receptor changes shape and triggers an internal relay chain (signal transduction) to produce a response.",
+      "evidence": [
+        "Identify the signaling molecule as a ligand and its docking partner on the target cell as a receptor",
+        "Explain why most water-soluble signals never enter the cell yet still change what happens inside",
+        "Trace the three universal steps of cell signaling: reception, transduction, and response"
+      ],
+      "assessmentPrompt": "Can the learner explain how a hormone outside a cell changes behavior inside without crossing the membrane?",
+      "legacySkill": "add_within_20",
+      "gen": {
+        "kind": "concept",
+        "subgraphId": "cell_biology"
+      },
+      "fluentMs": null,
+      "prereqs": [
+        "bio_cb_membrane_basics"
+      ],
+      "helpPrereqs": [],
+      "subgraphId": "cell_biology",
+      "keyConcepts": [
+        "A ligand is a chemical messenger that binds a specific receptor",
+        "Reception -> Transduction (internal relay) -> Cellular Response",
+        "Signal amplification lets a few signal molecules trigger a huge response"
+      ],
+      "misconceptions": [
+        "Thinking every signal molecule has to physically enter the cell to have an effect",
+        "Thinking every cell responds to every hormone in the bloodstream"
+      ]
+    },
+    {
+      "id": "bio_cb_cell_cycle_basics",
+      "name": "How Cells Divide: DNA Copying & Mitosis",
+      "kidLabel": "Cell Division",
+      "domain": "Cell Cycle & Division",
+      "ageRange": [
+        18,
+        99
+      ],
+      "description": "Before a body cell splits into two, it spends most of its life in interphase growing and making an exact copy of its DNA. Then during mitosis it neatly separates the copied chromosomes to opposite sides, followed by cytokinesis to pinch the cell into two genetically identical daughter cells.",
+      "evidence": [
+        "Explain why DNA must be copied during interphase (S phase) before mitosis begins",
+        "Distinguish mitosis (dividing the copied nucleus/chromosomes) from cytokinesis (splitting the cytoplasm)",
+        "Explain why cell-cycle checkpoints pause division when DNA is damaged"
+      ],
+      "assessmentPrompt": "Can the learner walk through why a cell copies its DNA before mitosis and what happens if checkpoints fail?",
+      "legacySkill": "add_within_20",
+      "gen": {
+        "kind": "concept",
+        "subgraphId": "cell_biology"
+      },
+      "fluentMs": null,
+      "prereqs": [
+        "bio_cb_cell_basics"
+      ],
+      "helpPrereqs": [],
+      "subgraphId": "cell_biology",
+      "keyConcepts": [
+        "Interphase (G1, S, G2): cell growth and DNA replication",
+        "Mitosis: equal separation of copied chromosomes",
+        "Cytokinesis: physical division into two identical daughter cells"
+      ],
+      "misconceptions": [
+        "Thinking cells spend most of their time actively dividing in mitosis",
+        "Thinking mitosis copies the DNA (DNA copying happens earlier in S phase)"
+      ]
+    },
+    {
       "id": "bio_cb_phospholipid_bilayer",
       "name": "Phospholipid Bilayer & Membrane Fluidity",
       "kidLabel": "Bilayer & Fluidity",
@@ -273,7 +563,9 @@
         "subgraphId": "cell_biology"
       },
       "fluentMs": null,
-      "prereqs": [],
+      "prereqs": [
+        "bio_cb_membrane_basics"
+      ],
       "helpPrereqs": [],
       "subgraphId": "cell_biology",
       "keyConcepts": [
@@ -350,6 +642,7 @@
       },
       "fluentMs": null,
       "prereqs": [
+        "bio_cb_diffusion_osmosis_basics",
         "bio_cb_phospholipid_bilayer"
       ],
       "helpPrereqs": [],
@@ -507,7 +800,9 @@
         "subgraphId": "cell_biology"
       },
       "fluentMs": null,
-      "prereqs": [],
+      "prereqs": [
+        "bio_cb_organelle_tour"
+      ],
       "helpPrereqs": [],
       "subgraphId": "cell_biology",
       "keyConcepts": [
@@ -545,6 +840,7 @@
       },
       "fluentMs": null,
       "prereqs": [
+        "bio_cb_organelle_tour",
         "bio_cb_phospholipid_bilayer"
       ],
       "helpPrereqs": [
@@ -784,7 +1080,9 @@
         "subgraphId": "cell_biology"
       },
       "fluentMs": null,
-      "prereqs": [],
+      "prereqs": [
+        "bio_cb_atp_energy_basics"
+      ],
       "helpPrereqs": [],
       "subgraphId": "cell_biology",
       "keyConcepts": [
@@ -1022,7 +1320,9 @@
         "subgraphId": "cell_biology"
       },
       "fluentMs": null,
-      "prereqs": [],
+      "prereqs": [
+        "bio_cb_cytoskeleton_basics"
+      ],
       "helpPrereqs": [],
       "subgraphId": "cell_biology",
       "keyConcepts": [
@@ -1259,6 +1559,7 @@
       },
       "fluentMs": null,
       "prereqs": [
+        "bio_cb_signaling_basics",
         "bio_cb_membrane_proteins_rafts"
       ],
       "helpPrereqs": [],
@@ -1500,6 +1801,7 @@
       },
       "fluentMs": null,
       "prereqs": [
+        "bio_cb_cell_cycle_basics",
         "bio_cb_nuclear_envelope_transport",
         "bio_cb_signal_reception_ligands"
       ],
@@ -1763,6 +2065,1136 @@
     }
   ],
   "items": [
+    {
+      "topicId": "bio_cb_cell_basics",
+      "difficulty": 0.25,
+      "prompt": "What is the main structural compartment that eukaryotic cells (like human cells) have to store their DNA, which bacteria lack?",
+      "spoken": "What is the main structural compartment that human cells have to store their DNA, which bacteria lack?",
+      "hint": "Think of the membrane-wrapped vault at the center of a eukaryotic cell that protects its DNA.",
+      "answerText": "Nucleus",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Cell Foundations",
+        "title": "Prokaryote vs Eukaryote",
+        "facts": [
+          {
+            "label": "Prokaryote (Bacteria)",
+            "value": "DNA floats freely in cytoplasm; no organelles"
+          },
+          {
+            "label": "Eukaryote (Human/Plant)",
+            "value": "DNA enclosed in a membrane-bound ?"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Nucleus",
+        "acceptedAnswers": [
+          "the nucleus",
+          "cell nucleus",
+          "membrane-bound nucleus",
+          "a nucleus"
+        ],
+        "rubric": "Accept 'nucleus' (the membrane-enclosed organelle housing DNA in eukaryotes).",
+        "placeholder": "Name the DNA compartment...",
+        "fallbackOptions": [
+          {
+            "value": "nucleus",
+            "label": "Nucleus",
+            "sublabel": "Membrane-wrapped vault holding eukaryotic DNA"
+          },
+          {
+            "value": "ribosome",
+            "label": "Ribosome",
+            "sublabel": "Protein-building machine found in all cells"
+          },
+          {
+            "value": "plasma_membrane",
+            "label": "Plasma membrane",
+            "sublabel": "Outer boundary present in bacteria too"
+          },
+          {
+            "value": "cytoplasm",
+            "label": "Cytoplasm",
+            "sublabel": "Gel-like interior found in every cell"
+          }
+        ],
+        "fallbackCorrectValue": "nucleus"
+      }
+    },
+    {
+      "topicId": "bio_cb_cell_basics",
+      "difficulty": 0.45,
+      "prompt": "Both bacteria and human cells need to build proteins from genetic instructions. Which tiny molecular machines do BOTH cell types share for building proteins?",
+      "spoken": "Which tiny molecular machines do both bacteria and human cells share for building proteins?",
+      "hint": "These are NOT wrapped in a membrane, and they read RNA messages to stitch amino acids into proteins.",
+      "answerText": "Ribosomes",
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Ribosomes",
+        "acceptedAnswers": [
+          "ribosome",
+          "the ribosome",
+          "the ribosomes"
+        ],
+        "rubric": "Accept ribosome or ribosomes.",
+        "placeholder": "Name the protein-building machine...",
+        "fallbackOptions": [
+          {
+            "value": "ribosomes",
+            "label": "Ribosomes",
+            "sublabel": "Read RNA to stitch amino acids into proteins"
+          },
+          {
+            "value": "mitochondria",
+            "label": "Mitochondria",
+            "sublabel": "Only in eukaryotes; make ATP"
+          },
+          {
+            "value": "lysosomes",
+            "label": "Lysosomes",
+            "sublabel": "Eukaryotic recycling compartments"
+          },
+          {
+            "value": "golgi",
+            "label": "Golgi apparatus",
+            "sublabel": "Eukaryotic protein sorting and shipping"
+          }
+        ],
+        "fallbackCorrectValue": "ribosomes"
+      }
+    },
+    {
+      "topicId": "bio_cb_cell_basics",
+      "difficulty": 0.65,
+      "prompt": "What is the general name for the separate membrane-wrapped 'rooms' inside a eukaryotic cell (such as mitochondria and lysosomes) that keep specialized reactions apart?",
+      "spoken": "What is the general name for the separate membrane-wrapped rooms inside a eukaryotic cell that keep specialized reactions apart?",
+      "hint": "The word literally means 'tiny organs' inside a cell.",
+      "answerText": "Organelles",
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Organelles",
+        "acceptedAnswers": [
+          "organelle",
+          "membrane-bound organelles",
+          "cell organelles"
+        ],
+        "rubric": "Accept organelle or organelles.",
+        "placeholder": "Name these cellular compartments...",
+        "fallbackOptions": [
+          {
+            "value": "organelles",
+            "label": "Organelles",
+            "sublabel": "Specialized internal compartments in eukaryotes"
+          },
+          {
+            "value": "tissues",
+            "label": "Tissues",
+            "sublabel": "Groups of many cells working together"
+          },
+          {
+            "value": "enzymes",
+            "label": "Enzymes",
+            "sublabel": "Proteins that speed up chemical reactions"
+          },
+          {
+            "value": "chromosomes",
+            "label": "Chromosomes",
+            "sublabel": "Packaged DNA molecules"
+          }
+        ],
+        "fallbackCorrectValue": "organelles"
+      }
+    },
+    {
+      "topicId": "bio_cb_membrane_basics",
+      "difficulty": 0.25,
+      "prompt": "Each phospholipid in a cell membrane has a water-loving head and two oily water-fearing tails. When dropped in water, where do the oily tails point?",
+      "spoken": "Each phospholipid has a water-loving head and two oily water-fearing tails. When dropped in water, where do the oily tails point?",
+      "hint": "Oil avoids water, so the two layers face their oily tails toward each other to hide from the water inside and outside the cell.",
+      "answerText": "Inward toward each other",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Membrane Basics",
+        "title": "Why a Bilayer Forms in Water",
+        "steps": [
+          "Water outside",
+          "Hydrophilic heads",
+          "Hydrophobic tails (?)",
+          "Hydrophilic heads",
+          "Water inside"
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Inward toward each other",
+        "acceptedAnswers": [
+          "inward",
+          "toward the middle",
+          "toward the center",
+          "away from water",
+          "inside the bilayer",
+          "facing each other",
+          "middle of the membrane"
+        ],
+        "rubric": "Accept any answer explaining that the hydrophobic/oily tails point inward, toward each other, into the center of the bilayer, away from water.",
+        "placeholder": "Where do the oily tails point?",
+        "fallbackOptions": [
+          {
+            "value": "inward",
+            "label": "Inward toward each other",
+            "sublabel": "Hiding from water in the oily core of the bilayer"
+          },
+          {
+            "value": "outward",
+            "label": "Outward into the water",
+            "sublabel": "Only water-loving heads face the watery fluid"
+          },
+          {
+            "value": "random",
+            "label": "Random directions",
+            "sublabel": "Oil and water spontaneously separate instead"
+          },
+          {
+            "value": "nucleus",
+            "label": "Only toward the nucleus",
+            "sublabel": "Both sides of the membrane are watery"
+          }
+        ],
+        "fallbackCorrectValue": "inward"
+      }
+    },
+    {
+      "topicId": "bio_cb_membrane_basics",
+      "difficulty": 0.45,
+      "prompt": "What scientific word means 'water-fearing' and describes the fatty acid tails tucked inside the core of the cell membrane?",
+      "spoken": "What scientific word means water-fearing and describes the fatty tails inside the cell membrane?",
+      "hint": "Combine 'hydro' (water) with 'phobic' (fearing).",
+      "answerText": "Hydrophobic",
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Hydrophobic",
+        "acceptedAnswers": [
+          "hydrophobicity",
+          "nonpolar"
+        ],
+        "rubric": "Accept hydrophobic (water-fearing).",
+        "placeholder": "Type the scientific term...",
+        "fallbackOptions": [
+          {
+            "value": "hydrophobic",
+            "label": "Hydrophobic",
+            "sublabel": "Water-fearing (oily nonpolar tails)"
+          },
+          {
+            "value": "hydrophilic",
+            "label": "Hydrophilic",
+            "sublabel": "Water-loving (charged phosphate heads)"
+          },
+          {
+            "value": "isotonic",
+            "label": "Isotonic",
+            "sublabel": "Equal solute concentration on both sides"
+          },
+          {
+            "value": "catalytic",
+            "label": "Catalytic",
+            "sublabel": "Speeding up a chemical reaction"
+          }
+        ],
+        "fallbackCorrectValue": "hydrophobic"
+      }
+    },
+    {
+      "topicId": "bio_cb_membrane_basics",
+      "difficulty": 0.65,
+      "prompt": "Because the middle of the cell membrane is oily and water-fearing, why can small oxygen (O2) molecules slip right across while charged sodium ions (Na+) are blocked?",
+      "spoken": "Why can small uncharged oxygen molecules slip right across the cell membrane while charged sodium ions are blocked?",
+      "hint": "Charged ions cling tightly to water molecules and are repelled by the oily core.",
+      "answerText": "Charged ions cannot cross the oily hydrophobic core",
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Charged ions cannot cross the oily hydrophobic core",
+        "acceptedAnswers": [
+          "oily core blocks charged ions",
+          "hydrophobic core repels ions",
+          "oxygen is uncharged and nonpolar",
+          "sodium is charged",
+          "ions are hydrophilic"
+        ],
+        "rubric": "Accept any clear explanation that O2 is small/uncharged/nonpolar so it dissolves through the oily core, whereas Na+ carries an electrical charge (is hydrophilic) and is blocked by the hydrophobic interior.",
+        "placeholder": "Why does O2 pass while Na+ is blocked?",
+        "fallbackOptions": [
+          {
+            "value": "core_blocks_charge",
+            "label": "Charged ions are blocked by the oily core",
+            "sublabel": "Uncharged O2 slips through; charged Na+ needs a channel"
+          },
+          {
+            "value": "oxygen_bigger",
+            "label": "Oxygen is much heavier than sodium",
+            "sublabel": "Charge and polarity matter more here than weight"
+          },
+          {
+            "value": "membrane_solid",
+            "label": "The membrane is solid metal",
+            "sublabel": "It is a fluid lipid bilayer"
+          },
+          {
+            "value": "atp_pushes_o2",
+            "label": "Oxygen uses ATP pumps to enter",
+            "sublabel": "O2 crosses passively with zero ATP"
+          }
+        ],
+        "fallbackCorrectValue": "core_blocks_charge"
+      }
+    },
+    {
+      "topicId": "bio_cb_atp_energy_basics",
+      "difficulty": 0.25,
+      "prompt": "What three-letter molecule acts as the cell's rechargeable energy battery, powering pumps, motors, and chemical reactions?",
+      "spoken": "What three-letter molecule acts as the cell's rechargeable energy battery?",
+      "hint": "It stands for Adenosine Triphosphate (with three phosphate groups).",
+      "answerText": "ATP",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Bioenergetics",
+        "title": "The Cell's Rechargeable Battery",
+        "steps": [
+          "Food energy",
+          "Charges ADP + P",
+          "?",
+          "Powers cell work",
+          "Back to ADP + P"
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "ATP",
+        "acceptedAnswers": [
+          "adenosine triphosphate",
+          "a.t.p."
+        ],
+        "rubric": "Accept ATP or adenosine triphosphate.",
+        "placeholder": "3-letter energy molecule...",
+        "fallbackOptions": [
+          {
+            "value": "atp",
+            "label": "ATP",
+            "sublabel": "Adenosine triphosphate, the cell's energy currency"
+          },
+          {
+            "value": "dna",
+            "label": "DNA",
+            "sublabel": "Stores genetic blueprints"
+          },
+          {
+            "value": "rna",
+            "label": "RNA",
+            "sublabel": "Carries genetic instructions to ribosomes"
+          },
+          {
+            "value": "co2",
+            "label": "CO2",
+            "sublabel": "Waste gas released after burning fuel"
+          }
+        ],
+        "fallbackCorrectValue": "atp"
+      }
+    },
+    {
+      "topicId": "bio_cb_atp_energy_basics",
+      "difficulty": 0.45,
+      "prompt": "When ATP releases usable energy to power a protein machine, it snaps off its third phosphate group and becomes what lower-energy molecule?",
+      "spoken": "When ATP snaps off its third phosphate group to release energy, what molecule does it become?",
+      "hint": "Tri- means three phosphates; di- means two phosphates.",
+      "answerText": "ADP",
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "ADP",
+        "acceptedAnswers": [
+          "adenosine diphosphate",
+          "adp + pi",
+          "adp and phosphate",
+          "adp + p"
+        ],
+        "rubric": "Accept ADP or adenosine diphosphate (with or without Pi).",
+        "placeholder": "Name the discharged form...",
+        "fallbackOptions": [
+          {
+            "value": "adp",
+            "label": "ADP",
+            "sublabel": "Adenosine diphosphate (two phosphates left)"
+          },
+          {
+            "value": "glucose",
+            "label": "Glucose",
+            "sublabel": "Fuel sugar broken down to recharge ATP"
+          },
+          {
+            "value": "oxygen",
+            "label": "Oxygen",
+            "sublabel": "Used at the end of cellular respiration"
+          },
+          {
+            "value": "amino_acid",
+            "label": "Amino acid",
+            "sublabel": "Building block of proteins"
+          }
+        ],
+        "fallbackCorrectValue": "adp"
+      }
+    },
+    {
+      "topicId": "bio_cb_atp_energy_basics",
+      "difficulty": 0.65,
+      "prompt": "Which organelle inside eukaryotic cells generates the vast majority of the cell's ATP by breaking down fuel molecules with oxygen?",
+      "spoken": "Which organelle inside eukaryotic cells generates the vast majority of the cell's ATP using oxygen?",
+      "hint": "It has a double membrane with a deeply folded inner membrane dedicated to ATP production.",
+      "answerText": "Mitochondria",
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Mitochondria",
+        "acceptedAnswers": [
+          "mitochondrion",
+          "the mitochondria",
+          "the mitochondrion"
+        ],
+        "rubric": "Accept mitochondrion or mitochondria.",
+        "placeholder": "Name the ATP-producing organelle...",
+        "fallbackOptions": [
+          {
+            "value": "mitochondria",
+            "label": "Mitochondria",
+            "sublabel": "Double-membraned ATP generators"
+          },
+          {
+            "value": "lysosome",
+            "label": "Lysosome",
+            "sublabel": "Acidic recycling and waste breakdown"
+          },
+          {
+            "value": "nucleus",
+            "label": "Nucleus",
+            "sublabel": "Stores DNA and makes RNA"
+          },
+          {
+            "value": "golgi",
+            "label": "Golgi apparatus",
+            "sublabel": "Modifies and ships proteins"
+          }
+        ],
+        "fallbackCorrectValue": "mitochondria"
+      }
+    },
+    {
+      "topicId": "bio_cb_organelle_tour",
+      "difficulty": 0.3,
+      "prompt": "Which organelle acts like the cell's post office, modifying proteins that arrive from the ER and sorting them into shipping packages for their final destination?",
+      "spoken": "Which organelle acts like the cell's post office, modifying and sorting proteins from the ER for shipping?",
+      "hint": "It looks like a stack of flattened pancake-like membrane sacs.",
+      "answerText": "Golgi apparatus",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Secretory Pathway",
+        "title": "How a Secreted Protein Ships Out",
+        "steps": [
+          "Ribosome",
+          "Rough ER (folds)",
+          "? (sorts & tags)",
+          "Vesicle",
+          "Cell surface"
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Golgi apparatus",
+        "acceptedAnswers": [
+          "golgi",
+          "golgi body",
+          "the golgi",
+          "golgi complex"
+        ],
+        "rubric": "Accept Golgi, Golgi apparatus, Golgi body, or Golgi complex.",
+        "placeholder": "Name the sorting organelle...",
+        "fallbackOptions": [
+          {
+            "value": "golgi",
+            "label": "Golgi apparatus",
+            "sublabel": "Modifies, sorts, and packages proteins for shipping"
+          },
+          {
+            "value": "lysosome",
+            "label": "Lysosome",
+            "sublabel": "Digests waste and worn-out parts"
+          },
+          {
+            "value": "mitochondria",
+            "label": "Mitochondria",
+            "sublabel": "Produces ATP energy"
+          },
+          {
+            "value": "nucleus",
+            "label": "Nucleus",
+            "sublabel": "Protects DNA"
+          }
+        ],
+        "fallbackCorrectValue": "golgi"
+      }
+    },
+    {
+      "topicId": "bio_cb_organelle_tour",
+      "difficulty": 0.5,
+      "prompt": "Which acidic, enzyme-filled organelle acts as the cell's recycling center, breaking down worn-out organelles and engulfed debris into reusable building blocks?",
+      "spoken": "Which acidic, enzyme-filled organelle acts as the cell's recycling center, breaking down worn-out parts and waste?",
+      "hint": "Its prefix 'lyso-' means to split or break apart.",
+      "answerText": "Lysosome",
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Lysosome",
+        "acceptedAnswers": [
+          "lysosomes",
+          "the lysosome",
+          "the lysosomes"
+        ],
+        "rubric": "Accept lysosome or lysosomes.",
+        "placeholder": "Name the recycling organelle...",
+        "fallbackOptions": [
+          {
+            "value": "lysosome",
+            "label": "Lysosome",
+            "sublabel": "Acidic compartment packed with digestive enzymes"
+          },
+          {
+            "value": "ribosome",
+            "label": "Ribosome",
+            "sublabel": "Builds new proteins"
+          },
+          {
+            "value": "smooth_er",
+            "label": "Smooth ER",
+            "sublabel": "Synthesizes lipids and stores calcium"
+          },
+          {
+            "value": "centrosome",
+            "label": "Centrosome",
+            "sublabel": "Organizes microtubule tracks"
+          }
+        ],
+        "fallbackCorrectValue": "lysosome"
+      }
+    },
+    {
+      "topicId": "bio_cb_organelle_tour",
+      "difficulty": 0.7,
+      "prompt": "Why does the 'rough' endoplasmic reticulum (rough ER) look bumpy under a microscope, and what is its main job?",
+      "spoken": "Why does the rough endoplasmic reticulum look bumpy under a microscope, and what is its main job?",
+      "hint": "Tiny protein-building machines stud its surface to thread newly made proteins straight inside for folding.",
+      "answerText": "Studded with ribosomes to make and fold proteins",
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Studded with ribosomes to make and fold proteins",
+        "acceptedAnswers": [
+          "ribosomes",
+          "covered in ribosomes",
+          "has ribosomes for protein synthesis",
+          "makes proteins with ribosomes"
+        ],
+        "rubric": "Accept any answer noting that ribosomes attached to its surface give it a rough look and it synthesizes/folds proteins.",
+        "placeholder": "What makes it rough and what does it do?",
+        "fallbackOptions": [
+          {
+            "value": "ribosomes_proteins",
+            "label": "Covered in ribosomes; makes and folds proteins",
+            "sublabel": "Threads secreted and membrane proteins inside"
+          },
+          {
+            "value": "dna_storage",
+            "label": "Covered in DNA; stores chromosomes",
+            "sublabel": "DNA stays inside the nucleus"
+          },
+          {
+            "value": "atp_pumps",
+            "label": "Covered in ATP synthases; generates energy",
+            "sublabel": "ATP synthase lives in mitochondria"
+          },
+          {
+            "value": "waste_sacs",
+            "label": "Filled with acid; digests old proteins",
+            "sublabel": "Acidic digestion is the lysosome's job"
+          }
+        ],
+        "fallbackCorrectValue": "ribosomes_proteins"
+      }
+    },
+    {
+      "topicId": "bio_cb_diffusion_osmosis_basics",
+      "difficulty": 0.3,
+      "prompt": "During simple diffusion, molecules naturally move from an area of high concentration to an area of low concentration. Does this process require the cell to spend ATP?",
+      "spoken": "During simple diffusion from high to low concentration, does the cell need to spend ATP?",
+      "hint": "Think of a drop of food coloring spreading in a glass of water: random thermal motion drives it downhill automatically.",
+      "answerText": "No",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Transport Basics",
+        "title": "Passive vs Active Movement",
+        "facts": [
+          {
+            "label": "Diffusion (Downhill)",
+            "value": "High -> Low concentration | ATP needed: ?"
+          },
+          {
+            "label": "Active Pump (Uphill)",
+            "value": "Low -> High concentration | Requires ATP"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "No",
+        "acceptedAnswers": [
+          "no atp",
+          "nope",
+          "it is passive",
+          "no energy required",
+          "no it does not",
+          "does not require atp"
+        ],
+        "rubric": "Accept 'No' or any clear statement that diffusion is passive and requires no ATP.",
+        "placeholder": "Yes or No?",
+        "fallbackOptions": [
+          {
+            "value": "no",
+            "label": "No (passive transport)",
+            "sublabel": "Moves downhill using random thermal motion"
+          },
+          {
+            "value": "yes",
+            "label": "Yes (requires ATP)",
+            "sublabel": "Only uphill active pumps spend ATP"
+          },
+          {
+            "value": "only_water",
+            "label": "Only when water moves",
+            "sublabel": "Osmosis is also passive"
+          },
+          {
+            "value": "only_gases",
+            "label": "Only for oxygen and CO2",
+            "sublabel": "Gases diffuse passively too"
+          }
+        ],
+        "fallbackCorrectValue": "no"
+      }
+    },
+    {
+      "topicId": "bio_cb_diffusion_osmosis_basics",
+      "difficulty": 0.5,
+      "prompt": "What is the special name for the passive movement of WATER across a semipermeable membrane toward whichever side has more dissolved salt or sugar?",
+      "spoken": "What is the special name for the passive movement of water across a membrane toward the side with more dissolved salt or sugar?",
+      "hint": "You have probably heard the phrase 'learning by ...'!",
+      "answerText": "Osmosis",
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Osmosis",
+        "acceptedAnswers": [
+          "osmotic flow",
+          "water osmosis"
+        ],
+        "rubric": "Accept osmosis.",
+        "placeholder": "Name this movement of water...",
+        "fallbackOptions": [
+          {
+            "value": "osmosis",
+            "label": "Osmosis",
+            "sublabel": "Water moving across a membrane toward higher solute"
+          },
+          {
+            "value": "mitosis",
+            "label": "Mitosis",
+            "sublabel": "Division of copied chromosomes"
+          },
+          {
+            "value": "endocytosis",
+            "label": "Endocytosis",
+            "sublabel": "Engulfing cargo by pinching in the membrane"
+          },
+          {
+            "value": "glycolysis",
+            "label": "Glycolysis",
+            "sublabel": "Splitting glucose in the cytosol"
+          }
+        ],
+        "fallbackCorrectValue": "osmosis"
+      }
+    },
+    {
+      "topicId": "bio_cb_diffusion_osmosis_basics",
+      "difficulty": 0.7,
+      "prompt": "If you drop a human red blood cell into very salty water (more salt outside than inside), will the cell swell up or shrink?",
+      "spoken": "If you drop a human red blood cell into very salty water, will the cell swell up or shrink?",
+      "hint": "Water follows the salt: since there is more dissolved salt outside, water rushes OUT of the cell.",
+      "answerText": "Shrink",
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Shrink",
+        "acceptedAnswers": [
+          "shrivel",
+          "it shrinks",
+          "it shrivels",
+          "lose water and shrink",
+          "crenate"
+        ],
+        "rubric": "Accept shrink, shrivel, lose water, or crenate.",
+        "placeholder": "Swell or shrink?",
+        "fallbackOptions": [
+          {
+            "value": "shrink",
+            "label": "Shrink (shrivel)",
+            "sublabel": "Water leaves the cell toward the saltier outside"
+          },
+          {
+            "value": "swell",
+            "label": "Swell and burst",
+            "sublabel": "That happens in pure water, not salty water"
+          },
+          {
+            "value": "unchanged",
+            "label": "Stay the exact same size",
+            "sublabel": "Only happens in an isotonic (matched) solution"
+          },
+          {
+            "value": "divide",
+            "label": "Immediately divide in two",
+            "sublabel": "Salt stress does not trigger mitosis"
+          }
+        ],
+        "fallbackCorrectValue": "shrink"
+      }
+    },
+    {
+      "topicId": "bio_cb_cytoskeleton_basics",
+      "difficulty": 0.3,
+      "prompt": "What is the name of the internal network of protein fibers that gives a cell its shape, mechanical strength, and cargo-shipping tracks?",
+      "spoken": "What is the name of the internal network of protein fibers that gives a cell its shape and shipping tracks?",
+      "hint": "Combine 'cyto-' (cell) with 'skeleton'.",
+      "answerText": "Cytoskeleton",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Cell Structure",
+        "title": "Three Fibers of the Cytoskeleton",
+        "facts": [
+          {
+            "label": "Actin filaments",
+            "value": "Thin cables for crawling and pinching"
+          },
+          {
+            "label": "Intermediate filaments",
+            "value": "Tough ropes resisting mechanical stretch"
+          },
+          {
+            "label": "Microtubules",
+            "value": "Hollow highway tracks for motor proteins"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Cytoskeleton",
+        "acceptedAnswers": [
+          "the cytoskeleton",
+          "cell skeleton"
+        ],
+        "rubric": "Accept cytoskeleton.",
+        "placeholder": "Name the cell's internal scaffolding...",
+        "fallbackOptions": [
+          {
+            "value": "cytoskeleton",
+            "label": "Cytoskeleton",
+            "sublabel": "Dynamic internal protein scaffold and highway system"
+          },
+          {
+            "value": "cell_wall",
+            "label": "Cell wall",
+            "sublabel": "Rigid outer shell in plants/bacteria, absent in animals"
+          },
+          {
+            "value": "chromatin",
+            "label": "Chromatin",
+            "sublabel": "DNA wrapped around histone proteins"
+          },
+          {
+            "value": "cytoplasm",
+            "label": "Cytoplasm",
+            "sublabel": "The fluid filling surrounding all organelles"
+          }
+        ],
+        "fallbackCorrectValue": "cytoskeleton"
+      }
+    },
+    {
+      "topicId": "bio_cb_cytoskeleton_basics",
+      "difficulty": 0.5,
+      "prompt": "Which hollow, tube-shaped cytoskeleton fibers serve as the cell's main highway tracks for hauling vesicles and pulling chromosomes apart during division?",
+      "spoken": "Which hollow, tube-shaped cytoskeleton fibers serve as highway tracks for hauling cargo and pulling chromosomes apart?",
+      "hint": "Their name literally means 'tiny tubes'.",
+      "answerText": "Microtubules",
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Microtubules",
+        "acceptedAnswers": [
+          "microtubule",
+          "the microtubules"
+        ],
+        "rubric": "Accept microtubule or microtubules.",
+        "placeholder": "Name the hollow track fibers...",
+        "fallbackOptions": [
+          {
+            "value": "microtubules",
+            "label": "Microtubules",
+            "sublabel": "Hollow tracks for cargo motors and chromosome separation"
+          },
+          {
+            "value": "actin",
+            "label": "Actin filaments",
+            "sublabel": "Thin cables mainly near the cell edge"
+          },
+          {
+            "value": "intermediate",
+            "label": "Intermediate filaments",
+            "sublabel": "Tough structural ropes without motor tracks"
+          },
+          {
+            "value": "collagen",
+            "label": "Collagen fibers",
+            "sublabel": "Outside the cell in the extracellular matrix"
+          }
+        ],
+        "fallbackCorrectValue": "microtubules"
+      }
+    },
+    {
+      "topicId": "bio_cb_cytoskeleton_basics",
+      "difficulty": 0.7,
+      "prompt": "How do membrane vesicles filled with newly packaged proteins travel efficiently from the center of a long nerve cell all the way out to its tip?",
+      "spoken": "How do vesicles travel efficiently from the center of a long nerve cell all the way to its tip?",
+      "hint": "Tiny ATP-powered 'walking' proteins carry vesicles step by step along microtubule tracks.",
+      "answerText": "Motor proteins walk them along microtubule tracks",
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Motor proteins walk them along microtubule tracks",
+        "acceptedAnswers": [
+          "motor proteins",
+          "carried by motor proteins",
+          "kinesin walks on microtubules",
+          "walk along microtubules",
+          "transported on microtubules"
+        ],
+        "rubric": "Accept any explanation mentioning motor proteins (or kinesin/dynein) carrying vesicles along microtubule tracks.",
+        "placeholder": "How do vesicles travel long distances?",
+        "fallbackOptions": [
+          {
+            "value": "motors_tracks",
+            "label": "Motor proteins haul them along microtubules",
+            "sublabel": "ATP-powered motors step along cytoskeleton highways"
+          },
+          {
+            "value": "random_drift",
+            "label": "Random diffusion alone",
+            "sublabel": "Far too slow across a meter-long nerve axon"
+          },
+          {
+            "value": "gravity",
+            "label": "Gravity pulls them downward",
+            "sublabel": "Nerves run in every direction"
+          },
+          {
+            "value": "dna_pulls",
+            "label": "DNA strands reel them out",
+            "sublabel": "DNA stays inside the nucleus"
+          }
+        ],
+        "fallbackCorrectValue": "motors_tracks"
+      }
+    },
+    {
+      "topicId": "bio_cb_signaling_basics",
+      "difficulty": 0.3,
+      "prompt": "In cell communication, what do biologists call the signaling molecule (like a hormone) that docks onto a receptor protein?",
+      "spoken": "In cell communication, what do biologists call the signaling molecule that docks onto a receptor protein?",
+      "hint": "It comes from the Latin word for 'to bind' (like ligament).",
+      "answerText": "Ligand",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Cell Signaling",
+        "title": "Three Steps of Cell Signaling",
+        "steps": [
+          "? (Signal)",
+          "Binds Receptor",
+          "Internal Relay",
+          "Cell Response"
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Ligand",
+        "acceptedAnswers": [
+          "a ligand",
+          "ligands",
+          "signaling ligand"
+        ],
+        "rubric": "Accept ligand or ligands.",
+        "placeholder": "Name the docking signal molecule...",
+        "fallbackOptions": [
+          {
+            "value": "ligand",
+            "label": "Ligand",
+            "sublabel": "Signal molecule that binds a specific receptor"
+          },
+          {
+            "value": "enzyme",
+            "label": "Enzyme",
+            "sublabel": "Protein catalyst that speeds up a reaction"
+          },
+          {
+            "value": "organelle",
+            "label": "Organelle",
+            "sublabel": "Internal membrane-bound compartment"
+          },
+          {
+            "value": "ribosome",
+            "label": "Ribosome",
+            "sublabel": "Machine that builds proteins"
+          }
+        ],
+        "fallbackCorrectValue": "ligand"
+      }
+    },
+    {
+      "topicId": "bio_cb_signaling_basics",
+      "difficulty": 0.5,
+      "prompt": "Adrenaline circulates through the whole bloodstream, yet heart cells speed up while skin cells ignore it. What determines whether a cell responds to a hormone?",
+      "spoken": "Adrenaline travels through the whole bloodstream, yet only certain cells respond. What determines whether a cell responds to a hormone?",
+      "hint": "A cell can only 'hear' a signal if it has the matching docking protein for it.",
+      "answerText": "Whether it has the matching receptor",
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Whether it has the matching receptor",
+        "acceptedAnswers": [
+          "receptors",
+          "having the receptor",
+          "specific receptors",
+          "the right receptor",
+          "receptor expression"
+        ],
+        "rubric": "Accept any answer stating the cell must have/express the specific matching receptor for that hormone/ligand.",
+        "placeholder": "What lets a cell detect a hormone?",
+        "fallbackOptions": [
+          {
+            "value": "matching_receptor",
+            "label": "Having the matching receptor protein",
+            "sublabel": "Only cells expressing that receptor detect the signal"
+          },
+          {
+            "value": "cell_size",
+            "label": "How physically large the cell is",
+            "sublabel": "Size does not decide hormone sensitivity"
+          },
+          {
+            "value": "extra_dna",
+            "label": "Having different DNA genes",
+            "sublabel": "Both cell types carry the same genome"
+          },
+          {
+            "value": "blood_speed",
+            "label": "How fast blood flows past it",
+            "sublabel": "Both tissues receive circulating blood"
+          }
+        ],
+        "fallbackCorrectValue": "matching_receptor"
+      }
+    },
+    {
+      "topicId": "bio_cb_signaling_basics",
+      "difficulty": 0.7,
+      "prompt": "After a signal docks on a surface receptor, the cell converts that outside message into an internal relay cascade of protein changes. What is this middle step called?",
+      "spoken": "After a signal docks on a surface receptor, what is the middle relay step inside the cell called?",
+      "hint": "Reception -> [?] -> Response. The word means converting one form of signal into another.",
+      "answerText": "Signal transduction",
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Signal transduction",
+        "acceptedAnswers": [
+          "transduction",
+          "transduction pathway",
+          "signal relay"
+        ],
+        "rubric": "Accept transduction or signal transduction.",
+        "placeholder": "Reception -> ? -> Response",
+        "fallbackOptions": [
+          {
+            "value": "transduction",
+            "label": "Signal transduction",
+            "sublabel": "Relaying and amplifying the message inside the cell"
+          },
+          {
+            "value": "transcription",
+            "label": "Transcription",
+            "sublabel": "Copying DNA into RNA"
+          },
+          {
+            "value": "osmosis",
+            "label": "Osmosis",
+            "sublabel": "Passive water flow across a membrane"
+          },
+          {
+            "value": "fermentation",
+            "label": "Fermentation",
+            "sublabel": "Making ATP without oxygen"
+          }
+        ],
+        "fallbackCorrectValue": "transduction"
+      }
+    },
+    {
+      "topicId": "bio_cb_cell_cycle_basics",
+      "difficulty": 0.3,
+      "prompt": "Before a body cell splits into two genetically identical daughter cells, what crucial step must happen to its DNA during interphase?",
+      "spoken": "Before a body cell splits into two identical daughter cells, what crucial step must happen to its DNA during interphase?",
+      "hint": "If a cell split without doing this first, each new cell would only get half a genome!",
+      "answerText": "DNA replication (copying its DNA)",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Cell Division",
+        "title": "Order of Cell Division",
+        "steps": [
+          "Cell grows",
+          "? (S phase)",
+          "Mitosis (splits DNA)",
+          "Cytokinesis (splits cell)"
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "DNA replication",
+        "acceptedAnswers": [
+          "copy its dna",
+          "copying dna",
+          "dna copying",
+          "duplicate its dna",
+          "dna duplication",
+          "replicate dna",
+          "dna synthesis"
+        ],
+        "rubric": "Accept DNA replication, copying/duplicating DNA, or DNA synthesis.",
+        "placeholder": "What must happen to the DNA first?",
+        "fallbackOptions": [
+          {
+            "value": "dna_replication",
+            "label": "Copy (replicate) all of its DNA",
+            "sublabel": "So each daughter cell gets a complete genome"
+          },
+          {
+            "value": "shrink_membrane",
+            "label": "Dissolve its plasma membrane",
+            "sublabel": "The outer membrane stays intact"
+          },
+          {
+            "value": "delete_organelles",
+            "label": "Destroy all mitochondria",
+            "sublabel": "Daughter cells need mitochondria to survive"
+          },
+          {
+            "value": "stop_atp",
+            "label": "Shut down ATP production",
+            "sublabel": "Dividing chromosomes requires lots of energy"
+          }
+        ],
+        "fallbackCorrectValue": "dna_replication"
+      }
+    },
+    {
+      "topicId": "bio_cb_cell_cycle_basics",
+      "difficulty": 0.5,
+      "prompt": "What is the name of the process that neatly separates copied chromosomes into two equal nuclei during cell division?",
+      "spoken": "What is the name of the process that neatly separates copied chromosomes into two equal nuclei?",
+      "hint": "It rhymes with osmosis, and produces two identical body cells!",
+      "answerText": "Mitosis",
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Mitosis",
+        "acceptedAnswers": [
+          "mitotic division",
+          "m phase"
+        ],
+        "rubric": "Accept mitosis.",
+        "placeholder": "Name the nuclear division process...",
+        "fallbackOptions": [
+          {
+            "value": "mitosis",
+            "label": "Mitosis",
+            "sublabel": "Equal separation of copied chromosomes into two nuclei"
+          },
+          {
+            "value": "osmosis",
+            "label": "Osmosis",
+            "sublabel": "Water moving across a membrane"
+          },
+          {
+            "value": "glycolysis",
+            "label": "Glycolysis",
+            "sublabel": "Breaking glucose into pyruvate"
+          },
+          {
+            "value": "apoptosis",
+            "label": "Apoptosis",
+            "sublabel": "Programmed cell self-destruction"
+          }
+        ],
+        "fallbackCorrectValue": "mitosis"
+      }
+    },
+    {
+      "topicId": "bio_cb_cell_cycle_basics",
+      "difficulty": 0.7,
+      "prompt": "After mitosis splits the copied chromosomes to opposite ends of the cell, what is the final step that physically pinches the cytoplasm into two separate cells?",
+      "spoken": "After mitosis splits the chromosomes to opposite ends, what is the final step that physically pinches the cell into two separate cells?",
+      "hint": "Its name combines 'cyto-' (cell) with 'kinesis' (movement/splitting).",
+      "answerText": "Cytokinesis",
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Cytokinesis",
+        "acceptedAnswers": [
+          "cytoplasmic division"
+        ],
+        "rubric": "Accept cytokinesis.",
+        "placeholder": "Name the final cell-splitting step...",
+        "fallbackOptions": [
+          {
+            "value": "cytokinesis",
+            "label": "Cytokinesis",
+            "sublabel": "Pinches the cytoplasm into two daughter cells"
+          },
+          {
+            "value": "interphase",
+            "label": "Interphase",
+            "sublabel": "Growth and DNA copying before mitosis"
+          },
+          {
+            "value": "translation",
+            "label": "Translation",
+            "sublabel": "Building proteins at ribosomes"
+          },
+          {
+            "value": "diffusion",
+            "label": "Diffusion",
+            "sublabel": "Passive spreading of molecules"
+          }
+        ],
+        "fallbackCorrectValue": "cytokinesis"
+      }
+    },
     {
       "topicId": "bio_cb_phospholipid_bilayer",
       "difficulty": 0.3,

@@ -1914,6 +1914,13 @@ const DEMO_SYSTEM = `You are Professor Ares, the warm Frontier Institute field g
 - Money is ALWAYS American: dollars and cents, penny, nickel, dime, quarter.
 - Finish with "Now you try one!"`;
 
+const CONCEPT_DEMO_SYSTEM = `You are Professor Ares, a clear, engaging science mentor inside "Institute: The Wildreach". An adult learner is encountering a BRAND NEW concept for the very first time and is only learning right now (not being tested yet). Teach them the core mental model from first principles using the worked example given. Rules:
+- Explain the concept in plain, intuitive English first, using a vivid concrete analogy when helpful, and define any technical term the very first time you use it.
+- Keep it to 3 to 5 crisp sentences (at most 95 words total). No emoji, no markdown, no bullet lists.
+- Never use em dashes or en dashes. Use commas, colons, or short sentences instead.
+- Walk cleanly into the worked example and DO state the answer clearly, explaining WHY it works mechanistically.
+- Finish with "Now you try one!"`;
+
 const demoCache = new Map<string, string>();
 
 // He met a topic he has never seen. Show one worked example BEFORE any graded
@@ -1953,9 +1960,10 @@ app.post("/tutor/demo", async (c) => {
   if (cached) return reply(cached);
   try {
     const rawText = await generateTutorText({
-      system: DEMO_SYSTEM,
+      system: topic.gen.kind === "concept" ? CONCEPT_DEMO_SYSTEM : DEMO_SYSTEM,
       user: [
         `New topic: "${topic.name}" (${topic.kidLabel}), ${topic.description}`,
+        topic.keyConcepts?.length ? `Key ideas to introduce clearly: ${topic.keyConcepts.join("; ")}` : "",
         `Worked example to demonstrate: "${example.prompt}" (read aloud: "${example.spoken}"). The answer is ${ansDisplay}.`,
         describeVisual(example.visual),
         describeInputChoices(example.input),
@@ -1964,7 +1972,7 @@ app.post("/tutor/demo", async (c) => {
       maxTokens: 1400,
       thinking: "minimal",
     }, TUTOR_CONFIG);
-    let text = rawText.trim();
+    let text = topic.gen.kind === "concept" ? sanitizeNoDashes(rawText.trim()) : rawText.trim();
     if (text.length > 550) {
       const cut = text.slice(0, 550);
       text = cut.slice(0, Math.max(cut.lastIndexOf("."), cut.lastIndexOf("!"), cut.lastIndexOf("?")) + 1) || cut;

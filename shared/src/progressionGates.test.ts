@@ -70,6 +70,7 @@ const EXPECTED_GATE_IDS = [
   "gate_r5_icebridge",
   "gate_r5_glacier",
   "gate_r5_observatory",
+  "gate_c1_dais",
 ] as const;
 
 const NEW_KEY_COLLECTIBLE_IDS = [
@@ -86,10 +87,13 @@ const NEW_KEY_COLLECTIBLE_IDS = [
   "col_r5_ice_crank",
   "col_r5_glacier_key",
   "col_r5_star_lens",
+  "col_c1_sun_seal",
+  "col_c1_moon_seal",
+  "col_c1_comet_seal",
 ] as const;
 
 describe("Wildreach progression gates", () => {
-  test("defines all 13 progression gates and their required key collectibles", () => {
+  test("defines all 14 progression gates and their required key collectibles", () => {
     expect(PROGRESSION_GATES.map((g) => g.id)).toEqual([...EXPECTED_GATE_IDS]);
 
     for (const colId of NEW_KEY_COLLECTIBLE_IDS) {
@@ -108,7 +112,7 @@ describe("Wildreach progression gates", () => {
     }
   });
 
-  test("all 13 gates start locked on a fresh save and unlock once exact collectibles or flags are obtained", () => {
+  test("all 14 gates start locked on a fresh save and unlock once exact collectibles or flags are obtained", () => {
     const fresh = makeGateState();
     for (const gate of PROGRESSION_GATES) {
       expect(isProgressionGateOpen(gate, fresh), `${gate.id} should start locked`).toBe(false);
@@ -161,6 +165,26 @@ describe("Wildreach progression gates", () => {
         makeGateState({
           collectedItems: ["col_r5_star_lens"],
           storyFlags: ["r5_camp_cleared"],
+        }),
+      ),
+    ).toBe(true);
+
+    // Zone 6 Starfall Dais gate stays locked until ALL THREE Constellation Seals are held
+    const daisGate = PROGRESSION_GATES.find((g) => g.id === "gate_c1_dais")!;
+    expect(
+      isProgressionGateOpen(daisGate, makeGateState({ collectedItems: ["col_c1_sun_seal"] })),
+    ).toBe(false);
+    expect(
+      isProgressionGateOpen(
+        daisGate,
+        makeGateState({ collectedItems: ["col_c1_sun_seal", "col_c1_moon_seal"] }),
+      ),
+    ).toBe(false);
+    expect(
+      isProgressionGateOpen(
+        daisGate,
+        makeGateState({
+          collectedItems: ["col_c1_sun_seal", "col_c1_moon_seal", "col_c1_comet_seal"],
         }),
       ),
     ).toBe(true);
@@ -250,6 +274,11 @@ describe("Wildreach progression gates", () => {
     expect(findBlockingProgressionGate("r5_frostspire", -84, 70, fresh)).toBeNull();
     expect(findBlockingProgressionGate("r5_frostspire", 24, 24, fresh)).toBeNull();
     expect(findBlockingProgressionGate("r5_frostspire", 54, -46, fresh)).toBeNull();
+    // Zone 6 Starfall Citadel campfires must stay completely unblocked
+    expect(findBlockingProgressionGate("c1_starfall_citadel", 12, 82, fresh)).toBeNull();
+    expect(findBlockingProgressionGate("c1_starfall_citadel", -68, 22, fresh)).toBeNull();
+    expect(findBlockingProgressionGate("c1_starfall_citadel", 68, 22, fresh)).toBeNull();
+    expect(findBlockingProgressionGate("c1_starfall_citadel", -14, -58, fresh)).toBeNull();
   });
 
   test("gated trainers and sanctum switches stay locked until their gate opens", () => {
@@ -282,6 +311,12 @@ describe("Wildreach progression gates", () => {
     expect(findLockedGateForTrainer("tr_r5_astrid", fresh)?.id).toBe("gate_r5_observatory");
     expect(findLockedGateForSwitch("sw_r5_1", fresh)?.id).toBe("gate_r5_observatory");
     expect(findLockedGateForSwitch("sw_r5_2", fresh)?.id).toBe("gate_r5_observatory");
+    expect(findLockedGateForTrainer("tr_c1_rook", fresh)?.id).toBe("gate_c1_dais");
+
+    const daisUnlocked = makeGateState({
+      collectedItems: ["col_c1_sun_seal", "col_c1_moon_seal", "col_c1_comet_seal"],
+    });
+    expect(findLockedGateForTrainer("tr_c1_rook", daisUnlocked)).toBeNull();
 
     const obsUnlocked = makeGateState({
       collectedItems: ["col_r5_star_lens"],
@@ -455,6 +490,10 @@ describe("Wildreach progression gates", () => {
       "beat_r5_starlight_shrine",
       "beat_r5_crystal_gorge",
       "beat_r5_aurora_observatory",
+      "beat_c1_citadel_arrival",
+      "beat_c1_sunburst_cloister",
+      "beat_c1_prism_observatory",
+      "beat_c1_starfall_dais",
     ]) {
       const beat = STORY_DISCOVERY_BEATS.find((b) => b.id === beatId)!;
       const payload = beat.build(makeStoryState());

@@ -17,14 +17,16 @@ export type PlayableZoneId =
   | "r2_driftglass"
   | "r3_canopy"
   | "r4_cindersteppe"
-  | "r5_frostspire";
+  | "r5_frostspire"
+  | "c1_starfall_citadel";
 
 export type BadgeId =
   | "badge_sunleaf"
   | "badge_tidecrest"
   | "badge_lantern"
   | "badge_emberstone"
-  | "badge_starfrost";
+  | "badge_starfrost"
+  | "badge_starfall";
 
 export type TrainerRole =
   | "gatekeeper"
@@ -90,7 +92,15 @@ export type NpcVisualKind =
   | "alpine_hiker_f"
   | "keeper_halvor"
   | "guard_valen"
-  | "star_apprentice_f";
+  | "star_apprentice_f"
+  // Zone 6 Starfall Citadel NPCs & Trainers
+  | "archivist_celeste"
+  | "cloudsmith_orin"
+  | "sage_aurelia"
+  | "sage_vesper"
+  | "knight_callum"
+  | "acolyte_iris"
+  | "acolyte_cyrus";
 
 export type NpcPortraitId =
   | "prof_ares"
@@ -152,7 +162,14 @@ export type NpcPortraitId =
   | "star_lyra"
   | "star_orion"
   | "star_nova"
-  | "warden_astrid";
+  | "warden_astrid"
+  | "archivist_celeste"
+  | "cloudsmith_orin"
+  | "sage_aurelia"
+  | "sage_vesper"
+  | "knight_callum"
+  | "acolyte_iris"
+  | "acolyte_cyrus";
 
 export interface BadgeDef {
   id: BadgeId;
@@ -214,6 +231,16 @@ export const BADGES: Record<BadgeId, BadgeDef> = {
     sanctumName: "The Aurora Observatory",
     accentHex: "#6b9ef5",
     wayKeyName: "Grand Compass Shard",
+    unlocksRegionId: "c1_starfall_citadel",
+  },
+  badge_starfall: {
+    id: "badge_starfall",
+    name: "Starfall Crown",
+    regionId: "c1_starfall_citadel",
+    wardenName: "Captain Rook",
+    sanctumName: "The Starfall Dais",
+    accentHex: "#f5c242",
+    wayKeyName: "Starfall Sovereign Crest",
     unlocksRegionId: "c1_starfall_citadel",
   },
 };
@@ -407,21 +434,27 @@ export const REGION_PODS: Record<RegionId, RegionPod> = {
   },
   c1_starfall_citadel: {
     id: "c1_starfall_citadel",
-    playableZoneId: null,
+    playableZoneId: "c1_starfall_citadel",
     name: "Starfall Citadel",
-    subtitle: "Floating Cloud Temple & Championship Dais",
+    subtitle: "Cloudgate Landing, Sunburst Cloister, Prism Observatory & Starfall Dais",
     chapter: 1,
     unlockRequiresBadgeId: "badge_starfrost",
     requiresAllFiveBadges: true,
-    badgeId: null,
+    badgeId: "badge_starfall",
     wardenName: "Captain Rook",
-    sanctumName: "Starfall Dais",
+    sanctumName: "The Starfall Dais",
     mapX: 76,
     mapY: 82,
     accentHex: "#f5c242",
     spawnX: 0,
-    spawnZ: 0,
-    subAreas: [],
+    spawnZ: 88,
+    subAreas: [
+      { id: "c1_cloudgate", name: "Cloudgate Landing", x: 0, z: 88, radius: 24 },
+      { id: "c1_sunburst", name: "Sunburst Cloister", x: -72, z: 12, radius: 46 },
+      { id: "c1_prism_spire", name: "Prism Observatory", x: 72, z: 12, radius: 46 },
+      { id: "c1_overlooks", name: "Central Skycourt", x: 0, z: 18, radius: 34 },
+      { id: "c1_dais", name: "The Starfall Dais", x: 0, z: -78, radius: 32 },
+    ],
     connectedTo: ["beacon_town"],
   },
 };
@@ -441,7 +474,9 @@ export const WAY_ARCHES: WayArchDef[] = [
     x: 0,
     z: -64,
     yaw: 0,
-    targetZoneId: null,
+    targetZoneId: "c1_starfall_citadel",
+    targetSpawnX: 0,
+    targetSpawnZ: 82,
     targetRegionName: "Starfall Citadel",
     unlockRequiresBadgeId: "badge_starfrost",
   },
@@ -559,6 +594,19 @@ export const WAY_ARCHES: WayArchDef[] = [
     targetZoneId: null,
     targetRegionName: "Skybound Isles",
     unlockRequiresBadgeId: "badge_starfrost",
+  },
+  {
+    id: "arch_c1_to_r1",
+    label: "Cloudgate Return Arch",
+    zoneId: "c1_starfall_citadel",
+    x: 0,
+    z: 102,
+    yaw: Math.PI,
+    targetZoneId: "r1_sunmeadow",
+    targetSpawnX: 0,
+    targetSpawnZ: -56,
+    targetRegionName: "Beacon Town",
+    unlockRequiresBadgeId: null,
   },
 ];
 
@@ -2298,6 +2346,237 @@ export const TRAINERS: TrainerDef[] = [
     rewardCoins: 720,
     rewardBadgeId: "badge_starfrost",
   },
+
+  // ============ REGION 6: STARFALL CITADEL ============
+  {
+    id: "tr_c1_iris",
+    zoneId: "c1_starfall_citadel",
+    regionId: "c1_starfall_citadel",
+    subAreaId: "c1_sunburst",
+    role: "optional",
+    displayName: "Citadel Acolyte Iris",
+    title: "Sunburst Cloister Acolyte",
+    visualKind: "acolyte_iris",
+    portraitId: "acolyte_iris",
+    x: -56,
+    z: 30,
+    yaw: 0.7,
+    introLine: "Welcome to the golden walkways of Sunburst Cloister! Let us see if a five badge challenger from Beacon Town can keep pace with my cloud born Wildlings!",
+    victoryLine: "Radiant footwork and sharp calls! You read every airy dodge my squad tried.",
+    defeatLine: "The high citadel wind swept that round away! Rest by the Sunburst Cloister campfire and climb back in.",
+    postDefeatLine: "Sun Sage Aurelia keeps watch near the Sun Constellation Seal deeper in the cloister. Stray Crown stragglers are still camped along the west archways too!",
+    team: [
+      { speciesId: "nebuleap", level: 56 },
+      { speciesId: "astragale", level: 57 },
+      { speciesId: "chronobell", level: 58 },
+    ],
+    rewardCoins: 420,
+  },
+  {
+    id: "tr_c1_grunt6a",
+    zoneId: "c1_starfall_citadel",
+    regionId: "c1_starfall_citadel",
+    subAreaId: "c1_sunburst",
+    role: "villain_grunt",
+    displayName: "Stray Crown Ace",
+    title: "Stray Crown",
+    visualKind: "stray_grunt",
+    portraitId: "stray_grunt",
+    x: -82,
+    z: 8,
+    yaw: 1.4,
+    lineOfSightRadius: 7,
+    introLine: "Hold it right there, Beacon Town! Captain Rook is already waiting atop The Starfall Dais, and nobody reaches the Sun Constellation Seal without getting through our elite sky crew!",
+    victoryLine: "Whoa, even my Astravern could not hold the parapet! Go on, Bram and Trix are just up the terrace waiting for one last showdown!",
+    defeatLine: "Heh! Stray Crown aces do not fold above the clouds! Patch up at camp and try again!",
+    postDefeatLine: "Bram and Trix told us not to pick any more cheap fights after Frostspire, just test whether you are truly ready for Captain Rook.",
+    team: [
+      { speciesId: "scorpire", level: 57 },
+      { speciesId: "anvilon", level: 58 },
+      { speciesId: "astravern", level: 59 },
+    ],
+    rewardCoins: 430,
+  },
+  {
+    id: "tr_c1_bram_trix",
+    zoneId: "c1_starfall_citadel",
+    regionId: "c1_starfall_citadel",
+    subAreaId: "c1_sunburst",
+    role: "villain_boss",
+    displayName: "Bram & Trix",
+    title: "Stray Crown Lieutenants",
+    visualKind: "stray_bram",
+    portraitId: "stray_duo",
+    x: -88,
+    z: -6,
+    yaw: 0.3,
+    grantsFlag: "c1_bram_trix_farewell",
+    introLine: "Well well well! From the Old Windmill all the way above the clouds, here we are one last time! No stolen gadgets, no sneaky traps, just Bram and Trix giving our favorite rival one final full strength sendoff!",
+    victoryLine: "Hahaha! Six zones in a row and you STILL knock us flat! Take our salute, champion. Go claim the Sun Seal and knock Captain Rook's hat clean off!",
+    defeatLine: "WAIT A SECOND! DID WE ACTUALLY WIN ONE?! Rest at camp and hurry back before we faint from shock!",
+    postDefeatLine: "Once you beat Captain Rook, we are retiring from Stray Crown grumbling and launching our own sky explorer crew out on the Skybound Isles. See you in Chapter Two!",
+    team: [
+      { speciesId: "magmadillo", level: 58 },
+      { speciesId: "glaciadon", level: 59 },
+      { speciesId: "heliogrif", level: 59 },
+      { speciesId: "emperime", level: 60 },
+    ],
+    rewardCoins: 500,
+  },
+  {
+    id: "tr_c1_aurelia",
+    zoneId: "c1_starfall_citadel",
+    regionId: "c1_starfall_citadel",
+    subAreaId: "c1_sunburst",
+    role: "optional",
+    displayName: "Sun Sage Aurelia",
+    title: "Keeper of the Sun Seal",
+    visualKind: "sage_aurelia",
+    portraitId: "sage_aurelia",
+    x: -92,
+    z: -14,
+    yaw: 0.5,
+    introLine: "Sunlight warms marble and steel alike atop Sunburst Cloister. I am Sun Sage Aurelia, keeper of the Sun Constellation Seal. Show me your squad shines bright enough to awaken it!",
+    victoryLine: "Dazzling resolve! Not even Solarex could outshine your bond. Step behind my shrine and claim the Sun Constellation Seal!",
+    defeatLine: "Solar thunder strikes hard at this altitude! Warm up at the Sunburst Cloister campfire and return when ready.",
+    postDefeatLine: "With the Sun Constellation Seal glowing in your pack, seek the Moon Seal across Prism Observatory and the Comet Seal in the Central Skycourt.",
+    team: [
+      { speciesId: "heliogrif", level: 59 },
+      { speciesId: "volcadrake", level: 60 },
+      { speciesId: "solarex", level: 61 },
+    ],
+    rewardCoins: 540,
+  },
+  {
+    id: "tr_c1_cyrus",
+    zoneId: "c1_starfall_citadel",
+    regionId: "c1_starfall_citadel",
+    subAreaId: "c1_prism_spire",
+    role: "optional",
+    displayName: "Citadel Acolyte Cyrus",
+    title: "Prism Observatory Acolyte",
+    visualKind: "acolyte_cyrus",
+    portraitId: "acolyte_cyrus",
+    x: 56,
+    z: 30,
+    yaw: -0.7,
+    introLine: "Every lens in Prism Observatory bends starlight into clear geometry! I am Acolyte Cyrus. Step onto the marble terrace and test your strategy against my astral partners!",
+    victoryLine: "Clean angles and fearless timing! You solved my whole formation in minutes.",
+    defeatLine: "My prism line held firm today! Rest by the Prism Observatory campfire and step right back up.",
+    postDefeatLine: "Moon Sage Vesper watches over the Moon Constellation Seal deeper east, and your old rival was spotted darting across the East Starbridge too!",
+    team: [
+      { speciesId: "solcub", level: 56 },
+      { speciesId: "cosmip", level: 57 },
+      { speciesId: "chronobell", level: 58 },
+    ],
+    rewardCoins: 420,
+  },
+  {
+    id: "tr_c1_rival6",
+    zoneId: "c1_starfall_citadel",
+    regionId: "c1_starfall_citadel",
+    subAreaId: "c1_prism_spire",
+    role: "rival",
+    displayName: { boy: "Flint", girl: "Briar" },
+    title: "Rival Explorer",
+    visualKind: { boy: "rival_flint", girl: "rival_briar" },
+    portraitId: { boy: "rival_flint", girl: "rival_briar" },
+    x: 52,
+    z: 12,
+    yaw: -0.5,
+    lineOfSightRadius: 12,
+    grantsFlag: "rival_c1_done",
+    introLine: "Gotcha! Did you really think you could cross the East Starbridge to Prism Observatory without our grand Chapter One championship rematch?! Every trail from Beacon Town led right here!",
+    victoryLine: "Whoa... my heart is pounding! That was the greatest battle we have ever fought! Go awaken all three seals and beat Captain Rook for both of us!",
+    defeatLine: "YES! I finally took the lead above the clouds! Heal up at the observatory campfire and come give me round two!",
+    postDefeatLine: "Moon Sage Vesper waits right ahead with the Moon Seal. Once all three seals shine, Captain Rook is waiting up on The Starfall Dais!",
+    team: [
+      { speciesId: "borealux", level: 59 },
+      { speciesId: "astravern", level: 60 },
+      { speciesId: "solarex", level: 60 },
+      { speciesId: "infernyx", level: 61 },
+      { speciesId: "celestallion", level: 62 },
+    ],
+    rewardCoins: 560,
+  },
+  {
+    id: "tr_c1_vesper",
+    zoneId: "c1_starfall_citadel",
+    regionId: "c1_starfall_citadel",
+    subAreaId: "c1_prism_spire",
+    role: "optional",
+    displayName: "Moon Sage Vesper",
+    title: "Keeper of the Moon Seal",
+    visualKind: "sage_vesper",
+    portraitId: "sage_vesper",
+    x: 92,
+    z: -14,
+    yaw: -0.5,
+    introLine: "Still waters and starlit glass reveal every truth in Prism Observatory. I am Moon Sage Vesper. Prove your calm and clarity to earn the Moon Constellation Seal!",
+    victoryLine: "Serene and unstoppable! Even Celestallion and Lunaplume bow in respect. The Moon Constellation Seal rests just behind me.",
+    defeatLine: "Moonlight rewards patience above haste! Rest by the Prism Observatory campfire and return anytime.",
+    postDefeatLine: "Carry the Moon Seal safely. Remember that Dragon Wildlings resist Fire, Water, Grass, and Electric, yet bow before Ice, Fairy, and Dragon moves!",
+    team: [
+      { speciesId: "lunaplume", level: 59 },
+      { speciesId: "mirrormink", level: 60 },
+      { speciesId: "celestallion", level: 61 },
+    ],
+    rewardCoins: 540,
+  },
+  {
+    id: "tr_c1_callum",
+    zoneId: "c1_starfall_citadel",
+    regionId: "c1_starfall_citadel",
+    subAreaId: "c1_overlooks",
+    role: "gatekeeper",
+    displayName: "Star Knight Callum",
+    title: "Keeper of the Comet Seal",
+    visualKind: "knight_callum",
+    portraitId: "knight_callum",
+    x: 0,
+    z: -14,
+    yaw: 0,
+    lineOfSightRadius: 10,
+    introLine: "Hold steady upon the Central Starwalk, five badge challenger! I am Star Knight Callum, sworn guardian of the Comet Constellation Seal. Show me your squad can stand before true Dragon majesty!",
+    victoryLine: "By the ancient stars! You stood toe to toe with Aetherion itself and never flinched! Take the Comet Constellation Seal behind me with honor!",
+    defeatLine: "A dragon knight never yields the starwalk lightly! Rest up at camp and march back when your counters are ready.",
+    postDefeatLine: "Once you hold the Sun, Moon, and Comet Constellation Seals together, the northern barrier to The Starfall Dais will open straight to Captain Rook!",
+    team: [
+      { speciesId: "chronobell", level: 60 },
+      { speciesId: "astravern", level: 61 },
+      { speciesId: "aetherion", level: 62 },
+    ],
+    rewardCoins: 580,
+  },
+  {
+    id: "tr_c1_rook",
+    zoneId: "c1_starfall_citadel",
+    regionId: "c1_starfall_citadel",
+    subAreaId: "c1_dais",
+    role: "warden",
+    displayName: "Captain Rook",
+    title: "Stray Crown Commander",
+    visualKind: "captain_rook",
+    portraitId: "captain_rook",
+    x: 0,
+    z: -82,
+    yaw: 0,
+    grantsFlag: "c1_starfall_cleared",
+    introLine: "So the Beacon Town rookie really awakened all three Constellation Seals and climbed to The Starfall Dais! For years I swore only force could shatter the Veil and open the outer skies beyond the frontier. Now face my full six Wildling championship squad led by Aetherion!",
+    victoryLine: "Haha... unbelievable! You beat my strongest six Wildling squad without a single shortcut! Take the Starfall Crown, champion. You proved the outer skies belong to true explorers!",
+    defeatLine: "That is the power of a commander who crossed every storm in the Wildreach! Rest by the approach campfire and climb back up to settle this!",
+    postDefeatLine: "The Starfall Crown shines bright on you, champion. Report back to Professor Ares at Cloudgate Landing, because the horizon beyond the Veil is finally calling!",
+    team: [
+      { speciesId: "craghorn", level: 60 },
+      { speciesId: "volcadrake", level: 61 },
+      { speciesId: "glaciadon", level: 61 },
+      { speciesId: "celestallion", level: 62 },
+      { speciesId: "solarex", level: 63 },
+      { speciesId: "aetherion", level: 65 },
+    ],
+    rewardCoins: 1000,
+    rewardBadgeId: "badge_starfall",
+  },
 ];
 
 export interface FriendlyNpcDef {
@@ -2470,6 +2749,45 @@ export const FRIENDLY_NPCS: FriendlyNpcDef[] = [
     yaw: 0.9,
     role: "quest_giver",
     questId: "q_r5_aurora_prism",
+  },
+  {
+    id: "npc_c1_ares",
+    zoneId: "c1_starfall_citadel",
+    name: "Professor Ares",
+    title: "Lead Field Researcher",
+    visualKind: "prof_ares",
+    portraitId: "prof_ares",
+    x: -10,
+    z: 84,
+    yaw: 0.6,
+    role: "mentor",
+    questId: "q_main_starfall",
+  },
+  {
+    id: "npc_c1_celeste",
+    zoneId: "c1_starfall_citadel",
+    name: "Archivist Celeste",
+    title: "Citadel Lore Archivist",
+    visualKind: "archivist_celeste",
+    portraitId: "archivist_celeste",
+    x: 0,
+    z: 76,
+    yaw: 0,
+    role: "quest_giver",
+    questId: "q_c1_lore_tablets",
+  },
+  {
+    id: "npc_c1_orin",
+    zoneId: "c1_starfall_citadel",
+    name: "Cloudsmith Orin",
+    title: "Sky Forge Artisan",
+    visualKind: "cloudsmith_orin",
+    portraitId: "cloudsmith_orin",
+    x: 14,
+    z: 88,
+    yaw: -0.6,
+    role: "quest_giver",
+    questId: "q_c1_sky_shards",
   },
 ];
 
@@ -2970,6 +3288,99 @@ export const WORLD_COLLECTIBLES: WorldCollectibleDef[] = [
     colorHex: "#a5f3fc",
     kind: "crystal",
   },
+  // Zone 6 Non-Linear Three-Seal Progression Collectibles
+  {
+    id: "col_c1_sun_seal",
+    itemId: "c1_sun_seal",
+    label: "Sun Constellation Seal",
+    zoneId: "c1_starfall_citadel",
+    x: -94,
+    z: -18,
+    colorHex: "#f5b83d",
+    kind: "crystal",
+  },
+  {
+    id: "col_c1_moon_seal",
+    itemId: "c1_moon_seal",
+    label: "Moon Constellation Seal",
+    zoneId: "c1_starfall_citadel",
+    x: 94,
+    z: -18,
+    colorHex: "#b89cf7",
+    kind: "crystal",
+  },
+  {
+    id: "col_c1_comet_seal",
+    itemId: "c1_comet_seal",
+    label: "Comet Constellation Seal",
+    zoneId: "c1_starfall_citadel",
+    x: 0,
+    z: -24,
+    colorHex: "#73d7ff",
+    kind: "crystal",
+  },
+  // Zone 6 Starfall Lore Tablets (Archivist Celeste)
+  {
+    id: "col_c1_tablet_1",
+    itemId: "starfall_tablet",
+    label: "Starfall Lore Tablet",
+    zoneId: "c1_starfall_citadel",
+    x: -92,
+    z: 66,
+    colorHex: "#e6c36b",
+    kind: "shard",
+  },
+  {
+    id: "col_c1_tablet_2",
+    itemId: "starfall_tablet",
+    label: "Starfall Lore Tablet",
+    zoneId: "c1_starfall_citadel",
+    x: 92,
+    z: 66,
+    colorHex: "#e6c36b",
+    kind: "shard",
+  },
+  {
+    id: "col_c1_tablet_3",
+    itemId: "starfall_tablet",
+    label: "Starfall Lore Tablet",
+    zoneId: "c1_starfall_citadel",
+    x: -24,
+    z: -12,
+    colorHex: "#e6c36b",
+    kind: "shard",
+  },
+  // Zone 6 Sky Starlight Shards (Cloudsmith Orin)
+  {
+    id: "col_c1_sky_shard_1",
+    itemId: "sky_starlight_shard",
+    label: "Sky Starlight Shard",
+    zoneId: "c1_starfall_citadel",
+    x: -66,
+    z: 38,
+    colorHex: "#8ee8ff",
+    kind: "shard",
+  },
+  {
+    id: "col_c1_sky_shard_2",
+    itemId: "sky_starlight_shard",
+    label: "Sky Starlight Shard",
+    zoneId: "c1_starfall_citadel",
+    x: 66,
+    z: 38,
+    colorHex: "#8ee8ff",
+    kind: "shard",
+  },
+  {
+    id: "col_c1_sky_shard_3",
+    itemId: "sky_starlight_shard",
+    label: "Sky Starlight Shard",
+    zoneId: "c1_starfall_citadel",
+    x: 24,
+    z: -12,
+    colorHex: "#8ee8ff",
+    kind: "shard",
+  },
 ];
 
 export interface ProgressionGateDef {
@@ -3324,6 +3735,34 @@ export const PROGRESSION_GATES: ProgressionGateDef[] = [
     ],
     unlockedBanner:
       "With the Stray Crown Ice Camp cleared and the Aurora Star Lens restored, the Aurora Observatory Gate stands wide open!",
+  },
+  {
+    id: "gate_c1_dais",
+    zoneId: "c1_starfall_citadel",
+    label: "Starfall Dais Constellation Barrier",
+    x: 0,
+    z: -48,
+    yaw: 0,
+    halfWidth: 6.0,
+    blockDepth: 2.0,
+    approachSign: 1,
+    requiredCollectibles: [
+      "col_c1_sun_seal",
+      "col_c1_moon_seal",
+      "col_c1_comet_seal",
+    ],
+    autoBypassTrainers: ["tr_c1_rook"],
+    autoBypassBadges: ["badge_starfall"],
+    gatedTrainers: ["tr_c1_rook"],
+    lockedSpeaker: "Archivist Celeste",
+    lockedRole: "Citadel Lore Archivist",
+    lockedPortraitId: "archivist_celeste",
+    lockedLines: [
+      "The Starfall Dais Constellation Barrier shines tight across the northern starbridge! No explorer can cross until all three ancient Constellation Seals sing together.",
+      "Explore Sunburst Cloister to the west, Prism Observatory to the east, and Central Skycourt straight ahead in any order to claim the Sun, Moon, and Comet Constellation Seals!",
+    ],
+    unlockedBanner:
+      "All three Constellation Seals chime in harmony! The Starfall Dais Constellation Barrier opens wide toward the summit!",
   },
 ];
 
@@ -3685,41 +4124,80 @@ export function getNpcTurnInInfo(npcId: string): NpcTurnInInfo {
       regionId: "r5_frostspire",
     };
   }
+  if (npcId === "npc_c1_ares") {
+    return {
+      npcId,
+      npcName: "Professor Ares",
+      location: "Cloudgate Landing in Starfall Citadel",
+      shortLocation: "Cloudgate Landing",
+      portraitId: "prof_ares",
+      zoneId: "c1_starfall_citadel",
+      regionId: "c1_starfall_citadel",
+    };
+  }
+  if (npcId === "npc_c1_celeste") {
+    return {
+      npcId,
+      npcName: "Archivist Celeste",
+      location: "Cloudgate Landing in Starfall Citadel",
+      shortLocation: "Cloudgate Landing",
+      portraitId: "archivist_celeste",
+      zoneId: "c1_starfall_citadel",
+      regionId: "c1_starfall_citadel",
+    };
+  }
+  if (npcId === "npc_c1_orin") {
+    return {
+      npcId,
+      npcName: "Cloudsmith Orin",
+      location: "Cloudgate Landing in Starfall Citadel",
+      shortLocation: "Cloudgate Landing",
+      portraitId: "cloudsmith_orin",
+      zoneId: "c1_starfall_citadel",
+      regionId: "c1_starfall_citadel",
+    };
+  }
   return {
     npcId,
     npcName: friendly?.name ?? "Professor Ares",
     location:
-      friendly?.zoneId === "r5_frostspire"
-        ? "Glacier Watch Outpost"
-        : friendly?.zoneId === "r4_cindersteppe"
-          ? "Redrock Outpost"
-          : friendly?.zoneId === "r3_canopy"
-            ? "Fernhollow Camp"
-            : friendly?.zoneId === "r2_driftglass"
-              ? "Saltpray Post"
-              : "Beacon Town",
+      friendly?.zoneId === "c1_starfall_citadel"
+        ? "Cloudgate Landing"
+        : friendly?.zoneId === "r5_frostspire"
+          ? "Glacier Watch Outpost"
+          : friendly?.zoneId === "r4_cindersteppe"
+            ? "Redrock Outpost"
+            : friendly?.zoneId === "r3_canopy"
+              ? "Fernhollow Camp"
+              : friendly?.zoneId === "r2_driftglass"
+                ? "Saltpray Post"
+                : "Beacon Town",
     shortLocation:
-      friendly?.zoneId === "r5_frostspire"
-        ? "Glacier Watch Outpost"
-        : friendly?.zoneId === "r4_cindersteppe"
-          ? "Redrock Outpost"
-          : friendly?.zoneId === "r3_canopy"
-            ? "Fernhollow Camp"
-            : friendly?.zoneId === "r2_driftglass"
-              ? "Saltpray Post"
-              : "Beacon Town",
+      friendly?.zoneId === "c1_starfall_citadel"
+        ? "Cloudgate Landing"
+        : friendly?.zoneId === "r5_frostspire"
+          ? "Glacier Watch Outpost"
+          : friendly?.zoneId === "r4_cindersteppe"
+            ? "Redrock Outpost"
+            : friendly?.zoneId === "r3_canopy"
+              ? "Fernhollow Camp"
+              : friendly?.zoneId === "r2_driftglass"
+                ? "Saltpray Post"
+                : "Beacon Town",
     portraitId: friendly?.portraitId,
     zoneId: friendly?.zoneId ?? "r1_sunmeadow",
     regionId:
-      friendly?.zoneId === "r5_frostspire"
-        ? "r5_frostspire"
-        : friendly?.zoneId === "r4_cindersteppe"
-          ? "r4_cindersteppe"
-          : friendly?.zoneId === "r3_canopy"
-            ? "r3_canopy"
-            : friendly?.zoneId === "r2_driftglass"
-              ? "r2_driftglass"
-              : "beacon_town",
+      friendly?.zoneId === "c1_starfall_citadel"
+        ? "c1_starfall_citadel"
+        : friendly?.zoneId === "r5_frostspire"
+          ? "r5_frostspire"
+          : friendly?.zoneId === "r4_cindersteppe"
+            ? "r4_cindersteppe"
+            : friendly?.zoneId === "r3_canopy"
+              ? "r3_canopy"
+              : friendly?.zoneId === "r2_driftglass"
+                ? "r2_driftglass"
+                : "beacon_town",
   };
 }
 
@@ -4141,6 +4619,66 @@ export const WILDREACH_QUESTS: QuestDef[] = [
     rewardOrbs: 8,
     rewardBerries: 5,
   },
+  {
+    id: "q_main_starfall",
+    type: "sanctum_trial",
+    regionId: "c1_starfall_citadel",
+    title: "Crown of Starfall Citadel",
+    description: "Awaken the Sun, Moon, and Comet Constellation Seals across Starfall Citadel, cross onto The Starfall Dais to defeat Captain Rook for the Starfall Crown, and report back to Professor Ares at Cloudgate Landing.",
+    giverNpcId: "npc_c1_ares",
+    objective: { kind: "earn_badge", badgeId: "badge_starfall" },
+    rewardCoins: 750,
+    rewardOrbs: 10,
+    rewardBerries: 5,
+  },
+  {
+    id: "q_c1_lore_tablets",
+    type: "town_request",
+    regionId: "c1_starfall_citadel",
+    title: "Echoes of the Starfall",
+    description: "Recover three carved Starfall Lore Tablets hidden on the Southwest Secret Ledge, Southeast Secret Ledge, and Central Overlook and bring them to Archivist Celeste at Cloudgate Landing.",
+    giverNpcId: "npc_c1_celeste",
+    objective: { kind: "collect_item", itemId: "starfall_tablet", count: 3 },
+    rewardCoins: 380,
+    rewardOrbs: 6,
+    rewardTonics: 3,
+  },
+  {
+    id: "q_c1_sky_shards",
+    type: "town_request",
+    regionId: "c1_starfall_citadel",
+    title: "Orin's Sky Starlight Shards",
+    description: "Gather three radiant Sky Starlight Shards scattered across the Sunburst, Prism, and Central Skycourt terraces for Cloudsmith Orin at Cloudgate Landing.",
+    giverNpcId: "npc_c1_orin",
+    objective: { kind: "collect_item", itemId: "sky_starlight_shard", count: 3 },
+    rewardCoins: 360,
+    rewardBerries: 5,
+    rewardTonics: 2,
+  },
+  {
+    id: "q_c1_atlas_30",
+    type: "field_atlas",
+    regionId: "c1_starfall_citadel",
+    title: "Starfall Grand Field Atlas",
+    description: "Chart thirty unique Wildlings across the frontier and floating citadel and share your grand survey with Archivist Celeste at Cloudgate Landing.",
+    giverNpcId: "npc_c1_celeste",
+    objective: { kind: "atlas_count", count: 30 },
+    rewardCoins: 550,
+    rewardOrbs: 8,
+    rewardBerries: 5,
+  },
+  {
+    id: "q_c1_citadel_master",
+    type: "sanctum_trial",
+    regionId: "c1_starfall_citadel",
+    title: "Starfall Citadel Champion",
+    description: "Defeat every challenger, Sage, Knight, and Commander across Starfall Citadel and report your sweep to Professor Ares at Cloudgate Landing.",
+    giverNpcId: "npc_c1_ares",
+    objective: { kind: "region_trainers", regionId: "c1_starfall_citadel" },
+    rewardCoins: 800,
+    rewardOrbs: 10,
+    rewardBerries: 6,
+  },
 ];
 
 export interface DailyVillagerQuestDef {
@@ -4161,7 +4699,7 @@ export const DAILY_VILLAGER_QUESTS: DailyVillagerQuestDef[] = [
   {
     questKey: "solve_10",
     title: "Campfire Warmup",
-    giverNpcIds: ["camp_cook", "npc_smith_tavi", "npc_guide_freya"],
+    giverNpcIds: ["camp_cook", "npc_smith_tavi", "npc_guide_freya", "npc_c1_orin"],
     giverName: "Camp Cook Bramwell",
     pitchLine:
       "Nothing warms up Beacon Town like sharp math! Knock out 20 math solves today and I'll pack your satchel with Coins and XP Berries.",
@@ -4288,6 +4826,12 @@ export function isCompassBadgeActivated(
   // Backward compatibility for existing saves that already crossed into Driftglass Coast before
   // manual Grand Compass activation was required.
   if (
+    state.currentZoneId === "c1_starfall_citadel" ||
+    state.badges.includes("badge_starfall")
+  ) {
+    return true;
+  }
+  if (
     badgeId === "badge_sunleaf" &&
     (state.currentZoneId === "r2_driftglass" ||
       state.currentZoneId === "r3_canopy" ||
@@ -4378,6 +4922,7 @@ export function getActiveObjectiveSummary(state: {
   storyFlags: string[];
   currentZoneId: PlayableZoneId;
   discoveredCount?: number;
+  collectedItems?: string[];
 }): { title: string; detail: string } {
   if (state.starterChosen === false) {
     return {
@@ -4688,8 +5233,39 @@ export function getActiveObjectiveSummary(state: {
     };
   }
 
+  if (badge("badge_starfall")) {
+    return {
+      title: "Starfall Citadel Champion!",
+      detail: "You earned the Starfall Crown atop The Starfall Dais and opened the frontier horizon toward Chapter Two",
+    };
+  }
+
+  if (state.currentZoneId !== "c1_starfall_citadel") {
+    return {
+      title: "All Five Frontier Badges Lit!",
+      detail: "Step through the Grand Arch north of Beacon Town to ascend to Starfall Citadel above the clouds",
+    };
+  }
+
+  const items = state.collectedItems ?? [];
+  const hasSunSeal = items.includes("col_c1_sun_seal");
+  const hasMoonSeal = items.includes("col_c1_moon_seal");
+  const hasCometSeal = items.includes("col_c1_comet_seal");
+  const sealsCollected = [hasSunSeal, hasMoonSeal, hasCometSeal].filter(Boolean).length;
+
+  if (sealsCollected < 3) {
+    const missing: string[] = [];
+    if (!hasSunSeal) missing.push("Sun Seal in Sunburst Cloister");
+    if (!hasMoonSeal) missing.push("Moon Seal in Prism Observatory");
+    if (!hasCometSeal) missing.push("Comet Seal in Central Skycourt");
+    return {
+      title: `Awaken the Three Seals (${sealsCollected} of 3)`,
+      detail: `Explore Starfall Citadel in any order to claim the ${missing.join(", ")}`,
+    };
+  }
+
   return {
-    title: "All Five Frontier Badges Lit!",
-    detail: "The Grand Compass blazes at full power in Beacon Town as Starfall Citadel awakens above the clouds",
+    title: "Challenge Captain Rook",
+    detail: "Cross the northern starbridge onto The Starfall Dais and defeat Captain Rook for the Starfall Crown",
   };
 }

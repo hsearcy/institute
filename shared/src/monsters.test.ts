@@ -89,11 +89,14 @@ describe("monsters catalog & combat math", () => {
     expect(calculateMoveDamage({ ...hit, streak: 2 }).isCrit).toBe(true);
   });
 
-  test("all 77 Wildling species exist with full Lv 1..54 learnsets and exclude Sporecap", () => {
-    expect(MONSTER_SPECIES_IDS.length).toBe(77);
+  test("all 88 Wildling species exist with full Lv 1..54 learnsets and exclude Sporecap", () => {
+    expect(MONSTER_SPECIES_IDS.length).toBe(88);
     expect(MONSTER_ELEMENTS).toContain("ice");
     expect(ELEMENT_LABELS.ice).toBe("Ice");
     expect(ELEMENT_COLORS.ice).toBe("#5ec2f2");
+    expect(MONSTER_ELEMENTS).toContain("dragon");
+    expect(ELEMENT_LABELS.dragon).toBe("Dragon");
+    expect(ELEMENT_COLORS.dragon).toBe("#7357d6");
     expect(MONSTER_SPECIES_IDS).not.toContain("sporecap" as never);
     expect(STARTER_SPECIES_IDS).toEqual(["emberfox", "twigkin", "dewshell"]);
     for (const id of MONSTER_SPECIES_IDS) {
@@ -211,6 +214,17 @@ describe("monsters catalog & combat math", () => {
       "borealux",
       "mirrormink",
       "rimeshade",
+      "nebuleap",
+      "astragale",
+      "celestallion",
+      "solcub",
+      "heliogrif",
+      "solarex",
+      "cosmip",
+      "astravern",
+      "aetherion",
+      "chronobell",
+      "lunaplume",
     ] as const;
     for (const id of newIds) {
       const sp = MONSTER_SPECIES[id];
@@ -291,6 +305,21 @@ describe("monsters catalog & combat math", () => {
     // Fighting vs Glaciadon (Ice/Rock) = double weakness
     expect(elementMultiplier("fighting", "ice", "rock")).toBeGreaterThan(1.5);
 
+    // Dragon 18th element matchups (2x vs dragon, 0.5x vs steel/fairy; resists fire/water/grass/electric; weak to ice/fairy/dragon)
+    expect(elementMultiplier("dragon", "dragon")).toBeGreaterThan(1);
+    expect(elementMultiplier("dragon", "steel")).toBeLessThan(1);
+    expect(elementMultiplier("dragon", "fairy")).toBeLessThan(1);
+    expect(elementMultiplier("fire", "dragon")).toBeLessThan(1);
+    expect(elementMultiplier("water", "dragon")).toBeLessThan(1);
+    expect(elementMultiplier("grass", "dragon")).toBeLessThan(1);
+    expect(elementMultiplier("electric", "dragon")).toBeLessThan(1);
+    expect(elementMultiplier("ice", "dragon")).toBeGreaterThan(1);
+    expect(elementMultiplier("fairy", "dragon")).toBeGreaterThan(1);
+    // Dragon vs Celestallion (Fairy/Dragon) neutralizes (0.65 * 1.5 -> ~1.0)
+    expect(elementMultiplier("dragon", "fairy", "dragon")).toBe(1);
+    // Fairy vs Aetherion (Dragon/Psychic) is super effective
+    expect(elementMultiplier("fairy", "dragon", "psychic")).toBeGreaterThan(1);
+
     // Dual-type combined multipliers: Grass vs Abysshell (Water/Rock) = double weakness
     expect(elementMultiplier("grass", "water", "rock")).toBeGreaterThan(1.5);
     // Fire vs Glaivewing (Bug/Steel) = double weakness
@@ -338,6 +367,17 @@ describe("monsters catalog & combat math", () => {
     expect(getSpeciesElements("borealux")).toEqual(["ice", "fairy"]);
     expect(getSpeciesElements("mirrormink")).toEqual(["ice", "psychic"]);
     expect(getSpeciesElements("rimeshade")).toEqual(["ice", "ghost"]);
+    expect(getSpeciesElements("nebuleap")).toEqual(["fairy"]);
+    expect(getSpeciesElements("astragale")).toEqual(["fairy", "flying"]);
+    expect(getSpeciesElements("celestallion")).toEqual(["fairy", "dragon"]);
+    expect(getSpeciesElements("solcub")).toEqual(["electric"]);
+    expect(getSpeciesElements("heliogrif")).toEqual(["electric", "flying"]);
+    expect(getSpeciesElements("solarex")).toEqual(["electric", "dragon"]);
+    expect(getSpeciesElements("cosmip")).toEqual(["dragon"]);
+    expect(getSpeciesElements("astravern")).toEqual(["dragon", "psychic"]);
+    expect(getSpeciesElements("aetherion")).toEqual(["dragon", "psychic"]);
+    expect(getSpeciesElements("chronobell")).toEqual(["steel", "psychic"]);
+    expect(getSpeciesElements("lunaplume")).toEqual(["psychic", "fairy"]);
   });
 
   test("evolution chains, level thresholds, stat boosts, and move continuity work", () => {
@@ -401,6 +441,21 @@ describe("monsters catalog & combat math", () => {
       { speciesId: "aurorane", evolvesAtLevel: 30 },
       { speciesId: "borealux", evolvesAtLevel: 48 },
     ]);
+    expect(getEvolutionChain("nebuleap")).toEqual([
+      { speciesId: "nebuleap", evolvesAtLevel: undefined },
+      { speciesId: "astragale", evolvesAtLevel: 34 },
+      { speciesId: "celestallion", evolvesAtLevel: 52 },
+    ]);
+    expect(getEvolutionChain("solcub")).toEqual([
+      { speciesId: "solcub", evolvesAtLevel: undefined },
+      { speciesId: "heliogrif", evolvesAtLevel: 34 },
+      { speciesId: "solarex", evolvesAtLevel: 52 },
+    ]);
+    expect(getEvolutionChain("cosmip")).toEqual([
+      { speciesId: "cosmip", evolvesAtLevel: undefined },
+      { speciesId: "astravern", evolvesAtLevel: 36 },
+      { speciesId: "aetherion", evolvesAtLevel: 54 },
+    ]);
 
     for (const [baseId, evoId, evoLevel, sigMoveId] of [
       ["barkit", "barklynx", 34, "bough_stalker"],
@@ -419,6 +474,11 @@ describe("monsters catalog & combat math", () => {
       ["frosthide", "glaciadon", 48, "glacial_stampede"],
       ["snowyn", "aurorane", 30, "aurora_ribbon"],
       ["aurorane", "borealux", 48, "starfrost_crown"],
+      ["nebuleap", "astragale", 34, "skywing_surge"],
+      ["astragale", "celestallion", 52, "kirin_starfall"],
+      ["solcub", "heliogrif", 34, "helios_dive"],
+      ["heliogrif", "solarex", 52, "solar_dragon_flare"],
+      ["cosmip", "astravern", 36, "nebula_wyrm_rush"],
     ] as const) {
       const baseMon = createOwnedMonster(baseId, evoLevel, `m_${baseId}`);
       const res = evolveMonster(baseMon);
@@ -640,6 +700,12 @@ describe("monsters catalog & combat math", () => {
       currentZoneId: "r5_frostspire",
     });
     expect(frostSave.currentZoneId).toBe("r5_frostspire");
+
+    const citadelSave = normalizeMonsterSave({
+      profileId: "citadel_explorer",
+      currentZoneId: "c1_starfall_citadel",
+    });
+    expect(citadelSave.currentZoneId).toBe("c1_starfall_citadel");
   });
 
   test("no evolving species learns a pre-evolution move at the exact level its evolution teaches a learnOnEvolve signature move", () => {

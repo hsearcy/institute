@@ -41,7 +41,7 @@ test("field position survives actions but cannot rewind travel, blackout or anot
   expect(await post({ x: 0, seq: 1 })).toBe(409);
   expect(read().position).toEqual(position);
   expect(read().storyFlags).toContain("a_story_beat");
-  for (const zoneId of ["r2_driftglass", "r3_canopy", "r4_cindersteppe", "r5_frostspire", "r1_sunmeadow"] as const) {
+  for (const zoneId of ["r2_driftglass", "r3_canopy", "r4_cindersteppe", "r5_frostspire", "c1_starfall_citadel", "r1_sunmeadow"] as const) {
     const next = act({ type: "set_zone", zoneId });
     expect(read().position).toBeUndefined();
     expect(await post({ zoneId }, next.positionVisit)).toBe(200);
@@ -748,6 +748,28 @@ describe("server monsters persistence & multi-kid profiles", () => {
     });
     expect(winAstrid.state.badges).toContain("badge_starfrost");
     expect(winAstrid.state.storyFlags).toContain("town_upgrade_aurora_spire");
+
+    // Travel to Starfall Citadel and verify Captain Rook awards badge_starfall & c1_starfall_cleared
+    const movedCitadel = applyMonsterAction(db, {
+      type: "set_zone",
+      profileId: profile.profileId,
+      zoneId: "c1_starfall_citadel",
+    });
+    expect(movedCitadel.state.currentZoneId).toBe("c1_starfall_citadel");
+
+    const winRook = applyMonsterAction(db, {
+      type: "defeat_trainer",
+      profileId: profile.profileId,
+      trainerId: "tr_c1_rook",
+      leadMonsterId: leadId,
+      xpGain: 50,
+      coinReward: 1000,
+      badgeId: "badge_starfall",
+      setsFlag: "c1_starfall_cleared",
+      partyHp: {},
+    });
+    expect(winRook.state.badges).toContain("badge_starfall");
+    expect(winRook.state.storyFlags).toContain("c1_starfall_cleared");
   });
 
   test("battle_victory surfaces pendingEvolution and evolve_monster persists evolved species & Bestiary discovery", () => {

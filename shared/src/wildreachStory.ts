@@ -56,6 +56,7 @@ export type StoryMilestoneId =
   | "emberstone_badge"
   | "ice_camp_cleared"
   | "starfrost_badge"
+  | "starfall_crown"
   | "first_catch"
   | "way_arch_unlocked";
 
@@ -751,6 +752,61 @@ export function getQuestTurnInDialogue(
         ],
       };
 
+    case "q_main_starfall":
+      return {
+        speaker: "Professor Ares",
+        role: "Quest Complete",
+        portraitId: "prof_ares",
+        lines: [
+          `You awakened all three Constellation Seals, crossed onto The Starfall Dais, and defeated Captain Rook's entire six Wildling team to win the Starfall Crown, ${player}!`,
+          `Look beyond the golden balustrade! The Veil is parting toward the Skybound Isles, The Sunken Atoll, Echo Marshes, and Starfall Crater. Take this grand Chapter One championship bounty: ${rewardText}!`,
+        ],
+      };
+
+    case "q_c1_lore_tablets":
+      return {
+        speaker: "Archivist Celeste",
+        role: "Quest Complete",
+        portraitId: "archivist_celeste",
+        lines: [
+          `All three ancient Starfall Lore Tablets intact, ${player}! Listen to what the Sky Builders carved before the Veil fell: a wandering comet grazed the central Astrolabe Spire, and the Citadel raised its three Constellation Seals to shelter the frontier from the astral storm!`,
+          `Now we finally know WHY the Starfall happened, and why only an explorer trusted by all five Sanctums could open the outer sky roads safely. Please accept ${rewardText} from the Citadel archive!`,
+        ],
+      };
+
+    case "q_c1_sky_shards":
+      return {
+        speaker: "Cloudsmith Orin",
+        role: "Quest Complete",
+        portraitId: "cloudsmith_orin",
+        lines: [
+          `Whoa, hear those three Sky Starlight Shards ringing together, ${player}! Pure sky crystal tempered right in the twilight wind!`,
+          `With these shards my sky forge can repair the ancient cloudway beacons for every explorer who follows you up here. Take ${rewardText} straight from my workbench!`,
+        ],
+      };
+
+    case "q_c1_atlas_30":
+      return {
+        speaker: "Archivist Celeste",
+        role: "Quest Complete",
+        portraitId: "archivist_celeste",
+        lines: [
+          `Thirty unique Wildlings documented in one Field Atlas, ${player}! From Sunmeadow Valley all the way to celestial Dragon and Fairy guardians above the clouds, this volume belongs beside the oldest Citadel chronicles!`,
+          `Every researcher in Beacon Town and Starfall Citadel salutes your curiosity. Take ${rewardText} for the horizons ahead!`,
+        ],
+      };
+
+    case "q_c1_citadel_master":
+      return {
+        speaker: "Professor Ares",
+        role: "Quest Complete",
+        portraitId: "prof_ares",
+        lines: [
+          `Every single Acolyte, Sage, Star Knight, Stray Crown Lieutenant, your rival, AND Captain Rook himself defeated across Starfall Citadel, ${player}?!`,
+          `Nobody in Frontier Institute history has ever swept an entire sky temple like that. Here is our highest possible explorer honor: ${rewardText}!`,
+        ],
+      };
+
     default:
       return {
         speaker: giver.npcName,
@@ -775,6 +831,17 @@ export function getDailyQuestTurnInDialogue(
   const rewardText = dq ? formatQuestRewardSummary(dq) : "a daily bonus";
 
   if (questKey === "solve_10") {
+    if (npcId === "npc_c1_orin") {
+      return {
+        speaker: info.npcName,
+        role: "Daily Request Complete",
+        portraitId: info.portraitId,
+        lines: [
+          `Twenty crisp solves right above the cloud sea, ${player}! That kind of sharp rhythm keeps my sky forge glowing gold!`,
+          `Here is your Campfire Warmup bonus from Cloudgate Landing: ${rewardText}. Keep reaching for the stars!`,
+        ],
+      };
+    }
     if (npcId === "npc_guide_freya") {
       return {
         speaker: info.npcName,
@@ -940,6 +1007,18 @@ export function getFriendlyNpcDialogue(
           lines: [
             `We really need your help exploring what's waking up beyond the Veil, ${player}. Ready to meet your first Wildling partner?`,
             "Step right up here at Survey Hall whenever you're set, and let's get your expedition rolling!",
+          ],
+        };
+      }
+
+      if (hasBadge(state, "badge_starfall")) {
+        return {
+          speaker: "Professor Ares",
+          role: "Lead Field Researcher",
+          portraitId: "prof_ares",
+          lines: [
+            `Starfall Champion ${player}! The whole frontier is buzzing after you claimed the Starfall Crown atop The Starfall Dais and changed Captain Rook's whole outlook!`,
+            `With ${discoveredCount} unique Wildlings logged in your Field Atlas and the ancient seals awake, our charts are finally catching sight of the Skybound Isles, The Sunken Atoll, Echo Marshes, and Starfall Crater beyond the Veil!`,
           ],
         };
       }
@@ -1797,6 +1876,170 @@ export function getFriendlyNpcDialogue(
           `Bundle up tight, ${player}! I'm Mountain Guide Freya, and I keep the snow trails clear out past our East Outpost Gate.`,
           "I need one rare Glacier Aurora Prism to relight our blizzard guide lantern so climbers never lose the ridge in whiteouts.",
           "Glacier Hiker Ingrid swears a prism glows along the northwest Starlight Shrine ridge. Fetch it for me and I'll share my best summit gear!",
+        ],
+      };
+    }
+
+    case "npc_c1_ares": {
+      const hasCrown = hasBadge(state, "badge_starfall");
+      const sealsFound = ["col_c1_sun_seal", "col_c1_moon_seal", "col_c1_comet_seal"].filter(
+        (id) => state.collectedItems.includes(id),
+      ).length;
+
+      if (hasCrown) {
+        return {
+          speaker: "Professor Ares",
+          role: "Lead Field Researcher",
+          portraitId: "prof_ares",
+          lines: [
+            `Starfall Champion ${player}! I still get chills thinking about that six Wildling championship clash against Captain Rook beneath the Astrolabe Spire!`,
+            "Even Rook admitted you unlocked the sky roads the right way, through trust and curiosity instead of brute force. Look out past the golden horizon: the Skybound Isles, The Sunken Atoll, Echo Marshes, and Starfall Crater are waiting for Chapter Two!",
+          ],
+        };
+      }
+
+      if (sealsFound >= 3) {
+        return {
+          speaker: "Professor Ares",
+          role: "Lead Field Researcher",
+          portraitId: "prof_ares",
+          lines: [
+            `Whoa, all three Constellation Seals singing together in your pack, ${player}! The northern Starfall Dais Constellation Barrier just parted wide open!`,
+            `Captain Rook is waiting beneath the monumental Astrolabe Spire with a full six Wildling team led by a Dragon sovereign. Bring Ice, Fairy, and Dragon counters, and show him what a true Beacon Town explorer can do!`,
+          ],
+        };
+      }
+
+      if (sealsFound > 0) {
+        return {
+          speaker: "Professor Ares",
+          role: "Lead Field Researcher",
+          portraitId: "prof_ares",
+          lines: [
+            `Amazing progress above the clouds, ${player}! You already awakened ${sealsFound} of the 3 Constellation Seals!`,
+            "Remember, Starfall Citadel is wide open: sweep Sunburst Cloister to the west, Prism Observatory to the east, and Central Skycourt straight ahead in any order you like, and peek out onto the outer cloud ledges for rare Wildlings and ancient tablets!",
+          ],
+        };
+      }
+
+      return {
+        speaker: "Professor Ares",
+        role: "Lead Field Researcher",
+        portraitId: "prof_ares",
+        lines: [
+          `Look around you, ${player}! We are standing on Cloudgate Landing at the gates of Starfall Citadel, floating right above the silver Veil!`,
+          "Captain Rook already climbed north toward The Starfall Dais, yet the ancient Constellation Barrier sealed the summit behind three scattered seals: Sun in the west, Moon in the east, and Comet straight ahead.",
+          `Explore the three terraces in any order, chat with Archivist Celeste and Cloudsmith Orin here inside the landing walls, and keep an eye out for ${rival.name} and brand new Dragon Wildlings!`,
+        ],
+      };
+    }
+
+    case "npc_c1_celeste": {
+      const tabletCount = countCollectedByItemId(state, "starfall_tablet");
+      const tabletsClaimed = state.claimedQuests.includes("q_c1_lore_tablets");
+      const hasCrown = hasBadge(state, "badge_starfall");
+
+      if (hasCrown && tabletsClaimed) {
+        return {
+          speaker: "Archivist Celeste",
+          role: "Citadel Lore Archivist",
+          portraitId: "archivist_celeste",
+          lines: [
+            `Starfall Champion ${player}! With all three Starfall Lore Tablets translated and the Starfall Crown shining on your coat, the mystery of the Veil is solved at last!`,
+            "Our sky charts now point straight toward four outer horizons waiting beyond the cloud sea: the Skybound Isles, The Sunken Atoll, Echo Marshes, and Starfall Crater.",
+          ],
+        };
+      }
+
+      if (tabletCount >= 3 && !tabletsClaimed) {
+        return {
+          speaker: "Archivist Celeste",
+          role: "Citadel Lore Archivist",
+          portraitId: "archivist_celeste",
+          lines: [
+            `Hold everything, ${player}! You actually found all three Starfall Lore Tablets tucked on the outer ledges and Central Overlook?!`,
+            "Let me read the comet glyphs right now! They explain the exact night the Starfall cracked the Grand Compass and why these floating arches were built!",
+          ],
+        };
+      }
+
+      if (tabletCount > 0) {
+        const remaining = 3 - tabletCount;
+        return {
+          speaker: "Archivist Celeste",
+          role: "Citadel Lore Archivist",
+          portraitId: "archivist_celeste",
+          lines: [
+            `Fascinating finds, ${player}! You already hold ${tabletCount} Starfall Lore Tablet${tabletCount === 1 ? "" : "s"} in your satchel!`,
+            `Search the Southwest Secret Ledge, Southeast Secret Ledge, and Central Overlook for ${remaining} more tablet${remaining === 1 ? "" : "s"} so we can piece together why the Starfall truly happened.`,
+          ],
+        };
+      }
+
+      return {
+        speaker: "Archivist Celeste",
+        role: "Citadel Lore Archivist",
+        portraitId: "archivist_celeste",
+        lines: [
+          `Welcome above the Veil, ${player}. I am Archivist Celeste, keeper of Starfall Citadel's quiet sky chronicles.`,
+          "Everyone in Beacon Town wonders WHY the Starfall struck generations ago. Three carved Starfall Lore Tablets still rest out on the Southwest Secret Ledge, Southeast Secret Ledge, and Central Overlook.",
+          "Bring all three tablets back to me and I will translate the true history of the Citadel, plus reward you well for charting thirty unique Wildlings in your Field Atlas!",
+        ],
+      };
+    }
+
+    case "npc_c1_orin": {
+      const shardCount = countCollectedByItemId(state, "sky_starlight_shard");
+      const shardsClaimed = state.claimedQuests.includes("q_c1_sky_shards");
+      const hasCrown = hasBadge(state, "badge_starfall");
+
+      if (shardsClaimed) {
+        return {
+          speaker: "Cloudsmith Orin",
+          role: "Sky Forge Artisan",
+          portraitId: "cloudsmith_orin",
+          lines: [
+            hasCrown
+              ? `Every skyway brazier on Cloudgate Landing burns twice as bright with your Sky Starlight Shards, Champion ${player}!`
+              : `Those three Sky Starlight Shards have my anvil singing clear across the cloud sea, ${player}!`,
+            "Remember a sky forge tip before facing Dragon guardians: Fire, Water, Grass, and Electric bounce right off their scales, so lean on Ice, Fairy, or Dragon moves!",
+          ],
+        };
+      }
+
+      if (shardCount >= 3) {
+        return {
+          speaker: "Cloudsmith Orin",
+          role: "Sky Forge Artisan",
+          portraitId: "cloudsmith_orin",
+          lines: [
+            `Aha! Hear that clear glass chime in your pack, ${player}?! You brought back all three Sky Starlight Shards!`,
+            "My cloud forge has been waiting generations for starlight crystal this pure!",
+          ],
+        };
+      }
+
+      if (shardCount > 0) {
+        const remaining = 3 - shardCount;
+        return {
+          speaker: "Cloudsmith Orin",
+          role: "Sky Forge Artisan",
+          portraitId: "cloudsmith_orin",
+          lines: [
+            `Good eye out on the marble spans, ${player}! You already picked up ${shardCount} Sky Starlight Shard${shardCount === 1 ? "" : "s"}!`,
+            `Bring me ${remaining} more from the Sunburst, Prism, and Central Skycourt terraces and I'll pack your bag with my best sky forge supplies.`,
+          ],
+        };
+      }
+
+      return {
+        speaker: "Cloudsmith Orin",
+        role: "Sky Forge Artisan",
+        portraitId: "cloudsmith_orin",
+        lines: [
+          `Welcome to Cloudgate Landing, ${player}! I'm Cloudsmith Orin, keeping these floating marble balustrades and star braziers steady in the wind!`,
+          "Three radiant Sky Starlight Shards drifted loose onto the Sunburst, Prism, and Central Skycourt terraces when the Grand Compass woke up.",
+          "Fetch all three for my sky forge and I'll trade you a hefty bundle of Coins, XP Berries, and Tonics!",
         ],
       };
     }
@@ -3107,6 +3350,195 @@ export function getTrainerStoryScript(
         ],
       };
 
+    // ============ REGION 6: STARFALL CITADEL ============
+    case "tr_c1_iris":
+      return {
+        introLines: [
+          `Step lightly across the golden flagstones, ${player}! I am Citadel Acolyte Iris, watcher of the western Sunburst Cloister.`,
+          "Few explorers ever stand above the clouds with five Frontier Badges gleaming on their coat. Let's see how your team handles Nebuleap, Astragale, and our temple automaton Chronobell!",
+        ],
+        victoryLines: [
+          `Brilliant commands and effortless rhythm, ${player}! My cloud born Wildlings couldn't slip past your timing!`,
+          "Follow the sun gilded columns deeper west to face Sun Sage Aurelia and awaken the Sun Constellation Seal.",
+        ],
+        defeatLines: [
+          "The high altitude breeze swept that match right out from under you!",
+          "Rest up by the Sunburst Cloister campfire and step right back onto the marble court.",
+        ],
+        postDefeatLines: [
+          "Watch out deeper along the western parapet. Stray Crown aces and Lieutenants Bram and Trix set up a camp near the Sun Shrine.",
+          "Oh, and peek out along the Southwest Secret Ledge if you're hunting ancient Starfall Lore Tablets for Archivist Celeste!",
+        ],
+      };
+
+    case "tr_c1_grunt6a":
+      return {
+        introLines: [
+          "Whoa, easy there, Beacon Town champion! Even above the cloud sea, Stray Crown aces don't step aside without a real fight!",
+          "Captain Rook told us he only wants the sharpest challenger alive climbing onto The Starfall Dais. Let's test your squad right here!",
+        ],
+        victoryLines: [
+          `Yikes, even my evolved Astravern couldn't slow you down, ${player}!`,
+          "Alright, the western walkway is yours. Bram and Trix are just ahead waiting to give you a proper farewell!",
+        ],
+        defeatLines: [
+          "Hah! Stray Crown's finest sky patrol still packs a serious wallop!",
+          "Patch up at the Sunburst Cloister campfire and march right back over.",
+        ],
+        postDefeatLines: [
+          "Honestly, after Frostspire Peaks, half the crew started rooting for you behind Captain Rook's back.",
+          "Go talk to Bram and Trix up the terrace. They've been rehearsing their grand speech all morning!",
+        ],
+      };
+
+    case "tr_c1_bram_trix":
+      return {
+        introLines: [
+          `Trix: Look who finally floated up to Sunburst Cloister, Bram! Our favorite Beacon Town troublemaker, ${player}!`,
+          "Bram: Hahaha, don't look so tense! We aren't stealing prisms or blocking mills today. Captain Rook already climbed to The Starfall Dais, and we couldn't let Chapter One end without one last glorious battle!",
+          "Trix: Six regions from Old Windmill Hill to the sky temple! No tricks, no shortcuts, just our absolute strongest four Wildling team versus yours!",
+        ],
+        victoryLines: [
+          `Bram: Woooow!! Six for six, ${player}?! You really are unstoppable! Honestly, battling you made our whole team twice as tough!`,
+          "Trix: Consider this our official Stray Crown resignation letter. We're keeping our scarves, ditching the villain speeches, and starting our own rival explorer guild out on the Skybound Isles!",
+          "Bram: Now go grab that Sun Seal from Sun Sage Aurelia and knock Captain Rook's hat clean into orbit!",
+        ],
+        defeatLines: [
+          "Bram: HOLD EVERYTHING! TRIX, PINCH ME, WE ACTUALLY BEAT THE CHAMPION?!",
+          "Trix: Hurry back from the campfire for a rematch before Bram starts crying happy tears!",
+        ],
+        postDefeatLines: [
+          "Bram: Sun Sage Aurelia is right up the steps guarding the Sun Constellation Seal. Give her a show!",
+          "Trix: Next time you sail into Chapter Two's Skybound Isles, watch out, because Team Bram and Trix will be racing you to every treasure chest!",
+        ],
+      };
+
+    case "tr_c1_aurelia":
+      return {
+        introLines: [
+          `Welcome beneath the golden arches of Sunburst Cloister, ${player}. I am Sun Sage Aurelia, sworn keeper of the Sun Constellation Seal.`,
+          "Generations ago, the Sky Builders split the Citadel's summit key into Sun, Moon, and Comet seals so only a balanced explorer could awaken The Starfall Dais.",
+          "Face my Heliogrif, Volcadrake, and blazing Solarex to prove your squad carries the brilliance of the sun!",
+        ],
+        victoryLines: [
+          `Magnificent! Even Solarex's golden lightning yielded before your strategy and heart, ${player}!`,
+          "Step past my pedestal and claim the Sun Constellation Seal. One third of the ancient sky song is now awake!",
+        ],
+        defeatLines: [
+          "Solar thunder burns bright atop the western cloister!",
+          "Catch your breath by the Sunburst Cloister campfire and challenge my sun guard again anytime.",
+        ],
+        postDefeatLines: [
+          "Take the Sun Constellation Seal behind me whenever you're ready.",
+          "Seek Moon Sage Vesper across Prism Observatory to the east and Star Knight Callum in the Central Skycourt to finish the trio!",
+        ],
+      };
+
+    case "tr_c1_cyrus":
+      return {
+        introLines: [
+          `Welcome to the crystal galleries of Prism Observatory, ${player}! I am Citadel Acolyte Cyrus.`,
+          "Here we study how starlight refracts through floating marble and Dragon scales alike. Show me how cleanly your squad solves a high sky match!",
+        ],
+        victoryLines: [
+          `Sharp as cut prism glass, ${player}! Every turn landed right on the mark.`,
+          "Continue east toward Moon Sage Vesper's terrace, and keep your guard up crossing the East Starbridge!",
+        ],
+        defeatLines: [
+          "The observatory's starlight angles tripped your team up today!",
+          "Heal up by the Prism Observatory campfire and come test a fresh tactic.",
+        ],
+        postDefeatLines: [
+          `Word is your rival ${rival.name} just sprinted across the East Starbridge looking fired up for a battle!`,
+          "And if you wander down to the Southeast Secret Ledge, rare Lunaplume sometimes glide right beside an ancient Starfall Lore Tablet!",
+        ],
+      };
+
+    case "tr_c1_rival6":
+      return {
+        introLines: [
+          `Boom! Caught you right on the East Starbridge, ${player}! Did you seriously think I'd let you walk through Starfall Citadel without our ultimate Chapter One rematch?!`,
+          "Think back to that first morning in Beacon Town when we grabbed our tiny Level 3 partners and raced out the south gate! Now look at us, standing above the clouds!",
+          "I evolved my entire five Wildling team and trained with Celestallion, Solarex, and Astravern for this exact moment. Give me everything you've got!",
+        ],
+        victoryLines: [
+          `Hahaha... whew! Alright, ${player}, you really are the greatest explorer Beacon Town ever sent past the Veil!`,
+          "Not even my strongest five Wildling squad could top your teamwork. Go claim all three Constellation Seals and beat Captain Rook atop The Starfall Dais!",
+          "And hey, once Chapter Two opens the outer skies beyond the Veil, our race starts all over again. Don't get too comfortable at the top!",
+        ],
+        defeatLines: [
+          "YES!! Above the clouds, I finally took the win!",
+          "Heal up at the Prism Observatory campfire and come back swinging, because neither of us stops here!",
+        ],
+        postDefeatLines: [
+          "Moon Sage Vesper holds the Moon Constellation Seal east of here, and Star Knight Callum guards the Comet Seal in the Central Skycourt.",
+          "Go win that Starfall Crown, alright? Beacon Town is cheering for you all the way down below the clouds!",
+        ],
+      };
+
+    case "tr_c1_vesper":
+      return {
+        introLines: [
+          `Still twilight settles softly across Prism Observatory, ${player}. I am Moon Sage Vesper, guardian of the Moon Constellation Seal.`,
+          "Unlike brute force, true mastery listens to the quiet pattern beneath every battle. Face my Lunaplume, Mirrormink, and Celestallion beneath the silver glass!",
+        ],
+        victoryLines: [
+          `Luminous poise and unmistakable bond, ${player}. Even Celestallion bows its spiral horn to your squad.`,
+          "The Moon Constellation Seal awaits right behind my shrine. Carry its quiet silver glow toward the northern starbridge!",
+        ],
+        defeatLines: [
+          "Moonlight waits patiently for those who rush ahead.",
+          "Rest by the Prism Observatory campfire, review your counters, and return whenever you feel calm and ready.",
+        ],
+        postDefeatLines: [
+          "Claim the Moon Constellation Seal behind me if you have not lifted it yet.",
+          "Remember this Dragon lore before facing Callum and Captain Rook: Dragon Wildlings shrug off Fire, Water, Grass, and Electric, yet Ice, Fairy, and Dragon moves strike super hard!",
+        ],
+      };
+
+    case "tr_c1_callum":
+      return {
+        introLines: [
+          `Halt upon the Central Starwalk, ${player}! I am Star Knight Callum, sworn blade of Starfall Citadel and keeper of the Comet Constellation Seal.`,
+          "Beyond my post rises the northern barrier to The Starfall Dais, where Captain Rook awaits beneath the great Astrolabe Spire.",
+          "Before I entrust the Comet Seal to your pack, prove your team can endure my Chronobell, Astravern, and the Dragon sovereign Aetherion!",
+        ],
+        victoryLines: [
+          `By the comet's tail, what a glorious clash, ${player}! You broke clean through Aetherion's starlight guard without blinking!`,
+          "Step past me to lift the Comet Constellation Seal! When Sun, Moon, and Comet chime together, the northern Starfall Dais Constellation Barrier will open wide!",
+        ],
+        defeatLines: [
+          "The Central Starwalk holds firm against every challenger who underestimates Dragon power!",
+          "Heal up at camp, pack Ice, Fairy, or Dragon counters, and march straight back up the central steps.",
+        ],
+        postDefeatLines: [
+          "Lift the Comet Constellation Seal just behind my watch post.",
+          "Once you also hold the Sun Seal from Sunburst Cloister and the Moon Seal from Prism Observatory, cross the northern starbridge to face Captain Rook!",
+        ],
+      };
+
+    case "tr_c1_rook":
+      return {
+        introLines: [
+          `So you actually did it, ${player}. Five Frontier Badges, all three ancient Constellation Seals, and now you stand face to face with me atop The Starfall Dais.`,
+          "You want to know why I led the Stray Crown across the whole frontier? Because generations ago, the Starfall sealed the outer skies behind that silver Veil, and the Institute moved too slowly while whole worlds waited beyond the horizon!",
+          "I believed only raw strength could crack this Astrolabe Spire open and reach the Skybound Isles, The Sunken Atoll, Echo Marshes, and Starfall Crater. Prove me wrong right here against my full six Wildling championship squad!",
+        ],
+        victoryLines: [
+          `Haha... unbelievable! All six of my strongest partners, right down to Aetherion itself, outplayed by the rookie who walked out of Beacon Town!`,
+          `You just taught an old stubborn navigator a lesson, ${player}. Force didn't wake the Grand Compass or open the three seals. Trust, curiosity, and real bond with your Wildlings did!`,
+          "Take the Starfall Crown, champion! Look out past the northern balustrade: the Astrolabe Spire is resonating on its own now, pointing clear toward the outer skies of Chapter Two. Report back to Professor Ares with your head held high!",
+        ],
+        defeatLines: [
+          "That is what six peak partners forged across every corner of the Wildreach can do!",
+          "Rest by the Starfall Dais Approach campfire down the bridge and climb right back up. A true champion never quits on the final summit!",
+        ],
+        postDefeatLines: [
+          "The Starfall Crown belongs to you, champion. No more Stray Crown raids, you have my word as a navigator.",
+          "Head back down to Professor Ares at Cloudgate Landing to celebrate, and get ready, because the Skybound Isles and the outer skies are calling!",
+        ],
+      };
+
     default:
       return null;
   }
@@ -3760,6 +4192,87 @@ export const STORY_DISCOVERY_BEATS: StoryDiscoveryBeat[] = [
       ],
     }),
   },
+  {
+    id: "beat_c1_citadel_arrival",
+    flagId: "story_beat_citadel_arrival",
+    zoneId: "c1_starfall_citadel",
+    trigger: {
+      kind: "near",
+      x: 0,
+      z: 88,
+      radius: 24,
+      requiresStarter: true,
+    },
+    build: (state) => {
+      const player = getPlayerName(state);
+      return {
+        speaker: "Professor Ares",
+        role: "Starfall Citadel",
+        portraitId: "prof_ares",
+        lines: [
+          `We actually made it above the silver Veil, ${player}! Golden twilight marble, starlit spires, and a drifting cloud sea all around Cloudgate Landing!`,
+          "Come speak with Archivist Celeste, Cloudsmith Orin, and me inside the landing walls. Three ancient Constellation Seals guard the northern bridge to Captain Rook, and you can hunt them in any order you choose!",
+        ],
+      };
+    },
+  },
+  {
+    id: "beat_c1_sunburst_cloister",
+    flagId: "story_beat_sunburst_cloister",
+    zoneId: "c1_starfall_citadel",
+    trigger: {
+      kind: "area",
+      areaLabel: "Sunburst Cloister",
+      requiresStarter: true,
+    },
+    build: () => ({
+      speaker: "Field Atlas Note",
+      role: "Sunburst Cloister",
+      lines: [
+        "Warm amber light bathes the western marble colonnades of Sunburst Cloister, where Nebuleap and Solcub bound beside glowing golden braziers.",
+        "Deep along the northern parapet shines the Sun Constellation Seal under Sun Sage Aurelia's watch, and purple Stray Crown scarves flutter nearby!",
+      ],
+    }),
+  },
+  {
+    id: "beat_c1_prism_observatory",
+    flagId: "story_beat_prism_observatory",
+    zoneId: "c1_starfall_citadel",
+    trigger: {
+      kind: "area",
+      areaLabel: "Prism Observatory",
+      requiresStarter: true,
+    },
+    build: () => ({
+      speaker: "Field Atlas Note",
+      role: "Prism Observatory",
+      lines: [
+        "Tall starlight obelisks chime softly across Prism Observatory, refracting twilight indigo into silver ribbons across the eastern court.",
+        "Moon Sage Vesper guards the Moon Constellation Seal along the far terrace, while clockwork Chronobell and rare Lunaplume watch from the outer ledges!",
+      ],
+    }),
+  },
+  {
+    id: "beat_c1_starfall_dais",
+    flagId: "story_beat_starfall_dais",
+    zoneId: "c1_starfall_citadel",
+    trigger: {
+      kind: "near",
+      x: 0,
+      z: -78,
+      radius: 26,
+      requiresStarter: true,
+    },
+    build: () => ({
+      speaker: "Captain Rook",
+      role: "The Starfall Dais",
+      portraitId: "captain_rook",
+      lines: [
+        "Step right onto the celestial sigil beneath the Astrolabe Spire, explorer! All three Constellation Seals sang for you, and not even the Veil can hide the truth anymore.",
+        "Bring your absolute finest six Wildling formation forward. Let's decide who earns the Starfall Crown and opens the skies beyond the frontier!",
+      ],
+    }),
+  },
 ];
 
 export function findNextStoryDiscoveryBeat(ctx: {
@@ -3943,6 +4456,18 @@ export function getMilestoneDialogue(
           `Radiant victory beneath the northern lights, ${player}! The Starfrost Badge and the final Grand Compass Shard are officially yours!`,
           "Carry that Starfrost Badge straight back to Beacon Town and lock it into the fifth and final socket on the Grand Compass ring! When all five frontier crystals blaze together, Starfall Citadel will awaken above the clouds!",
           "My observatory artisans are already sending crystal frost stone back to Beacon Town to raise a shimmering Aurora Spire in your honor!",
+        ],
+      };
+
+    case "starfall_crown":
+      return {
+        speaker: "Professor Ares",
+        role: "Starfall Champion Celebration",
+        portraitId: "prof_ares",
+        lines: [
+          `YOU DID IT, ${player}! YOU CLAIMED THE STARFALL CROWN ATOP STARFALL CITADEL AND CONQUERED CHAPTER ONE OF THE WILDREACH!`,
+          "From your very first nervous step past the Beacon Town south gate to defeating Captain Rook's six Wildling Dragon squad above the clouds, you charted the unknown and united all five Frontier Sanctums!",
+          `Even ${rival.name}, Bram, Trix, and Captain Rook himself are cheering your name! Look past the Astrolabe Spire as the Veil thins across four brand new Chapter Two horizons: the Skybound Isles, The Sunken Atoll, Echo Marshes, and Starfall Crater!`,
         ],
       };
   }

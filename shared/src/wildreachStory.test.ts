@@ -327,6 +327,81 @@ describe("wildreachStory", () => {
           ],
         }),
       },
+      {
+        label: "citadel_mid",
+        state: makeState({
+          currentZoneId: "c1_starfall_citadel",
+          badges: [
+            "badge_sunleaf",
+            "badge_tidecrest",
+            "badge_lantern",
+            "badge_emberstone",
+            "badge_starfrost",
+          ],
+          storyFlags: [
+            "compass_sunleaf_lit",
+            "compass_tidecrest_lit",
+            "compass_lantern_lit",
+            "compass_emberstone_lit",
+            "compass_starfrost_lit",
+          ],
+          collectedItems: ["col_c1_sun_seal", "col_c1_tablet_1", "col_c1_sky_shard_1"],
+        }),
+      },
+      {
+        label: "citadel_seals_ready",
+        state: makeState({
+          currentZoneId: "c1_starfall_citadel",
+          badges: [
+            "badge_sunleaf",
+            "badge_tidecrest",
+            "badge_lantern",
+            "badge_emberstone",
+            "badge_starfrost",
+          ],
+          storyFlags: [
+            "compass_sunleaf_lit",
+            "compass_tidecrest_lit",
+            "compass_lantern_lit",
+            "compass_emberstone_lit",
+            "compass_starfrost_lit",
+          ],
+          collectedItems: [
+            "col_c1_sun_seal",
+            "col_c1_moon_seal",
+            "col_c1_comet_seal",
+            "col_c1_tablet_1",
+            "col_c1_tablet_2",
+            "col_c1_tablet_3",
+            "col_c1_sky_shard_1",
+            "col_c1_sky_shard_2",
+            "col_c1_sky_shard_3",
+          ],
+        }),
+      },
+      {
+        label: "starfall_crowned",
+        state: makeState({
+          currentZoneId: "c1_starfall_citadel",
+          badges: [
+            "badge_sunleaf",
+            "badge_tidecrest",
+            "badge_lantern",
+            "badge_emberstone",
+            "badge_starfrost",
+            "badge_starfall",
+          ],
+          storyFlags: [
+            "compass_sunleaf_lit",
+            "compass_tidecrest_lit",
+            "compass_lantern_lit",
+            "compass_emberstone_lit",
+            "compass_starfrost_lit",
+            "c1_starfall_cleared",
+          ],
+          claimedQuests: ["q_c1_lore_tablets", "q_c1_sky_shards"],
+        }),
+      },
     ];
 
     for (const npc of FRIENDLY_NPCS) {
@@ -395,8 +470,8 @@ describe("wildreachStory", () => {
   });
 
   test("discovery beats have unique IDs/flags, dash-free text, and match area/near/milestone triggers", () => {
-    expect(STORY_DISCOVERY_BEATS.length).toBeGreaterThanOrEqual(24);
-    expect(STORY_DISCOVERY_BEATS.length).toBeLessThanOrEqual(30);
+    expect(STORY_DISCOVERY_BEATS.length).toBeGreaterThanOrEqual(31);
+    expect(STORY_DISCOVERY_BEATS.length).toBeLessThanOrEqual(36);
 
     const ids = new Set<string>();
     const flags = new Set<string>();
@@ -652,6 +727,59 @@ describe("wildreachStory", () => {
       areaLabel: "The Aurora Observatory",
     });
     expect(auroraObservatory?.beat.id).toBe("beat_r5_aurora_observatory");
+
+    // Starfall Citadel arrival & area/near triggers
+    const citadelArrival = findNextStoryDiscoveryBeat({
+      state: makeState({ starterChosen: true, currentZoneId: "c1_starfall_citadel" }),
+      zoneId: "c1_starfall_citadel",
+      x: 0,
+      z: 88,
+      areaLabel: "Cloudgate Landing",
+    });
+    expect(citadelArrival?.beat.id).toBe("beat_c1_citadel_arrival");
+
+    const sunburstBeat = findNextStoryDiscoveryBeat({
+      state: makeState({
+        starterChosen: true,
+        currentZoneId: "c1_starfall_citadel",
+        storyFlags: ["story_beat_citadel_arrival"],
+      }),
+      zoneId: "c1_starfall_citadel",
+      x: -72,
+      z: 12,
+      areaLabel: "Sunburst Cloister",
+    });
+    expect(sunburstBeat?.beat.id).toBe("beat_c1_sunburst_cloister");
+
+    const prismBeat = findNextStoryDiscoveryBeat({
+      state: makeState({
+        starterChosen: true,
+        currentZoneId: "c1_starfall_citadel",
+        storyFlags: ["story_beat_citadel_arrival", "story_beat_sunburst_cloister"],
+      }),
+      zoneId: "c1_starfall_citadel",
+      x: 72,
+      z: 12,
+      areaLabel: "Prism Observatory",
+    });
+    expect(prismBeat?.beat.id).toBe("beat_c1_prism_observatory");
+
+    const daisBeat = findNextStoryDiscoveryBeat({
+      state: makeState({
+        starterChosen: true,
+        currentZoneId: "c1_starfall_citadel",
+        storyFlags: [
+          "story_beat_citadel_arrival",
+          "story_beat_sunburst_cloister",
+          "story_beat_prism_observatory",
+        ],
+      }),
+      zoneId: "c1_starfall_citadel",
+      x: 0,
+      z: -78,
+      areaLabel: "The Starfall Dais",
+    });
+    expect(daisBeat?.beat.id).toBe("beat_c1_starfall_dais");
   });
 
   test("all milestone dialogues are vibrant and dash-free", () => {
@@ -667,6 +795,7 @@ describe("wildreachStory", () => {
       "emberstone_badge",
       "ice_camp_cleared",
       "starfrost_badge",
+      "starfall_crown",
     ];
 
     for (const id of milestones) {
@@ -985,6 +1114,118 @@ describe("wildreachStory", () => {
     });
     expect(objAllLit.title).toContain("All Five Frontier Badges");
     expect(ANY_DASH.test(`${objAllLit.title} ${objAllLit.detail}`)).toBe(false);
+  });
+
+  test("Area 6 Starfall Citadel data, non-linear 3-seal progression, way arches, collectibles, quests, and objectives are complete and dash-free", () => {
+    expect(REGION_PODS.c1_starfall_citadel.playableZoneId).toBe("c1_starfall_citadel");
+    expect(REGION_PODS.c1_starfall_citadel.badgeId).toBe("badge_starfall");
+    expect(REGION_PODS.c1_starfall_citadel.requiresAllFiveBadges).toBe(true);
+    expect(REGION_PODS.c1_starfall_citadel.spawnX).toBe(0);
+    expect(REGION_PODS.c1_starfall_citadel.spawnZ).toBe(88);
+    expect(REGION_PODS.c1_starfall_citadel.subAreas.length).toBe(5);
+
+    expect(WAY_ARCHES[0]).toMatchObject({
+      id: "arch_grand_citadel",
+      zoneId: "r1_sunmeadow",
+      x: 0,
+      z: -64,
+      yaw: 0,
+      targetZoneId: "c1_starfall_citadel",
+      targetSpawnX: 0,
+      targetSpawnZ: 82,
+      unlockRequiresBadgeId: "badge_starfrost",
+    });
+    expect(WAY_ARCHES.find((a) => a.id === "arch_c1_to_r1")).toMatchObject({
+      zoneId: "c1_starfall_citadel",
+      x: 0,
+      z: 102,
+      yaw: Math.PI,
+      targetZoneId: "r1_sunmeadow",
+      targetSpawnX: 0,
+      targetSpawnZ: -56,
+      unlockRequiresBadgeId: null,
+    });
+
+    const c1Trainers = TRAINERS.filter((t) => t.zoneId === "c1_starfall_citadel");
+    expect(c1Trainers.length).toBe(9);
+    for (const t of c1Trainers) {
+      const nameStr =
+        typeof t.displayName === "string" ? t.displayName : `${t.displayName.boy} ${t.displayName.girl}`;
+      for (const s of [nameStr, t.title, t.introLine, t.victoryLine, t.defeatLine, t.postDefeatLine]) {
+        expect(ANY_DASH.test(s), `c1 trainer ${t.id} has dash: ${s}`).toBe(false);
+      }
+    }
+
+    const rook = c1Trainers.find((t) => t.id === "tr_c1_rook")!;
+    expect(rook.team.length).toBe(6);
+    expect(rook.rewardBadgeId).toBe("badge_starfall");
+    expect(rook.grantsFlag).toBe("c1_starfall_cleared");
+    expect(remainingApprentices("tr_c1_rook", [])).toEqual([]);
+
+    const c1Collectibles = WORLD_COLLECTIBLES.filter((c) => c.zoneId === "c1_starfall_citadel");
+    expect(c1Collectibles.length).toBe(9);
+    for (const c of c1Collectibles) {
+      expect(ANY_DASH.test(c.label), `c1 collectible ${c.id} has dash`).toBe(false);
+    }
+
+    const c1Quests = WILDREACH_QUESTS.filter((q) => q.regionId === "c1_starfall_citadel");
+    expect(c1Quests.map((q) => q.id)).toEqual([
+      "q_main_starfall",
+      "q_c1_lore_tablets",
+      "q_c1_sky_shards",
+      "q_c1_atlas_30",
+      "q_c1_citadel_master",
+    ]);
+    for (const q of c1Quests) {
+      expect(ANY_DASH.test(q.title), `c1 quest ${q.id} title has dash`).toBe(false);
+      expect(ANY_DASH.test(q.description), `c1 quest ${q.id} desc has dash`).toBe(false);
+    }
+
+    const fiveBadges = [
+      "badge_sunleaf",
+      "badge_tidecrest",
+      "badge_lantern",
+      "badge_emberstone",
+      "badge_starfrost",
+    ];
+    const fiveFlags = [
+      "compass_sunleaf_lit",
+      "compass_tidecrest_lit",
+      "compass_lantern_lit",
+      "compass_emberstone_lit",
+      "compass_starfrost_lit",
+    ];
+    const objSeals = getActiveObjectiveSummary({
+      starterChosen: true,
+      badges: fiveBadges,
+      defeatedTrainers: [],
+      storyFlags: fiveFlags,
+      currentZoneId: "c1_starfall_citadel",
+      collectedItems: ["col_c1_sun_seal"],
+    });
+    expect(objSeals.title).toContain("1 of 3");
+    expect(ANY_DASH.test(`${objSeals.title} ${objSeals.detail}`)).toBe(false);
+
+    const objRook = getActiveObjectiveSummary({
+      starterChosen: true,
+      badges: fiveBadges,
+      defeatedTrainers: [],
+      storyFlags: fiveFlags,
+      currentZoneId: "c1_starfall_citadel",
+      collectedItems: ["col_c1_sun_seal", "col_c1_moon_seal", "col_c1_comet_seal"],
+    });
+    expect(objRook.title).toContain("Captain Rook");
+    expect(ANY_DASH.test(`${objRook.title} ${objRook.detail}`)).toBe(false);
+
+    const objCrowned = getActiveObjectiveSummary({
+      starterChosen: true,
+      badges: [...fiveBadges, "badge_starfall"],
+      defeatedTrainers: ["tr_c1_rook"],
+      storyFlags: [...fiveFlags, "c1_starfall_cleared"],
+      currentZoneId: "c1_starfall_citadel",
+    });
+    expect(objCrowned.title).toContain("Starfall Citadel Champion");
+    expect(ANY_DASH.test(`${objCrowned.title} ${objCrowned.detail}`)).toBe(false);
   });
 
   test("new Beacon Town gate, rival intro, and first hunt tutorial helpers cover boy/girl and starters with zero dashes", () => {

@@ -17,6 +17,7 @@ import {
   type WorkshopYouDoProblem,
 } from "@institute/shared";
 import { conceptItemToProblemDraft, sanitizeNoDashes } from "./curriculumGraphs.ts";
+import { ensureTopicDiagram } from "./conceptDiagrams.ts";
 import { buildDeterministicConceptItems } from "./graphGenerator.ts";
 import {
   generateTutorText,
@@ -29,6 +30,16 @@ export interface ConceptWorkshopOptions {
   round?: number;
   partnerSpeciesId?: string;
   items?: readonly CurriculumItemSeed[];
+}
+
+/** Trim text cleanly at a word boundary without chopping words in half. */
+function trimClean(raw: string, maxLen: number): string {
+  const clean = sanitizeNoDashes(raw).replace(/\s+/g, " ").trim();
+  if (clean.length <= maxLen) return clean;
+  const slice = clean.slice(0, maxLen - 1);
+  const lastSpace = slice.lastIndexOf(" ");
+  const cut = lastSpace >= Math.floor(maxLen * 0.55) ? slice.slice(0, lastSpace) : slice;
+  return `${cut.replace(/[,;:.\s]+$/, "")}...`;
 }
 
 function chalkboardScene(callout: string, partnerSpeciesId?: string): WorkshopSceneCue {
@@ -79,11 +90,11 @@ function buildDeterministicConceptWorkshopLesson(
       scene: chalkboardScene(`Core Idea: ${topic.kidLabel}`, opts.partnerSpeciesId),
       visual: {
         kind: "concept_card",
-        badge: topic.domain.slice(0, 50),
-        title: topic.name.slice(0, 100),
+        badge: trimClean(topic.domain, 50),
+        title: trimClean(topic.name, 100),
         facts: [
-          { label: "Core Concept", value: primaryConcept.slice(0, 130) },
-          { label: "Function", value: sanitizeNoDashes(topic.description).slice(0, 130) },
+          { label: "Core Concept", value: trimClean(primaryConcept, 150) },
+          { label: "Function", value: trimClean(topic.description, 150) },
         ],
       },
     },
@@ -96,11 +107,11 @@ function buildDeterministicConceptWorkshopLesson(
       visual: {
         kind: "concept_card",
         badge: "Mechanism",
-        title: `How ${topic.kidLabel} Works`.slice(0, 100),
+        title: trimClean(`How ${topic.kidLabel} Works`, 100),
         steps: [
-          `1. Anchor: ${primaryConcept}`.slice(0, 78),
-          `2. Coupling: ${secondaryConcept}`.slice(0, 78),
-          `3. Outcome: regulated ${topic.domain.toLowerCase()} response`.slice(0, 78),
+          trimClean(primaryConcept, 120),
+          trimClean(secondaryConcept, 120),
+          trimClean(`Regulated ${topic.domain.toLowerCase()} response`, 120),
         ],
       },
     },
@@ -115,8 +126,8 @@ function buildDeterministicConceptWorkshopLesson(
         badge: "Watch Out",
         title: "Avoid This Misconception",
         facts: [
-          { label: "Pitfall", value: topMisconception.slice(0, 130) },
-          { label: "Reality", value: primaryConcept.slice(0, 130) },
+          { label: "Pitfall", value: trimClean(topMisconception, 150) },
+          { label: "Reality", value: trimClean(primaryConcept, 150) },
         ],
       },
     },
@@ -253,25 +264,70 @@ export async function generateConceptWorkshopLesson(
 ): Promise<WorkshopLesson> {
   const base = buildDeterministicConceptWorkshopLesson(topic, opts);
   const hasKey = cfg.provider === "gemini" ? !!cfg.geminiApiKey : !!cfg.anthropicApiKey;
-  if (!hasKey) return base;
+
+  // Generate or fetch cached Field Atlas scientific diagrams in parallel with text enrichment!
+  const diagramPromise = cfg.geminiApiKey
+    ? Promise.all([
+        ensureTopicDiagram(topic, "overview", { cfg }),
+        ensureTopicDiagram(topic, "mechanism", { cfg }),
+      ])
+    : Promise.resolve<[string | null, string | null]>([null, null]);
+
+  const attachDiagrams = (
+    lesson: WorkshopLesson,
+    overviewUrl: string | null,
+    mechanismUrl: string | null,
+  ): WorkshopLesson => {
+    const nextIDo = lesson.iDo.map((beat, idx) => {
+      const imgUrl = idx === 0 ? overviewUrl : idx === 1 ? (mechanismUrl ?? overviewUrl) : null;
+      if (!imgUrl || !beat.visual || beat.visual.kind !== "concept_card") return beat;
+      // When an illustrated diagram is shown on the Workshop easel, keep the card crisp
+      // and uncluttered so the visual illustration takes center stage!
+      const compactSteps =
+        idx === 1 && beat.visual.steps
+          ? beat.visual.steps.filter((s) => s.length <= 42).slice(0, 4)
+          : undefined;
+      return {
+        ...beat,
+        visual: {
+          kind: "concept_card" as const,
+          badge: beat.visual.badge,
+          title: beat.visual.title,
+          imageUrl: imgUrl,
+          imageAlt: trimClean(`${topic.name}: ${beat.title}`, 180),
+          steps: compactSteps && compactSteps.length >= 2 ? compactSteps : undefined,
+        },
+      };
+    });
+    return WorkshopLessonSchema.parse({ ...lesson, iDo: nextIDo });
+  };
+
+  if (!hasKey) {
+    const [overviewUrl, mechanismUrl] = await diagramPromise;
+    return attachDiagrams(base, overviewUrl, mechanismUrl);
+  }
 
   try {
-    const raw = await generateTutorText(
-      {
-        system: CONCEPT_WORKSHOP_SYSTEM,
-        user: [
-          `Topic: ${topic.name} (${topic.kidLabel})`,
-          `Domain: ${topic.domain}`,
-          `Description: ${topic.description}`,
-          topic.keyConcepts?.length ? `Key concepts: ${topic.keyConcepts.join("; ")}` : "",
-          topic.misconceptions?.length ? `Misconceptions: ${topic.misconceptions.join("; ")}` : "",
-        ].filter(Boolean).join("\n"),
-        maxTokens: 1400,
-        schema: CONCEPT_WORKSHOP_SCHEMA as unknown as Record<string, unknown>,
-        thinking: "minimal",
-      },
-      cfg,
-    );
+    const [raw, [overviewUrl, mechanismUrl]] = await Promise.all([
+      generateTutorText(
+        {
+          system: CONCEPT_WORKSHOP_SYSTEM,
+          user: [
+            `Topic: ${topic.name} (${topic.kidLabel})`,
+            `Domain: ${topic.domain}`,
+            `Description: ${topic.description}`,
+            topic.keyConcepts?.length ? `Key concepts: ${topic.keyConcepts.join("; ")}` : "",
+            topic.misconceptions?.length ? `Misconceptions: ${topic.misconceptions.join("; ")}` : "",
+            `Keep cardSteps very crisp (3 to 7 words per step chip) so they read cleanly like diagram labels, never long paragraphs.`,
+          ].filter(Boolean).join("\n"),
+          maxTokens: 1400,
+          schema: CONCEPT_WORKSHOP_SCHEMA as unknown as Record<string, unknown>,
+          thinking: "minimal",
+        },
+        cfg,
+      ),
+      diagramPromise,
+    ]);
     const parsed = JSON.parse(raw) as {
       strategyName?: string;
       welcomeLine?: string;
@@ -288,25 +344,25 @@ export async function generateConceptWorkshopLesson(
       ? parsed.iDoBeats.slice(0, 3).map((b, idx) => {
           const fallbackBeat = base.iDo[idx] ?? base.iDo[0]!;
           const steps = Array.isArray(b.cardSteps)
-            ? b.cardSteps.map((s) => sanitizeNoDashes(String(s)).slice(0, 78)).filter(Boolean).slice(0, 6)
+            ? b.cardSteps.map((s) => trimClean(String(s), 120)).filter(Boolean).slice(0, 5)
             : undefined;
           const facts = Array.isArray(b.cardFacts)
             ? b.cardFacts
                 .map((f) => ({
-                  label: sanitizeNoDashes(String(f.label ?? "")).slice(0, 48),
-                  value: sanitizeNoDashes(String(f.value ?? "")).slice(0, 135),
+                  label: trimClean(String(f.label ?? ""), 48),
+                  value: trimClean(String(f.value ?? ""), 150),
                 }))
                 .filter((f) => f.label && f.value)
-                .slice(0, 4)
+                .slice(0, 3)
             : undefined;
           return {
             ...fallbackBeat,
-            title: sanitizeNoDashes(String(b.title ?? fallbackBeat.title)).slice(0, 90),
-            spoken: sanitizeNoDashes(String(b.spoken ?? fallbackBeat.spoken)).slice(0, 340),
+            title: trimClean(String(b.title ?? fallbackBeat.title), 90),
+            spoken: trimClean(String(b.spoken ?? fallbackBeat.spoken), 340),
             visual: {
               kind: "concept_card" as const,
-              badge: topic.domain.slice(0, 50),
-              title: sanitizeNoDashes(String(b.cardTitle ?? b.title ?? topic.name)).slice(0, 110),
+              badge: trimClean(topic.domain, 50),
+              title: trimClean(String(b.cardTitle ?? b.title ?? topic.name), 110),
               steps: steps && steps.length >= 2 ? steps : undefined,
               facts: facts && facts.length >= 1 ? facts : undefined,
             },
@@ -314,15 +370,17 @@ export async function generateConceptWorkshopLesson(
         })
       : base.iDo;
 
-    return WorkshopLessonSchema.parse({
+    const built = WorkshopLessonSchema.parse({
       ...base,
-      strategyName: sanitizeNoDashes(String(parsed.strategyName ?? base.strategyName)).slice(0, 80),
-      welcomeLine: sanitizeNoDashes(String(parsed.welcomeLine ?? base.welcomeLine)).slice(0, 240),
+      strategyName: trimClean(String(parsed.strategyName ?? base.strategyName), 80),
+      welcomeLine: trimClean(String(parsed.welcomeLine ?? base.welcomeLine), 240),
       iDo: beats,
     });
+    return attachDiagrams(built, overviewUrl, mechanismUrl);
   } catch (e) {
     console.warn("[conceptWorkshop] LLM enrichment failed, deterministic fallback:", (e as Error)?.message);
-    return base;
+    const [overviewUrl, mechanismUrl] = await diagramPromise;
+    return attachDiagrams(base, overviewUrl, mechanismUrl);
   }
 }
 

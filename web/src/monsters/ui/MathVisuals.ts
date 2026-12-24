@@ -1,4 +1,5 @@
 import type { ProblemVisual } from "@institute/shared";
+import { resolveApiBase } from "../MathGateClient";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -1389,10 +1390,67 @@ function renderGeometryFigure(
 // ---------------------------------------------------------------------------
 // 13. Concept Card (Custom Knowledge Graphs)
 // ---------------------------------------------------------------------------
+function resolveDiagramSrc(imageUrl: string): string {
+  if (/^https?:\/\//i.test(imageUrl) || imageUrl.startsWith("data:")) {
+    return imageUrl;
+  }
+  const base = resolveApiBase();
+  return imageUrl.startsWith("/") ? `${base}${imageUrl}` : `${base}/${imageUrl}`;
+}
+
+function openDiagramLightbox(src: string, title: string, alt: string): void {
+  const existing = document.querySelector(".iw-diagram-lightbox");
+  if (existing) existing.remove();
+
+  const overlay = el("div", "iw-diagram-lightbox");
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+  overlay.setAttribute("aria-label", title);
+
+  const frame = el("div", "iw-diagram-lightbox-frame");
+  const header = el("div", "iw-diagram-lightbox-head");
+  header.appendChild(el("div", "iw-diagram-lightbox-title", title));
+  const closeBtn = el("button", "iw-diagram-lightbox-close", "Close");
+  closeBtn.type = "button";
+  header.appendChild(closeBtn);
+
+  const img = document.createElement("img");
+  img.className = "iw-diagram-lightbox-img";
+  img.src = src;
+  img.alt = alt;
+
+  frame.append(header, img);
+  overlay.appendChild(frame);
+
+  const close = () => {
+    window.removeEventListener("keydown", onKey);
+    overlay.remove();
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    }
+  };
+  closeBtn.onclick = close;
+  overlay.onclick = (e) => {
+    if (e.target === overlay) close();
+  };
+  window.addEventListener("keydown", onKey);
+  document.body.appendChild(overlay);
+}
+
 function renderConceptCard(
   v: Extract<ProblemVisual, { kind: "concept_card" }>,
 ): HTMLDivElement {
-  const wrap = el("div", "iw-visual-card iw-concept-card");
+  const hasImage = Boolean(v.imageUrl && v.imageUrl.trim());
+  const wrap = el(
+    "div",
+    hasImage
+      ? "iw-visual-card iw-concept-card has-diagram"
+      : "iw-visual-card iw-concept-card",
+  );
 
   const head = el("div", "iw-concept-card-head");
   if (v.badge) {
@@ -1400,6 +1458,37 @@ function renderConceptCard(
   }
   head.appendChild(el("div", "iw-concept-title", v.title));
   wrap.appendChild(head);
+
+  if (hasImage && v.imageUrl) {
+    const src = resolveDiagramSrc(v.imageUrl.trim());
+    const alt = v.imageAlt || v.title;
+    const figureBtn = el("button", "iw-concept-diagram-btn") as HTMLButtonElement;
+    figureBtn.type = "button";
+    figureBtn.title = "Click to zoom diagram";
+    figureBtn.setAttribute("aria-label", `Zoom diagram: ${v.title}`);
+
+    const img = document.createElement("img");
+    img.className = "iw-concept-diagram-img";
+    img.src = src;
+    img.alt = alt;
+    img.loading = "eager";
+    img.onerror = () => {
+      figureBtn.classList.add("iw-hidden");
+      wrap.classList.remove("has-diagram");
+    };
+
+    const zoomBadge = el("span", "iw-concept-zoom-badge", "Tap to zoom");
+    figureBtn.append(img, zoomBadge);
+    figureBtn.onclick = (e) => {
+      e.stopPropagation();
+      openDiagramLightbox(src, v.title, alt);
+    };
+    wrap.appendChild(figureBtn);
+
+    if (v.imageCaption) {
+      wrap.appendChild(el("div", "iw-concept-caption", v.imageCaption));
+    }
+  }
 
   if (v.steps && v.steps.length > 0) {
     const flow = el("div", "iw-concept-steps");

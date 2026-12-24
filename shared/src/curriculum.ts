@@ -76,12 +76,16 @@ export const ConceptCardVisualSchema = z.object({
   kind: z.literal("concept_card"),
   badge: z.string().max(60).optional(),
   title: z.string().min(1).max(120),
-  steps: z.array(z.string().min(1).max(80)).min(2).max(7).optional(),
+  /** Optional cached Field Atlas scientific diagram URL (e.g. "/diagrams/bio_cb_cell_basics_overview.jpg"). */
+  imageUrl: z.string().max(400).optional(),
+  imageAlt: z.string().max(200).optional(),
+  imageCaption: z.string().max(240).optional(),
+  steps: z.array(z.string().min(1).max(140)).min(2).max(7).optional(),
   facts: z.array(z.object({
     label: z.string().min(1).max(50),
-    value: z.string().min(1).max(140),
+    value: z.string().min(1).max(160),
   })).min(1).max(5).optional(),
-  note: z.string().max(220).optional(),
+  note: z.string().max(240).optional(),
 });
 export type ConceptCardVisual = z.infer<typeof ConceptCardVisualSchema>;
 

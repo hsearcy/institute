@@ -7915,7 +7915,12 @@ export class OverlayManager {
           stageVisualWrap.classList.add("iw-hidden");
           return;
         }
-        const easel = el("div", "iw-ws-stage-easel");
+        const hasDiagram =
+          visual.kind === "concept_card" && Boolean(visual.imageUrl);
+        const easel = el(
+          "div",
+          hasDiagram ? "iw-ws-stage-easel is-diagram-easel" : "iw-ws-stage-easel",
+        );
         easel.appendChild(rendered);
         stageVisualWrap.appendChild(easel);
         stageVisualWrap.classList.remove("iw-hidden");

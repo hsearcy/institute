@@ -5,8 +5,9 @@ dist/
 .DS_Store
 /tmp/
 
-# Runtime SQLite data (mastery history) — not source
+# Runtime SQLite data & generated diagram cache — not source
 server/data/
+data/diagrams/
 *.db
 *.db-*
 

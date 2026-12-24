@@ -72,6 +72,12 @@ import {
 } from "./curriculumGraphs.ts";
 import { gradeConceptAnswer } from "./conceptGrader.ts";
 import {
+  ensureTopicDiagram,
+  getCachedDiagramUrl,
+  resolveDiagramFilePath,
+  warmTopicDiagrams,
+} from "./conceptDiagrams.ts";
+import {
   expandGraphNode,
   generateConceptItemsForTopic,
   generateCustomGraph,
@@ -1242,6 +1248,40 @@ app.post("/tutor/grade", async (c) => {
   return c.json(result);
 });
 
+app.get("/diagrams/:filename", async (c) => {
+  const filename = c.req.param("filename");
+  const fullPath = resolveDiagramFilePath(filename);
+  if (!fullPath) return c.json({ error: "Diagram not found." }, 404);
+  const ext = filename.split(".").pop()?.toLowerCase();
+  const contentType =
+    ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg";
+  const file = Bun.file(fullPath);
+  return new Response(file, {
+    headers: {
+      "Content-Type": contentType,
+      "Cache-Control": "public, max-age=31536000, immutable",
+    },
+  });
+});
+
+app.post("/graphs/:graphId/topics/:topicId/diagram", async (c) => {
+  const graphId = decodeURIComponent(c.req.param("graphId"));
+  const topicId = decodeURIComponent(c.req.param("topicId"));
+  const detail = getGraphDetail(db, graphId);
+  const topic = detail?.topics.find((t) => t.id === topicId);
+  if (!topic) return c.json({ error: "Topic not found." }, 404);
+  const body = (await c.req.json().catch(() => ({}))) as {
+    mode?: "overview" | "mechanism";
+    force?: boolean;
+  };
+  const mode = body.mode === "mechanism" ? "mechanism" : "overview";
+  const imageUrl = await ensureTopicDiagram(topic, mode, {
+    force: body.force === true,
+    cfg: TUTOR_CONFIG,
+  });
+  return c.json({ ok: Boolean(imageUrl), imageUrl });
+});
+
 // ---- Adaptive onboarding placement (Professor Ares Field Check) ------------
 function isPlacementNeeded(profileId: string): boolean {
   const hasAttempts = db.query(`SELECT 1 FROM attempts WHERE profile_id = ? LIMIT 1`).get(profileId);
@@ -1527,6 +1567,9 @@ app.post("/tutor/first", async (c) => {
     return c.json({ error: "No ready topics in this curriculum yet. Generate a subgraph first." }, 409);
   }
   const { topic, difficulty } = picked;
+  if (topic.gen.kind === "concept") {
+    warmTopicDiagrams([topic], 1, TUTOR_CONFIG);
+  }
   const problem = await serveProblemForProfile(profileId, topic, difficulty, recentPrompts.get(profileId));
   notePrompt(profileId, problem.prompt);
   rememberServed(db, profileId, [problem]);
@@ -1940,9 +1983,31 @@ app.post("/tutor/demo", async (c) => {
     : `New field discovery! Here is how this trail skill works.${example.hint ? " " + example.hint : ""} So ${example.prompt} gives ${ansDisplay}. Now you try one!`;
   const key = `${topicId}::${example.prompt}`;
   const cached = demoCache.get(key);
-  const reply = (script: string) => {
+  const diagramPromise =
+    topic.gen.kind === "concept"
+      ? ensureTopicDiagram(topic, "overview", { cfg: TUTOR_CONFIG })
+      : Promise.resolve<string | null>(null);
+  const reply = (script: string, diagramUrl: string | null) => {
     db.query(`INSERT OR IGNORE INTO topic_demos (profile_id, topic_id, seen_at) VALUES (?, ?, ?)`)
       .run(profileId, topicId, Date.now());
+    let demoVisual = example.visual;
+    if (diagramUrl) {
+      if (demoVisual && demoVisual.kind === "concept_card") {
+        demoVisual = {
+          ...demoVisual,
+          imageUrl: diagramUrl,
+          imageAlt: sanitizeNoDashes(`${topic.name} diagram`).slice(0, 180),
+        };
+      } else if (!demoVisual) {
+        demoVisual = {
+          kind: "concept_card",
+          badge: sanitizeNoDashes(topic.domain).slice(0, 50),
+          title: sanitizeNoDashes(topic.name).slice(0, 110),
+          imageUrl: diagramUrl,
+          imageAlt: sanitizeNoDashes(`${topic.name} diagram`).slice(0, 180),
+        };
+      }
+    }
     return c.json({
       kidLabel: topic.kidLabel, name: topic.name,
       example: {
@@ -1952,26 +2017,29 @@ app.post("/tutor/demo", async (c) => {
         answerText: example.answerText,
         input: example.input,
         hint: example.hint,
-        visual: example.visual,
+        visual: demoVisual,
       },
       script,
     });
   };
-  if (cached) return reply(cached);
+  if (cached) return reply(cached, await diagramPromise);
   try {
-    const rawText = await generateTutorText({
-      system: topic.gen.kind === "concept" ? CONCEPT_DEMO_SYSTEM : DEMO_SYSTEM,
-      user: [
-        `New topic: "${topic.name}" (${topic.kidLabel}), ${topic.description}`,
-        topic.keyConcepts?.length ? `Key ideas to introduce clearly: ${topic.keyConcepts.join("; ")}` : "",
-        `Worked example to demonstrate: "${example.prompt}" (read aloud: "${example.spoken}"). The answer is ${ansDisplay}.`,
-        describeVisual(example.visual),
-        describeInputChoices(example.input),
-        example.hint ? `A strategy that works: ${example.hint}` : "",
-      ].filter(Boolean).join("\n"),
-      maxTokens: 1400,
-      thinking: "minimal",
-    }, TUTOR_CONFIG);
+    const [rawText, diagramUrl] = await Promise.all([
+      generateTutorText({
+        system: topic.gen.kind === "concept" ? CONCEPT_DEMO_SYSTEM : DEMO_SYSTEM,
+        user: [
+          `New topic: "${topic.name}" (${topic.kidLabel}), ${topic.description}`,
+          topic.keyConcepts?.length ? `Key ideas to introduce clearly: ${topic.keyConcepts.join("; ")}` : "",
+          `Worked example to demonstrate: "${example.prompt}" (read aloud: "${example.spoken}"). The answer is ${ansDisplay}.`,
+          describeVisual(example.visual),
+          describeInputChoices(example.input),
+          example.hint ? `A strategy that works: ${example.hint}` : "",
+        ].filter(Boolean).join("\n"),
+        maxTokens: 1400,
+        thinking: "minimal",
+      }, TUTOR_CONFIG),
+      diagramPromise,
+    ]);
     let text = topic.gen.kind === "concept" ? sanitizeNoDashes(rawText.trim()) : rawText.trim();
     if (text.length > 550) {
       const cut = text.slice(0, 550);
@@ -1980,10 +2048,10 @@ app.post("/tutor/demo", async (c) => {
     const out = text || fallback;
     demoCache.set(key, out);
     if (demoCache.size > 60) demoCache.delete(demoCache.keys().next().value!);
-    return reply(out);
+    return reply(out, diagramUrl);
   } catch (e) {
     console.warn("[tutor] demo failed; scripted fallback:", (e as Error)?.message);
-    return reply(fallback);
+    return reply(fallback, getCachedDiagramUrl(topic.id, "overview"));
   }
 });
 

@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSuggestionDelivery, createSuggestionRoutes } from './suggestions';
 
@@ -66,7 +67,7 @@ test('real index websocket export upgrades with the Bun server context', () => {
 });
 
 test('disk-backed queue survives DB close/reopen and failed worker, with original event preserved', async () => {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? '/home/ares/.hermes/cache/scratch', 'institute-suggestions-'));
+  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'institute-suggestions-'));
   let db: Database | undefined;
   try {
     const path = join(dir, 'disposable.sqlite');

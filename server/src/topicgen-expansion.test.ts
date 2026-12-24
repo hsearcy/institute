@@ -96,7 +96,7 @@ describe("expansion generators", () => {
   test("round_to rounds half-up to the base", () => {
     for (let i = 0; i < N; i++) {
       const p = problemForTopic(t({ kind: "round_to", bases: [10, 100] }), Math.random());
-      const m = p.prompt.match(/^Round (\d+) to nearest (\d+)$/);
+      const m = p.prompt.match(/^Round (\d+) to (?:the )?nearest (\d+)$/);
       expect(m).not.toBeNull();
       const [n, base] = [Number(m![1]), Number(m![2])];
       expect(n % base).not.toBe(0); // never ask about an exact multiple

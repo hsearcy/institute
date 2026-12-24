@@ -15,13 +15,17 @@ export function nextReview(
   correct: boolean,
   now: number,
   foundational = false,
+  ladderDays: readonly number[] = LADDER,
 ): { intervalDays: number; dueAt: number | null; retired: boolean } {
+  const ladder = ladderDays.length > 0 ? ladderDays : LADDER;
+  const first = ladder[0]!;
+  const cap = ladder[ladder.length - 1]!;
   if (!correct || prevIntervalDays === null) {
-    return { intervalDays: 1, dueAt: now + DAY_MS, retired: false };
+    return { intervalDays: first, dueAt: now + first * DAY_MS, retired: false };
   }
-  if (foundational && prevIntervalDays >= CAP) {
-    return { intervalDays: CAP, dueAt: null, retired: true }; // graduated out of review
+  if (foundational && prevIntervalDays >= cap) {
+    return { intervalDays: cap, dueAt: null, retired: true }; // graduated out of review
   }
-  const next = LADDER.find((d) => d > prevIntervalDays) ?? CAP;
+  const next = ladder.find((d) => d > prevIntervalDays) ?? cap;
   return { intervalDays: next, dueAt: now + next * DAY_MS, retired: false };
 }

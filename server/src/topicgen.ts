@@ -1732,5 +1732,38 @@ export function problemForTopic(topic: Topic, difficulty: number): TopicProblemD
         hint: `Certain means it must happen, impossible means it can never happen, likely means usually, unlikely means rarely.`,
       };
     }
+    case "concept": {
+      const expected = topic.keyConcepts?.[0] ?? topic.name;
+      const distractors = [
+        ...(topic.misconceptions ?? []).slice(0, 2),
+        "Passive diffusion equilibrium",
+        "Unregulated random assembly",
+        "Non enzymatic thermal breakdown",
+      ].filter((x) => x.toLowerCase() !== expected.toLowerCase()).slice(0, 3);
+      const options = [expected, ...distractors].map((label) => ({ value: label, label }));
+      return {
+        ...base,
+        prompt: `What core mechanism defines ${topic.name}?`,
+        spoken: `What core mechanism defines ${topic.name}?`,
+        answer: 0,
+        answerText: expected,
+        hint: topic.description.slice(0, 220),
+        visual: {
+          kind: "concept_card",
+          badge: topic.domain.slice(0, 50),
+          title: topic.name.slice(0, 100),
+          facts: [{ label: "Focus", value: topic.description.slice(0, 120) }],
+        },
+        input: {
+          kind: "free_text",
+          expectedAnswer: expected.slice(0, 220),
+          acceptedAnswers: [topic.name, topic.kidLabel].filter(Boolean).slice(0, 4),
+          rubric: `Accept answers identifying ${expected} in the context of ${topic.name}.`,
+          placeholder: "Type the mechanism or key concept...",
+          fallbackOptions: options,
+          fallbackCorrectValue: expected,
+        },
+      };
+    }
   }
 }

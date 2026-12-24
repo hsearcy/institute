@@ -147,6 +147,7 @@ export function topicTimelineState(
   now: number = Date.now(),
   timeZone: string = PLAYER_TIME_ZONE,
   attemptCapMs: number = ATTEMPT_CAP_MS,
+  topicLookup: (id: string) => Topic | undefined = topicById,
 ): TopicTimeline {
   const today = playerDay(now, timeZone);
   const masteryRows = db.query(
@@ -181,7 +182,7 @@ export function topicTimelineState(
   let rangeEnd = today;
 
   for (const topicId of topicIds) {
-    const topic = topicById(topicId);
+    const topic = topicLookup(topicId);
     if (!topic) continue;
     const mastery = masteryByTopic.get(topicId);
     const logged = attemptsByTopic.get(topicId) ?? [];

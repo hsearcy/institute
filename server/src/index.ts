@@ -22,6 +22,11 @@ import {
   WorkshopCoachResponseSchema, WorkshopCompleteResponseSchema,
   WorkshopLessonRequestSchema, WorkshopLessonSchema,
   DailyRecordAckSchema,
+  MATH_CURRICULUM_ID,
+  GenerateGraphRequestSchema,
+  GenerateSubgraphRequestSchema,
+  ExpandNodeRequestSchema,
+  GradeConceptRequestSchema,
   TOPICS, topicById, type Topic,
   applyMonsterXp, getPartyMonsters, normalizeMonsterSave,
 } from "@institute/shared";
@@ -34,12 +39,45 @@ import { effectiveMastered, unlockedTopics, frontierTopics, hardDescendants } fr
 import { problemForTopic, serveProblem, maybeCostume } from "./topicgen.ts";
 import { buildPlacementSummary, generatePlacementProblem, nextPlacementProbe } from "./placement.ts";
 import {
+  buildConceptPlacementSummary,
+  nextConceptPlacementProbe,
+} from "./conceptPlacement.ts";
+import {
   computeWorkshopStatus,
   generateWorkshopLesson,
   generateWorkshopStepCoaching,
   type WorkshopAttemptInput,
   type WorkshopCooldownInput,
 } from "./workshop.ts";
+import {
+  generateConceptWorkshopCoach,
+  generateConceptWorkshopLesson,
+} from "./conceptWorkshop.ts";
+import {
+  conceptItemToProblemDraft,
+  countConceptItems,
+  ensureCurriculumGraphSchema,
+  findTopicAcrossGraphs,
+  getGraphDetail,
+  getMasteryRulesForProfile,
+  getProfileCurriculumId,
+  getSubgraphMasterySummaries,
+  getTopicForProfile,
+  getTopicsForProfile,
+  listConceptItemsForTopic,
+  listGraphs,
+  pickConceptItem,
+  sanitizeNoDashes,
+  saveConceptItems,
+} from "./curriculumGraphs.ts";
+import { gradeConceptAnswer } from "./conceptGrader.ts";
+import {
+  expandGraphNode,
+  generateConceptItemsForTopic,
+  generateCustomGraph,
+  generateSubgraph,
+  ingestLocalFile,
+} from "./graphGenerator.ts";
 import { rememberServed } from "./servedProblems.ts";
 import { topicState } from "./mastery.ts";
 import { TABLE_STEP_UP, UNAIDED_FROM } from "./visuals.ts";
@@ -222,7 +260,60 @@ ensureDailyRecordSchema(db);
 ensureTopicTimelineSchema(db);
 ensureRpgSchema(db);
 ensureMonsterSchema(db);
+ensureCurriculumGraphSchema(db);
 console.log(`[institute] daily record days are ${PLAYER_TIME_ZONE} calendar days`);
+
+const topicsForProfile = (profileId: string): Topic[] => getTopicsForProfile(db, profileId);
+const topicForProfile = (profileId: string, topicId: string): Topic | undefined =>
+  getTopicForProfile(db, profileId, topicId);
+
+const conceptTopUpInFlight = new Set<string>();
+function maybeTopUpConceptTopic(graphId: string, topic: Topic): void {
+  if (countConceptItems(db, graphId, topic.id) >= 3) return;
+  const key = `${graphId}::${topic.id}`;
+  if (conceptTopUpInFlight.has(key)) return;
+  conceptTopUpInFlight.add(key);
+  const existingPrompts = listConceptItemsForTopic(db, graphId, topic.id).map((i) => i.prompt);
+  void generateConceptItemsForTopic(topic, 3, existingPrompts, TUTOR_CONFIG)
+    .then((items) => {
+      if (items.length > 0) saveConceptItems(db, graphId, items);
+    })
+    .catch((e) => {
+      console.warn(`[graphs] background item top-up failed for ${topic.id}:`, (e as Error)?.message);
+    })
+    .finally(() => {
+      conceptTopUpInFlight.delete(key);
+    });
+}
+
+async function serveProblemForProfile(
+  profileId: string,
+  topic: Topic,
+  difficulty: number,
+  excludePrompts?: Iterable<string>,
+): Promise<Problem> {
+  if (topic.gen.kind !== "concept") {
+    return stampId(serveProblem(topic, difficulty));
+  }
+  const graphId = getProfileCurriculumId(db, profileId);
+  let item = pickConceptItem(db, graphId, topic.id, difficulty, excludePrompts);
+  if (!item) {
+    const generated = await generateConceptItemsForTopic(
+      topic,
+      3,
+      [...(excludePrompts ?? [])],
+      TUTOR_CONFIG,
+    );
+    saveConceptItems(db, graphId, generated);
+    item = pickConceptItem(db, graphId, topic.id, difficulty, excludePrompts) ?? generated[0] ?? null;
+  } else {
+    maybeTopUpConceptTopic(graphId, topic);
+  }
+  if (item) {
+    return ProblemSchema.parse(stampId(conceptItemToProblemDraft(item, topic)));
+  }
+  return ProblemSchema.parse(stampId(serveProblem(topic, difficulty)));
+}
 // Seed the skill ladder (categories + descent order) from the shared schema.
 const seedSkill = db.query(`INSERT OR IGNORE INTO skills (skill, label, ladder) VALUES (?, ?, ?)`);
 SKILLS.forEach((s, i) => seedSkill.run(s, SKILL_LABELS[s], i));
@@ -283,8 +374,9 @@ function needsDemo(profileId: string, topicId: string | undefined): boolean {
  *  /tutor/attempt handler inserts the attempt row BEFORE calling this, so the
  *  windows include the attempt being recorded. */
 function recordTopicMastery(profileId: string, topicId: string, correct: boolean, difficulty: number): void {
-  const topic = topicById(topicId);
+  const topic = topicForProfile(profileId, topicId);
   if (!topic) return;
+  const rules = getMasteryRulesForProfile(db, profileId);
   const row = db.query(
     `SELECT attempts, correct, state, review_interval_days, mastery_difficulty, mastered_at
      FROM topic_mastery WHERE profile_id = ? AND topic_id = ?`,
@@ -310,6 +402,8 @@ function recordTopicMastery(profileId: string, topicId: string, correct: boolean
   const state = topicState({
     lifetimeAttempts: attempts, recentResults, lifetimeRatio: corr / attempts,
     recentSolveMs, fluentMs: topic.fluentMs, minFluentSolves: aided ? 4 : undefined,
+    minAttempts: rules.minAttempts,
+    minAccuracy: rules.minAccuracy,
   });
   // Mastery difficulty is a HIGH-WATER MARK: the hardest level he has proved on
   // this topic. It only rises, and only on a correct answer, so a review can
@@ -325,9 +419,9 @@ function recordTopicMastery(profileId: string, topicId: string, correct: boolean
   // of first mastery schedules the first review.
   // Foundational (age-start ≤ 5) skills can graduate out of review once durable.
   let schedule: { intervalDays: number; dueAt: number | null } | null = null;
-  const foundational = topic.ageRange[0] <= 5;
-  if (wasMastered) schedule = nextReview(row?.review_interval_days ?? null, correct, now, foundational);
-  else if (state === "mastered") schedule = nextReview(null, correct, now, foundational);
+  const foundational = topic.gen.kind !== "concept" && topic.ageRange[0] <= 5;
+  if (wasMastered) schedule = nextReview(row?.review_interval_days ?? null, correct, now, foundational, rules.reviewLadderDays);
+  else if (state === "mastered") schedule = nextReview(null, correct, now, foundational, rules.reviewLadderDays);
   // When there's a schedule we WRITE it (incl. a null due-date = retired); when
   // there isn't (an ordinary non-mastered attempt) we leave the schedule intact.
   // COALESCE can't express "set null on retire", so gate the write with a flag.
@@ -363,7 +457,7 @@ function recordTopicMastery(profileId: string, topicId: string, correct: boolean
        WHERE profile_id = ? AND topic_id = ?
          AND NOT EXISTS (SELECT 1 FROM attempts WHERE profile_id = ? AND topic_id = ?)`,
     );
-    for (const descId of hardDescendants(TOPICS, topicId)) {
+    for (const descId of hardDescendants(topicsForProfile(profileId), topicId)) {
       clearMastery.run(profileId, descId, profileId, descId);
       clearDemo.run(profileId, descId, profileId, descId);
     }
@@ -741,29 +835,31 @@ function adaptivePlan(
   // Where the right branch goes: the unified selector (due reviews → focus run
   // → domain-rotating interleave). Staying put is selection returning current.
   const next = selectFor(profileId, current.topicId ?? null);
-  const advanceTopic = next.topic.id !== current.topicId ? next.topic : null;
+  const advanceTopic = next && next.topic.id !== current.topicId ? next.topic : null;
   return {
     // Moving to ANOTHER topic starts at that topic's own level (the selector's);
     // carrying this topic's difficulty over served a fresh table topic at 0.9+
     // straight after a hard Fair Shares run, with no ladder at all.
-    rightTarget: next.mode === "review" || advanceTopic ? next.difficulty : +clampDiff(cur + up).toFixed(2),
+    rightTarget: next && (next.mode === "review" || advanceTopic) ? next.difficulty : +clampDiff(cur + up).toFixed(2),
     wrongTarget: +clampDiff(cur - down).toFixed(2),
     solveTag,
     recentAccuracyPct: Math.round(recentAcc * 100),
     advanceTopic,
-    rightMode: next.mode,
+    rightMode: next?.mode ?? "learn",
   };
 }
 
 /** Assemble selectNext inputs from the DB. `currentTopicId` null ⇒ session start. */
 function selectFor(profileId: string, currentTopicId: string | null) {
+  const topics = topicsForProfile(profileId);
+  if (topics.length === 0) return null;
   const recent = recentAttempts(profileId, 20);
   const rows = topicMasteryRows(profileId);
   const masteredNow = new Set(rows.filter((r) => r.state === "mastered").map((r) => r.topic_id));
   // "last was review" ≈ the most recent attempt hit a topic that is currently mastered
   const lastWasReview = recent[0]?.topic_id != null && masteredNow.has(recent[0].topic_id);
   return selectNext({
-    topics: TOPICS, now: Date.now(), currentTopicId,
+    topics, now: Date.now(), currentTopicId,
     mastery: rows.map((r) => ({
       topicId: r.topic_id, state: r.state, lastDifficulty: r.last_difficulty, attempts: r.attempts,
       masteryDifficulty: r.mastery_difficulty,
@@ -813,7 +909,8 @@ function wrongBranchPlan(
   current: Problem,
   recent: { topic_id?: string | null; correct: number }[],
 ): { topic: Topic | undefined; rescuing: boolean; difficulty: number } {
-  const curTopic = current.topicId ? topicById(current.topicId) : undefined;
+  const topics = topicsForProfile(profileId);
+  const curTopic = current.topicId ? topicForProfile(profileId, current.topicId) : undefined;
   const fallback = { topic: curTopic, rescuing: false, difficulty: Math.max(0.15, current.difficulty - 0.12) };
   if (!curTopic) return fallback;
   const lastMissedHere = recent[0] && recent[0].topic_id === curTopic.id && !recent[0].correct;
@@ -822,7 +919,7 @@ function wrongBranchPlan(
   const rescue = rescueTopic(curTopic, rows.map((r) => ({
     topicId: r.topic_id, state: r.state, lastDifficulty: r.last_difficulty, attempts: r.attempts,
     reviewDueAt: r.review_due_at, reviewIntervalDays: r.review_interval_days,
-  })), TOPICS);
+  })), topics);
   if (!rescue) return fallback;
   // Serve the warm-up at the level he PROVED on it (the review high-water mark),
   // a notch down. last_difficulty had drifted to the floor on old topics, which
@@ -833,11 +930,44 @@ function wrongBranchPlan(
   return { topic: rescue, rescuing: true, difficulty: Math.max(0.3, mark - 0.15) };
 }
 
+async function conceptBranches(profileId: string, current: Problem): Promise<{ right: Problem; wrong: Problem }> {
+  const recent = recentAttempts(profileId, 10);
+  const plan = adaptivePlan(profileId, current, recent);
+  const curTopic = current.topicId ? topicForProfile(profileId, current.topicId) : undefined;
+  const fallbackTopic = curTopic ?? topicsForProfile(profileId)[0];
+  const rightTopic = plan.advanceTopic ?? fallbackTopic;
+  const wrongPlan = wrongBranchPlan(profileId, current, recent);
+  const wrongTopic = wrongPlan.topic ?? fallbackTopic;
+  const wrongTarget = wrongPlan.rescuing ? +wrongPlan.difficulty.toFixed(2) : plan.wrongTarget;
+  const avoid = recentPrompts.get(profileId) ?? [];
+  const taken = new Set<string>([current.prompt, ...avoid]);
+
+  const right = rightTopic
+    ? await serveProblemForProfile(profileId, rightTopic, plan.rightTarget, taken)
+    : freshLocal(undefined, current.skill, plan.rightTarget, taken);
+  taken.add(right.prompt);
+  const wrong = wrongTopic
+    ? await serveProblemForProfile(profileId, wrongTopic, wrongTarget, taken)
+    : freshLocal(undefined, current.skill, wrongTarget, taken);
+  notePrompt(profileId, right.prompt);
+  notePrompt(profileId, wrong.prompt);
+  return {
+    right: { ...right, newTopic: needsDemo(profileId, right.topicId) || undefined },
+    wrong: { ...wrong, newTopic: needsDemo(profileId, wrong.topicId) || undefined },
+  };
+}
+
 async function llmBranches(profileId: string, current: Problem): Promise<{ right: Problem; wrong: Problem }> {
+  if (
+    getProfileCurriculumId(db, profileId) !== MATH_CURRICULUM_ID ||
+    current.input?.kind === "free_text"
+  ) {
+    return conceptBranches(profileId, current);
+  }
   const sums = learnerSummaries(profileId);
   const recent = recentAttempts(profileId, 10);
   const plan = adaptivePlan(profileId, current, recent);
-  const curTopic = current.topicId ? topicById(current.topicId) : undefined;
+  const curTopic = current.topicId ? topicForProfile(profileId, current.topicId) : undefined;
   const rightTopic = plan.advanceTopic ?? curTopic;
   const wrongPlan = wrongBranchPlan(profileId, current, recent);
   const wrongTopic = wrongPlan.topic;
@@ -937,7 +1067,7 @@ function correctDraft(d: ProblemDraft): ProblemDraft {
  *  rotation); wrong side eases off on the same topic — or steps down to a prereq
  *  when this would be the 2nd consecutive miss (the soft-edge safety net). */
 function localBranches(profileId: string, current: Problem): { right: Problem; wrong: Problem } {
-  const curTopic = current.topicId ? topicById(current.topicId) : undefined;
+  const curTopic = current.topicId ? topicForProfile(profileId, current.topicId) : undefined;
   const make = (topic: Topic | undefined, d: number) =>
     topic ? maybeCostume(stampId(problemForTopic(topic, d)), topic) : stampId(localProblem(current.skill, d));
   const next = curTopic ? selectFor(profileId, curTopic.id) : null;
@@ -978,6 +1108,122 @@ if (process.env.NODE_ENV !== "test" && process.env.INSTITUTE_SUGGESTIONS_WEBHOOK
 
 app.get("/health", (c) => c.json({ ok: true, provider: TUTOR_CONFIG.provider, model: TUTOR_MODEL, voice: ELEVEN_VOICE, ttsModel: ELEVEN_MODEL }));
 
+// ---- Custom Knowledge Graphs & Free-Text Recall Grading --------------------
+
+app.get("/graphs", (c) => {
+  return c.json({ graphs: listGraphs(db) });
+});
+
+app.get("/graphs/:graphId", (c) => {
+  let graphId = c.req.param("graphId");
+  try { graphId = decodeURIComponent(graphId); } catch { return c.json({ error: "Invalid graph ID." }, 400); }
+  const detail = getGraphDetail(db, graphId);
+  if (!detail) return c.json({ error: "Graph not found." }, 404);
+  return c.json(detail);
+});
+
+app.post("/graphs/generate", async (c) => {
+  const parsed = GenerateGraphRequestSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json({ error: "Invalid graph generation request.", issues: parsed.error.issues }, 400);
+  }
+  const graph = await generateCustomGraph(db, parsed.data, TUTOR_CONFIG);
+  return c.json({ graph }, 201);
+});
+
+app.post("/graphs/:graphId/subgraphs/:subgraphId/generate", async (c) => {
+  let graphId = c.req.param("graphId");
+  let subgraphId = c.req.param("subgraphId");
+  try {
+    graphId = decodeURIComponent(graphId);
+    subgraphId = decodeURIComponent(subgraphId);
+  } catch {
+    return c.json({ error: "Invalid graph or subgraph ID." }, 400);
+  }
+  const parsed = GenerateSubgraphRequestSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) {
+    return c.json({ error: "Invalid subgraph generation request.", issues: parsed.error.issues }, 400);
+  }
+  try {
+    const graph = await generateSubgraph(db, graphId, subgraphId, parsed.data, TUTOR_CONFIG);
+    return c.json({ graph });
+  } catch (e) {
+    const msg = (e as Error)?.message ?? "Subgraph generation failed.";
+    const status = msg.startsWith("Unknown ") ? 404 : 500;
+    return c.json({ error: msg }, status);
+  }
+});
+
+app.post("/graphs/:graphId/topics/:topicId/expand", async (c) => {
+  let graphId = c.req.param("graphId");
+  let topicId = c.req.param("topicId");
+  try {
+    graphId = decodeURIComponent(graphId);
+    topicId = decodeURIComponent(topicId);
+  } catch {
+    return c.json({ error: "Invalid graph or topic ID." }, 400);
+  }
+  const parsed = ExpandNodeRequestSchema.safeParse(await c.req.json().catch(() => ({})));
+  if (!parsed.success) {
+    return c.json({ error: "Invalid expand node request.", issues: parsed.error.issues }, 400);
+  }
+  try {
+    const graph = await expandGraphNode(db, graphId, topicId, parsed.data, TUTOR_CONFIG);
+    return c.json({ graph });
+  } catch (e) {
+    const msg = (e as Error)?.message ?? "Node expansion failed.";
+    const status = msg.startsWith("Unknown ") ? 404 : 500;
+    return c.json({ error: msg }, status);
+  }
+});
+
+const IngestFileBodySchema = z.union([
+  z.object({
+    path: z.string().min(1).max(600),
+    label: z.string().max(160).optional(),
+  }),
+  z.object({
+    filename: z.string().min(1).max(200),
+    content: z.string().min(1).max(40_000),
+    label: z.string().max(160).optional(),
+  }),
+]);
+
+app.post("/graphs/ingest-file", async (c) => {
+  const parsed = IngestFileBodySchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json({ error: "Provide a local file path or uploaded filename and content." }, 400);
+  }
+  try {
+    if ("path" in parsed.data) {
+      const source = ingestLocalFile(parsed.data.path, parsed.data.label);
+      return c.json({ source });
+    }
+    const cleanContent = sanitizeNoDashes(parsed.data.content).slice(0, 16_000).trim();
+    if (!cleanContent) return c.json({ error: "Uploaded file content is empty." }, 400);
+    return c.json({
+      source: {
+        type: "file" as const,
+        label: sanitizeNoDashes((parsed.data.label?.trim() || parsed.data.filename).slice(0, 140)),
+        uri: parsed.data.filename,
+        content: cleanContent,
+        addedAt: Date.now(),
+      },
+    });
+  } catch (e) {
+    return c.json({ error: (e as Error)?.message ?? "Failed to ingest file." }, 400);
+  }
+});
+
+app.post("/tutor/grade", async (c) => {
+  const parsed = GradeConceptRequestSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json({ error: "Invalid grading request.", issues: parsed.error.issues }, 400);
+  }
+  const result = await gradeConceptAnswer(parsed.data, TUTOR_CONFIG);
+  return c.json(result);
+});
+
 // ---- Adaptive onboarding placement (Professor Ares Field Check) ------------
 function isPlacementNeeded(profileId: string): boolean {
   const hasAttempts = db.query(`SELECT 1 FROM attempts WHERE profile_id = ? LIMIT 1`).get(profileId);
@@ -1000,7 +1246,25 @@ app.get("/tutor/placement/status", (c) => {
 });
 
 app.post("/tutor/placement/next", async (c) => {
-  const { history } = PlacementNextRequestSchema.parse(await c.req.json());
+  const { profileId, history } = PlacementNextRequestSchema.parse(await c.req.json());
+  const curriculumId = getProfileCurriculumId(db, profileId);
+  if (curriculumId !== MATH_CURRICULUM_ID) {
+    const topics = topicsForProfile(profileId);
+    const probe = nextConceptPlacementProbe(topics, history);
+    if (!probe) {
+      return c.json({ done: true as const, summary: buildConceptPlacementSummary(topics, history) });
+    }
+    const problem = await serveProblemForProfile(profileId, probe.topic, probe.difficulty);
+    return c.json({
+      done: false as const,
+      step: history.length + 1,
+      estimatedTotal: Math.max(history.length + 1, probe.estimatedTotal),
+      strand: probe.strand,
+      strandLabel: probe.strandLabel,
+      rung: probe.rung,
+      problem,
+    });
+  }
   const probe = nextPlacementProbe(history);
   if (!probe) {
     return c.json({ done: true as const, summary: buildPlacementSummary(history) });
@@ -1019,7 +1283,12 @@ app.post("/tutor/placement/next", async (c) => {
 
 app.post("/tutor/placement/complete", async (c) => {
   const { profileId, history, forceRung } = PlacementCompleteRequestSchema.parse(await c.req.json());
-  const summary = buildPlacementSummary(history, forceRung);
+  const curriculumId = getProfileCurriculumId(db, profileId);
+  const isCustom = curriculumId !== MATH_CURRICULUM_ID;
+  const summary = isCustom
+    ? buildConceptPlacementSummary(topicsForProfile(profileId), history, forceRung)
+    : buildPlacementSummary(history, forceRung);
+  const rules = getMasteryRulesForProfile(db, profileId);
   // Safety guard: never overwrite an existing learner who already has attempts or mastery.
   const canSeed = isPlacementNeeded(profileId);
   const now = Date.now();
@@ -1027,7 +1296,7 @@ app.post("/tutor/placement/complete", async (c) => {
     const masteryStmt = db.query(
       `INSERT OR IGNORE INTO topic_mastery
        (profile_id, topic_id, attempts, correct, last_difficulty, state, updated_at, review_interval_days, review_due_at, mastery_difficulty)
-       VALUES (?, ?, 8, 8, 0.75, 'mastered', ?, 4, ?, 0.75)`,
+       VALUES (?, ?, ?, ?, 0.75, 'mastered', ?, 4, ?, 0.75)`,
     );
     const demoStmt = db.query(
       `INSERT OR IGNORE INTO topic_demos (profile_id, topic_id, seen_at) VALUES (?, ?, ?)`,
@@ -1035,16 +1304,18 @@ app.post("/tutor/placement/complete", async (c) => {
     summary.masteredTopicIds.forEach((topicId, idx) => {
       // Stagger initial review due dates 3..7 days out so Day 1 is fresh frontier learning.
       const dueAt = now + (3 + (idx % 5)) * 86_400_000;
-      masteryStmt.run(profileId, topicId, now, dueAt);
+      masteryStmt.run(profileId, topicId, rules.minAttempts, rules.minAttempts, now, dueAt);
       demoStmt.run(profileId, topicId, now);
     });
-    // Persist calibrated gradeBand + placement_complete flag on the Wildreach profile/save.
+    // Persist calibrated gradeBand (math only) + placement_complete flag on the Wildreach profile/save.
     try {
-      db.query(`UPDATE monster_profiles SET grade_band = ? WHERE profile_id = ?`).run(summary.gradeBand, profileId);
+      if (!isCustom) {
+        db.query(`UPDATE monster_profiles SET grade_band = ? WHERE profile_id = ?`).run(summary.gradeBand, profileId);
+      }
       const row = db.query(`SELECT state_json FROM monster_saves WHERE profile_id = ?`).get(profileId) as { state_json: string } | null;
       if (row?.state_json) {
         const parsed = JSON.parse(row.state_json) as { gradeBand?: string; storyFlags?: string[]; updatedAt?: number };
-        parsed.gradeBand = summary.gradeBand;
+        if (!isCustom) parsed.gradeBand = summary.gradeBand;
         const flags = Array.isArray(parsed.storyFlags) ? parsed.storyFlags : [];
         if (!flags.includes("placement_complete")) flags.push("placement_complete");
         parsed.storyFlags = flags;
@@ -1118,7 +1389,7 @@ app.get("/tutor/workshop/check", (c) => {
   }
 
   const status = computeWorkshopStatus({
-    topics: TOPICS,
+    topics: topicsForProfile(profileId),
     mastery,
     recentAttemptsByTopic,
     cooldowns,
@@ -1127,9 +1398,19 @@ app.get("/tutor/workshop/check", (c) => {
 });
 
 app.post("/tutor/workshop/lesson", async (c) => {
-  const { topicId, round, partnerSpeciesId } = WorkshopLessonRequestSchema.parse(await c.req.json());
-  const topic = topicById(topicId);
+  const { profileId, topicId, round, partnerSpeciesId } = WorkshopLessonRequestSchema.parse(await c.req.json());
+  const topic = topicForProfile(profileId, topicId);
   if (!topic) return c.json({ error: "unknown topic" }, 404);
+  if (topic.gen.kind === "concept") {
+    const graphId = getProfileCurriculumId(db, profileId);
+    const items = listConceptItemsForTopic(db, graphId, topic.id);
+    const lesson = await generateConceptWorkshopLesson(
+      topic,
+      { round: round ?? 1, partnerSpeciesId, items },
+      TUTOR_CONFIG,
+    );
+    return c.json(WorkshopLessonSchema.parse(lesson));
+  }
   const lesson = await generateWorkshopLesson(
     topic,
     { round: round ?? 1, partnerSpeciesId },
@@ -1140,6 +1421,15 @@ app.post("/tutor/workshop/lesson", async (c) => {
 
 app.post("/tutor/workshop/coach", async (c) => {
   const req = WorkshopCoachRequestSchema.parse(await c.req.json());
+  const topic = findTopicAcrossGraphs(db, req.topicId);
+  if (
+    topic?.gen.kind === "concept" ||
+    req.input?.kind === "free_text" ||
+    req.visual?.kind === "concept_card"
+  ) {
+    const coaching = await generateConceptWorkshopCoach(req, topic, TUTOR_CONFIG);
+    return c.json(WorkshopCoachResponseSchema.parse(coaching));
+  }
   const coaching = await generateWorkshopStepCoaching(req, TUTOR_CONFIG);
   return c.json(WorkshopCoachResponseSchema.parse(coaching));
 });
@@ -1214,8 +1504,12 @@ app.post("/tutor/first", async (c) => {
   const { profileId } = StartRequestSchema.parse(await c.req.json());
   // Session start = the unified selector with no current topic: a due review
   // first (gentle re-entry), else the interleave rotation over the frontier.
-  const { topic, difficulty } = selectFor(profileId, null);
-  const problem = stampId(serveProblem(topic, difficulty));
+  const picked = selectFor(profileId, null);
+  if (!picked) {
+    return c.json({ error: "No ready topics in this curriculum yet. Generate a subgraph first." }, 409);
+  }
+  const { topic, difficulty } = picked;
+  const problem = await serveProblemForProfile(profileId, topic, difficulty, recentPrompts.get(profileId));
   notePrompt(profileId, problem.prompt);
   rememberServed(db, profileId, [problem]);
   return c.json({ ...problem, newTopic: needsDemo(profileId, topic.id) || undefined });
@@ -1416,24 +1710,33 @@ for (const currency of ['crazy-coin', 'dime'] as const) app.post(`/shop/redeem-$
   return result ? c.json(result) : c.json({ error: 'This request already redeemed a different reward.' }, 409);
 });
 
-// Topic-graph mastery view (parent dashboard): per-topic state, unlock status,
-// and the taxonomy's parent-facing assessment prompt.
+// Topic-graph mastery view (parent / learner dashboard): per-topic state,
+// unlock status, curriculum metadata, and per-subgraph progress counts.
 app.get("/mastery", (c) => {
   const profileId = c.req.query("profileId") ?? "sam";
   const kidName = c.req.query("name") ?? "your child";
+  const curriculumId = getProfileCurriculumId(db, profileId);
+  const graphDetail = getGraphDetail(db, curriculumId);
+  const profileTopics = topicsForProfile(profileId);
   const rows = new Map(topicMasteryRows(profileId).map((r) => [r.topic_id, r]));
   const skipCounts = new Map((db.query(
     `SELECT topic_id, COUNT(*) AS n FROM attempts
      WHERE profile_id = ? AND skipped = 1 AND topic_id IS NOT NULL GROUP BY topic_id`,
   ).all(profileId) as { topic_id: string; n: number }[]).map((r) => [r.topic_id, r.n]));
   const rawMastered = masteredTopicIds(profileId);
-  const effMastered = effectiveMastered(TOPICS, rawMastered);
-  const unlocked = new Set(unlockedTopics(TOPICS, effMastered).map((t) => t.id));
-  const topics = TOPICS.map((t) => {
+  const effMastered = effectiveMastered(profileTopics, rawMastered);
+  const unlocked = new Set(unlockedTopics(profileTopics, effMastered).map((t) => t.id));
+  const practicingIds = new Set(
+    profileTopics
+      .filter((t) => !effMastered.has(t.id) && (rows.get(t.id)?.attempts ?? 0) > 0)
+      .map((t) => t.id),
+  );
+  const topics = profileTopics.map((t) => {
     const r = rows.get(t.id);
     const isEffMastered = effMastered.has(t.id);
     return {
       id: t.id, name: t.name, kidLabel: t.kidLabel, domain: t.domain,
+      subgraphId: t.subgraphId,
       prereqs: t.prereqs, unlocked: unlocked.has(t.id) || isEffMastered,
       attempts: r?.attempts ?? 0, correct: r?.correct ?? 0,
       state: isEffMastered ? "mastered" : (r?.state ?? "unstarted"),
@@ -1444,13 +1747,29 @@ app.get("/mastery", (c) => {
       reviewIntervalDays: r?.review_interval_days ?? null,
     };
   });
-  return c.json({ profileId, topics, crazyCoins: getProfileState(profileId).crazy_coins, dimes: getProfileState(profileId).dimes });
+  const subgraphs = getSubgraphMasterySummaries(
+    db,
+    curriculumId,
+    profileTopics,
+    effMastered,
+    practicingIds,
+    unlocked,
+  );
+  return c.json({
+    profileId,
+    curriculumId,
+    curriculumTitle: graphDetail?.title ?? "Wildreach Math",
+    subgraphs,
+    topics,
+    crazyCoins: getProfileState(profileId).crazy_coins,
+    dimes: getProfileState(profileId).dimes,
+  });
 });
 
 // Chronological duration view for the parent Topic Timeline screen.
 app.get("/mastery/timeline", (c) => {
   const profileId = c.req.query("profileId") ?? "sam";
-  return c.json(topicTimelineState(db, profileId, Date.now()));
+  return c.json(topicTimelineState(db, profileId, Date.now(), PLAYER_TIME_ZONE, undefined, (id) => topicForProfile(profileId, id)));
 });
 
 // ---- Explain (the 🎓 button) ------------------------------------------------
@@ -1496,11 +1815,11 @@ const EXPLAIN_SCHEMA = {
 const explainCache = new Map<string, string>();
 
 app.post("/tutor/explain", async (c) => {
-  const { problem } = ExplainRequestSchema.parse(await c.req.json());
+  const { profileId, problem } = ExplainRequestSchema.parse(await c.req.json());
   const cached = explainCache.get(problem.id);
   if (cached) return c.json({ text: cached });
   const fallback = problem.hint ?? "Read it again slowly. What is it asking you to find?";
-  const topic = problem.topicId ? topicById(problem.topicId) : undefined;
+  const topic = problem.topicId ? topicForProfile(profileId, problem.topicId) : undefined;
   const ansDisplay = formatCorrectAnswer(problem);
   const userContent = [
     `The problem on screen: "${problem.prompt}" (read aloud as: "${problem.spoken}").`,
@@ -1583,13 +1902,17 @@ const demoCache = new Map<string, string>();
 // question — the worked-example effect, and the thing his 🤔 usage was asking for.
 app.post("/tutor/demo", async (c) => {
   const { profileId, topicId } = DemoRequestSchema.parse(await c.req.json());
-  const topic = topicById(topicId);
+  const topic = topicForProfile(profileId, topicId);
   if (!topic) return c.json({ error: "unknown topic" }, 404);
   // Easiest end of the topic's range, and never costumed — a first look should
   // be as plain as possible.
-  const example = problemForTopic(topic, 0.2);
+  const example = topic.gen.kind === "concept"
+    ? await serveProblemForProfile(profileId, topic, 0.25)
+    : problemForTopic(topic, 0.2);
   const ansDisplay = example.answerText ?? String(example.answer);
-  const fallback = `New field discovery! Here is how this trail skill works.${example.hint ? " " + example.hint : ""} So ${example.prompt} gives ${ansDisplay}. Now you try one!`;
+  const fallback = topic.gen.kind === "concept"
+    ? sanitizeNoDashes(`New concept unlocked: ${topic.name}. ${topic.description} For example, ${example.prompt} points to ${ansDisplay}. Now you try one!`)
+    : `New field discovery! Here is how this trail skill works.${example.hint ? " " + example.hint : ""} So ${example.prompt} gives ${ansDisplay}. Now you try one!`;
   const key = `${topicId}::${example.prompt}`;
   const cached = demoCache.get(key);
   const reply = (script: string) => {
@@ -1680,12 +2003,12 @@ const WALKTHROUGH_SYSTEM = `You are Professor Ares, the warm Frontier Institute 
 const walkthroughCache = new Map<string, string>();
 
 app.post("/tutor/walkthrough", async (c) => {
-  const { problem } = ExplainRequestSchema.parse(await c.req.json());
+  const { profileId, problem } = ExplainRequestSchema.parse(await c.req.json());
   const cached = walkthroughCache.get(problem.id);
   if (cached) return c.json({ text: cached });
   const ansDisplay = problem.answerText ?? String(problem.answer);
   const fallback = `No worries, let's do it together. The answer is ${ansDisplay}.${problem.hint ? " " + problem.hint : ""} Now let's do one like it together!`;
-  const topic = problem.topicId ? topicById(problem.topicId) : undefined;
+  const topic = problem.topicId ? topicForProfile(profileId, problem.topicId) : undefined;
   const userContent = [
     `The problem on screen: "${problem.prompt}" (read aloud as: "${problem.spoken}").`,
     describeVisual(problem.visual),

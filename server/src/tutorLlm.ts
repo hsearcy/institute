@@ -58,6 +58,12 @@ export type GenerateTutorOptions = {
   maxTokens: number;
   schema?: Record<string, unknown>;
   thinking?: TutorThinking;
+  /** Enable Gemini Google Search grounding (`tools: [{ google_search: {} }]`).
+   *  When combined with `schema`, automatically runs a two step flow:
+   *  step 1 grounded web research brief -> step 2 structured JSON synthesis. */
+  googleSearch?: boolean;
+  /** Optional per-call timeout override (ms) for longer research/generation calls. */
+  timeoutMs?: number;
 };
 
 let cachedAnthropicKey: string | undefined;
@@ -87,15 +93,19 @@ async function callGemini(cfg: TutorConfig, opts: GenerateTutorOptions): Promise
     maxOutputTokens: opts.maxTokens,
     thinkingConfig: { thinkingLevel },
   };
-  if (opts.schema) {
-    generationConfig.responseMimeType = "application/json";
-    generationConfig.responseJsonSchema = opts.schema;
-  }
-  const body = JSON.stringify({
+  const payload: Record<string, unknown> = {
     systemInstruction: { parts: [{ text: opts.system }] },
     contents: [{ role: "user", parts: [{ text: opts.user }] }],
     generationConfig,
-  });
+  };
+  if (opts.schema) {
+    generationConfig.responseMimeType = "application/json";
+    generationConfig.responseJsonSchema = opts.schema;
+  } else if (opts.googleSearch) {
+    payload.tools = [{ google_search: {} }];
+  }
+  const body = JSON.stringify(payload);
+  const timeoutMs = opts.timeoutMs ?? cfg.timeoutMs;
 
   let lastErr: Error | undefined;
   const attempts = Math.max(1, cfg.maxRetries + 1);
@@ -108,7 +118,7 @@ async function callGemini(cfg: TutorConfig, opts: GenerateTutorOptions): Promise
           "x-goog-api-key": cfg.geminiApiKey,
         },
         body,
-        signal: AbortSignal.timeout(cfg.timeoutMs),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       if (!resp.ok) {
         const errText = await resp.text().catch(() => "");
@@ -170,6 +180,23 @@ export async function generateTutorText(
   opts: GenerateTutorOptions,
   cfg: TutorConfig = resolveTutorConfig(),
 ): Promise<string> {
+  // Gemini endpoints reject combining `google_search` tools with `responseJsonSchema`
+  // in a single request, so run two steps automatically when both are requested.
+  if (cfg.provider === "gemini" && opts.googleSearch && opts.schema) {
+    const researchBrief = await callGemini(cfg, {
+      system: "You are a rigorous domain researcher. Use web search to gather accurate, up to date curriculum structure, canonical mechanisms, definitions, prerequisite order, and common learner misconceptions. Output a concise, structured plain text research brief.",
+      user: opts.user,
+      maxTokens: Math.min(4096, Math.max(1200, opts.maxTokens)),
+      thinking: opts.thinking ?? "low",
+      googleSearch: true,
+      timeoutMs: opts.timeoutMs ?? Math.max(cfg.timeoutMs, 30_000),
+    });
+    return callGemini(cfg, {
+      ...opts,
+      googleSearch: false,
+      user: `${opts.user}\n\nVerified research brief:\n${researchBrief}`,
+    });
+  }
   return cfg.provider === "gemini" ? callGemini(cfg, opts) : callAnthropic(cfg, opts);
 }
 
@@ -259,12 +286,25 @@ export function describeVisual(v: ProblemVisual | undefined): string {
       }
       return `On screen visual: ${v.figure} figure${v.shapeName ? ` (${v.shapeName})` : ""}.`;
     }
+    case "concept_card": {
+      const parts = [`concept card titled "${v.title}"`];
+      if (v.badge) parts.push(`badge "${v.badge}"`);
+      if (v.steps?.length) parts.push(`steps: ${v.steps.join(" -> ")}`);
+      if (v.facts?.length) parts.push(`facts: ${v.facts.map((f) => `${f.label}: ${f.value}`).join("; ")}`);
+      if (v.note) parts.push(`note: ${v.note}`);
+      return `On screen visual: ${parts.join(", ")}.`;
+    }
   }
 }
 
 export function describeInputChoices(input: Problem["input"]): string {
-  if (input?.kind !== "choice") return "";
-  return `Answer choices shown: ${input.options.map((o) => o.label).join(", ")}.`;
+  if (input?.kind === "choice") {
+    return `Answer choices shown: ${input.options.map((o) => o.label).join(", ")}.`;
+  }
+  if (input?.kind === "free_text") {
+    return `Free text active recall prompt (fallback choices after 2 misses: ${input.fallbackOptions.map((o) => o.label).join(", ")}).`;
+  }
+  return "";
 }
 
 const ONES_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
@@ -347,6 +387,22 @@ export function leaksProblemAnswer(
   if (problem.input?.kind === "fraction") {
     const frac = `${problem.input.numerator}/${problem.input.denominator}`;
     return text.includes(frac);
+  }
+
+  if (problem.input?.kind === "free_text") {
+    const targets = new Set(
+      [problem.input.expectedAnswer, ...(problem.input.acceptedAnswers ?? []), problem.answerText ?? ""]
+        .map((s) => s.trim().toLowerCase())
+        .filter((s) => s.length >= 3),
+    );
+    for (const target of targets) {
+      if (/^[a-z0-9 ]+$/i.test(target)) {
+        if (new RegExp(`\\b${escapeRe(target)}\\b`, "i").test(lower)) return true;
+      } else if (lower.includes(target)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   if (problem.answerText && lower.includes(problem.answerText.toLowerCase())) return true;

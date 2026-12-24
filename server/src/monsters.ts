@@ -54,6 +54,7 @@ export function ensureMonsterSchema(db: Database): void {
       cloak_color TEXT NOT NULL DEFAULT 'sage',
       grade_band TEXT NOT NULL DEFAULT 'k1',
       gender TEXT NOT NULL DEFAULT 'boy',
+      curriculum_id TEXT NOT NULL DEFAULT 'math',
       created_at INTEGER NOT NULL,
       deleted_at INTEGER DEFAULT NULL
     );
@@ -65,6 +66,11 @@ export function ensureMonsterSchema(db: Database): void {
   `);
   try {
     db.exec(`ALTER TABLE monster_profiles ADD COLUMN gender TEXT NOT NULL DEFAULT 'boy'`);
+  } catch {
+    /* column already exists on upgraded databases */
+  }
+  try {
+    db.exec(`ALTER TABLE monster_profiles ADD COLUMN curriculum_id TEXT NOT NULL DEFAULT 'math'`);
   } catch {
     /* column already exists on upgraded databases */
   }
@@ -82,6 +88,7 @@ function makeDefaultSave(
   cloakColor: CloakColorId,
   gradeBand: GradeBand,
   gender: PlayerGender = "boy",
+  curriculumId = "math",
 ): MonsterSaveState {
   return normalizeMonsterSave({
     profileId,
@@ -89,6 +96,7 @@ function makeDefaultSave(
     cloakColor,
     gradeBand,
     gender,
+    curriculumId,
     starterChosen: false,
     orbs: 10,
     xpBerries: 2,
@@ -230,6 +238,7 @@ interface ProfileRow {
   cloak_color: string;
   grade_band: string;
   gender: string | null;
+  curriculum_id: string | null;
   created_at: number;
   deleted_at: number | null;
   state_json: string | null;
@@ -262,6 +271,10 @@ function hydrateProfileRows(db: Database, rows: ProfileRow[]): MonsterProfile[] 
         : save?.gender === "girl"
           ? "girl"
           : "boy";
+    const curriculumId =
+      row.curriculum_id && row.curriculum_id.trim().length > 0
+        ? row.curriculum_id.trim()
+        : save?.curriculumId || "math";
     const legacyMasteredCount =
       (masteredStmt?.get(row.profile_id) as { c: number } | null)?.c ?? 0;
     const legacyAttemptCount =
@@ -272,6 +285,7 @@ function hydrateProfileRows(db: Database, rows: ProfileRow[]): MonsterProfile[] 
       cloakColor,
       gradeBand,
       gender,
+      curriculumId,
       createdAt: row.created_at,
       starterChosen: save?.starterChosen ?? false,
       monsterCount: save?.monsters.length ?? 0,
@@ -291,7 +305,7 @@ export function listMonsterProfiles(
   syncLegacyProfiles(db);
   const rows = db
     .query(
-      `SELECT p.profile_id, p.name, p.cloak_color, p.grade_band, p.gender, p.created_at, p.deleted_at, s.state_json
+      `SELECT p.profile_id, p.name, p.cloak_color, p.grade_band, p.gender, p.curriculum_id, p.created_at, p.deleted_at, s.state_json
        FROM monster_profiles p
        LEFT JOIN monster_saves s ON s.profile_id = p.profile_id
        WHERE p.deleted_at IS NULL
@@ -309,7 +323,7 @@ export function listDeletedMonsterProfiles(
   purgeExpiredDeletedProfiles(db, now);
   const rows = db
     .query(
-      `SELECT p.profile_id, p.name, p.cloak_color, p.grade_band, p.gender, p.created_at, p.deleted_at, s.state_json
+      `SELECT p.profile_id, p.name, p.cloak_color, p.grade_band, p.gender, p.curriculum_id, p.created_at, p.deleted_at, s.state_json
        FROM monster_profiles p
        LEFT JOIN monster_saves s ON s.profile_id = p.profile_id
        WHERE p.deleted_at IS NOT NULL
@@ -339,11 +353,16 @@ export function createMonsterProfile(
     cloakColor: CloakColorId;
     gradeBand: GradeBand;
     gender?: PlayerGender;
+    curriculumId?: string;
     profileId?: string;
   },
 ): { profile: MonsterProfile; state: MonsterSaveState } {
   const cleanName = input.name.trim().slice(0, 24) || "Tamer";
   const gender: PlayerGender = input.gender === "girl" ? "girl" : "boy";
+  const curriculumId =
+    typeof input.curriculumId === "string" && input.curriculumId.trim().length > 0
+      ? input.curriculumId.trim()
+      : "math";
   const slug =
     cleanName
       .toLowerCase()
@@ -362,15 +381,17 @@ export function createMonsterProfile(
 
   const now = Date.now();
   db.query(
-    `INSERT OR REPLACE INTO monster_profiles (profile_id, name, cloak_color, grade_band, gender, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-  ).run(profileId, cleanName, input.cloakColor, input.gradeBand, gender, now);
+    `INSERT OR REPLACE INTO monster_profiles (profile_id, name, cloak_color, grade_band, gender, curriculum_id, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(profileId, cleanName, input.cloakColor, input.gradeBand, gender, curriculumId, now);
 
-  seedGradeBandTopics(db, profileId, input.gradeBand);
+  if (curriculumId === "math") {
+    seedGradeBandTopics(db, profileId, input.gradeBand);
+  }
 
   const state = saveMonsterState(
     db,
-    makeDefaultSave(profileId, cleanName, input.cloakColor, input.gradeBand, gender),
+    makeDefaultSave(profileId, cleanName, input.cloakColor, input.gradeBand, gender, curriculumId),
   );
 
   return {
@@ -380,6 +401,7 @@ export function createMonsterProfile(
       cloakColor: input.cloakColor,
       gradeBand: input.gradeBand,
       gender,
+      curriculumId,
       createdAt: now,
       starterChosen: false,
       monsterCount: 0,
@@ -396,7 +418,7 @@ export function getMonsterState(
 ): MonsterSaveState {
   const prof = db
     .query(
-      `SELECT profile_id, name, cloak_color, grade_band, gender FROM monster_profiles WHERE profile_id = ?`,
+      `SELECT profile_id, name, cloak_color, grade_band, gender, curriculum_id FROM monster_profiles WHERE profile_id = ?`,
     )
     .get(profileId) as {
     profile_id: string;
@@ -404,6 +426,7 @@ export function getMonsterState(
     cloak_color: string;
     grade_band: string;
     gender: string | null;
+    curriculum_id: string | null;
   } | null;
 
   const name = prof?.name ?? (profileId === "default" ? "Explorer" : profileId);
@@ -414,6 +437,10 @@ export function getMonsterState(
     ? (prof!.grade_band as GradeBand)
     : inferLegacyGradeBand(db, profileId);
   const gender: PlayerGender = prof?.gender === "girl" ? "girl" : "boy";
+  const curriculumId =
+    prof?.curriculum_id && prof.curriculum_id.trim().length > 0
+      ? prof.curriculum_id.trim()
+      : "math";
 
   const row = db
     .query(`SELECT state_json FROM monster_saves WHERE profile_id = ?`)
@@ -422,13 +449,13 @@ export function getMonsterState(
   if (!row) {
     if (!prof) {
       db.query(
-        `INSERT OR IGNORE INTO monster_profiles (profile_id, name, cloak_color, grade_band, gender, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      ).run(profileId, name, cloakColor, gradeBand, gender, Date.now());
+        `INSERT OR IGNORE INTO monster_profiles (profile_id, name, cloak_color, grade_band, gender, curriculum_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(profileId, name, cloakColor, gradeBand, gender, curriculumId, Date.now());
     }
     return saveMonsterState(
       db,
-      makeDefaultSave(profileId, name, cloakColor, gradeBand, gender),
+      makeDefaultSave(profileId, name, cloakColor, gradeBand, gender, curriculumId),
     );
   }
 
@@ -439,6 +466,12 @@ export function getMonsterState(
       : parsed.gender === "girl"
         ? "girl"
         : "boy";
+  const resolvedCurriculumId =
+    prof?.curriculum_id && prof.curriculum_id.trim().length > 0
+      ? prof.curriculum_id.trim()
+      : parsed.curriculumId && parsed.curriculumId.trim().length > 0
+        ? parsed.curriculumId.trim()
+        : "math";
   return normalizeMonsterSave({
     ...parsed,
     profileId,
@@ -446,6 +479,7 @@ export function getMonsterState(
     cloakColor,
     gradeBand,
     gender: resolvedGender,
+    curriculumId: resolvedCurriculumId,
   });
 }
 
@@ -635,6 +669,11 @@ const CreateProfileSchema = z.object({
   cloakColor: z.enum(CLOAK_COLOR_IDS).default("sage"),
   gradeBand: z.enum(GRADE_BANDS).default("k1"),
   gender: z.enum(["boy", "girl"]).default("boy"),
+  curriculumId: z.string().min(1).max(80).default("math"),
+});
+
+const UpdateCurriculumSchema = z.object({
+  curriculumId: z.string().min(1).max(80),
 });
 
 const DeleteProfileSchema = z.object({
@@ -781,6 +820,7 @@ export const ActionSchema = z.discriminatedUnion("type", [
     cloakColor: z.enum(CLOAK_COLOR_IDS).optional(),
     gradeBand: z.enum(GRADE_BANDS).optional(),
     gender: z.enum(["boy", "girl"]).optional(),
+    curriculumId: z.string().min(1).max(80).optional(),
   }),
 ]).refine(action =>
   (action.type !== "battle_victory" && action.type !== "award_battle_xp") ||
@@ -1272,17 +1312,19 @@ export function applyMonsterAction(
       const cloakColor = action.cloakColor ?? state.cloakColor;
       const gradeBand = action.gradeBand ?? state.gradeBand;
       const gender = action.gender ?? state.gender;
+      const curriculumId = action.curriculumId?.trim() || state.curriculumId || "math";
       db.query(
-        `INSERT INTO monster_profiles (profile_id, name, cloak_color, grade_band, gender, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)
+        `INSERT INTO monster_profiles (profile_id, name, cloak_color, grade_band, gender, curriculum_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(profile_id) DO UPDATE SET
            name = excluded.name,
            cloak_color = excluded.cloak_color,
            grade_band = excluded.grade_band,
-           gender = excluded.gender`,
-      ).run(action.profileId, name, cloakColor, gradeBand, gender, Date.now());
+           gender = excluded.gender,
+           curriculum_id = excluded.curriculum_id`,
+      ).run(action.profileId, name, cloakColor, gradeBand, gender, curriculumId, Date.now());
       return {
-        state: saveMonsterState(db, { ...state, name, cloakColor, gradeBand, gender }),
+        state: saveMonsterState(db, { ...state, name, cloakColor, gradeBand, gender, curriculumId }),
       };
     }
   }
@@ -1303,6 +1345,34 @@ export function createMonsterRoutes(db: Database): Hono {
     const body = CreateProfileSchema.parse(await c.req.json());
     const created = createMonsterProfile(db, body);
     return c.json(created, 201);
+  });
+
+  routes.patch("/profiles/:profileId/curriculum", async (c) => {
+    let profileId = c.req.param("profileId");
+    try {
+      profileId = decodeURIComponent(profileId);
+    } catch {
+      return c.json({ error: "Invalid profile ID." }, 400);
+    }
+    const parsed = UpdateCurriculumSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: "Invalid curriculumId." }, 400);
+    }
+    const curriculumId = parsed.data.curriculumId.trim();
+    if (curriculumId !== "math" && hasTable(db, "curriculum_graphs")) {
+      const graphExists = db
+        .query(`SELECT 1 FROM curriculum_graphs WHERE graph_id = ?`)
+        .get(curriculumId);
+      if (!graphExists) {
+        return c.json({ error: "Unknown curriculum graph." }, 404);
+      }
+    }
+    const state = getMonsterState(db, profileId);
+    db.query(
+      `UPDATE monster_profiles SET curriculum_id = ? WHERE profile_id = ?`,
+    ).run(curriculumId, profileId);
+    const updated = saveMonsterState(db, { ...state, curriculumId });
+    return c.json({ ok: true, profileId, curriculumId, state: updated });
   });
 
   routes.post("/profiles/:profileId/restore", (c) => {

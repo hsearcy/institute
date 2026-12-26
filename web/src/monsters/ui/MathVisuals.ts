@@ -1,5 +1,22 @@
-import type { ProblemVisual } from "@institute/shared";
-import { resolveApiBase } from "../MathGateClient";
+import type { InteractiveSimVisual, ProblemVisual } from "@institute/shared";
+import {
+  InteractivePlateRenderer,
+  openPlateLightbox,
+  renderInteractivePlate,
+  renderSpatialZoomBreadcrumb,
+  resolveDiagramSrc,
+} from "./PlateOverlay";
+import { renderCompareMirrorCard } from "./sims/CompareMirrorCard";
+
+export {
+  InteractivePlateRenderer,
+  openPlateLightbox,
+  renderCompareMirrorCard,
+  renderInteractivePlate,
+  renderSpatialZoomBreadcrumb,
+  resolveDiagramSrc,
+};
+export type { InteractivePlateOptions, PlateLightboxOptions } from "./PlateOverlay";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -1388,156 +1405,66 @@ function renderGeometryFigure(
 }
 
 // ---------------------------------------------------------------------------
-// 13. Concept Card (Custom Knowledge Graphs)
+// 13. Interactive Simulations (Phase 1 CompareMirror + Structured Fallback)
 // ---------------------------------------------------------------------------
-function resolveDiagramSrc(imageUrl: string): string {
-  if (/^https?:\/\//i.test(imageUrl) || imageUrl.startsWith("data:")) {
-    return imageUrl;
-  }
-  const base = resolveApiBase();
-  return imageUrl.startsWith("/") ? `${base}${imageUrl}` : `${base}/${imageUrl}`;
+function formatArchetypeLabel(archetype: InteractiveSimVisual["archetype"]): string {
+  return archetype
+    .split("_")
+    .map((part) => (part ? part[0].toUpperCase() + part.slice(1) : ""))
+    .join(" ");
 }
 
-function openDiagramLightbox(src: string, title: string, alt: string): void {
-  const existing = document.querySelector(".iw-diagram-lightbox");
-  if (existing) existing.remove();
-
-  const overlay = el("div", "iw-diagram-lightbox");
-  overlay.setAttribute("role", "dialog");
-  overlay.setAttribute("aria-modal", "true");
-  overlay.setAttribute("aria-label", title);
-
-  const frame = el("div", "iw-diagram-lightbox-frame");
-  const header = el("div", "iw-diagram-lightbox-head");
-  header.appendChild(el("div", "iw-diagram-lightbox-title", title));
-  const closeBtn = el("button", "iw-diagram-lightbox-close", "Close");
-  closeBtn.type = "button";
-  header.appendChild(closeBtn);
-
-  const img = document.createElement("img");
-  img.className = "iw-diagram-lightbox-img";
-  img.src = src;
-  img.alt = alt;
-
-  frame.append(header, img);
-  overlay.appendChild(frame);
-
-  const close = () => {
-    window.removeEventListener("keydown", onKey);
-    overlay.remove();
-  };
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      close();
-    }
-  };
-  closeBtn.onclick = close;
-  overlay.onclick = (e) => {
-    if (e.target === overlay) close();
-  };
-  window.addEventListener("keydown", onKey);
-  document.body.appendChild(overlay);
-}
-
-function renderConceptCard(
-  v: Extract<ProblemVisual, { kind: "concept_card" }>,
+function renderInteractiveSim(
+  v: InteractiveSimVisual,
+  opts?: { compact?: boolean },
 ): HTMLDivElement {
-  const hasImage = Boolean(v.imageUrl && v.imageUrl.trim());
-  const wrap = el(
-    "div",
-    hasImage
-      ? "iw-visual-card iw-concept-card has-diagram"
-      : "iw-visual-card iw-concept-card",
-  );
-
-  const head = el("div", "iw-concept-card-head");
-  if (v.badge) {
-    head.appendChild(el("span", "iw-concept-badge", v.badge));
+  if (v.archetype === "compare_mirror") {
+    return renderCompareMirrorCard(v, { compact: opts?.compact });
   }
-  head.appendChild(el("div", "iw-concept-title", v.title));
+
+  // Clean structured Field Atlas preview fallback for upcoming Phase 2 sim archetypes
+  const wrap = el("div", "iw-visual-card iw-sim-fallback-card");
+  const head = el("div", "iw-compare-head");
+  const headRow = el("div", "iw-compare-head-row");
+  headRow.appendChild(
+    el("span", "iw-compare-badge", v.badge || formatArchetypeLabel(v.archetype)),
+  );
+  headRow.appendChild(el("div", "iw-compare-title", v.title));
+  head.appendChild(headRow);
+  if (v.subtitle) {
+    head.appendChild(el("div", "iw-compare-subtitle", v.subtitle));
+  }
   wrap.appendChild(head);
 
-  if (hasImage && v.imageUrl) {
-    const src = resolveDiagramSrc(v.imageUrl.trim());
-    const alt = v.imageAlt || v.title;
-    const figureBtn = el("button", "iw-concept-diagram-btn") as HTMLButtonElement;
-    figureBtn.type = "button";
-    figureBtn.title = "Click to zoom diagram";
-    figureBtn.setAttribute("aria-label", `Zoom diagram: ${v.title}`);
-
-    const img = document.createElement("img");
-    img.className = "iw-concept-diagram-img";
-    img.src = src;
-    img.alt = alt;
-    img.loading = "eager";
-    img.onerror = () => {
-      figureBtn.classList.add("iw-hidden");
-      wrap.classList.remove("has-diagram");
-    };
-
-    const zoomBadge = el("span", "iw-concept-zoom-badge", "Tap to zoom");
-    figureBtn.append(img, zoomBadge);
-    figureBtn.onclick = (e) => {
-      e.stopPropagation();
-      openDiagramLightbox(src, v.title, alt);
-    };
-    wrap.appendChild(figureBtn);
-
-    if (v.imageCaption) {
-      wrap.appendChild(el("div", "iw-concept-caption", v.imageCaption));
-    }
-  }
-
-  if (v.steps && v.steps.length > 0) {
-    const flow = el("div", "iw-concept-steps");
-    v.steps.forEach((step, idx) => {
-      const trimmed = step.trim();
-      const isUnknown = trimmed === "?" || trimmed.includes("?");
-      flow.appendChild(
-        el(
-          "span",
-          isUnknown ? "iw-concept-step is-unknown" : "iw-concept-step",
-          trimmed,
-        ),
+  const meta = el("div", "iw-sim-fallback-meta");
+  for (const [key, value] of Object.entries(v.params)) {
+    if (
+      typeof value === "string" ||
+      typeof value === "number" ||
+      typeof value === "boolean"
+    ) {
+      meta.appendChild(
+        el("span", "iw-sim-fallback-chip", `${key}: ${String(value)}`),
       );
-      if (idx < v.steps!.length - 1) {
-        const arrow = makeSvg(
-          16,
-          12,
-          `<path d="M1.5 6H13M9.5 2.5L13.5 6L9.5 9.5" fill="none" stroke="#856e5c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`,
-          "iw-concept-arrow",
-        );
-        flow.appendChild(arrow);
-      }
-    });
-    wrap.appendChild(flow);
-  }
-
-  if (v.facts && v.facts.length > 0) {
-    const table = el("div", "iw-concept-facts");
-    for (const fact of v.facts) {
-      const row = el("div", "iw-concept-fact-row");
-      row.appendChild(el("span", "iw-concept-fact-label", fact.label));
-      row.appendChild(el("span", "iw-concept-fact-value", fact.value));
-      table.appendChild(row);
     }
-    wrap.appendChild(table);
   }
-
-  if (v.note) {
-    wrap.appendChild(el("div", "iw-concept-note", v.note));
+  if (meta.childElementCount > 0) {
+    wrap.appendChild(meta);
   }
-
   return wrap;
 }
 
 // ---------------------------------------------------------------------------
 // Public Entry Point
 // ---------------------------------------------------------------------------
+export interface RenderProblemVisualOptions {
+  compact?: boolean;
+  onRegenerateDiagram?: (topicId: string) => Promise<void>;
+}
+
 export function renderProblemVisual(
   v: ProblemVisual | undefined,
+  opts?: RenderProblemVisualOptions,
 ): HTMLDivElement | null {
   if (!v) return null;
   switch (v.kind) {
@@ -1565,8 +1492,18 @@ export function renderProblemVisual(
       return renderDataChart(v);
     case "geometry_figure":
       return renderGeometryFigure(v);
-    case "concept_card":
-      return renderConceptCard(v);
+    case "concept_card": {
+      const onRegenerate =
+        opts?.onRegenerateDiagram && v.topicId
+          ? () => opts.onRegenerateDiagram!(v.topicId!)
+          : undefined;
+      return renderInteractivePlate(v, {
+        compact: opts?.compact,
+        onRegenerate,
+      });
+    }
+    case "interactive_sim":
+      return renderInteractiveSim(v, { compact: opts?.compact });
     default:
       return null;
   }

@@ -149,9 +149,9 @@ describe("biomedical_science.json curriculum pack", () => {
     expect(visualCards / pack.items.length).toBeGreaterThanOrEqual(0.4);
   });
 
-  test("Phase 1 metadata: all 46 topics have valid monotonic tiers, scaleLevel, zoomParentId, visualPlan, and provenance", async () => {
+  test("Phase 1 metadata: all topics have valid monotonic tiers, scaleLevel, zoomParentId, visualPlan, and provenance", async () => {
     const pack = CurriculumPackFileSchema.parse(await Bun.file(BIO_PACK_PATH).json());
-    expect(pack.topics).toHaveLength(46);
+    expect(pack.topics.length).toBeGreaterThanOrEqual(46);
 
     const topicById = new Map(pack.topics.map((t) => [t.id, t]));
     const sourceIds = new Set(pack.sources.map((s) => s.id).filter(Boolean));

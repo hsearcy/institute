@@ -167,7 +167,9 @@ export function selectNext(s: SelectInput): Selection {
       pool;                                                // early game fallback
   }
   if (ranked.length) {
+    const tierOf = (t: Topic) => (typeof t.tier === "number" ? t.tier : 99);
     const pick = [...ranked].sort((a, b) =>
+      tierOf(a) - tierOf(b) ||                                                    // finish Tier 0 foundations before Tier 1+
       Number(b.domain !== currentDomain) - Number(a.domain !== currentDomain) || // non-interference
       lastSeen(b.id) - lastSeen(a.id) ||                                          // rotate: least-recently first
       a.ageRange[0] - b.ageRange[0],                                              // then easiest (breaks new-topic ties)

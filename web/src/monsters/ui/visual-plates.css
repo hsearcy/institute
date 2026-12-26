@@ -263,20 +263,19 @@
 .iw-plate-rail-pill {
   position: absolute;
   transform: translateY(-50%);
-  max-width: 24%;
+  max-width: 22%;
   padding: 3px 8px;
-  border-radius: 999px;
+  border-radius: 12px;
   border: 1.6px solid #4c2f1b;
   background: rgba(255, 253, 246, 0.96);
   color: #382b23;
   font-family: var(--iw-font-display, "Fredoka", sans-serif);
-  font-size: clamp(10px, 1.15vw, 12px);
+  font-size: clamp(10px, 1.1vw, 12px);
   font-weight: 700;
   line-height: 1.15;
   text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  word-break: break-word;
   box-shadow: 0 2px 7px rgba(48, 32, 18, 0.16);
   cursor: pointer;
   pointer-events: auto;

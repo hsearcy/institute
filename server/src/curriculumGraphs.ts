@@ -18,6 +18,7 @@ import {
   TOPICS,
   TopicSchema,
   WorkshopLessonSchema,
+  normalizeRecallText,
   repairTopicDag,
   topicById,
   type ConceptCardVisual,
@@ -740,10 +741,21 @@ export function saveCachedConceptWorkshop(
 }
 
 /** Format a clean dash-free provenance label from a topic's source citations. */
+const KNOWN_SOURCE_LABELS: Record<string, string> = {
+  openstax_bio2e: "OpenStax Biology 2e",
+  alberts_mboc7: "Alberts, Molecular Biology of the Cell (7th ed.)",
+  lodish_mcb9: "Lodish, Molecular Cell Biology (9th ed.)",
+  cooper_cell9: "Cooper, The Cell (9th ed.)",
+};
+
 export function formatProvenanceLabel(topic: Topic): string | undefined {
   const first = topic.provenance?.[0];
   if (!first) return undefined;
-  const parts = [sanitizeNoDashes(first.sourceId).trim()];
+  const rawSource = sanitizeNoDashes(first.sourceId).trim();
+  const prettySource =
+    KNOWN_SOURCE_LABELS[rawSource] ??
+    rawSource.replace(/_/g, " ").replace(/\b\w/g, (m) => m.toUpperCase());
+  const parts = [prettySource];
   if (first.location) parts.push(sanitizeNoDashes(first.location).trim());
   if (first.figureRef) parts.push(`(${sanitizeNoDashes(first.figureRef).trim()})`);
   const joined = parts.filter(Boolean).join(", ").slice(0, 180);
@@ -840,8 +852,11 @@ export function saveConceptItems(
   if (items.length === 0) return 0;
   const now = Date.now();
   const stmt = db.query(
-    `INSERT OR IGNORE INTO curriculum_items (item_id, graph_id, topic_id, difficulty, item_json, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO curriculum_items (item_id, graph_id, topic_id, difficulty, item_json, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(item_id) DO UPDATE SET
+       difficulty = excluded.difficulty,
+       item_json = excluded.item_json`,
   );
   let saved = 0;
   db.transaction(() => {
@@ -1013,26 +1028,35 @@ export function conceptItemToProblemDraft(
         ? "generating"
         : "fallback";
 
-  // Build occlusion / knockout metadata ONLY when Strict Occlusion Gate passes!
+  // Build answer-safe occlusion / knockout metadata ONLY when Strict Occlusion Gate passes!
   let occlusion: DiagramOcclusion | undefined;
   if (canOcclude) {
-    let targetHotspotIds = (item.occlusionTargetIds ?? []).filter((id) => verifiedIds.has(id));
-    if (
-      targetHotspotIds.length === 0 &&
-      (item.itemKind === "occlusion" || enrichOpts?.mode === "review") &&
-      occludableHotspots.length > 0
-    ) {
-      const idx = (enrichOpts?.reviewRotationIndex ?? 0) % occludableHotspots.length;
-      targetHotspotIds = [occludableHotspots[idx]!.id];
+    const targetSet = new Set<string>(
+      (item.occlusionTargetIds ?? []).filter((id) => verifiedIds.has(id)),
+    );
+
+    // Anti-leak guard: if ANY verified hotspot label reveals the item's expectedAnswer
+    // or acceptedAnswers, ALWAYS occlude it into "?" during the active question so the
+    // diagram can never print the answer right next to the prompt!
+    const answerTokens = [item.input.expectedAnswer, ...(item.input.acceptedAnswers ?? [])]
+      .map(normalizeRecallText)
+      .filter((s) => s.length >= 3);
+    for (const h of verifiedHotspots) {
+      const hNorm = normalizeRecallText(h.label);
+      const hIdNorm = normalizeRecallText(h.id.replace(/_/g, " "));
+      if (!hNorm) continue;
+      const leaks = answerTokens.some((ans) => {
+        if (hNorm === ans || hIdNorm === ans) return true;
+        if (ans.length >= 5 && (hNorm.includes(ans) || ans.includes(hNorm))) return true;
+        return false;
+      });
+      if (leaks) targetSet.add(h.id);
     }
-    let knockoutHotspotIds = (item.knockoutTargetIds ?? []).filter((id) => verifiedIds.has(id));
-    if (
-      knockoutHotspotIds.length === 0 &&
-      item.itemKind === "perturbation" &&
-      occludableHotspots.length > 0
-    ) {
-      knockoutHotspotIds = [occludableHotspots[0]!.id];
-    }
+
+    const targetHotspotIds = [...targetSet];
+    const knockoutHotspotIds = (item.knockoutTargetIds ?? []).filter((id) =>
+      verifiedIds.has(id),
+    );
     if (targetHotspotIds.length > 0 || knockoutHotspotIds.length > 0) {
       occlusion = {
         targetHotspotIds: targetHotspotIds.length > 0 ? targetHotspotIds : undefined,

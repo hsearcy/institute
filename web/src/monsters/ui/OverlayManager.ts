@@ -3628,10 +3628,22 @@ export class OverlayManager {
             el("div", "iw-math-teach-question", opts.problem.prompt.trim()),
           );
         }
-        const walkVisual = renderVisualCompat(
-          opts.problem.helpVisual ?? opts.problem.visual,
-          false,
-        );
+        const rawWalkVisual = opts.problem.helpVisual ?? opts.problem.visual;
+        // On Walkthrough ("LET'S WORK IT OUT"), the answer is already revealed below:
+        // unmask any "?" occlusion targets so the plate actually teaches the labeled structure!
+        const revealedWalkVisual: ProblemVisual | undefined =
+          rawWalkVisual?.kind === "concept_card" && rawWalkVisual.occlusion
+            ? {
+                ...rawWalkVisual,
+                occlusion: rawWalkVisual.occlusion.knockoutHotspotIds?.length
+                  ? {
+                      knockoutHotspotIds: rawWalkVisual.occlusion.knockoutHotspotIds,
+                      revealOnHint: false,
+                    }
+                  : undefined,
+              }
+            : rawWalkVisual;
+        const walkVisual = renderVisualCompat(revealedWalkVisual, false);
         if (walkVisual) wrap.appendChild(walkVisual);
 
         const walkChoices = renderTeachChoicePreview(opts.problem.input);

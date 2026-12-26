@@ -336,21 +336,25 @@ function buildInteractivePlateDom(opts: {
       const [ymin, xmin, ymax, xmax] = hotspot.box2d;
       const [ax, ay] = hotspot.anchor;
 
-      // 1. Box2D target halo
-      const rect = document.createElementNS(SVG_NS, "rect");
-      rect.setAttribute("x", String(clamp(xmin, 0, 1000)));
-      rect.setAttribute("y", String(clamp(ymin, 0, 1000)));
-      rect.setAttribute("width", String(Math.max(18, clamp(xmax - xmin, 0, 1000))));
-      rect.setAttribute("height", String(Math.max(18, clamp(ymax - ymin, 0, 1000))));
-      rect.setAttribute("rx", "18");
-      rect.setAttribute("vector-effect", "non-scaling-stroke");
-      rect.setAttribute(
-        "class",
-        "iw-plate-halo" +
-          (isKnockout ? " is-knockout" : isOccluded ? " is-occluded" : ""),
-      );
-      svg.appendChild(rect);
-      haloById.set(hotspot.id, rect);
+      // 1. Box2D target halo (skip giant >35%-area boxes so we never wrap the whole canvas in dashed lines)
+      const boxW = Math.max(18, clamp(xmax - xmin, 0, 1000));
+      const boxH = Math.max(18, clamp(ymax - ymin, 0, 1000));
+      if (boxW * boxH <= 350_000) {
+        const rect = document.createElementNS(SVG_NS, "rect");
+        rect.setAttribute("x", String(clamp(xmin, 0, 1000)));
+        rect.setAttribute("y", String(clamp(ymin, 0, 1000)));
+        rect.setAttribute("width", String(boxW));
+        rect.setAttribute("height", String(boxH));
+        rect.setAttribute("rx", "18");
+        rect.setAttribute("vector-effect", "non-scaling-stroke");
+        rect.setAttribute(
+          "class",
+          "iw-plate-halo" +
+            (isKnockout ? " is-knockout" : isOccluded ? " is-occluded" : ""),
+        );
+        svg.appendChild(rect);
+        haloById.set(hotspot.id, rect);
+      }
 
       const bindInteractions = (btn: HTMLButtonElement) => {
         btn.addEventListener?.("mouseenter", () => setActive(hotspot.id));
@@ -405,12 +409,12 @@ function buildInteractivePlateDom(opts: {
         svg.appendChild(poly);
         leaderById.set(hotspot.id, poly);
 
-        // Anchor dot
+        // Anchor dot (keep crisp target dot without duplicating the "?" already on the rail pill)
         const dot = el(
           "button",
           "iw-plate-anchor-dot" +
             (isKnockout ? " is-knockout" : isOccluded ? " is-occluded" : ""),
-          isKnockout ? "✕" : isOccluded ? "?" : "",
+          isKnockout ? "✕" : "",
         );
         dot.type = "button";
         dot.style.left = `${(clamp(ax, 15, 985) / 10).toFixed(2)}%`;

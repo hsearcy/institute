@@ -102,7 +102,11 @@ import {
   portraitUrl,
 } from "./icons";
 import { SuggestionPanel } from "../../rpg/SuggestionPanel";
-import { renderChoiceIcon, renderProblemVisual } from "./MathVisuals";
+import {
+  openPlateLightbox,
+  renderChoiceIcon,
+  renderProblemVisual,
+} from "./MathVisuals";
 import {
   ZoneMinimap,
   localMapLayout,
@@ -688,10 +692,26 @@ function openPlatePeekLightbox(opts: {
   subtitle?: string;
   description?: string;
   imageUrl?: string | null;
+  hotspots?: import("@institute/shared").VisualHotspot[];
+  diagramKey?: string | null;
   provenanceLabel?: string;
   topicId?: string;
   onStudyInWorkshop?: (topicId: string) => void;
 }): void {
+  const resolvedSrc = resolvePlateAssetUrl(opts.imageUrl);
+  if (resolvedSrc) {
+    openPlateLightbox({
+      src: resolvedSrc,
+      title: opts.subtitle ? `${opts.title} (${opts.subtitle})` : opts.title,
+      alt: opts.title,
+      hotspots: opts.hotspots,
+      provenanceLabel: opts.provenanceLabel,
+      topicId: opts.topicId,
+      diagramKey: opts.diagramKey ?? undefined,
+    });
+    return;
+  }
+
   document.querySelector(".iw-plate-peek-lightbox")?.remove();
 
   const overlay = el("div", "iw-diagram-lightbox iw-plate-peek-lightbox");
@@ -723,22 +743,13 @@ function openPlatePeekLightbox(opts: {
   header.append(headText, headActions);
   frame.appendChild(header);
 
-  const resolvedSrc = resolvePlateAssetUrl(opts.imageUrl);
-  if (resolvedSrc) {
-    const img = document.createElement("img");
-    img.className = "iw-diagram-lightbox-img";
-    img.src = resolvedSrc;
-    img.alt = opts.title;
-    frame.appendChild(img);
-  } else {
-    frame.appendChild(
-      el(
-        "div",
-        "iw-plate-peek-empty",
-        "Field Atlas plate is still being illustrated for this topic.",
-      ),
-    );
-  }
+  frame.appendChild(
+    el(
+      "div",
+      "iw-plate-peek-empty",
+      "Field Atlas plate is still being illustrated for this topic.",
+    ),
+  );
 
   if (opts.description) {
     frame.appendChild(el("p", "iw-plate-peek-desc", opts.description));
@@ -3794,6 +3805,8 @@ export class OverlayManager {
                         subtitle: plate?.domain,
                         description: plate?.description,
                         imageUrl: plate?.imageUrl || plate?.thumbUrl,
+                        hotspots: plate?.hotspots,
+                        diagramKey: plate?.diagramKey,
                         provenanceLabel: plate?.provenanceLabel,
                         topicId: zTopicId,
                         onStudyInWorkshop: opts.onJumpToWorkshop
@@ -3837,7 +3850,7 @@ export class OverlayManager {
             const active = document.activeElement;
             if (!active || (active.tagName !== "INPUT" && active.tagName !== "TEXTAREA")) {
               const zoomTarget = visualCol?.querySelector<HTMLElement>(
-                "[data-plate-zoom], .iw-concept-diagram-btn",
+                "[data-plate-zoom], .iw-plate-zoom-btn, .iw-concept-diagram-btn",
               );
               if (zoomTarget) {
                 e.preventDefault();
@@ -7418,6 +7431,8 @@ export class OverlayManager {
                   subtitle: `${groupTitle} · ${sealLabel}`,
                   description: topic.assessmentPrompt || topic.name,
                   imageUrl: fallbackFull,
+                  hotspots: topic.hotspots,
+                  diagramKey: topic.diagramKey,
                   provenanceLabel: topic.provenanceLabel,
                   topicId: topic.id,
                   onStudyInWorkshop: this.cb.onStartWorkshopTopic
@@ -7435,6 +7450,8 @@ export class OverlayManager {
                   subtitle: plate?.domain || groupTitle,
                   description: plate?.description || topic.assessmentPrompt,
                   imageUrl: plate?.imageUrl || plate?.thumbUrl,
+                  hotspots: plate?.hotspots,
+                  diagramKey: plate?.diagramKey,
                   provenanceLabel: plate?.provenanceLabel || topic.provenanceLabel,
                   topicId: topic.id,
                   onStudyInWorkshop: this.cb.onStartWorkshopTopic
@@ -8682,7 +8699,8 @@ export class OverlayManager {
           return;
         }
         const hasDiagram =
-          visual.kind === "concept_card" && Boolean(visual.imageUrl);
+          visual.kind === "concept_card" &&
+          (Boolean(visual.imageUrl) || visual.diagramStatus === "generating");
         const easel = el(
           "div",
           hasDiagram ? "iw-ws-stage-easel is-diagram-easel" : "iw-ws-stage-easel",

@@ -1763,7 +1763,13 @@ export class MonsterGame {
   private recordMathGateResult(problem: Problem, res: MathGateResult) {
     // If skipped via "I don't know" on try 0, onRecordSkip already recorded it!
     if (res.usedWalkthrough && res.answer === -1) return;
-    void this.client.recordAttempt(problem, res.firstTry, res.solveMs, res.aided, {
+    // For concept/free_text items, pass res.correct (not res.firstTry) so a 4-choice
+    // scaffold pass (assistLevel: 2) is classified as SM-2 "aided_pass", not "miss".
+    const isConcept =
+      problem.input?.kind === "free_text" ||
+      (this.state?.curriculumId != null && this.state.curriculumId !== "math");
+    const recordedCorrect = isConcept ? res.correct : res.firstTry;
+    void this.client.recordAttempt(problem, recordedCorrect, res.solveMs, res.aided, {
       assistLevel: res.assistLevel,
       itemKind: res.itemKind ?? problem.itemKind,
     });

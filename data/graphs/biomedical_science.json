@@ -18,24 +18,28 @@
   },
   "sources": [
     {
+      "id": "alberts_mboc7",
       "type": "text",
       "label": "Alberts et al., Molecular Biology of the Cell (7th ed., W. W. Norton, 2022)",
       "uri": "https://wwnorton.com/books/9780393884821",
       "addedAt": 1766560000000
     },
     {
+      "id": "lodish_mcb9",
       "type": "text",
       "label": "Lodish et al., Molecular Cell Biology (9th ed., Macmillan Learning, 2021)",
       "uri": "https://www.macmillanlearning.com/college/us/product/Molecular-Cell-Biology/p/1319208525",
       "addedAt": 1766560000000
     },
     {
+      "id": "openstax_bio2e",
       "type": "url",
       "label": "OpenStax Biology 2e (Rice University)",
       "uri": "https://openstax.org/details/books/biology-2e",
       "addedAt": 1766560000000
     },
     {
+      "id": "cooper_cell9",
       "type": "text",
       "label": "Cooper & Adams, The Cell: A Molecular Approach (9th ed., Oxford University Press)",
       "uri": "https://global.oup.com/ushe/product/the-cell-9780197583746",
@@ -284,6 +288,66 @@
       "misconceptions": [
         "Thinking bacteria lack DNA or ribosomes because they have no nucleus",
         "Thinking cell membranes only exist in animal cells"
+      ],
+      "tier": 0,
+      "scaleLevel": "cellular",
+      "zoomLabel": "Whole Cell",
+      "visualPlan": {
+        "archetype": "contrast_pair",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Every cell shares membrane, DNA, and ribosomes, while eukaryotes add a nucleus and specialized organelle rooms.",
+        "keyStructures": [
+          {
+            "id": "nucleus",
+            "label": "Nucleus",
+            "role": "Double-membrane vault protecting eukaryotic DNA",
+            "occludable": true,
+            "visualCue": "Large purple-indigo sphere with pores in right cell",
+            "regionHint": "right-center"
+          },
+          {
+            "id": "ribosomes",
+            "label": "Ribosomes",
+            "role": "Protein-building machines shared by both bacteria and eukaryotes",
+            "occludable": true,
+            "visualCue": "Tiny amber dot complexes in both cells",
+            "regionHint": "both-cells"
+          },
+          {
+            "id": "plasma_membrane",
+            "label": "Plasma Membrane",
+            "role": "Outer selective boundary enclosing every living cell",
+            "occludable": true,
+            "visualCue": "Warm teal outer rim around both cells",
+            "regionHint": "perimeter"
+          },
+          {
+            "id": "organelles",
+            "label": "Membrane Organelles",
+            "role": "Specialized internal compartments like mitochondria and ER in eukaryotes",
+            "occludable": true,
+            "visualCue": "Teal and coral internal chambers in right cell",
+            "regionHint": "right-cytoplasm"
+          },
+          {
+            "id": "nucleoid",
+            "label": "Bacterial Nucleoid",
+            "role": "Unenclosed DNA loop floating directly in prokaryotic cytoplasm",
+            "occludable": true,
+            "visualCue": "Tangled coral DNA coil in left cell",
+            "regionHint": "left-center"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "openstax_bio2e",
+          "location": "Ch. 4.2-4.3: Prokaryotic and Eukaryotic Cells"
+        },
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 1: Cells, Genomes, and the Diversity of Life"
+        }
       ]
     },
     {
@@ -319,6 +383,59 @@
       "misconceptions": [
         "Thinking the membrane is a rigid solid wall rather than a flexible fluid layer",
         "Thinking charged ions like Na+ pass freely through the oily core"
+      ],
+      "tier": 0,
+      "scaleLevel": "organelle",
+      "zoomParentId": "bio_cb_cell_basics",
+      "zoomLabel": "Plasma Membrane",
+      "visualPlan": {
+        "archetype": "anatomical_plate",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Water-loving heads face outside and inside water, hiding two oily water-fearing tails inside a protective core.",
+        "keyStructures": [
+          {
+            "id": "hydrophilic_heads",
+            "label": "Hydrophilic Heads",
+            "role": "Water-loving polar phosphate heads facing exterior and cytosol",
+            "occludable": true,
+            "visualCue": "Row of rounded teal spheres along top and bottom faces",
+            "regionHint": "top-bottom"
+          },
+          {
+            "id": "hydrophobic_tails",
+            "label": "Hydrophobic Tails",
+            "role": "Two oily fatty acid tails tucked inward away from water",
+            "occludable": true,
+            "visualCue": "Wavy golden-amber paired strands meeting in the middle",
+            "regionHint": "center-core"
+          },
+          {
+            "id": "o2_diffusion",
+            "label": "Small Nonpolar Gas (O2)",
+            "role": "Tiny uncharged molecule slipping straight across the oily core",
+            "occludable": true,
+            "visualCue": "Small paired green spheres passing cleanly through the bilayer",
+            "regionHint": "left-center"
+          },
+          {
+            "id": "blocked_ion",
+            "label": "Blocked Charged Ion (Na+)",
+            "role": "Hydrated charged ion repelled by the nonpolar hydrocarbon center",
+            "occludable": true,
+            "visualCue": "Glowing coral sphere bouncing off the top leaflet",
+            "regionHint": "right-top"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "openstax_bio2e",
+          "location": "Ch. 5.1: Components and Structure of Membranes"
+        },
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 10: Membrane Structure"
+        }
       ]
     },
     {
@@ -354,6 +471,59 @@
       "misconceptions": [
         "Thinking ATP is destroyed forever once used rather than recycled from ADP",
         "Thinking glucose powers protein pumps directly without ATP"
+      ],
+      "tier": 0,
+      "scaleLevel": "molecular",
+      "zoomParentId": "bio_cb_organelle_tour",
+      "zoomLabel": "ATP & Mitochondria",
+      "visualPlan": {
+        "archetype": "cycle_loop",
+        "plateMode": "art_plate",
+        "mentalModelHook": "ATP is a rechargeable cellular battery that snaps off its third phosphate to power work and recharges in mitochondria.",
+        "keyStructures": [
+          {
+            "id": "atp_triphosphate",
+            "label": "ATP (Three Phosphates)",
+            "role": "Charged energy carrier holding three linked phosphate groups",
+            "occludable": true,
+            "visualCue": "Adenosine base linked to three glowing amber phosphate orbs",
+            "regionHint": "top-left"
+          },
+          {
+            "id": "adp_diphosphate",
+            "label": "ADP (Two Phosphates)",
+            "role": "Spent carrier remaining after the third phosphate snaps off",
+            "occludable": true,
+            "visualCue": "Adenosine base with two muted teal phosphate orbs",
+            "regionHint": "bottom-right"
+          },
+          {
+            "id": "terminal_phosphate",
+            "label": "Released Phosphate (Pi)",
+            "role": "Snapped-off third phosphate releasing usable energy for cell work",
+            "occludable": true,
+            "visualCue": "Detached bright coral orb with energy burst",
+            "regionHint": "right-center"
+          },
+          {
+            "id": "mitochondrion",
+            "label": "Mitochondrion",
+            "role": "Double-membrane powerhouse recharging ADP back into ATP using food and O2",
+            "occludable": true,
+            "visualCue": "Bean-shaped organelle with folded amber inner cristae",
+            "regionHint": "bottom-left"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "openstax_bio2e",
+          "location": "Ch. 6.4: ATP: Adenosine Triphosphate"
+        },
+        {
+          "sourceId": "cooper_cell9",
+          "location": "Ch. 3: Bioenergetics and Metabolism"
+        }
       ]
     },
     {
@@ -391,6 +561,67 @@
       "misconceptions": [
         "Confusing the ER (initial folding and synthesis) with the Golgi (sorting and shipping)",
         "Thinking ribosomes are membrane-bound organelles rather than RNA-protein complexes"
+      ],
+      "tier": 0,
+      "scaleLevel": "organelle",
+      "zoomParentId": "bio_cb_cell_basics",
+      "zoomLabel": "Organelles",
+      "visualPlan": {
+        "archetype": "anatomical_plate",
+        "plateMode": "art_plate",
+        "mentalModelHook": "A eukaryotic cell divides work across specialized rooms: nucleus vault, rough ER workshop, Golgi post office, and lysosome recycler.",
+        "keyStructures": [
+          {
+            "id": "golgi_apparatus",
+            "label": "Golgi Apparatus",
+            "role": "Stacked ribbon cisternae modifying and shipping proteins to destinations",
+            "occludable": true,
+            "visualCue": "Stacked warm coral curved sacs budding transport vesicles",
+            "regionHint": "right-center"
+          },
+          {
+            "id": "lysosome",
+            "label": "Lysosome",
+            "role": "Acidic enzyme-filled vesicle recycling worn-out parts and cellular debris",
+            "occludable": true,
+            "visualCue": "Round teal-green sphere packed with tiny enzyme droplets",
+            "regionHint": "bottom-right"
+          },
+          {
+            "id": "rough_er",
+            "label": "Rough ER",
+            "role": "Ribosome-studded folded sheets synthesizing and folding membrane and secreted proteins",
+            "occludable": true,
+            "visualCue": "Nested indigo-teal membrane folds dotted with amber ribosomes",
+            "regionHint": "left-center"
+          },
+          {
+            "id": "nucleus",
+            "label": "Nucleus",
+            "role": "Command vault housing chromosomal DNA and sending RNA blueprints",
+            "occludable": true,
+            "visualCue": "Large central indigo sphere with nuclear pores",
+            "regionHint": "top-left"
+          },
+          {
+            "id": "mitochondria",
+            "label": "Mitochondria",
+            "role": "Folded cristae power plants generating cellular ATP",
+            "occludable": true,
+            "visualCue": "Warm amber oval organelles with zigzag inner folds",
+            "regionHint": "bottom-left"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "openstax_bio2e",
+          "location": "Ch. 4.3-4.4: Eukaryotic Cells and Endomembrane System"
+        },
+        {
+          "sourceId": "cooper_cell9",
+          "location": "Ch. 1: An Overview of Cells and Cell Research"
+        }
       ]
     },
     {
@@ -428,6 +659,59 @@
       "misconceptions": [
         "Thinking water moves away from dissolved salt instead of toward the saltier side",
         "Thinking diffusion stops all molecular motion once concentrations equalize"
+      ],
+      "tier": 0,
+      "scaleLevel": "molecular",
+      "zoomParentId": "bio_cb_membrane_basics",
+      "zoomLabel": "Diffusion & Osmosis",
+      "visualPlan": {
+        "archetype": "gradient_transport",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Solutes spread downhill from crowded to sparse without ATP, while water crosses membranes toward the saltier side.",
+        "keyStructures": [
+          {
+            "id": "high_conc_zone",
+            "label": "High Concentration Side",
+            "role": "Crowded solute zone where passive diffusion begins",
+            "occludable": true,
+            "visualCue": "Dense cluster of coral solute beads on left side",
+            "regionHint": "left"
+          },
+          {
+            "id": "low_conc_zone",
+            "label": "Low Concentration Side",
+            "role": "Sparse zone receiving net downhill solute movement",
+            "occludable": true,
+            "visualCue": "Widely spaced solute beads on right side",
+            "regionHint": "right"
+          },
+          {
+            "id": "semipermeable_membrane",
+            "label": "Semipermeable Membrane",
+            "role": "Selective barrier letting water cross while holding back large solutes",
+            "occludable": true,
+            "visualCue": "Vertical golden-teal lipid bilayer divider",
+            "regionHint": "center"
+          },
+          {
+            "id": "osmotic_water_flow",
+            "label": "Osmotic Water Flow",
+            "role": "Net movement of water molecules toward higher solute concentration",
+            "occludable": true,
+            "visualCue": "Flowing stream of light blue water droplets crossing membrane",
+            "regionHint": "center-lower"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "openstax_bio2e",
+          "location": "Ch. 5.2: Passive Transport"
+        },
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 11: Membrane Transport of Small Molecules"
+        }
       ]
     },
     {
@@ -465,6 +749,59 @@
       "misconceptions": [
         "Thinking the cytoskeleton is rigid and static like animal bones",
         "Thinking vesicles just randomly float to the cell edge without tracks or motors"
+      ],
+      "tier": 0,
+      "scaleLevel": "organelle",
+      "zoomParentId": "bio_cb_cell_basics",
+      "zoomLabel": "Cytoskeleton",
+      "visualPlan": {
+        "archetype": "anatomical_plate",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Three distinct protein cables build the cell's frame: thin actin for crawling, rope-like intermediate filaments for strength, and hollow microtubules for highways.",
+        "keyStructures": [
+          {
+            "id": "actin_mesh",
+            "label": "Actin Filaments",
+            "role": "Thin 7 nm cortical threads powering cell shape changes and crawling",
+            "occludable": true,
+            "visualCue": "Fine coral branching web just beneath the cell edge",
+            "regionHint": "top-edge"
+          },
+          {
+            "id": "intermediate_ropes",
+            "label": "Intermediate Filaments",
+            "role": "Tough 10 nm braided ropes resisting mechanical stretching and tearing",
+            "occludable": true,
+            "visualCue": "Woven indigo cable network spanning across the cytoplasm",
+            "regionHint": "center-left"
+          },
+          {
+            "id": "microtubule_tracks",
+            "label": "Microtubules",
+            "role": "Hollow 25 nm cylindrical highways radiating from the centrosome",
+            "occludable": true,
+            "visualCue": "Thick hollow teal tubes radiating outward",
+            "regionHint": "center-right"
+          },
+          {
+            "id": "motor_vesicle",
+            "label": "Motor Protein & Cargo",
+            "role": "Walking molecular motor hauling a packaged vesicle along a microtubule",
+            "occludable": true,
+            "visualCue": "Amber two-footed motor striding along a teal tube with vesicle",
+            "regionHint": "bottom-right"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "openstax_bio2e",
+          "location": "Ch. 4.5: The Cytoskeleton"
+        },
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 16: The Cytoskeleton"
+        }
       ]
     },
     {
@@ -502,6 +839,59 @@
       "misconceptions": [
         "Thinking every signal molecule has to physically enter the cell to have an effect",
         "Thinking every cell responds to every hormone in the bloodstream"
+      ],
+      "tier": 0,
+      "scaleLevel": "macromolecular",
+      "zoomParentId": "bio_cb_membrane_basics",
+      "zoomLabel": "Cell Signaling",
+      "visualPlan": {
+        "archetype": "pathway_flow",
+        "plateMode": "art_plate",
+        "mentalModelHook": "A chemical ligand fits only its matching receptor lock, sparking an internal relay cascade that amplifies the message into a cell response.",
+        "keyStructures": [
+          {
+            "id": "ligand",
+            "label": "Ligand Messenger",
+            "role": "Chemical signal molecule traveling to dock on a specific receptor",
+            "occludable": true,
+            "visualCue": "Glowing amber geometric key-like molecule above membrane",
+            "regionHint": "top-left"
+          },
+          {
+            "id": "surface_receptor",
+            "label": "Surface Receptor",
+            "role": "Transmembrane lock changing shape when its matching ligand binds",
+            "occludable": true,
+            "visualCue": "Teal shaped transmembrane pocket spanning the bilayer",
+            "regionHint": "center-top"
+          },
+          {
+            "id": "relay_cascade",
+            "label": "Signal Transduction Relay",
+            "role": "Internal chain of proteins passing and amplifying the signal",
+            "occludable": true,
+            "visualCue": "Branching chain of coral and indigo relay spheres in cytosol",
+            "regionHint": "center-lower"
+          },
+          {
+            "id": "cellular_response",
+            "label": "Cellular Response",
+            "role": "Target enzyme or gene activation carrying out the final command",
+            "occludable": true,
+            "visualCue": "Illuminated target effector complex at bottom right",
+            "regionHint": "bottom-right"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "openstax_bio2e",
+          "location": "Ch. 9.1-9.2: Signaling Molecules and Propagation of the Signal"
+        },
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 15: Cell Signaling"
+        }
       ]
     },
     {
@@ -539,6 +929,51 @@
       "misconceptions": [
         "Thinking cells spend most of their time actively dividing in mitosis",
         "Thinking mitosis copies the DNA (DNA copying happens earlier in S phase)"
+      ],
+      "tier": 0,
+      "scaleLevel": "cellular",
+      "zoomParentId": "bio_cb_cell_basics",
+      "zoomLabel": "Cell Division",
+      "visualPlan": {
+        "archetype": "cycle_loop",
+        "plateMode": "art_plate",
+        "mentalModelHook": "A dividing cell first copies its DNA in interphase, splits chromosomes evenly in mitosis, and pinches into two cells in cytokinesis.",
+        "keyStructures": [
+          {
+            "id": "interphase_dna_copy",
+            "label": "Interphase DNA Replication",
+            "role": "Cell grows and duplicates every chromosome into identical sister copies",
+            "occludable": true,
+            "visualCue": "Large cell with paired X-shaped indigo chromosomes in nucleus",
+            "regionHint": "top-left"
+          },
+          {
+            "id": "mitotic_spindle",
+            "label": "Mitosis Chromosome Split",
+            "role": "Microtubule fibers pull identical sister chromosomes to opposite poles",
+            "occludable": true,
+            "visualCue": "Teal spindle fibers separating paired chromosomes cleanly",
+            "regionHint": "top-right"
+          },
+          {
+            "id": "cytokinesis_pinch",
+            "label": "Cytokinesis Cleavage Furrow",
+            "role": "Contractile ring pinches the cytoplasm into two separate daughter cells",
+            "occludable": true,
+            "visualCue": "Pinching waist separating two forming cells with amber ring",
+            "regionHint": "bottom-center"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "openstax_bio2e",
+          "location": "Ch. 10.2: The Cell Cycle"
+        },
+        {
+          "sourceId": "cooper_cell9",
+          "location": "Ch. 16: The Cell Cycle"
+        }
       ]
     },
     {
@@ -578,6 +1013,59 @@
         "Cholesterol always makes membranes stiffer at every temperature",
         "Phospholipids flip spontaneously between leaflets at rates similar to lateral diffusion",
         "Membranes are held together primarily by covalent bonds between lipid tails"
+      ],
+      "tier": 1,
+      "scaleLevel": "molecular",
+      "zoomParentId": "bio_cb_membrane_basics",
+      "zoomLabel": "Lipid Bilayer",
+      "visualPlan": {
+        "archetype": "anatomical_plate",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Cis-double-bond kinks keep tails loose, cholesterol buffers fluidity at both cold and heat, and flippases keep PS inside.",
+        "keyStructures": [
+          {
+            "id": "cis_kink_tail",
+            "label": "Cis-Unsaturated Acyl Tail",
+            "role": "Bent double-bond hydrocarbon tail preventing tight crystalline packing",
+            "occludable": true,
+            "visualCue": "Kinked amber fatty tail creating spacing in bilayer",
+            "regionHint": "left-center"
+          },
+          {
+            "id": "cholesterol_ring",
+            "label": "Intercalated Cholesterol",
+            "role": "Rigid four-ring sterol wedged between phospholipid heads and upper tails",
+            "occludable": true,
+            "visualCue": "Compact teal-gold four-ring platelet nestled between tails",
+            "regionHint": "center"
+          },
+          {
+            "id": "flippase_pump",
+            "label": "ATP-Dependent Flippase",
+            "role": "Transmembrane lipid translocator flipping phosphatidylserine inward",
+            "occludable": true,
+            "visualCue": "Indigo transmembrane enzyme flipping a coral-headed lipid inward",
+            "regionHint": "right-center"
+          },
+          {
+            "id": "phosphatidylserine",
+            "label": "Cytosolic Phosphatidylserine",
+            "role": "Negatively charged phospholipid restricted to inner leaflet until apoptosis",
+            "occludable": true,
+            "visualCue": "Coral-colored headgroup lining the lower cytosolic leaflet",
+            "regionHint": "bottom-right"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 10: The Lipid Bilayer"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 7: Biomembrane Structure"
+        }
       ]
     },
     {
@@ -617,6 +1105,59 @@
         "All integral membrane proteins span the bilayer via alpha-helices",
         "High salt or pH washes release transmembrane proteins without detergents",
         "Membrane glycoproteins carry carbohydrate chains facing the cytosol"
+      ],
+      "tier": 1,
+      "scaleLevel": "macromolecular",
+      "zoomParentId": "bio_cb_phospholipid_bilayer",
+      "zoomLabel": "Membrane Proteins",
+      "visualPlan": {
+        "archetype": "anatomical_plate",
+        "plateMode": "art_plate",
+        "mentalModelHook": "20-residue hydrophobic alpha-helices span the core, peripheral proteins cling electrostatically, and sphingolipid-cholesterol rafts thicken signaling platforms.",
+        "keyStructures": [
+          {
+            "id": "alpha_helix_tm",
+            "label": "Transmembrane Alpha-Helix",
+            "role": "About 20 consecutive hydrophobic residues spanning the 3 nm core",
+            "occludable": true,
+            "visualCue": "Coiled teal corkscrew ribbon crossing both leaflets",
+            "regionHint": "left-center"
+          },
+          {
+            "id": "beta_barrel",
+            "label": "Beta-Barrel Porin",
+            "role": "Antiparallel beta-sheet cylinder forming a wide outer-membrane channel",
+            "occludable": true,
+            "visualCue": "Indigo barrel stave cylinder embedded in the bilayer",
+            "regionHint": "center"
+          },
+          {
+            "id": "peripheral_protein",
+            "label": "Peripheral Protein",
+            "role": "Surface protein held by electrostatic bonds and removable with high salt",
+            "occludable": true,
+            "visualCue": "Warm coral globular protein resting on cytosolic face",
+            "regionHint": "bottom-left"
+          },
+          {
+            "id": "lipid_raft",
+            "label": "Sphingolipid-Cholesterol Raft",
+            "role": "Thicker, ordered microdomain concentrating GPI-anchored signaling proteins",
+            "occludable": true,
+            "visualCue": "Raised golden-amber thickened bilayer patch with straight tails",
+            "regionHint": "right-center"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 10: Membrane Proteins"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 7.2: Membrane Proteins and Lipid Rafts"
+        }
       ]
     },
     {
@@ -656,6 +1197,51 @@
         "Aquaporins conduct protons (H3O+) along with water molecules",
         "An ion always moves down its chemical concentration gradient regardless of membrane voltage",
         "Glucose diffuses rapidly across pure phospholipid bilayers without transporters"
+      ],
+      "tier": 1,
+      "scaleLevel": "molecular",
+      "zoomParentId": "bio_cb_diffusion_osmosis_basics",
+      "zoomLabel": "Gradients & Aquaporins",
+      "visualPlan": {
+        "archetype": "gradient_transport",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Tiny nonpolar gases glide through pure lipids, aquaporin NPA motifs pass water while blocking protons, and ions obey both concentration and voltage.",
+        "keyStructures": [
+          {
+            "id": "nonpolar_flux",
+            "label": "Simple Nonpolar Diffusion",
+            "role": "Rapid unassisted passage of O2 and CO2 down concentration gradient",
+            "occludable": true,
+            "visualCue": "Small green gas molecules crossing pure bilayer smoothly",
+            "regionHint": "left"
+          },
+          {
+            "id": "aquaporin_npa",
+            "label": "Aquaporin NPA Motif",
+            "role": "Central pore constriction flipping water orientation to break proton hopping",
+            "occludable": true,
+            "visualCue": "Hourglass teal channel with central amber bottleneck holding single-file water",
+            "regionHint": "center"
+          },
+          {
+            "id": "electrochemical_k",
+            "label": "K+ Electrochemical Gradient",
+            "role": "Outward chemical gradient opposing inward-negative -70 mV electrical pull",
+            "occludable": true,
+            "visualCue": "Coral K+ ions facing two opposing directional arrows across membrane",
+            "regionHint": "right"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 11: Principles of Membrane Transport"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 11.1: Passive Transport and Aquaporins"
+        }
       ]
     },
     {
@@ -696,6 +1282,51 @@
         "K+ channels exclude Na+ simply because Na+ is physically too large to fit",
         "Facilitated diffusion can accumulate solutes uphill against their gradient",
         "Ion channels undergo one full conformational cycle per single ion transported"
+      ],
+      "tier": 1,
+      "scaleLevel": "macromolecular",
+      "zoomParentId": "bio_cb_membrane_proteins_rafts",
+      "zoomLabel": "Ion Channels",
+      "visualPlan": {
+        "archetype": "contrast_pair",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Carriers like GLUT1 flip conformations and saturate at Vmax, while gated channels use precision selectivity filters and S4 voltage sensors.",
+        "keyStructures": [
+          {
+            "id": "glut1_carrier",
+            "label": "GLUT1 Alternating Carrier",
+            "role": "Uniporter cycling inward and outward states with hyperbolic Vmax saturation",
+            "occludable": true,
+            "visualCue": "Amber rocking-gate transmembrane carrier cradling a hexose ring",
+            "regionHint": "left-center"
+          },
+          {
+            "id": "kcsa_selectivity_filter",
+            "label": "K+ Selectivity Filter",
+            "role": "Backbone carbonyl oxygens matching dehydrated K+ size while excluding smaller Na+",
+            "occludable": true,
+            "visualCue": "Narrow teal channel neck with golden carbonyl rings gripping purple K+ ions",
+            "regionHint": "center"
+          },
+          {
+            "id": "s4_voltage_sensor",
+            "label": "S4 Voltage-Sensor Helix",
+            "role": "Positively charged Arg/Lys transmembrane helix sliding upon depolarization",
+            "occludable": true,
+            "visualCue": "Coral vertical helix studded with positive charge beads next to pore",
+            "regionHint": "right-center"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 11: Transporters and Ion Channels"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 11.2-11.3: Facilitated Transport and Ion Channels"
+        }
       ]
     },
     {
@@ -735,6 +1366,59 @@
         "Na+/K+ ATPase is electroneutral, moving equal numbers of Na+ and K+ ions",
         "V-type ATPases synthesize ATP like mitochondrial F-type ATP synthase",
         "Ouabain increases cytosolic K+ by locking Na+/K+ ATPase in the active state"
+      ],
+      "tier": 2,
+      "scaleLevel": "macromolecular",
+      "zoomParentId": "bio_cb_membrane_proteins_rafts",
+      "zoomLabel": "ATP Pumps",
+      "visualPlan": {
+        "archetype": "gradient_transport",
+        "plateMode": "art_plate",
+        "mentalModelHook": "P-type pumps autophosphorylate an aspartate to export 3 Na+ for 2 K+, V-type pumps acidify lysosomes, and ABC transporters expel hydrophobic drugs.",
+        "keyStructures": [
+          {
+            "id": "na_k_atpase",
+            "label": "Na+/K+ ATPase (P-Type)",
+            "role": "Electrogenic pump exporting 3 Na+ out and importing 2 K+ in per ATP via E1/E2 cycle",
+            "occludable": true,
+            "visualCue": "Large teal transmembrane pump moving 3 amber Na+ up and 2 indigo K+ down",
+            "regionHint": "left-center"
+          },
+          {
+            "id": "aspartate_phospho",
+            "label": "Phosphorylated Aspartate Site",
+            "role": "Covalent acyl-phosphate intermediate driving the P-type E1-to-E2 flip",
+            "occludable": true,
+            "visualCue": "Glowing gold phosphate group latched onto cytosolic pump domain",
+            "regionHint": "bottom-left"
+          },
+          {
+            "id": "v_type_atpase",
+            "label": "V-Type H+ ATPase",
+            "role": "Rotary proton pump acidifying endosomes and lysosomes to pH 4.8 without phosphoenzyme",
+            "occludable": true,
+            "visualCue": "Coral mushroom-like proton pump pushing H+ into an acidic vesicle",
+            "regionHint": "center-right"
+          },
+          {
+            "id": "abc_transporter",
+            "label": "ABC Efflux Pump (MDR1)",
+            "role": "NBD-dimerizing cassette expelling hydrophobic drugs out of the bilayer",
+            "occludable": true,
+            "visualCue": "V-shaped indigo twin-engine transporter ejecting drug molecules outward",
+            "regionHint": "right"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 11: Active Transport"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 11.4: ATP-Powered Pumps"
+        }
       ]
     },
     {
@@ -776,6 +1460,51 @@
         "Secondary active transporters hydrolyze ATP directly at their own catalytic site",
         "GLUT2 on the basolateral gut membrane requires Na+ symport to export glucose",
         "Inhibiting Na+/K+ ATPase lowers intracellular Ca2+ in cardiomyocytes"
+      ],
+      "tier": 2,
+      "scaleLevel": "macromolecular",
+      "zoomParentId": "bio_cb_primary_active_transport",
+      "zoomLabel": "Cotransporters",
+      "visualPlan": {
+        "archetype": "gradient_transport",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Enterocytes harness the Na+/K+ ATPase gradient at the apical SGLT1 symporter, exit glucose via basolateral GLUT2, and cardiac digoxin slows NCX Ca2+ export.",
+        "keyStructures": [
+          {
+            "id": "sglt1_symporter",
+            "label": "Apical SGLT1 Symporter",
+            "role": "Couples downhill Na+ entry to uphill glucose uptake from gut lumen",
+            "occludable": true,
+            "visualCue": "Amber transmembrane symporter pulling Na+ and glucose together across microvilli",
+            "regionHint": "top-left"
+          },
+          {
+            "id": "glut2_uniporter",
+            "label": "Basolateral GLUT2 Uniporter",
+            "role": "Releases concentrated cytosolic glucose passively into the bloodstream",
+            "occludable": true,
+            "visualCue": "Teal passive carrier exporting glucose into bottom blood capillary",
+            "regionHint": "bottom-left"
+          },
+          {
+            "id": "ncx_antiporter",
+            "label": "Cardiac NCX Antiporter",
+            "role": "Exchanges inward Na+ for outward Ca2+; slowed when digoxin blocks Na+/K+ ATPase",
+            "occludable": true,
+            "visualCue": "Coral bidirectional exchanger swapping Na+ inward and Ca2+ outward",
+            "regionHint": "right-center"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 11: Coupled Transporters"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 11.5: Nongated Ion Channels and Cotransporters"
+        }
       ]
     },
     {
@@ -815,6 +1544,59 @@
         "Proteins must unfold completely to pass through nuclear pore complexes",
         "Ran-GTP is higher in the cytoplasm than in the nucleus",
         "Importin hydrolyzes GTP directly to release cargo inside the nucleus"
+      ],
+      "tier": 1,
+      "scaleLevel": "organelle",
+      "zoomParentId": "bio_cb_organelle_tour",
+      "zoomLabel": "Nuclear Pore",
+      "visualPlan": {
+        "archetype": "gradient_transport",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Chromatin-anchored RCC1 keeps nuclear Ran-GTP high so importins dump NLS cargo inside while exportins grab NES cargo to leave.",
+        "keyStructures": [
+          {
+            "id": "npc_fg_mesh",
+            "label": "NPC & FG-Repeat Mesh",
+            "role": "Octagonal double-membrane pore filled with selective disordered FG filaments",
+            "occludable": true,
+            "visualCue": "Teal octagonal basket spanning double nuclear envelope with delicate mesh",
+            "regionHint": "center"
+          },
+          {
+            "id": "rcc1_chromatin",
+            "label": "Chromatin-Bound Ran-GEF (RCC1)",
+            "role": "Nuclear anchor converting Ran-GDP to Ran-GTP inside the nucleus",
+            "occludable": true,
+            "visualCue": "Indigo chromatin fiber studded with glowing amber RCC1 spheres",
+            "regionHint": "bottom-left"
+          },
+          {
+            "id": "importin_cargo",
+            "label": "Importin-NLS Complex",
+            "role": "Transport receptor carrying folded NLS protein inward until Ran-GTP dissociates it",
+            "occludable": true,
+            "visualCue": "Coral crescent carrier releasing a folded protein inside nucleus",
+            "regionHint": "center-left"
+          },
+          {
+            "id": "rangap_filaments",
+            "label": "Cytosolic Ran-GAP Filaments",
+            "role": "Cytoplasmic NPC fibrils hydrolyzing Ran-GTP back to Ran-GDP",
+            "occludable": true,
+            "visualCue": "Upper teal pore fibrils tipped with bright gold Ran-GAP nodes",
+            "regionHint": "top-right"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 12: Transport Between the Nucleus and the Cytosol"
+        },
+        {
+          "sourceId": "cooper_cell9",
+          "location": "Ch. 9: The Nucleus"
+        }
       ]
     },
     {
@@ -857,6 +1639,59 @@
         "Rough ER ribosomes are permanently distinct from free cytosolic ribosomes",
         "Transmembrane helices exit Sec61 into the lumen and re-insert into the bilayer later",
         "Without SRP, secretory proteins still enter the ER slowly by post-translational diffusion"
+      ],
+      "tier": 1,
+      "scaleLevel": "macromolecular",
+      "zoomParentId": "bio_cb_organelle_tour",
+      "zoomLabel": "Rough ER & Sec61",
+      "visualPlan": {
+        "archetype": "pathway_flow",
+        "plateMode": "art_plate",
+        "mentalModelHook": "SRP grabs the emerging hydrophobic signal peptide, pauses translation, docks at the ER receptor, and threads the nascent chain through Sec61.",
+        "keyStructures": [
+          {
+            "id": "srp_particle",
+            "label": "Signal Recognition Particle (SRP)",
+            "role": "Ribonucleoprotein binding hydrophobic signal sequence and pausing translation",
+            "occludable": true,
+            "visualCue": "Amber banana-shaped complex hugging emerging peptide on ribosome",
+            "regionHint": "top-left"
+          },
+          {
+            "id": "srp_receptor",
+            "label": "ER SRP Receptor",
+            "role": "GTP-gated ER membrane docking partner handshaking with SRP",
+            "occludable": true,
+            "visualCue": "Indigo docking pedestal beside the ER channel",
+            "regionHint": "center-left"
+          },
+          {
+            "id": "sec61_translocon",
+            "label": "Sec61 Translocon & Lateral Gate",
+            "role": "Protein-conducting ER pore with a side seam releasing stop-transfer helices into lipid",
+            "occludable": true,
+            "visualCue": "Teal hourglass channel in ER membrane opening sideways to release a helix",
+            "regionHint": "center-right"
+          },
+          {
+            "id": "positive_inside_flank",
+            "label": "Positive-Inside Flanking Residues",
+            "role": "Positively charged cytosolic residues orienting internal signal anchors",
+            "occludable": true,
+            "visualCue": "Coral plus-charged polypeptide loop held on upper cytosolic face",
+            "regionHint": "right-top"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 12: The Endoplasmic Reticulum"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 13.1-13.2: Translocation of Secretory and Membrane Proteins"
+        }
       ]
     },
     {
@@ -896,6 +1731,51 @@
         "N-linked oligosaccharides are built one sugar at a time directly onto the protein in the ER",
         "Misfolded ER proteins are degraded by proteases inside the ER lumen",
         "PERK increases global protein synthesis during ER stress to make more chaperones"
+      ],
+      "tier": 2,
+      "scaleLevel": "macromolecular",
+      "zoomParentId": "bio_cb_er_targeting_translocation",
+      "zoomLabel": "ER Folding & UPR",
+      "visualPlan": {
+        "archetype": "pathway_flow",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Dolichol donates the 14-sugar N-glycan, ERAD ejects misfolded proteins to the cytosolic proteasome, and PERK slows translation during ER stress.",
+        "keyStructures": [
+          {
+            "id": "dolichol_glycan",
+            "label": "Dolichol Lipid & 14-Sugar Glycan",
+            "role": "ER membrane lipid holding Glc3Man9GlcNAc2 for en bloc transfer to Asn",
+            "occludable": true,
+            "visualCue": "Coiled amber lipid anchor presenting a branched teal sugar tree inside ER lumen",
+            "regionHint": "left-center"
+          },
+          {
+            "id": "erad_proteasome",
+            "label": "ERAD & Cytosolic Proteasome",
+            "role": "Retrotranslocation channel exporting ubiquitinated misfolded proteins to cytosolic barrel",
+            "occludable": true,
+            "visualCue": "Indigo barrel shredder in cytosol chewing a ubiquitin-tagged misfolded strand",
+            "regionHint": "center"
+          },
+          {
+            "id": "perk_upr_sensor",
+            "label": "PERK UPR Stress Sensor",
+            "role": "Transmembrane ER kinase phosphorylating eIF2alpha to attenuate global translation",
+            "occludable": true,
+            "visualCue": "Coral dimerized membrane sensor radiating inhibitory phosphate to cytosolic ribosomes",
+            "regionHint": "right-center"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 12: ER Quality Control and the Unfolded Protein Response"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 13.4: Protein Folding and Quality Control in the ER"
+        }
       ]
     },
     {
@@ -935,6 +1815,51 @@
         "All Golgi enzymes sit in one uniform compartment rather than polarized stacks",
         "Without the M6P tag, lysosomal enzymes stay trapped permanently inside the Golgi",
         "Secretory vesicles require a hormone or Ca2+ trigger for constitutive plasma membrane fusion"
+      ],
+      "tier": 2,
+      "scaleLevel": "organelle",
+      "zoomParentId": "bio_cb_organelle_tour",
+      "zoomLabel": "Golgi Apparatus",
+      "visualPlan": {
+        "archetype": "pathway_flow",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Cisternae mature cis-to-trans while COPI recycles resident enzymes backward, and the M6P tag routes lysosomal hydrolases away from default secretion.",
+        "keyStructures": [
+          {
+            "id": "m6p_tag_receptor",
+            "label": "Mannose-6-Phosphate (M6P) Tag",
+            "role": "Phosphorylated sugar address label added in cis-Golgi for lysosomal hydrolases",
+            "occludable": true,
+            "visualCue": "Glowing golden M6P tag docking onto a TGN receptor inside a budding vesicle",
+            "regionHint": "center-right"
+          },
+          {
+            "id": "constitutive_secretion",
+            "label": "Default Secretory Pathway",
+            "role": "Unmarked proteins secreted outside the cell (happens to hydrolases in I-cell disease)",
+            "occludable": true,
+            "visualCue": "Coral vesicle fusing directly with the upper plasma membrane",
+            "regionHint": "top-right"
+          },
+          {
+            "id": "copi_retrograde",
+            "label": "Retrograde COPI Retrieval",
+            "role": "Backward-moving vesicles returning resident cis-Golgi enzymes as cisternae mature",
+            "occludable": true,
+            "visualCue": "Indigo coated vesicles cycling downward from medial to cis cisternae",
+            "regionHint": "left-center"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 13: Transport from the ER Through the Golgi Apparatus"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 14.3-14.4: Golgi Sorting and Lysosomal Targeting"
+        }
       ]
     },
     {
@@ -974,6 +1899,59 @@
         "Coat proteins stay attached to the vesicle until after SNARE membrane fusion",
         "COPI carries newly folded cargo forward from ER to Golgi",
         "NSF hydrolyzes ATP directly to force the vesicle and target membranes to fuse"
+      ],
+      "tier": 2,
+      "scaleLevel": "macromolecular",
+      "zoomParentId": "bio_cb_golgi_cisternae_sorting",
+      "zoomLabel": "Vesicles & SNAREs",
+      "visualPlan": {
+        "archetype": "pathway_flow",
+        "plateMode": "art_plate",
+        "mentalModelHook": "COPII-Sar1 buds ER exits, dynamin pinches clathrin pits, pH-sensitive KDEL retrieves ER chaperones, and NSF unwinds spent cis-SNAREs.",
+        "keyStructures": [
+          {
+            "id": "copii_sar1_bud",
+            "label": "COPII & Sar1-GTP Coat",
+            "role": "Anterograde coat sculpting export vesicles from the ER to cis-Golgi",
+            "occludable": true,
+            "visualCue": "Geometric amber lattice cage budding off ER membrane",
+            "regionHint": "left"
+          },
+          {
+            "id": "dynamin_collar",
+            "label": "Dynamin Scission Collar",
+            "role": "Spiral GTPase ring constricting and pinching off clathrin-coated pits",
+            "occludable": true,
+            "visualCue": "Tight indigo helical collar cinching the neck of a clathrin bud",
+            "regionHint": "top-center"
+          },
+          {
+            "id": "kdel_receptor",
+            "label": "KDEL Retrieval Receptor",
+            "role": "Binds escaped ER chaperones tightly in acidic cis-Golgi and releases in neutral ER",
+            "occludable": true,
+            "visualCue": "Teal receptor clamping an escaped chaperone inside a retrograde vesicle",
+            "regionHint": "bottom-center"
+          },
+          {
+            "id": "nsf_snare_bundle",
+            "label": "NSF ATPase & SNARE 4-Helix Bundle",
+            "role": "Intertwined v/t-SNAREs drive bilayer fusion; NSF untangles cis-SNAREs afterward",
+            "occludable": true,
+            "visualCue": "Twisted coral 4-helix zipper with a hexameric gold NSF ring unwinding it",
+            "regionHint": "right"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 13: The Molecular Mechanisms of Membrane Transport"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 14.1-14.2: Vesicular Coats and Membrane Fusion"
+        }
       ]
     },
     {
@@ -1015,6 +1993,51 @@
         "Lysosomal hydrolases remain maximally active if leaked into the neutral pH 7.2 cytosol",
         "LDL receptors are destroyed along with LDL particles in the lysosome on every round",
         "Intraluminal vesicles bud into the cytosol rather than inward into the endosome lumen"
+      ],
+      "tier": 2,
+      "scaleLevel": "organelle",
+      "zoomParentId": "bio_cb_organelle_tour",
+      "zoomLabel": "Endosomes & Lysosome",
+      "visualPlan": {
+        "archetype": "pathway_flow",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Acidic early endosomes drop LDL off its receptor for recycling, swap Rab5 for Rab7 as they mature, and use ESCRT to bud ubiquitylated RTKs inward.",
+        "keyStructures": [
+          {
+            "id": "early_endosome_acid",
+            "label": "Acidic Early Endosome (Rab5)",
+            "role": "Mildly acidic pH 6.2 lumen releasing LDL so empty receptors recycle upward",
+            "occludable": true,
+            "visualCue": "Teal sorting sac tagged with Rab5 releasing golden LDL spheres",
+            "regionHint": "left-center"
+          },
+          {
+            "id": "rab5_to_rab7",
+            "label": "Rab5-to-Rab7 Identity Switch",
+            "role": "GTPase handoff maturing early endosomes into late endosomes en route to lysosomes",
+            "occludable": true,
+            "visualCue": "Transition bridge replacing teal Rab5 rings with indigo Rab7 rings",
+            "regionHint": "center"
+          },
+          {
+            "id": "escrt_mvb",
+            "label": "ESCRT & Multivesicular Body",
+            "role": "Cytosolic complexes budding ubiquitylated membrane receptors inward for lysosomal destruction",
+            "occludable": true,
+            "visualCue": "Coral spiral rings pinching inward vesicles inside a late endosome",
+            "regionHint": "right-center"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 13: Transport into the Cell from the Plasma Membrane"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 14.5: Receptor-Mediated Endocytosis and MVB Sorting"
+        }
       ]
     },
     {
@@ -1056,6 +2079,51 @@
         "Autophagosomes are single-membrane vesicles like endosomes",
         "Active mTORC1 stimulates autophagy during amino acid abundance",
         "PINK1 accumulates on healthy polarized mitochondria to trigger mitophagy"
+      ],
+      "tier": 3,
+      "scaleLevel": "organelle",
+      "zoomParentId": "bio_cb_endocytosis_lysosomes",
+      "zoomLabel": "Autophagy",
+      "visualPlan": {
+        "archetype": "pathway_flow",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Starvation silences mTORC1 to unleash ULK1, LC3-II decorates double-membrane autophagosomes, and PINK1/Parkin tag depolarized mitochondria for mitophagy.",
+        "keyStructures": [
+          {
+            "id": "mtorc1_ulk1",
+            "label": "mTORC1 Brake & ULK1 Initiation",
+            "role": "Starvation lifts mTORC1 repression so ULK1 launches phagophore nucleation",
+            "occludable": true,
+            "visualCue": "Coral repressed mTORC1 releasing glowing amber ULK1 initiation hub",
+            "regionHint": "top-left"
+          },
+          {
+            "id": "lc3_autophagosome",
+            "label": "LC3-II Double-Membrane Autophagosome",
+            "role": "Lipidated LC3-II studded double membrane engulfing cytosolic cargo for lysosomal fusion",
+            "occludable": true,
+            "visualCue": "Double-walled teal crescent studded with golden LC3-II beads",
+            "regionHint": "center"
+          },
+          {
+            "id": "pink1_parkin_mito",
+            "label": "PINK1/Parkin Mitophagy Tag",
+            "role": "Depolarized mitochondrion traps PINK1 on OMM to recruit Parkin ubiquitin chains",
+            "occludable": true,
+            "visualCue": "Damaged indigo mitochondrion coated in bright amber ubiquitin tags",
+            "regionHint": "right"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 13: Autophagy"
+        },
+        {
+          "sourceId": "cooper_cell9",
+          "location": "Ch. 11: Lysosomes and Autophagy"
+        }
       ]
     },
     {
@@ -1095,6 +2163,51 @@
         "Glycolysis takes place inside the mitochondrial matrix and requires oxygen",
         "ATP acts only as a substrate for PFK-1 and never as an allosteric inhibitor",
         "Glycolysis produces 4 net ATP per glucose molecule"
+      ],
+      "tier": 1,
+      "scaleLevel": "molecular",
+      "zoomParentId": "bio_cb_atp_energy_basics",
+      "zoomLabel": "Glycolysis",
+      "visualPlan": {
+        "archetype": "pathway_flow",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Cytosolic glycolysis invests 2 ATP past pacemaker PFK-1 and harvests 4 ATP by substrate-level phosphorylation for net 2 ATP, 2 NADH, and 2 pyruvate.",
+        "keyStructures": [
+          {
+            "id": "pfk1_pacemaker",
+            "label": "Phosphofructokinase-1 (PFK-1)",
+            "role": "Committed allosteric pacemaker inhibited by high ATP and citrate, activated by AMP",
+            "occludable": true,
+            "visualCue": "Large teal gatekeeper enzyme with glowing amber allosteric pocket",
+            "regionHint": "left-center"
+          },
+          {
+            "id": "slp_payoff",
+            "label": "Substrate-Level Phosphorylation",
+            "role": "PGK and pyruvate kinase transferring phosphate directly onto ADP without O2",
+            "occludable": true,
+            "visualCue": "Coral high-energy intermediate handing a phosphate orb directly to ADP",
+            "regionHint": "center-right"
+          },
+          {
+            "id": "pyruvate_output",
+            "label": "Pyruvate & NADH Output",
+            "role": "Two 3-carbon pyruvate molecules plus 2 NADH exiting cytosol",
+            "occludable": true,
+            "visualCue": "Twin indigo 3-carbon rings and golden electron carriers on right",
+            "regionHint": "right"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 2: How Cells Obtain Energy from Food"
+        },
+        {
+          "sourceId": "openstax_bio2e",
+          "location": "Ch. 7.2: Glycolysis"
+        }
       ]
     },
     {
@@ -1134,6 +2247,51 @@
         "The citric acid cycle directly uses molecular O2 as a substrate in one of its eight steps",
         "Humans can synthesize net glucose from acetyl-CoA by running PDH in reverse",
         "The majority of ATP from glucose oxidation comes directly from GTP made in the TCA cycle"
+      ],
+      "tier": 1,
+      "scaleLevel": "molecular",
+      "zoomParentId": "bio_cb_atp_energy_basics",
+      "zoomLabel": "Citric Acid Cycle",
+      "visualPlan": {
+        "archetype": "cycle_loop",
+        "plateMode": "art_plate",
+        "mentalModelHook": "PDH locks pyruvate into acetyl-CoA, and each turn of the matrix cycle harvests 3 NADH, 1 FADH2, and 1 GTP while Complex II anchors directly to the inner membrane.",
+        "keyStructures": [
+          {
+            "id": "pdh_complex",
+            "label": "Pyruvate Dehydrogenase (PDH)",
+            "role": "Multi-enzyme bridge irreversibly converting pyruvate into acetyl-CoA plus CO2",
+            "occludable": true,
+            "visualCue": "Large amber funnel complex feeding acetyl-CoA into top of cycle",
+            "regionHint": "top-left"
+          },
+          {
+            "id": "tca_ring_yields",
+            "label": "Citric Acid Cycle Ring",
+            "role": "Matrix enzyme ring generating 3 NADH, 1 FADH2, 1 GTP, and 2 CO2 per acetyl-CoA",
+            "occludable": true,
+            "visualCue": "Circular teal metabolic wheel shedding golden NADH and coral CO2 buds",
+            "regionHint": "center"
+          },
+          {
+            "id": "sdh_complex_ii",
+            "label": "Succinate Dehydrogenase (Complex II)",
+            "role": "Only TCA enzyme embedded directly in the inner mitochondrial membrane",
+            "occludable": true,
+            "visualCue": "Indigo transmembrane enzyme anchored in the bottom cristae membrane",
+            "regionHint": "bottom-right"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "openstax_bio2e",
+          "location": "Ch. 7.3: Oxidation of Pyruvate and the Citric Acid Cycle"
+        },
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 2: The Citric Acid Cycle"
+        }
       ]
     },
     {
@@ -1174,6 +2332,59 @@
         "Complex II pumps protons across the inner mitochondrial membrane just like Complexes I, III, and IV",
         "NADH and FADH2 yield identical amounts of ATP during oxidative phosphorylation",
         "Protons are pumped from the intermembrane space into the mitochondrial matrix"
+      ],
+      "tier": 2,
+      "scaleLevel": "macromolecular",
+      "zoomParentId": "bio_cb_atp_energy_basics",
+      "zoomLabel": "Electron Transport",
+      "visualPlan": {
+        "archetype": "pathway_flow",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Complexes I, III, and IV pump protons while Complex II does not; CoQ shuttles electrons in the membrane core, cytochrome c in the IMS, ending at O2.",
+        "keyStructures": [
+          {
+            "id": "complex_i_ii",
+            "label": "Complex I vs Complex II",
+            "role": "Complex I oxidizes NADH and pumps 4 H+; Complex II oxidizes FADH2 and pumps 0 H+",
+            "occludable": true,
+            "visualCue": "Large L-shaped teal Complex I pumping H+ beside compact amber Complex II",
+            "regionHint": "left"
+          },
+          {
+            "id": "ubiquinone_coq",
+            "label": "Ubiquinone (CoQ) Pool",
+            "role": "Hydrophobic lipid-core electron carrier linking Complexes I and II to Complex III",
+            "occludable": true,
+            "visualCue": "Small golden oval shuttles gliding through the middle of the inner membrane",
+            "regionHint": "center-left"
+          },
+          {
+            "id": "cytochrome_c",
+            "label": "Cytochrome c Shuttle",
+            "role": "Water-soluble heme protein carrying single electrons across the intermembrane space",
+            "occludable": true,
+            "visualCue": "Bright coral heme sphere hopping atop the membrane from Complex III to IV",
+            "regionHint": "center-right"
+          },
+          {
+            "id": "complex_iv_o2",
+            "label": "Complex IV (Cytochrome c Oxidase)",
+            "role": "Terminal proton pump reducing O2 to H2O; fatally blocked by cyanide and CO",
+            "occludable": true,
+            "visualCue": "Indigo transmembrane oxidase converting O2 to water molecules on right",
+            "regionHint": "right"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 14: The Mitochondrion and Electron-Transport Chains"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 12.2: Electron Transport and Proton Pumping"
+        }
       ]
     },
     {
@@ -1215,6 +2426,59 @@
         "Proton flow through F0 directly phosphorylates ADP chemically without protein rotation",
         "The biggest energetic barrier in F1 catalysis is forming the ATP bond rather than releasing tightly bound ATP",
         "The intermembrane space has a higher (more alkaline) pH than the mitochondrial matrix"
+      ],
+      "tier": 2,
+      "scaleLevel": "macromolecular",
+      "zoomParentId": "bio_cb_electron_transport_chain",
+      "zoomLabel": "ATP Synthase",
+      "visualPlan": {
+        "archetype": "gradient_transport",
+        "plateMode": "art_plate",
+        "mentalModelHook": "The proton-motive force (delta pH + delta psi) spins the F0 c-ring and gamma stalk, forcing F1 catalytic pockets open to release freshly made ATP.",
+        "keyStructures": [
+          {
+            "id": "pmf_gradient",
+            "label": "Proton-Motive Force (PMF)",
+            "role": "Combined pH gradient and matrix-negative voltage driving H+ back across IMM",
+            "occludable": true,
+            "visualCue": "Dense glowing H+ ions above inner membrane with electrical polarity marks",
+            "regionHint": "top-left"
+          },
+          {
+            "id": "f0_c_ring",
+            "label": "F0 Rotating c-Ring",
+            "role": "Transmembrane barrel ring spinning as protons step down their gradient",
+            "occludable": true,
+            "visualCue": "Rotating amber cylinder embedded inside the inner mitochondrial membrane",
+            "regionHint": "center-top"
+          },
+          {
+            "id": "f1_gamma_stalk",
+            "label": "F1 Stator & Gamma Stalk",
+            "role": "Asymmetric spinning shaft flexing alpha3beta3 sites to release tightly bound ATP",
+            "occludable": true,
+            "visualCue": "Teal lotus-like catalytic crown turned by a central coral shaft",
+            "regionHint": "center-bottom"
+          },
+          {
+            "id": "ant_translocase",
+            "label": "Adenine Nucleotide Translocase (ANT)",
+            "role": "Electrogenic antiporter trading matrix ATP4- out for cytosolic ADP3- in",
+            "occludable": true,
+            "visualCue": "Indigo membrane exchanger beside ATP synthase exporting net negative charge",
+            "regionHint": "right"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 14: Proton-Motive Force and ATP Synthase"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 12.3: Harnessing the Proton-Motive Force"
+        }
       ]
     },
     {
@@ -1256,6 +2520,51 @@
         "Uncouplers like DNP and UCP1 stop mitochondrial oxygen consumption",
         "Lactate fermentation generates extra ATP beyond glycolysis",
         "Oligomycin uncouples respiration so oxygen consumption increases while ATP drops"
+      ],
+      "tier": 3,
+      "scaleLevel": "molecular",
+      "zoomParentId": "bio_cb_chemiosmosis_atp_synthase",
+      "zoomLabel": "Uncouplers & Warburg",
+      "visualPlan": {
+        "archetype": "contrast_pair",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Protonophore uncouplers leak H+ as heat while racing O2 use, oligomycin blocks F0 and stalls ETC backpressure, and fermentation regenerates NAD+ for glycolysis.",
+        "keyStructures": [
+          {
+            "id": "ucp1_dnp_leak",
+            "label": "Uncoupler Proton Leak (UCP1/DNP)",
+            "role": "Short-circuits H+ across IMM as heat so O2 use surges while ATP drops",
+            "occludable": true,
+            "visualCue": "Amber proton leak channel radiating warm coral heat waves",
+            "regionHint": "left-center"
+          },
+          {
+            "id": "oligomycin_block",
+            "label": "Oligomycin F0 Block",
+            "role": "Plugs ATP synthase proton pore, backing up PMF and halting ETC until uncoupled",
+            "occludable": true,
+            "visualCue": "Indigo plug wedged inside F0 rotor with backed-up protons above",
+            "regionHint": "center"
+          },
+          {
+            "id": "ldh_nad_recycle",
+            "label": "LDH NAD+ Regeneration",
+            "role": "Reduces pyruvate to lactate solely to recycle NADH back into NAD+ for GAPDH",
+            "occludable": true,
+            "visualCue": "Teal cytosolic loop returning fresh NAD+ back to glycolysis",
+            "regionHint": "right-center"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 14: Respiratory Control and Uncoupling"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 12.4: Uncouplers and Metabolic Regulation"
+        }
       ]
     },
     {
@@ -1296,6 +2605,51 @@
         "Peroxisomes possess their own circular DNA genome like mitochondria",
         "Peroxisomal beta-oxidation feeds FADH2 directly into an inner-membrane electron transport chain",
         "Peroxisomal matrix proteins must unfold to cross the membrane via Sec61"
+      ],
+      "tier": 3,
+      "scaleLevel": "organelle",
+      "zoomParentId": "bio_cb_organelle_tour",
+      "zoomLabel": "Peroxisomes",
+      "visualPlan": {
+        "archetype": "anatomical_plate",
+        "plateMode": "art_plate",
+        "mentalModelHook": "PEX5 imports folded SKL-tagged enzymes into peroxisomes where VLCFA shortening makes H2O2 and heat (not ATP) and catalase detoxifies H2O2 safely.",
+        "keyStructures": [
+          {
+            "id": "pex5_pts1_import",
+            "label": "PEX5 & PTS1 (SKL) Import",
+            "role": "Imports fully folded SKL-tagged enzymes across single peroxisome membrane",
+            "occludable": true,
+            "visualCue": "Teal receptor guiding a folded amber enzyme bearing an SKL tag through PEX pore",
+            "regionHint": "left-center"
+          },
+          {
+            "id": "vlcfa_oxidation",
+            "label": "VLCFA Beta-Oxidation -> H2O2",
+            "role": "Shortens very-long-chain fatty acids passing electrons directly to O2 (heat, no ATP)",
+            "occludable": true,
+            "visualCue": "Long wavy coral lipid chains trimmed into shorter fragments releasing H2O2",
+            "regionHint": "center"
+          },
+          {
+            "id": "catalase_detox",
+            "label": "Catalase ROS Defense",
+            "role": "Converts toxic H2O2 rapidly into harmless water and oxygen",
+            "occludable": true,
+            "visualCue": "Indigo protective enzyme transforming sparkling H2O2 into calm blue water droplets",
+            "regionHint": "right-center"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 12: Peroxisomes"
+        },
+        {
+          "sourceId": "cooper_cell9",
+          "location": "Ch. 12: Peroxisomes"
+        }
       ]
     },
     {
@@ -1335,6 +2689,51 @@
         "ATP hydrolysis is strictly required to add a G-actin monomer onto a growing filament",
         "Actin treadmilling occurs at all G-actin concentrations regardless of Cc(+) and Cc(-)",
         "Arp2/3 nucleates long unbranched parallel bundles in filopodia"
+      ],
+      "tier": 1,
+      "scaleLevel": "macromolecular",
+      "zoomParentId": "bio_cb_cytoskeleton_basics",
+      "zoomLabel": "Actin Filaments",
+      "visualPlan": {
+        "archetype": "pathway_flow",
+        "plateMode": "art_plate",
+        "mentalModelHook": "ATP-G-actin adds at the barbed plus end while older ADP-actin disassembles at the minus end, branched at 70 degrees by Arp2/3 and severed by cofilin.",
+        "keyStructures": [
+          {
+            "id": "arp23_branch",
+            "label": "Arp2/3 70-Degree Branch",
+            "role": "Seven-subunit nucleator sprouting a new daughter filament at a crisp 70-degree angle",
+            "occludable": true,
+            "visualCue": "Golden cloverleaf clamp branching a coral actin strand at 70 degrees",
+            "regionHint": "top-center"
+          },
+          {
+            "id": "barbed_plus_end",
+            "label": "Barbed (+) End Growth",
+            "role": "Fast-growing ATP-actin tip pushing forward against the leading plasma membrane",
+            "occludable": true,
+            "visualCue": "Bright teal growing tip receiving fresh ATP-actin beads",
+            "regionHint": "right"
+          },
+          {
+            "id": "cofilin_severing",
+            "label": "Cofilin ADP-Actin Severing",
+            "role": "Rear-edge severing factor breaking aged ADP-actin segments for monomer recycling",
+            "occludable": true,
+            "visualCue": "Indigo wedge proteins snapping older muted segments on the left",
+            "regionHint": "left"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 16: Actin and Actin-Binding Proteins"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 17.1-17.2: Actin Assembly and Dynamics"
+        }
       ]
     },
     {
@@ -1374,6 +2773,51 @@
         "ATP binding causes myosin to grab actin tightly and pull the power stroke",
         "In the absence of ATP, myosin heads detach spontaneously from actin",
         "Myosin II moves toward the minus (pointed) end of actin filaments"
+      ],
+      "tier": 1,
+      "scaleLevel": "macromolecular",
+      "zoomParentId": "bio_cb_actin_treadmilling",
+      "zoomLabel": "Myosin Motors",
+      "visualPlan": {
+        "archetype": "cycle_loop",
+        "plateMode": "art_plate",
+        "mentalModelHook": "ATP binding detaches rigor myosin, ATP hydrolysis cocks the lever arm, and Pi release fires the pulling power stroke along actin.",
+        "keyStructures": [
+          {
+            "id": "atp_release_step",
+            "label": "ATP Binding Detachment",
+            "role": "Fresh ATP binding the myosin head breaks the tight rigor grip on actin",
+            "occludable": true,
+            "visualCue": "Amber ATP orb docking into a teal myosin head lifting off coral actin",
+            "regionHint": "top-left"
+          },
+          {
+            "id": "pi_power_stroke",
+            "label": "Pi Release Power Stroke",
+            "role": "Inorganic phosphate ejection swings the cocked lever arm to pull actin",
+            "occludable": true,
+            "visualCue": "Swinging indigo lever arm with glowing Pi burst sliding filament",
+            "regionHint": "right-center"
+          },
+          {
+            "id": "mlck_light_chain",
+            "label": "Ca2+/Calmodulin-MLCK Activation",
+            "role": "Phosphorylation of myosin regulatory light chain unlocking smooth and non-muscle contraction",
+            "occludable": true,
+            "visualCue": "Golden kinase adding a glowing phosphate tag to the myosin neck",
+            "regionHint": "bottom-left"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 16: Myosin and Muscle Contraction"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 17.4: Myosin Motors"
+        }
       ]
     },
     {
@@ -1413,6 +2857,51 @@
         "Paclitaxel kills cancer cells by completely depolymerizing mitotic microtubules",
         "Alpha-tubulin hydrolyzes its bound GTP rapidly to drive dynamic instability",
         "Microtubule minus ends grow rapidly outward toward the cell periphery"
+      ],
+      "tier": 1,
+      "scaleLevel": "macromolecular",
+      "zoomParentId": "bio_cb_cytoskeleton_basics",
+      "zoomLabel": "Microtubules",
+      "visualPlan": {
+        "archetype": "anatomical_plate",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Anchored at minus ends by centrosomal gamma-TuRCs, 13-protofilament microtubules grow with a beta-tubulin GTP cap and peel outward in catastrophe when it vanishes.",
+        "keyStructures": [
+          {
+            "id": "gamma_turc",
+            "label": "Gamma-TuRC Minus-End Cap",
+            "role": "Centrosomal ring template nucleating and anchoring microtubule minus ends",
+            "occludable": true,
+            "visualCue": "Golden ring collar embedded in centrosome cloud on left",
+            "regionHint": "left"
+          },
+          {
+            "id": "gtp_cap",
+            "label": "Beta-Tubulin GTP Cap",
+            "role": "Stabilizing ring of fresh GTP-bound tubulin dimers keeping the plus end straight",
+            "occludable": true,
+            "visualCue": "Bright emerald glowing rim at top growing microtubule tip",
+            "regionHint": "top-right"
+          },
+          {
+            "id": "catastrophe_peel",
+            "label": "Catastrophe Depolymerization",
+            "role": "Curved GDP-tubulin protofilaments peeling outward like a banana after cap loss",
+            "occludable": true,
+            "visualCue": "Dramatically curling coral protofilament ribbons fraying at lower right",
+            "regionHint": "bottom-right"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 16: Microtubules"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 18.1-18.2: Microtubule Structure and Dynamics"
+        }
       ]
     },
     {
@@ -1454,6 +2943,51 @@
         "All kinesins transport cargo exclusively toward microtubule minus ends",
         "Ciliary beating is powered by actin-myosin contraction inside the flagellum",
         "Without nexin links, axonemal dynein causes cilia to bend twice as sharply"
+      ],
+      "tier": 2,
+      "scaleLevel": "macromolecular",
+      "zoomParentId": "bio_cb_microtubules_dynamic_instability",
+      "zoomLabel": "Kinesin & Dynein",
+      "visualPlan": {
+        "archetype": "contrast_pair",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Kinesin walks toward plus ends (synapse), cytoplasmic dynein walks toward minus ends (centering the Golgi), and nexin converts axonemal dynein sliding into ciliary bending.",
+        "keyStructures": [
+          {
+            "id": "kinesin_plus",
+            "label": "Kinesin-1 (Plus-End Motor)",
+            "role": "Processive hand-over-hand motor hauling vesicles anterogradely toward the axon tip",
+            "occludable": true,
+            "visualCue": "Amber two-headed walker striding right toward microtubule plus end",
+            "regionHint": "top-right"
+          },
+          {
+            "id": "dynein_minus",
+            "label": "Cytoplasmic Dynein/Dynactin",
+            "role": "Minus-end retrograde motor pulling vesicles inward and clustering the Golgi near MTOC",
+            "occludable": true,
+            "visualCue": "Indigo large ring-headed motor walking left toward centrosome",
+            "regionHint": "top-left"
+          },
+          {
+            "id": "nexin_doublets",
+            "label": "9+2 Doublets & Nexin Links",
+            "role": "Elastic nexin crosslinks constraining axonemal dynein sliding into rhythmic cilium bends",
+            "occludable": true,
+            "visualCue": "Cross-section of 9 outer teal doublets linked by coral nexin bridges",
+            "regionHint": "bottom-center"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 16: Motor Proteins and Microtubule Transport"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 18.3-18.4: Kinesins, Dyneins, and Cilia"
+        }
       ]
     },
     {
@@ -1494,6 +3028,51 @@
         "Intermediate filaments grow from a plus end and shrink from a minus end using ATP",
         "Specialized myosin-like motor proteins walk along keratin filaments",
         "Nuclear lamins are disassembled during mitosis by irreversible caspase cleavage"
+      ],
+      "tier": 1,
+      "scaleLevel": "macromolecular",
+      "zoomParentId": "bio_cb_cytoskeleton_basics",
+      "zoomLabel": "Intermediate Filaments",
+      "visualPlan": {
+        "archetype": "anatomical_plate",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Staggered antiparallel coiled-coil tetramers assemble without ATP/GTP into nonpolar 10 nm tensile ropes supporting skin keratins and the nuclear lamina.",
+        "keyStructures": [
+          {
+            "id": "antiparallel_tetramer",
+            "label": "Antiparallel Nonpolar Tetramer",
+            "role": "Two staggered dimers pointing opposite ways so both filament ends are identical",
+            "occludable": true,
+            "visualCue": "Symmetrical braided indigo-teal rope with identical ends",
+            "regionHint": "top-center"
+          },
+          {
+            "id": "nuclear_lamina",
+            "label": "Nuclear Lamina Meshwork",
+            "role": "Lamin intermediate filament cage disassembled by M-CDK phosphorylation in prometaphase",
+            "occludable": true,
+            "visualCue": "Woven golden lattice lining the inner nuclear membrane with phosphate tags",
+            "regionHint": "bottom-left"
+          },
+          {
+            "id": "keratin_network",
+            "label": "Epithelial Keratin Cables",
+            "role": "Cross-cell keratin ropes tethered to desmosomes absorbing mechanical shear",
+            "occludable": true,
+            "visualCue": "Thick coral tension cables spanning across epithelial cytoplasm",
+            "regionHint": "bottom-right"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 16: Intermediate Filaments"
+        },
+        {
+          "sourceId": "cooper_cell9",
+          "location": "Ch. 13: Intermediate Filaments"
+        }
       ]
     },
     {
@@ -1534,6 +3113,51 @@
         "Desmosomes anchor directly to actin stress fibers rather than intermediate filaments",
         "Tight junctions allow small ions and transmembrane proteins to diffuse freely between apical and basolateral domains",
         "Gap junctions permit large folded proteins (>50 kDa) to pass between adjacent cells"
+      ],
+      "tier": 2,
+      "scaleLevel": "tissue",
+      "zoomParentId": "bio_cb_cell_basics",
+      "zoomLabel": "Tissue Junctions",
+      "visualPlan": {
+        "archetype": "anatomical_plate",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Tight junctions seal and fence the apex, Ca2+-stiffened cadherins stitch neighbors via actin or keratin, gap junctions couple ions, and integrins bolt cells to ECM.",
+        "keyStructures": [
+          {
+            "id": "tight_junction",
+            "label": "Tight Junction (Claudin/Occludin)",
+            "role": "Apical paracellular seal and lipid-protein fence maintaining epithelial polarity",
+            "occludable": true,
+            "visualCue": "Quilted teal stitch strands fusing two neighboring apical cell walls",
+            "regionHint": "top-center"
+          },
+          {
+            "id": "adherens_cadherin",
+            "label": "E-Cadherin Adherens Junction",
+            "role": "Ca2+-dependent transmembrane clasps linking neighboring actin belts",
+            "occludable": true,
+            "visualCue": "Amber interlocking clasps studded with tiny Ca2+ beads tied to coral actin",
+            "regionHint": "center"
+          },
+          {
+            "id": "integrin_anchor",
+            "label": "Integrin-ECM Adhesions",
+            "role": "Transmembrane heterodimers anchoring basal cells to laminin (keratin) or fibronectin (actin)",
+            "occludable": true,
+            "visualCue": "Indigo twin-legged clamps bolting the cell bottom to golden ECM fibers",
+            "regionHint": "bottom-center"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 19: Cell Junctions and the Extracellular Matrix"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 20: Integrating Cells into Tissues"
+        }
       ]
     },
     {
@@ -1574,6 +3198,51 @@
         "GEFs activate G proteins by phosphorylating bound GDP directly into GTP",
         "Hydrophobic steroid hormones require transmembrane GPCRs because they cannot cross bilayers",
         "A larger Kd value means tighter ligand-receptor binding affinity"
+      ],
+      "tier": 1,
+      "scaleLevel": "molecular",
+      "zoomParentId": "bio_cb_signaling_basics",
+      "zoomLabel": "Receptors & Switches",
+      "visualPlan": {
+        "archetype": "cycle_loop",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Hydrophobic hormones cross directly to nuclear transcription factors, while GTPases cycle ON via GEF-promoted GDP release and OFF via GAP-accelerated hydrolysis.",
+        "keyStructures": [
+          {
+            "id": "gef_switch",
+            "label": "GEF Nucleotide Exchange",
+            "role": "Catalyst prying out GDP so abundant free GTP snaps in to activate the GTPase",
+            "occludable": true,
+            "visualCue": "Amber wrench protein swapping muted GDP for glowing GTP on teal switch",
+            "regionHint": "left-center"
+          },
+          {
+            "id": "gap_switch",
+            "label": "GAP Hydrolysis Accelerator",
+            "role": "Terminator accelerating GTP hydrolysis back to inactive GDP",
+            "occludable": true,
+            "visualCue": "Coral catalytic finger triggering phosphate release on switch",
+            "regionHint": "center"
+          },
+          {
+            "id": "nuclear_receptor",
+            "label": "Intracellular Nuclear Receptor",
+            "role": "Cytosolic or nuclear hormone receptor binding hydrophobic steroid to regulate DNA",
+            "occludable": true,
+            "visualCue": "Indigo receptor-steroid dimer docking onto double-helix DNA",
+            "regionHint": "right-center"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 15: Principles of Cell Signaling"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 15.1: Signal Transduction Principles"
+        }
       ]
     },
     {
@@ -1613,6 +3282,59 @@
         "Only the G-alpha subunit signals while G-beta-gamma is an inert scaffold",
         "Cholera toxin raises cAMP by directly activating adenylyl cyclase",
         "Pertussis toxin decreases intracellular cAMP by locking Gi permanently on"
+      ],
+      "tier": 2,
+      "scaleLevel": "macromolecular",
+      "zoomParentId": "bio_cb_signaling_basics",
+      "zoomLabel": "GPCRs",
+      "visualPlan": {
+        "archetype": "pathway_flow",
+        "plateMode": "art_plate",
+        "mentalModelHook": "A ligand-bound 7-TM GPCR acts as a GEF for G-alpha-beta-gamma, splitting active G-alpha-GTP (Gs/Gi/Gq) and G-beta-gamma to drive effectors until GTP hydrolyzes.",
+        "keyStructures": [
+          {
+            "id": "gpcr_7tm",
+            "label": "7-TM GPCR Receptor",
+            "role": "Seven-pass transmembrane receptor acting as a ligand-triggered GEF",
+            "occludable": true,
+            "visualCue": "Serpentine teal seven-helix ribbon cradling an amber ligand",
+            "regionHint": "left-top"
+          },
+          {
+            "id": "g_alpha_s",
+            "label": "G-alpha-s & Adenylyl Cyclase",
+            "role": "GTP-bound stimulatory subunit activating adenylyl cyclase; locked ON by cholera toxin",
+            "occludable": true,
+            "visualCue": "Bright amber subunit sliding across inner leaflet to ignite AC enzyme",
+            "regionHint": "center"
+          },
+          {
+            "id": "g_beta_gamma",
+            "label": "G-beta-gamma Complex",
+            "role": "Freed dimer directly opening cardiac GIRK K+ channels to slow heart rate",
+            "occludable": true,
+            "visualCue": "Indigo propeller-like dimer docking onto a neighboring K+ channel",
+            "regionHint": "right-top"
+          },
+          {
+            "id": "g_alpha_i",
+            "label": "G-alpha-i Inhibitory Subunit",
+            "role": "Inhibits adenylyl cyclase; locked OFF in GDP state by pertussis toxin",
+            "occludable": true,
+            "visualCue": "Coral inhibitory subunit tethered beneath receptor",
+            "regionHint": "bottom-right"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 15: Signaling Through G-Protein-Coupled Receptors"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 15.2-15.3: GPCRs and G Proteins"
+        }
       ]
     },
     {
@@ -1654,6 +3376,51 @@
         "cAMP activates PKA by directly phosphorylating the catalytic subunit",
         "IP3 remains embedded in the plasma membrane while DAG diffuses to the ER",
         "Phosphodiesterase inhibitors like caffeine lower intracellular cAMP levels"
+      ],
+      "tier": 2,
+      "scaleLevel": "molecular",
+      "zoomParentId": "bio_cb_gpcr_gproteins",
+      "zoomLabel": "Second Messengers",
+      "visualPlan": {
+        "archetype": "pathway_flow",
+        "plateMode": "art_plate",
+        "mentalModelHook": "cAMP frees active PKA catalytic subunits until PDE degrades it, while PLC-beta cleaves PIP2 into ER-opening IP3 and membrane-bound DAG.",
+        "keyStructures": [
+          {
+            "id": "plc_ip3_dag",
+            "label": "PLC-beta Splitting PIP2 -> IP3 + DAG",
+            "role": "Splits membrane PIP2 into water-soluble IP3 (opens ER Ca2+) and lipid DAG (activates PKC)",
+            "occludable": true,
+            "visualCue": "Amber scissors enzyme cleaving a membrane lipid into floating coral IP3 and anchored DAG",
+            "regionHint": "left-center"
+          },
+          {
+            "id": "camp_pka_tetramer",
+            "label": "cAMP & PKA (R2C2) Activation",
+            "role": "Four cAMP molecules unlock regulatory subunits to release two active catalytic kinases",
+            "occludable": true,
+            "visualCue": "Teal 4-part kinase splitting open as golden cAMP rings bind",
+            "regionHint": "center-right"
+          },
+          {
+            "id": "pde_eraser",
+            "label": "Phosphodiesterase (PDE)",
+            "role": "Hydrolyzes cAMP into inactive 5'-AMP; blocked by caffeine to prolong signaling",
+            "occludable": true,
+            "visualCue": "Indigo eraser enzyme breaking cAMP rings",
+            "regionHint": "bottom-right"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 15: Intracellular Signaling Complexes and Second Messengers"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 15.3: cAMP, IP3, DAG, and Calcium"
+        }
       ]
     },
     {
@@ -1693,6 +3460,51 @@
         "RTKs phosphorylate Ras directly on tyrosine residues to activate it",
         "Ras is a kinase that phosphorylates Raf directly",
         "Oncogenic Ras mutations work by making Ras bind ligands faster on the cell surface"
+      ],
+      "tier": 2,
+      "scaleLevel": "macromolecular",
+      "zoomParentId": "bio_cb_signaling_basics",
+      "zoomLabel": "RTK & Ras-MAPK",
+      "visualPlan": {
+        "archetype": "pathway_flow",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Dimerized RTKs cross-phosphorylate tyrosines so Grb2's SH2 domain recruits SOS (Ras-GEF), switching on Ras-GTP and the Raf -> MEK -> ERK cascade.",
+        "keyStructures": [
+          {
+            "id": "rtk_grb2_sh2",
+            "label": "RTK pTyr & Grb2 SH2 Domain",
+            "role": "Trans-autophosphorylated tyrosine tails docking adaptor Grb2 via its SH2 pocket",
+            "occludable": true,
+            "visualCue": "Paired teal transmembrane dimers with glowing gold pTyr beads clasping Grb2",
+            "regionHint": "top-left"
+          },
+          {
+            "id": "sos_ras_switch",
+            "label": "SOS (Ras-GEF) & Ras-GTP",
+            "role": "Recruited GEF swapping GDP for GTP on lipid-anchored Ras (locked ON in KRAS G12V)",
+            "occludable": true,
+            "visualCue": "Amber SOS hand activating coral membrane-tethered Ras switch",
+            "regionHint": "center"
+          },
+          {
+            "id": "raf_mek_erk",
+            "label": "Raf -> MEK -> ERK Cascade",
+            "role": "Three-tier phosphorylation relay carrying proliferation signals into the nucleus",
+            "occludable": true,
+            "visualCue": "Stepped vertical cascade of three indigo kinase spheres pointing down",
+            "regionHint": "bottom-right"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 15: Signaling Through Enzyme-Coupled Receptors"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 16.1-16.2: RTKs and the Ras-MAPK Pathway"
+        }
       ]
     },
     {
@@ -1734,6 +3546,51 @@
         "PI3K cleaves PIP2 into soluble IP3 and DAG like phospholipase C",
         "PTEN is a protein kinase that activates Akt in response to insulin",
         "Akt activates TSC1/2 to turn off mTORC1 during growth factor stimulation"
+      ],
+      "tier": 2,
+      "scaleLevel": "macromolecular",
+      "zoomParentId": "bio_cb_rtk_ras_mapk",
+      "zoomLabel": "PI3K-Akt-mTOR",
+      "visualPlan": {
+        "archetype": "pathway_flow",
+        "plateMode": "art_plate",
+        "mentalModelHook": "PI3K converts PIP2 into PIP3 docking pads for PDK1 and Akt, PTEN reverses the switch, and active Akt blocks Bad while unlocking mTORC1 growth.",
+        "keyStructures": [
+          {
+            "id": "pi3k_pip3_pad",
+            "label": "PI3K Generating PIP3 Patch",
+            "role": "Class I kinase adding 3'-phosphate to PIP2 to create inner-leaflet PH-domain docks",
+            "occludable": true,
+            "visualCue": "Glowing golden 3-phosphate lipid patches forming along inner plasma membrane",
+            "regionHint": "top-left"
+          },
+          {
+            "id": "pten_brake",
+            "label": "PTEN Lipid Phosphatase",
+            "role": "Tumor suppressor converting PIP3 back to PIP2 to shut down Akt survival signaling",
+            "occludable": true,
+            "visualCue": "Coral shield-like phosphatase stripping phosphate off PIP3",
+            "regionHint": "top-right"
+          },
+          {
+            "id": "akt_bad_mtor",
+            "label": "Akt Inhibiting Bad & Driving mTORC1",
+            "role": "PH-domain kinase liberating Bcl-2 from Bad and inhibiting TSC1/2 to activate growth",
+            "occludable": true,
+            "visualCue": "Indigo Akt kinase blocking Bad while lighting up teal mTORC1 hub",
+            "regionHint": "bottom-center"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 15: The PI 3-Kinase-Akt Signaling Pathway"
+        },
+        {
+          "sourceId": "cooper_cell9",
+          "location": "Ch. 15: PI 3-Kinase and Cell Survival"
+        }
       ]
     },
     {
@@ -1776,6 +3633,51 @@
         "Beta-arrestin permanently destroys GPCRs at the plasma membrane without endocytosis",
         "Negative feedback always slows down signal response time",
         "Scaffold proteins prevent signaling pathways from ever interacting across a cell"
+      ],
+      "tier": 3,
+      "scaleLevel": "macromolecular",
+      "zoomParentId": "bio_cb_signaling_basics",
+      "zoomLabel": "Signal Feedback",
+      "visualPlan": {
+        "archetype": "pathway_flow",
+        "plateMode": "art_plate",
+        "mentalModelHook": "GRK and beta-arrestin silence and internalize overstimulated GPCRs, positive feedback builds bistable switches, and scaffolds insulate sequential cascades.",
+        "keyStructures": [
+          {
+            "id": "grk_beta_arrestin",
+            "label": "GRK & Beta-Arrestin Silencing",
+            "role": "GRK phosphorylates active GPCR tail so beta-arrestin blocks G proteins and recruits clathrin",
+            "occludable": true,
+            "visualCue": "Coral beta-arrestin cap locking onto a phosphorylated teal GPCR tail",
+            "regionHint": "left-center"
+          },
+          {
+            "id": "bistable_feedback",
+            "label": "Positive Feedback Bistable Switch",
+            "role": "Self-reinforcing loop creating an irreversible all-or-none response with hysteresis",
+            "occludable": true,
+            "visualCue": "Circular glowing amber self-reinforcing loop flipping a sharp toggle",
+            "regionHint": "center-right"
+          },
+          {
+            "id": "ksr_akap_scaffold",
+            "label": "KSR / AKAP Pathway Scaffold",
+            "role": "Tethers sequential kinases together to boost speed and block unintended crosstalk",
+            "occludable": true,
+            "visualCue": "Indigo docking rail holding three cascade enzymes in crisp alignment",
+            "regionHint": "bottom-right"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 15: Desensitization, Adaptation, and Network Motifs"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 15.6: Signal Termination and Crosstalk"
+        }
       ]
     },
     {
@@ -1817,6 +3719,51 @@
         "CDK protein concentrations oscillate up and down during the cell cycle while cyclins stay constant",
         "Binding a cyclin alone is sufficient for maximal CDK kinase activity",
         "Wee1 kinase activates M-CDK to trigger mitosis"
+      ],
+      "tier": 1,
+      "scaleLevel": "macromolecular",
+      "zoomParentId": "bio_cb_cell_cycle_basics",
+      "zoomLabel": "Cyclin-CDK Engine",
+      "visualPlan": {
+        "archetype": "cycle_loop",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Constitutive CDKs fire only when bound to oscillating cyclins, primed by CAK, held back by Wee1, and snapped ON by Cdc25 positive feedback.",
+        "keyStructures": [
+          {
+            "id": "cyclin_cdk_complex",
+            "label": "Cyclin B-CDK1 Complex",
+            "role": "Mitotic master kinase assembled in G2 but held inactive until G2/M switch",
+            "occludable": true,
+            "visualCue": "Paired teal CDK engine docked with amber Cyclin subunit",
+            "regionHint": "center"
+          },
+          {
+            "id": "wee1_brake",
+            "label": "Wee1 Inhibitory Kinase",
+            "role": "Adds inhibitory Tyr15 phosphate to hold mitosis until the cell reaches full size",
+            "occludable": true,
+            "visualCue": "Coral brake pad placing a red inhibitory phosphate on CDK1",
+            "regionHint": "top-left"
+          },
+          {
+            "id": "cdc25_trigger",
+            "label": "Cdc25 Activating Phosphatase",
+            "role": "Strips the Wee1 inhibitory phosphate and forms an explosive positive feedback loop",
+            "occludable": true,
+            "visualCue": "Bright emerald scissors removing inhibitory phosphate with feedback arrow",
+            "regionHint": "top-right"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 17: Overview of the Cell Cycle Control System"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 19.1-19.2: Regulation of the Eukaryotic Cell Cycle"
+        }
       ]
     },
     {
@@ -1857,6 +3804,51 @@
         "Phosphorylation activates Rb so it suppresses cell division more strongly",
         "Cells can license new replication origins throughout S and G2 phases",
         "Removing growth factors after the Restriction Point immediately sends the cell back into G0"
+      ],
+      "tier": 2,
+      "scaleLevel": "macromolecular",
+      "zoomParentId": "bio_cb_cyclin_cdk_engine",
+      "zoomLabel": "Rb/E2F Checkpoint",
+      "visualPlan": {
+        "archetype": "pathway_flow",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Cyclin D-CDK4/6 and Cyclin E-CDK2 phosphorylate Rb to release E2F past the Restriction Point, while low-CDK G1 licensing and high-CDK S firing prevent DNA re-replication.",
+        "keyStructures": [
+          {
+            "id": "rb_e2f_gate",
+            "label": "Rb-E2F Transcription Gate",
+            "role": "Hypophosphorylated Rb clamps E2F shut until G1/S CDKs add phosphates to free it",
+            "occludable": true,
+            "visualCue": "Indigo Rb padlock unclasping amber E2F transcription factor onto DNA",
+            "regionHint": "left-center"
+          },
+          {
+            "id": "origin_licensing",
+            "label": "G1 Origin Licensing (ORC/Mcm)",
+            "role": "Pre-replicative helicase loading permitted only when CDK activity is low in G1",
+            "occludable": true,
+            "visualCue": "Teal helicase rings loading onto DNA origin during low-CDK G1",
+            "regionHint": "right-top"
+          },
+          {
+            "id": "s_cdk_firing",
+            "label": "High S-CDK Firing & Block",
+            "role": "Triggers licensed origins once and simultaneously blocks new helicase loading",
+            "occludable": true,
+            "visualCue": "Coral glowing S-CDK firing replication forks while blocking fresh rings",
+            "regionHint": "right-bottom"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 17: Control of Cell Division and S Phase"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 19.3-19.4: Restriction Point and Replication Licensing"
+        }
       ]
     },
     {
@@ -1896,6 +3888,51 @@
         "DNA damage stabilizes p53 primarily by ramping up p53 mRNA transcription from zero",
         "p21 is a kinase that repairs DNA breaks directly",
         "Mdm2 acts as a tumor suppressor by helping p53 arrest the cell cycle"
+      ],
+      "tier": 3,
+      "scaleLevel": "macromolecular",
+      "zoomParentId": "bio_cb_g1s_restriction_rb_e2f",
+      "zoomLabel": "p53 DNA Repair",
+      "visualPlan": {
+        "archetype": "pathway_flow",
+        "plateMode": "art_plate",
+        "mentalModelHook": "ATM (DSBs) and ATR (ssDNA) phosphorylate p53 to free it from Mdm2 destruction, inducing p21 CDK arrest for repair or pro-apoptotic genes if damage is lethal.",
+        "keyStructures": [
+          {
+            "id": "atm_atr_sensors",
+            "label": "ATM (DSB) & ATR (ssDNA) Sensors",
+            "role": "Upstream damage kinases firing Chk2 at double-strand breaks and Chk1 at stalled forks",
+            "occludable": true,
+            "visualCue": "Glowing coral lightning sensors clamped onto broken DNA helix on left",
+            "regionHint": "left"
+          },
+          {
+            "id": "mdm2_p53_axis",
+            "label": "Mdm2-p53 Stabilization Switch",
+            "role": "Normally Mdm2 ubiquitinates p53 for proteasome; damage phosphorylation frees p53",
+            "occludable": true,
+            "visualCue": "Amber p53 tetramer breaking free from indigo Mdm2 clamp",
+            "regionHint": "center"
+          },
+          {
+            "id": "p21_cki_brake",
+            "label": "p21 CDK Inhibitor Arrest",
+            "role": "p53-induced protein binding and halting G1/S-CDK and S-CDK to buy repair time",
+            "occludable": true,
+            "visualCue": "Teal p21 wedge halting a spinning Cyclin-CDK complex on right",
+            "regionHint": "right"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 17: DNA Damage Checkpoints and p53"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 19.6: Cell-Cycle Checkpoints"
+        }
       ]
     },
     {
@@ -1938,6 +3975,59 @@
         "Separase directly pulls sister chromatids apart along microtubules like a motor protein",
         "Non-degradable Cyclin B prevents chromosomes from entering metaphase",
         "APC/C directly cleaves cohesin rings without needing securin or separase"
+      ],
+      "tier": 2,
+      "scaleLevel": "organelle",
+      "zoomParentId": "bio_cb_cell_cycle_basics",
+      "zoomLabel": "Mitotic Spindle",
+      "visualPlan": {
+        "archetype": "pathway_flow",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Unattached kinetochores emit Mad2 to silence APC/C, Aurora B detaches low-tension errors, and amphitelic tension frees APC/C to destroy securin and Cyclin B.",
+        "keyStructures": [
+          {
+            "id": "sac_mad2_brake",
+            "label": "Unattached Kinetochore & Mad2/MCC",
+            "role": "Single unattached kinetochore emits Mad2 signal inhibiting Cdc20-APC/C",
+            "occludable": true,
+            "visualCue": "Glowing coral beacon on an unattached chromosome emitting Mad2 cloud",
+            "regionHint": "top-left"
+          },
+          {
+            "id": "aurora_b_sensor",
+            "label": "Aurora B Tension Sensor",
+            "role": "Centromeric kinase phosphorylating Ndc80 to release low-tension syntelic errors",
+            "occludable": true,
+            "visualCue": "Amber kinase positioned at inner centromere cutting an erroneous attachment",
+            "regionHint": "bottom-left"
+          },
+          {
+            "id": "apcc_separase_cohesin",
+            "label": "APC/C -> Securin -> Separase -> Cohesin",
+            "role": "Proteolytic cascade freeing separase to cleave cohesin rings and launch anaphase",
+            "occludable": true,
+            "visualCue": "Teal ubiquitin ligase clearing securin so indigo scissors snip cohesin rings",
+            "regionHint": "center-right"
+          },
+          {
+            "id": "cyclin_b_exit",
+            "label": "Cyclin B Degradation & Mitotic Exit",
+            "role": "APC/C destroys Cyclin B to drop M-CDK and permit nuclear reassembly",
+            "occludable": true,
+            "visualCue": "Fading amber Cyclin B tags marking transition into telophase",
+            "regionHint": "bottom-right"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 17: Mitosis and the Spindle Assembly Checkpoint"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 19.5: Mitosis and Anaphase Trigger"
+        }
       ]
     },
     {
@@ -1978,6 +4068,51 @@
         "Cytokinesis pinches animal cells apart using a ring of microtubules rather than actin and myosin",
         "Blocking cytokinesis with cytochalasin prevents nuclear mitosis from occurring",
         "Arp2/3 branched actin networks form the contractile ring instead of formin-nucleated linear cables"
+      ],
+      "tier": 3,
+      "scaleLevel": "cellular",
+      "zoomParentId": "bio_cb_mitosis_spindle_checkpoint",
+      "zoomLabel": "Contractile Ring",
+      "visualPlan": {
+        "archetype": "pathway_flow",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Central-spindle Ect2 activates equatorial RhoA-GTP to drive formin actin and ROCK-myosin II constriction, ending with ESCRT-III midbody abscission.",
+        "keyStructures": [
+          {
+            "id": "ect2_rhoa_zone",
+            "label": "Central Spindle Ect2 & RhoA-GTP",
+            "role": "Equatorial RhoA-GEF positioning active RhoA-GTP precisely at the cleavage furrow plane",
+            "occludable": true,
+            "visualCue": "Glowing amber equatorial band activated by central spindle fibers",
+            "regionHint": "left-center"
+          },
+          {
+            "id": "formin_rock_ring",
+            "label": "Formin & ROCK Actomyosin Ring",
+            "role": "Formin polymerizes linear actin while ROCK activates myosin II to cinch the furrow",
+            "occludable": true,
+            "visualCue": "Tightening coral-and-teal contractile belt pinching the cell equator",
+            "regionHint": "center"
+          },
+          {
+            "id": "escrt_iii_midbody",
+            "label": "ESCRT-III Midbody Abscission",
+            "role": "Spiral scission filaments cutting the final narrow membrane bridge between daughters",
+            "occludable": true,
+            "visualCue": "Indigo constricting spiral rings severing the thin midbody bridge",
+            "regionHint": "right-center"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 17: Cytokinesis"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 19.5: Cytokinesis and Abscission"
+        }
       ]
     },
     {
@@ -2020,6 +4155,51 @@
         "Cytochrome c triggers apoptosis while still inside the mitochondrial intermembrane space",
         "Bcl-2 promotes apoptosis by forming pores in the outer mitochondrial membrane",
         "Apoptotic cells burst open and release intracellular debris to recruit neutrophils"
+      ],
+      "tier": 3,
+      "scaleLevel": "organelle",
+      "zoomParentId": "bio_cb_cell_cycle_basics",
+      "zoomLabel": "Apoptosis",
+      "visualPlan": {
+        "archetype": "pathway_flow",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Bcl-2 guards mitochondria against Bax/Bak MOMP; once cytochrome c leaks out it builds the Apaf-1 apoptosome, while Fas/Caspase-8 links in via tBid.",
+        "keyStructures": [
+          {
+            "id": "bcl2_bax_momp",
+            "label": "Bcl-2 Guard & Bax/Bak MOMP Pore",
+            "role": "Anti-apoptotic Bcl-2 restrains Bax/Bak until BH3-only signals open outer mitochondrial pores",
+            "occludable": true,
+            "visualCue": "Coral Bax/Bak oligomers punching pores in mitochondrial outer membrane",
+            "regionHint": "left-center"
+          },
+          {
+            "id": "apoptosome_wheel",
+            "label": "Heptameric Apoptosome Wheel",
+            "role": "Cytochrome c + Apaf-1 + dATP wheel activating initiator Caspase-9",
+            "occludable": true,
+            "visualCue": "Seven-spoked golden pinwheel complex assembling in the cytosol",
+            "regionHint": "center-right"
+          },
+          {
+            "id": "disc_bid_bridge",
+            "label": "Fas DISC -> Caspase-8 -> tBid",
+            "role": "Extrinsic death-receptor bridge cleaving Bid to tBid to recruit mitochondrial MOMP",
+            "occludable": true,
+            "visualCue": "Indigo surface death receptor firing Caspase-8 scissor toward mitochondria",
+            "regionHint": "top-left"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 18: Cell Death (Apoptosis)"
+        },
+        {
+          "sourceId": "cooper_cell9",
+          "location": "Ch. 17: Programmed Cell Death"
+        }
       ]
     },
     {
@@ -2061,6 +4241,51 @@
         "Mutating a single copy of RB1 or PTEN is usually enough to completely abolish tumor suppression",
         "All oncogenes accelerate cell division directly rather than blocking apoptosis",
         "Cancer develops from a single mutation in one proto-oncogene"
+      ],
+      "tier": 3,
+      "scaleLevel": "tissue",
+      "zoomParentId": "bio_cb_cell_cycle_basics",
+      "zoomLabel": "Cancer Biology",
+      "visualPlan": {
+        "archetype": "contrast_pair",
+        "plateMode": "art_plate",
+        "mentalModelHook": "Cancer stacks dominant gain-of-function oncogene gas pedals, two-hit tumor-suppressor brake losses, apoptosis evasion (Bcl-2), and E-cadherin loss during EMT.",
+        "keyStructures": [
+          {
+            "id": "oncogene_tsg_balance",
+            "label": "Oncogene vs Tumor Suppressor",
+            "role": "One mutated oncogene drives growth dominantly; both tumor-suppressor alleles must be lost",
+            "occludable": true,
+            "visualCue": "Balanced golden scale tipped by glowing coral accelerator and snapped indigo brake",
+            "regionHint": "left-center"
+          },
+          {
+            "id": "bcl2_survival_shield",
+            "label": "BCL2 Apoptosis Shield",
+            "role": "Chromosomal translocation overexpressing Bcl-2 blocks intrinsic cell death",
+            "occludable": true,
+            "visualCue": "Protective amber barrier over mitochondria blocking cytochrome c exit",
+            "regionHint": "center"
+          },
+          {
+            "id": "emt_ecadherin_loss",
+            "label": "EMT & E-Cadherin Loss",
+            "role": "Snail/Twist silence E-cadherin junctions so epithelial tumor cells detach and invade",
+            "occludable": true,
+            "visualCue": "Teal epithelial sheet shedding adhesion clasps as migratory cells crawl through basement membrane",
+            "regionHint": "right-center"
+          }
+        ]
+      },
+      "provenance": [
+        {
+          "sourceId": "alberts_mboc7",
+          "location": "Ch. 20: Cancer"
+        },
+        {
+          "sourceId": "lodish_mcb9",
+          "location": "Ch. 24: Cancer Biology"
+        }
       ]
     }
   ],
@@ -2121,7 +4346,11 @@
           }
         ],
         "fallbackCorrectValue": "nucleus"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "nucleus"
+      ]
     },
     {
       "topicId": "bio_cb_cell_basics",
@@ -2163,6 +4392,67 @@
           }
         ],
         "fallbackCorrectValue": "ribosomes"
+      },
+      "itemKind": "contrast",
+      "visual": {
+        "kind": "interactive_sim",
+        "archetype": "compare_mirror",
+        "mode": "explore",
+        "badge": "Visual Contrast",
+        "title": "Prokaryote vs Eukaryote Architecture",
+        "subtitle": "Compare bacterial and eukaryotic cell designs to spot what differs and what both share.",
+        "params": {
+          "columns": [
+            {
+              "title": "Prokaryote (Bacteria)",
+              "badge": "No Nucleus",
+              "accent": "amber",
+              "rows": [
+                {
+                  "label": "DNA Storage",
+                  "value": "Circular loop in open nucleoid"
+                },
+                {
+                  "label": "Organelles",
+                  "value": "No membrane-bound rooms"
+                },
+                {
+                  "label": "Typical Size",
+                  "value": "Small (1 to 5 micrometers)"
+                },
+                {
+                  "label": "Protein Builder",
+                  "value": "Shared molecular machine (?)",
+                  "highlight": true
+                }
+              ]
+            },
+            {
+              "title": "Eukaryote (Human/Plant)",
+              "badge": "Nucleus + Rooms",
+              "accent": "teal",
+              "rows": [
+                {
+                  "label": "DNA Storage",
+                  "value": "Linear chromosomes inside nucleus"
+                },
+                {
+                  "label": "Organelles",
+                  "value": "ER, Golgi, mitochondria, lysosomes"
+                },
+                {
+                  "label": "Typical Size",
+                  "value": "Larger (10 to 100 micrometers)"
+                },
+                {
+                  "label": "Protein Builder",
+                  "value": "Shared molecular machine (?)",
+                  "highlight": true
+                }
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -2205,7 +4495,8 @@
           }
         ],
         "fallbackCorrectValue": "organelles"
-      }
+      },
+      "itemKind": "synthesis"
     },
     {
       "topicId": "bio_cb_membrane_basics",
@@ -2263,7 +4554,11 @@
           }
         ],
         "fallbackCorrectValue": "inward"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "hydrophobic_tails"
+      ]
     },
     {
       "topicId": "bio_cb_membrane_basics",
@@ -2304,7 +4599,8 @@
           }
         ],
         "fallbackCorrectValue": "hydrophobic"
-      }
+      },
+      "itemKind": "recall"
     },
     {
       "topicId": "bio_cb_membrane_basics",
@@ -2348,6 +4644,67 @@
           }
         ],
         "fallbackCorrectValue": "core_blocks_charge"
+      },
+      "itemKind": "contrast",
+      "visual": {
+        "kind": "interactive_sim",
+        "archetype": "compare_mirror",
+        "mode": "explore",
+        "badge": "Visual Contrast",
+        "title": "Small Nonpolar Gases vs Charged Ions",
+        "subtitle": "How the oily middle of the phospholipid bilayer filters what passes freely.",
+        "params": {
+          "columns": [
+            {
+              "title": "Small Nonpolar (O2, CO2)",
+              "badge": "Slips Through",
+              "accent": "emerald",
+              "rows": [
+                {
+                  "label": "Electric Charge",
+                  "value": "Zero net charge, tiny size"
+                },
+                {
+                  "label": "Water Shell",
+                  "value": "No tight hydration shell"
+                },
+                {
+                  "label": "Core Interaction",
+                  "value": "Mixes transiently with oily tails",
+                  "highlight": true
+                },
+                {
+                  "label": "Crossing Route",
+                  "value": "Direct simple diffusion"
+                }
+              ]
+            },
+            {
+              "title": "Charged Ions (Na+, Cl-)",
+              "badge": "Blocked by Core",
+              "accent": "coral",
+              "rows": [
+                {
+                  "label": "Electric Charge",
+                  "value": "Full positive or negative charge"
+                },
+                {
+                  "label": "Water Shell",
+                  "value": "Tightly wrapped in polar water"
+                },
+                {
+                  "label": "Core Interaction",
+                  "value": "Repelled by nonpolar interior",
+                  "highlight": true
+                },
+                {
+                  "label": "Crossing Route",
+                  "value": "Requires dedicated protein channels"
+                }
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -2401,7 +4758,11 @@
           }
         ],
         "fallbackCorrectValue": "atp"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "atp_triphosphate"
+      ]
     },
     {
       "topicId": "bio_cb_atp_energy_basics",
@@ -2444,6 +4805,67 @@
           }
         ],
         "fallbackCorrectValue": "adp"
+      },
+      "itemKind": "contrast",
+      "visual": {
+        "kind": "interactive_sim",
+        "archetype": "compare_mirror",
+        "mode": "explore",
+        "badge": "Visual Contrast",
+        "title": "Charged ATP vs Spent Carrier",
+        "subtitle": "Snapping the terminal phosphate powers work and switches the battery to its spent state.",
+        "params": {
+          "columns": [
+            {
+              "title": "ATP (Full Battery)",
+              "badge": "3 Phosphates",
+              "accent": "amber",
+              "rows": [
+                {
+                  "label": "Phosphate Count",
+                  "value": "Three linked phosphate groups"
+                },
+                {
+                  "label": "Energy State",
+                  "value": "High stored chemical energy",
+                  "highlight": true
+                },
+                {
+                  "label": "Cellular Role",
+                  "value": "Directly powers pumps and motors"
+                },
+                {
+                  "label": "Where Charged",
+                  "value": "Mainly mitochondria and glycolysis"
+                }
+              ]
+            },
+            {
+              "title": "Spent Carrier (?)",
+              "badge": "2 Phosphates",
+              "accent": "indigo",
+              "rows": [
+                {
+                  "label": "Phosphate Count",
+                  "value": "Two phosphate groups + free Pi"
+                },
+                {
+                  "label": "Energy State",
+                  "value": "Lower energy after work is done",
+                  "highlight": true
+                },
+                {
+                  "label": "Cellular Role",
+                  "value": "Recycled back to mitochondria"
+                },
+                {
+                  "label": "Recharging",
+                  "value": "Reattaches a third phosphate"
+                }
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -2486,7 +4908,8 @@
           }
         ],
         "fallbackCorrectValue": "mitochondria"
-      }
+      },
+      "itemKind": "synthesis"
     },
     {
       "topicId": "bio_cb_organelle_tour",
@@ -2541,7 +4964,11 @@
           }
         ],
         "fallbackCorrectValue": "golgi"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "golgi_apparatus"
+      ]
     },
     {
       "topicId": "bio_cb_organelle_tour",
@@ -2583,7 +5010,8 @@
           }
         ],
         "fallbackCorrectValue": "lysosome"
-      }
+      },
+      "itemKind": "recall"
     },
     {
       "topicId": "bio_cb_organelle_tour",
@@ -2626,6 +5054,77 @@
           }
         ],
         "fallbackCorrectValue": "ribosomes_proteins"
+      },
+      "itemKind": "contrast",
+      "visual": {
+        "kind": "interactive_sim",
+        "archetype": "compare_mirror",
+        "mode": "explore",
+        "badge": "Visual Contrast",
+        "title": "Rough ER vs Smooth ER vs Golgi",
+        "subtitle": "Compare the three connected stations of the cell's internal factory and shipping line.",
+        "params": {
+          "columns": [
+            {
+              "title": "Rough ER",
+              "badge": "Bumpy Surface",
+              "accent": "teal",
+              "rows": [
+                {
+                  "label": "Surface Look",
+                  "value": "Studded with tiny bumps (?)",
+                  "highlight": true
+                },
+                {
+                  "label": "Primary Job",
+                  "value": "Secretory and membrane proteins"
+                },
+                {
+                  "label": "Next Station",
+                  "value": "Ships vesicles to Golgi"
+                }
+              ]
+            },
+            {
+              "title": "Smooth ER",
+              "badge": "Tubular Mesh",
+              "accent": "amber",
+              "rows": [
+                {
+                  "label": "Surface Look",
+                  "value": "Smooth, no surface bumps"
+                },
+                {
+                  "label": "Primary Job",
+                  "value": "Lipid synthesis, detox, Ca2+ store"
+                },
+                {
+                  "label": "Next Station",
+                  "value": "Membrane lipid supply"
+                }
+              ]
+            },
+            {
+              "title": "Golgi Apparatus",
+              "badge": "Post Office",
+              "accent": "coral",
+              "rows": [
+                {
+                  "label": "Surface Look",
+                  "value": "Curved stacked ribbon cisternae"
+                },
+                {
+                  "label": "Primary Job",
+                  "value": "Glycan editing and address tagging"
+                },
+                {
+                  "label": "Next Station",
+                  "value": "Lysosomes or plasma membrane"
+                }
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -2686,7 +5185,11 @@
           }
         ],
         "fallbackCorrectValue": "no"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "high_conc_zone"
+      ]
     },
     {
       "topicId": "bio_cb_diffusion_osmosis_basics",
@@ -2727,7 +5230,8 @@
           }
         ],
         "fallbackCorrectValue": "osmosis"
-      }
+      },
+      "itemKind": "recall"
     },
     {
       "topicId": "bio_cb_diffusion_osmosis_basics",
@@ -2771,6 +5275,62 @@
           }
         ],
         "fallbackCorrectValue": "shrink"
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "osmotic_water_flow"
+      ],
+      "visual": {
+        "kind": "interactive_sim",
+        "archetype": "compare_mirror",
+        "mode": "explore",
+        "badge": "Visual Contrast",
+        "title": "Passive Diffusion vs Active Transport",
+        "subtitle": "Track concentration direction, energy cost, and osmotic water movement across membranes.",
+        "params": {
+          "columns": [
+            {
+              "title": "Passive (Diffusion & Osmosis)",
+              "badge": "Zero ATP",
+              "accent": "teal",
+              "rows": [
+                {
+                  "label": "Direction",
+                  "value": "High to low concentration (downhill)"
+                },
+                {
+                  "label": "Energy Cost",
+                  "value": "None (thermal motion drives it)"
+                },
+                {
+                  "label": "Water Rule",
+                  "value": "Water moves toward saltier side",
+                  "highlight": true
+                }
+              ]
+            },
+            {
+              "title": "Active Transport",
+              "badge": "Spends ATP",
+              "accent": "coral",
+              "rows": [
+                {
+                  "label": "Direction",
+                  "value": "Low to high concentration (uphill)"
+                },
+                {
+                  "label": "Energy Cost",
+                  "value": "ATP hydrolysis or ion gradient"
+                },
+                {
+                  "label": "Machinery",
+                  "value": "Dedicated transmembrane pumps",
+                  "highlight": true
+                }
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -2831,7 +5391,11 @@
           }
         ],
         "fallbackCorrectValue": "cytoskeleton"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "microtubule_tracks"
+      ]
     },
     {
       "topicId": "bio_cb_cytoskeleton_basics",
@@ -2872,6 +5436,78 @@
           }
         ],
         "fallbackCorrectValue": "microtubules"
+      },
+      "itemKind": "contrast",
+      "visual": {
+        "kind": "interactive_sim",
+        "archetype": "compare_mirror",
+        "mode": "explore",
+        "badge": "Visual Contrast",
+        "title": "Actin vs Intermediate Filaments vs Microtubules",
+        "subtitle": "Three protein fiber families with distinct diameters, strength profiles, and transport roles.",
+        "params": {
+          "columns": [
+            {
+              "title": "Actin Filaments",
+              "badge": "7 nm Thin",
+              "accent": "coral",
+              "rows": [
+                {
+                  "label": "Shape",
+                  "value": "Flexible twisted two-strand threads"
+                },
+                {
+                  "label": "Main Job",
+                  "value": "Cell crawling and muscle pulling"
+                },
+                {
+                  "label": "Motors",
+                  "value": "Myosin family"
+                }
+              ]
+            },
+            {
+              "title": "Intermediate Filaments",
+              "badge": "10 nm Rope",
+              "accent": "indigo",
+              "rows": [
+                {
+                  "label": "Shape",
+                  "value": "Tough braided nonpolar cables"
+                },
+                {
+                  "label": "Main Job",
+                  "value": "Resisting stretch and shear force"
+                },
+                {
+                  "label": "Motors",
+                  "value": "None (structural tension only)"
+                }
+              ]
+            },
+            {
+              "title": "Highway Tubes (?)",
+              "badge": "25 nm Hollow",
+              "accent": "teal",
+              "rows": [
+                {
+                  "label": "Shape",
+                  "value": "Rigid hollow cylinders",
+                  "highlight": true
+                },
+                {
+                  "label": "Main Job",
+                  "value": "Cargo tracks and mitotic spindle",
+                  "highlight": true
+                },
+                {
+                  "label": "Motors",
+                  "value": "Kinesin and dynein"
+                }
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -2916,7 +5552,8 @@
           }
         ],
         "fallbackCorrectValue": "motors_tracks"
-      }
+      },
+      "itemKind": "synthesis"
     },
     {
       "topicId": "bio_cb_signaling_basics",
@@ -2969,7 +5606,11 @@
           }
         ],
         "fallbackCorrectValue": "ligand"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "ligand"
+      ]
     },
     {
       "topicId": "bio_cb_signaling_basics",
@@ -3013,6 +5654,67 @@
           }
         ],
         "fallbackCorrectValue": "matching_receptor"
+      },
+      "itemKind": "contrast",
+      "visual": {
+        "kind": "interactive_sim",
+        "archetype": "compare_mirror",
+        "mode": "explore",
+        "badge": "Visual Contrast",
+        "title": "Target Cell vs Non-Target Cell",
+        "subtitle": "Why one bloodstream hormone speeds up heart cells while skin cells ignore it.",
+        "params": {
+          "columns": [
+            {
+              "title": "Heart Cell (Responds)",
+              "badge": "Signal Received",
+              "accent": "emerald",
+              "rows": [
+                {
+                  "label": "Hormone Present",
+                  "value": "Exposed to circulating adrenaline"
+                },
+                {
+                  "label": "Surface Lock",
+                  "value": "Expresses matching protein (?)",
+                  "highlight": true
+                },
+                {
+                  "label": "Internal Relay",
+                  "value": "Triggers rapid cAMP cascade"
+                },
+                {
+                  "label": "Outcome",
+                  "value": "Faster, stronger heartbeat"
+                }
+              ]
+            },
+            {
+              "title": "Skin Cell (Ignores)",
+              "badge": "No Response",
+              "accent": "amber",
+              "rows": [
+                {
+                  "label": "Hormone Present",
+                  "value": "Exposed to the exact same blood"
+                },
+                {
+                  "label": "Surface Lock",
+                  "value": "Lacks that specific protein (?)",
+                  "highlight": true
+                },
+                {
+                  "label": "Internal Relay",
+                  "value": "No internal cascade starts"
+                },
+                {
+                  "label": "Outcome",
+                  "value": "Continues normal baseline activity"
+                }
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -3055,7 +5757,8 @@
           }
         ],
         "fallbackCorrectValue": "transduction"
-      }
+      },
+      "itemKind": "synthesis"
     },
     {
       "topicId": "bio_cb_cell_cycle_basics",
@@ -3112,7 +5815,11 @@
           }
         ],
         "fallbackCorrectValue": "dna_replication"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "interphase_dna_copy"
+      ]
     },
     {
       "topicId": "bio_cb_cell_cycle_basics",
@@ -3153,7 +5860,8 @@
           }
         ],
         "fallbackCorrectValue": "mitosis"
-      }
+      },
+      "itemKind": "recall"
     },
     {
       "topicId": "bio_cb_cell_cycle_basics",
@@ -3193,6 +5901,67 @@
           }
         ],
         "fallbackCorrectValue": "cytokinesis"
+      },
+      "itemKind": "contrast",
+      "visual": {
+        "kind": "interactive_sim",
+        "archetype": "compare_mirror",
+        "mode": "explore",
+        "badge": "Visual Contrast",
+        "title": "Mitosis vs Final Cytoplasm Pinch",
+        "subtitle": "Cell division separates genetic blueprints first, then physically splits the cell body.",
+        "params": {
+          "columns": [
+            {
+              "title": "Mitosis",
+              "badge": "Nuclear Split",
+              "accent": "indigo",
+              "rows": [
+                {
+                  "label": "What Divides",
+                  "value": "Copied sister chromosomes"
+                },
+                {
+                  "label": "Key Machinery",
+                  "value": "Microtubule mitotic spindle"
+                },
+                {
+                  "label": "Timing",
+                  "value": "Prophase through telophase"
+                },
+                {
+                  "label": "End Result",
+                  "value": "Two identical nuclei in one cell"
+                }
+              ]
+            },
+            {
+              "title": "Final Pinch (?)",
+              "badge": "Cytoplasm Split",
+              "accent": "coral",
+              "rows": [
+                {
+                  "label": "What Divides",
+                  "value": "Cytoplasm and plasma membrane",
+                  "highlight": true
+                },
+                {
+                  "label": "Key Machinery",
+                  "value": "Actin-myosin contractile ring"
+                },
+                {
+                  "label": "Timing",
+                  "value": "Overlaps late anaphase and telophase"
+                },
+                {
+                  "label": "End Result",
+                  "value": "Two separate daughter cells",
+                  "highlight": true
+                }
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -3256,7 +6025,11 @@
           }
         ],
         "fallbackCorrectValue": "disrupts_packing"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "cholesterol_ring"
+      ]
     },
     {
       "topicId": "bio_cb_phospholipid_bilayer",
@@ -3299,6 +6072,78 @@
           }
         ],
         "fallbackCorrectValue": "flippase"
+      },
+      "itemKind": "contrast",
+      "visual": {
+        "kind": "interactive_sim",
+        "archetype": "compare_mirror",
+        "mode": "explore",
+        "badge": "Visual Contrast",
+        "title": "Flippase vs Floppase vs Scramblase",
+        "subtitle": "Three lipid translocators controlling asymmetric distribution of phospholipids across leaflets.",
+        "params": {
+          "columns": [
+            {
+              "title": "Inward Pump (?)",
+              "badge": "Outer -> Inner",
+              "accent": "teal",
+              "rows": [
+                {
+                  "label": "Direction",
+                  "value": "Outer leaflet to cytosolic leaflet",
+                  "highlight": true
+                },
+                {
+                  "label": "Energy",
+                  "value": "ATP-dependent (P4-ATPase)"
+                },
+                {
+                  "label": "Main Cargo",
+                  "value": "Phosphatidylserine (PS) and PE",
+                  "highlight": true
+                }
+              ]
+            },
+            {
+              "title": "Floppase",
+              "badge": "Inner -> Outer",
+              "accent": "indigo",
+              "rows": [
+                {
+                  "label": "Direction",
+                  "value": "Cytosolic leaflet to outer leaflet"
+                },
+                {
+                  "label": "Energy",
+                  "value": "ATP-dependent (ABC transporter)"
+                },
+                {
+                  "label": "Main Cargo",
+                  "value": "Phosphatidylcholine and sterols"
+                }
+              ]
+            },
+            {
+              "title": "Scramblase",
+              "badge": "Bidirectional",
+              "accent": "coral",
+              "rows": [
+                {
+                  "label": "Direction",
+                  "value": "Equilibrates both leaflets rapidly"
+                },
+                {
+                  "label": "Energy",
+                  "value": "Ca2+-gated, zero ATP required"
+                },
+                {
+                  "label": "Main Role",
+                  "value": "Exposes PS during apoptosis"
+                }
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -3359,7 +6204,11 @@
           }
         ],
         "fallbackCorrectValue": "ps"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "phosphatidylserine"
+      ]
     },
     {
       "topicId": "bio_cb_phospholipid_bilayer",
@@ -3402,6 +6251,76 @@
           }
         ],
         "fallbackCorrectValue": "polar_head_barrier"
+      },
+      "itemKind": "contrast",
+      "visual": {
+        "kind": "interactive_sim",
+        "archetype": "compare_mirror",
+        "mode": "explore",
+        "badge": "Visual Contrast",
+        "title": "Saturated vs Cis-Unsaturated vs Cholesterol",
+        "subtitle": "How lipid geometry tunes bilayer packing, lateral fluidity, and flip-flop barriers.",
+        "params": {
+          "columns": [
+            {
+              "title": "Saturated Tails",
+              "badge": "Straight Chains",
+              "accent": "indigo",
+              "rows": [
+                {
+                  "label": "Geometry",
+                  "value": "Straight hydrocarbon chains"
+                },
+                {
+                  "label": "Packing",
+                  "value": "Tight van der Waals stacking"
+                },
+                {
+                  "label": "Fluidity",
+                  "value": "More viscous, higher melt temp"
+                }
+              ]
+            },
+            {
+              "title": "Cis-Unsaturated Tails",
+              "badge": "Kinked Chains",
+              "accent": "teal",
+              "rows": [
+                {
+                  "label": "Geometry",
+                  "value": "Rigid 30-degree cis double bond"
+                },
+                {
+                  "label": "Packing",
+                  "value": "Loose spacing between neighbors"
+                },
+                {
+                  "label": "Fluidity",
+                  "value": "More fluid at cool temperatures"
+                }
+              ]
+            },
+            {
+              "title": "Cholesterol",
+              "badge": "Dual Buffer",
+              "accent": "amber",
+              "rows": [
+                {
+                  "label": "Geometry",
+                  "value": "Planar sterol ring + short tail"
+                },
+                {
+                  "label": "Cold Effect",
+                  "value": "Prevents crystalline freezing"
+                },
+                {
+                  "label": "Warm Effect",
+                  "value": "Restrains excessive head wobble"
+                }
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -3466,7 +6385,11 @@
           }
         ],
         "fallbackCorrectValue": "20"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "alpha_helix_tm"
+      ]
     },
     {
       "topicId": "bio_cb_membrane_proteins_rafts",
@@ -3512,7 +6435,11 @@
           }
         ],
         "fallbackCorrectValue": "high_salt"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "peripheral_protein"
+      ]
     },
     {
       "topicId": "bio_cb_membrane_proteins_rafts",
@@ -3573,7 +6500,11 @@
           }
         ],
         "fallbackCorrectValue": "sphingolipids"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "lipid_raft"
+      ]
     },
     {
       "topicId": "bio_cb_passive_diffusion_osmosis",
@@ -3617,7 +6548,11 @@
           }
         ],
         "fallbackCorrectValue": "small_nonpolar"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "nonpolar_flux"
+      ]
     },
     {
       "topicId": "bio_cb_passive_diffusion_osmosis",
@@ -3681,7 +6616,11 @@
           }
         ],
         "fallbackCorrectValue": "npa_dipole"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "aquaporin_npa"
+      ]
     },
     {
       "topicId": "bio_cb_passive_diffusion_osmosis",
@@ -3724,7 +6663,11 @@
           }
         ],
         "fallbackCorrectValue": "oppose"
-      }
+      },
+      "itemKind": "synthesis",
+      "knockoutTargetIds": [
+        "electrochemical_k"
+      ]
     },
     {
       "topicId": "bio_cb_channels_facilitated",
@@ -3787,7 +6730,11 @@
           }
         ],
         "fallbackCorrectValue": "saturation"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "glut1_carrier"
+      ]
     },
     {
       "topicId": "bio_cb_channels_facilitated",
@@ -3842,7 +6789,11 @@
           }
         ],
         "fallbackCorrectValue": "carbonyl_match"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "kcsa_selectivity_filter"
+      ]
     },
     {
       "topicId": "bio_cb_channels_facilitated",
@@ -3885,6 +6836,58 @@
           }
         ],
         "fallbackCorrectValue": "s4"
+      },
+      "itemKind": "contrast",
+      "visual": {
+        "kind": "interactive_sim",
+        "archetype": "compare_mirror",
+        "mode": "explore",
+        "badge": "Visual Contrast",
+        "title": "Ion Channels vs Carrier Proteins",
+        "subtitle": "Both accelerate passive transport downhill, yet differ dramatically in speed and gating.",
+        "params": {
+          "columns": [
+            {
+              "title": "Gated Ion Channels",
+              "badge": "10^7 ions/sec",
+              "accent": "teal",
+              "rows": [
+                {
+                  "label": "Mechanism",
+                  "value": "Continuous aqueous pore when open"
+                },
+                {
+                  "label": "Selectivity",
+                  "value": "Size and charge filter (e.g. KcsA)"
+                },
+                {
+                  "label": "Gating",
+                  "value": "Voltage helix (?), ligand, or stretch",
+                  "highlight": true
+                }
+              ]
+            },
+            {
+              "title": "Carrier Uniporters (GLUT1)",
+              "badge": "10^3 solutes/sec",
+              "accent": "amber",
+              "rows": [
+                {
+                  "label": "Mechanism",
+                  "value": "Alternating-access rocking cycle"
+                },
+                {
+                  "label": "Kinetics",
+                  "value": "Hyperbolic Vmax saturation curve"
+                },
+                {
+                  "label": "Specificity",
+                  "value": "Stereospecific binding pocket"
+                }
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -3947,7 +6950,11 @@
           }
         ],
         "fallbackCorrectValue": "3na_out_2k_in"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "na_k_atpase"
+      ]
     },
     {
       "topicId": "bio_cb_primary_active_transport",
@@ -3990,7 +6997,8 @@
           }
         ],
         "fallbackCorrectValue": "phosphoaspartate"
-      }
+      },
+      "itemKind": "recall"
     },
     {
       "topicId": "bio_cb_primary_active_transport",
@@ -4057,7 +7065,11 @@
           }
         ],
         "fallbackCorrectValue": "v_type"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "v_type_atpase"
+      ]
     },
     {
       "topicId": "bio_cb_primary_active_transport",
@@ -4100,7 +7112,11 @@
           }
         ],
         "fallbackCorrectValue": "drug_efflux"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "abc_transporter"
+      ]
     },
     {
       "topicId": "bio_cb_secondary_active_transport",
@@ -4154,7 +7170,11 @@
           }
         ],
         "fallbackCorrectValue": "na_gradient"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "sglt1_symporter"
+      ]
     },
     {
       "topicId": "bio_cb_secondary_active_transport",
@@ -4196,7 +7216,11 @@
           }
         ],
         "fallbackCorrectValue": "glut2"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "glut2_uniporter"
+      ]
     },
     {
       "topicId": "bio_cb_secondary_active_transport",
@@ -4250,7 +7274,11 @@
           }
         ],
         "fallbackCorrectValue": "slows_ncx"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "ncx_antiporter"
+      ]
     },
     {
       "topicId": "bio_cb_nuclear_envelope_transport",
@@ -4313,7 +7341,11 @@
           }
         ],
         "fallbackCorrectValue": "chromatin"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "rcc1_chromatin"
+      ]
     },
     {
       "topicId": "bio_cb_nuclear_envelope_transport",
@@ -4356,7 +7388,8 @@
           }
         ],
         "fallbackCorrectValue": "releases_cargo"
-      }
+      },
+      "itemKind": "recall"
     },
     {
       "topicId": "bio_cb_nuclear_envelope_transport",
@@ -4400,7 +7433,11 @@
           }
         ],
         "fallbackCorrectValue": "both_collapse"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "rangap_filaments"
+      ]
     },
     {
       "topicId": "bio_cb_er_targeting_translocation",
@@ -4452,7 +7489,11 @@
           }
         ],
         "fallbackCorrectValue": "srp"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "srp_particle"
+      ]
     },
     {
       "topicId": "bio_cb_er_targeting_translocation",
@@ -4496,7 +7537,11 @@
           }
         ],
         "fallbackCorrectValue": "lateral_gate"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "sec61_translocon"
+      ]
     },
     {
       "topicId": "bio_cb_er_targeting_translocation",
@@ -4539,7 +7584,8 @@
           }
         ],
         "fallbackCorrectValue": "positive_flank"
-      }
+      },
+      "itemKind": "synthesis"
     },
     {
       "topicId": "bio_cb_er_folding_glycosylation_upr",
@@ -4599,7 +7645,11 @@
           }
         ],
         "fallbackCorrectValue": "dolichol"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "dolichol_glycan"
+      ]
     },
     {
       "topicId": "bio_cb_er_folding_glycosylation_upr",
@@ -4642,7 +7692,11 @@
           }
         ],
         "fallbackCorrectValue": "proteasome"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "erad_proteasome"
+      ]
     },
     {
       "topicId": "bio_cb_er_folding_glycosylation_upr",
@@ -4705,7 +7759,11 @@
           }
         ],
         "fallbackCorrectValue": "eif2a_phos"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "perk_upr_sensor"
+      ]
     },
     {
       "topicId": "bio_cb_golgi_cisternae_sorting",
@@ -4758,7 +7816,11 @@
           }
         ],
         "fallbackCorrectValue": "m6p"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "m6p_tag_receptor"
+      ]
     },
     {
       "topicId": "bio_cb_golgi_cisternae_sorting",
@@ -4802,7 +7864,11 @@
           }
         ],
         "fallbackCorrectValue": "secreted"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "m6p_tag_receptor"
+      ]
     },
     {
       "topicId": "bio_cb_golgi_cisternae_sorting",
@@ -4845,7 +7911,11 @@
           }
         ],
         "fallbackCorrectValue": "retrograde_copi"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "copi_retrograde"
+      ]
     },
     {
       "topicId": "bio_cb_vesicle_coats_snares",
@@ -4907,7 +7977,11 @@
           }
         ],
         "fallbackCorrectValue": "copii_sar1"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "copii_sar1_bud"
+      ]
     },
     {
       "topicId": "bio_cb_vesicle_coats_snares",
@@ -4951,7 +8025,11 @@
           }
         ],
         "fallbackCorrectValue": "no_scission"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "dynamin_collar"
+      ]
     },
     {
       "topicId": "bio_cb_vesicle_coats_snares",
@@ -4994,7 +8072,8 @@
           }
         ],
         "fallbackCorrectValue": "ph_switch"
-      }
+      },
+      "itemKind": "synthesis"
     },
     {
       "topicId": "bio_cb_vesicle_coats_snares",
@@ -5048,7 +8127,11 @@
           }
         ],
         "fallbackCorrectValue": "disassemble_cis"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "nsf_snare_bundle"
+      ]
     },
     {
       "topicId": "bio_cb_endocytosis_lysosomes",
@@ -5103,7 +8186,11 @@
           }
         ],
         "fallbackCorrectValue": "low_ph"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "early_endosome_acid"
+      ]
     },
     {
       "topicId": "bio_cb_endocytosis_lysosomes",
@@ -5146,7 +8233,8 @@
           }
         ],
         "fallbackCorrectValue": "rab5_rab7"
-      }
+      },
+      "itemKind": "recall"
     },
     {
       "topicId": "bio_cb_endocytosis_lysosomes",
@@ -5189,7 +8277,11 @@
           }
         ],
         "fallbackCorrectValue": "escrt"
-      }
+      },
+      "itemKind": "synthesis",
+      "knockoutTargetIds": [
+        "escrt_mvb"
+      ]
     },
     {
       "topicId": "bio_cb_autophagy_proteostasis",
@@ -5243,7 +8335,11 @@
           }
         ],
         "fallbackCorrectValue": "mtorc1"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "mtorc1_ulk1"
+      ]
     },
     {
       "topicId": "bio_cb_autophagy_proteostasis",
@@ -5285,7 +8381,11 @@
           }
         ],
         "fallbackCorrectValue": "autophagosome"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "lc3_autophagosome"
+      ]
     },
     {
       "topicId": "bio_cb_autophagy_proteostasis",
@@ -5347,7 +8447,11 @@
           }
         ],
         "fallbackCorrectValue": "pink1_parkin"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "pink1_parkin_mito"
+      ]
     },
     {
       "topicId": "bio_cb_glycolysis_atp_coupling",
@@ -5410,7 +8514,11 @@
           }
         ],
         "fallbackCorrectValue": "pfk1"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "pfk1_pacemaker"
+      ]
     },
     {
       "topicId": "bio_cb_glycolysis_atp_coupling",
@@ -5453,7 +8561,11 @@
           }
         ],
         "fallbackCorrectValue": "allosteric_site"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "pfk1_pacemaker"
+      ]
     },
     {
       "topicId": "bio_cb_glycolysis_atp_coupling",
@@ -5496,6 +8608,66 @@
           }
         ],
         "fallbackCorrectValue": "slp_pgk_pk"
+      },
+      "itemKind": "contrast",
+      "visual": {
+        "kind": "interactive_sim",
+        "archetype": "compare_mirror",
+        "mode": "explore",
+        "badge": "Visual Contrast",
+        "title": "Glycolysis vs Oxidative Phosphorylation",
+        "subtitle": "Compare direct cytosolic phosphate transfer against mitochondrial chemiosmotic ATP synthesis.",
+        "params": {
+          "columns": [
+            {
+              "title": "Glycolysis",
+              "badge": "Cytosol",
+              "accent": "amber",
+              "rows": [
+                {
+                  "label": "Oxygen Needed",
+                  "value": "No (runs aerobically or anaerobically)"
+                },
+                {
+                  "label": "ATP Mechanism",
+                  "value": "Direct phosphate transfer (?)",
+                  "highlight": true
+                },
+                {
+                  "label": "Net ATP Yield",
+                  "value": "2 ATP per glucose (+ 2 NADH)"
+                },
+                {
+                  "label": "Speed",
+                  "value": "Very rapid burst energy"
+                }
+              ]
+            },
+            {
+              "title": "Oxidative Phosphorylation",
+              "badge": "Inner Mito Membrane",
+              "accent": "teal",
+              "rows": [
+                {
+                  "label": "Oxygen Needed",
+                  "value": "Yes (O2 is final electron acceptor)"
+                },
+                {
+                  "label": "ATP Mechanism",
+                  "value": "Proton gradient + rotary ATP synthase"
+                },
+                {
+                  "label": "Net ATP Yield",
+                  "value": "About 26 to 28 ATP per glucose"
+                },
+                {
+                  "label": "Efficiency",
+                  "value": "Maximum sustained fuel harvest"
+                }
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -5558,7 +8730,11 @@
           }
         ],
         "fallbackCorrectValue": "3_1_1"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "tca_ring_yields"
+      ]
     },
     {
       "topicId": "bio_cb_pyruvate_citric_acid_cycle",
@@ -5602,7 +8778,11 @@
           }
         ],
         "fallbackCorrectValue": "no_nad_regen"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "tca_ring_yields"
+      ]
     },
     {
       "topicId": "bio_cb_pyruvate_citric_acid_cycle",
@@ -5644,7 +8824,11 @@
           }
         ],
         "fallbackCorrectValue": "sdh"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "sdh_complex_ii"
+      ]
     },
     {
       "topicId": "bio_cb_electron_transport_chain",
@@ -5706,7 +8890,8 @@
           }
         ],
         "fallbackCorrectValue": "bypasses_c1"
-      }
+      },
+      "itemKind": "contrast"
     },
     {
       "topicId": "bio_cb_electron_transport_chain",
@@ -5759,7 +8944,11 @@
           }
         ],
         "fallbackCorrectValue": "cyt_c"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "cytochrome_c"
+      ]
     },
     {
       "topicId": "bio_cb_electron_transport_chain",
@@ -5803,7 +8992,11 @@
           }
         ],
         "fallbackCorrectValue": "coq"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "ubiquinone_coq"
+      ]
     },
     {
       "topicId": "bio_cb_electron_transport_chain",
@@ -5846,7 +9039,11 @@
           }
         ],
         "fallbackCorrectValue": "blocks_c4"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "complex_iv_o2"
+      ]
     },
     {
       "topicId": "bio_cb_chemiosmosis_atp_synthase",
@@ -5908,7 +9105,11 @@
           }
         ],
         "fallbackCorrectValue": "ph_and_vm"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "pmf_gradient"
+      ]
     },
     {
       "topicId": "bio_cb_chemiosmosis_atp_synthase",
@@ -5962,7 +9163,8 @@
           }
         ],
         "fallbackCorrectValue": "atp_release"
-      }
+      },
+      "itemKind": "recall"
     },
     {
       "topicId": "bio_cb_chemiosmosis_atp_synthase",
@@ -6006,7 +9208,11 @@
           }
         ],
         "fallbackCorrectValue": "c_ring"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "f0_c_ring"
+      ]
     },
     {
       "topicId": "bio_cb_chemiosmosis_atp_synthase",
@@ -6049,7 +9255,11 @@
           }
         ],
         "fallbackCorrectValue": "electrogenic_ant"
-      }
+      },
+      "itemKind": "synthesis",
+      "knockoutTargetIds": [
+        "ant_translocase"
+      ]
     },
     {
       "topicId": "bio_cb_uncouplers_warburg_fermentation",
@@ -6111,7 +9321,11 @@
           }
         ],
         "fallbackCorrectValue": "o2_up_atp_down"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "ucp1_dnp_leak"
+      ]
     },
     {
       "topicId": "bio_cb_uncouplers_warburg_fermentation",
@@ -6154,7 +9368,11 @@
           }
         ],
         "fallbackCorrectValue": "pmf_uncoupler"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "oligomycin_block"
+      ]
     },
     {
       "topicId": "bio_cb_uncouplers_warburg_fermentation",
@@ -6197,7 +9415,8 @@
           }
         ],
         "fallbackCorrectValue": "regen_nad"
-      }
+      },
+      "itemKind": "synthesis"
     },
     {
       "topicId": "bio_cb_peroxisomes_ros",
@@ -6259,7 +9478,8 @@
           }
         ],
         "fallbackCorrectValue": "h2o2_no_atp"
-      }
+      },
+      "itemKind": "contrast"
     },
     {
       "topicId": "bio_cb_peroxisomes_ros",
@@ -6302,7 +9522,11 @@
           }
         ],
         "fallbackCorrectValue": "skl"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "pex5_pts1_import"
+      ]
     },
     {
       "topicId": "bio_cb_peroxisomes_ros",
@@ -6345,7 +9569,11 @@
           }
         ],
         "fallbackCorrectValue": "vlcfas"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "vlcfa_oxidation"
+      ]
     },
     {
       "topicId": "bio_cb_actin_treadmilling",
@@ -6406,7 +9634,11 @@
           }
         ],
         "fallbackCorrectValue": "arp23"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "arp23_branch"
+      ]
     },
     {
       "topicId": "bio_cb_actin_treadmilling",
@@ -6449,7 +9681,8 @@
           }
         ],
         "fallbackCorrectValue": "between_cc"
-      }
+      },
+      "itemKind": "recall"
     },
     {
       "topicId": "bio_cb_actin_treadmilling",
@@ -6491,7 +9724,11 @@
           }
         ],
         "fallbackCorrectValue": "cofilin"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "cofilin_severing"
+      ]
     },
     {
       "topicId": "bio_cb_myosin_contractility",
@@ -6545,7 +9782,11 @@
           }
         ],
         "fallbackCorrectValue": "atp_binding"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "atp_release_step"
+      ]
     },
     {
       "topicId": "bio_cb_myosin_contractility",
@@ -6588,7 +9829,11 @@
           }
         ],
         "fallbackCorrectValue": "pi_release"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "pi_power_stroke"
+      ]
     },
     {
       "topicId": "bio_cb_myosin_contractility",
@@ -6631,7 +9876,8 @@
           }
         ],
         "fallbackCorrectValue": "mlck_rlc"
-      }
+      },
+      "itemKind": "synthesis"
     },
     {
       "topicId": "bio_cb_microtubules_dynamic_instability",
@@ -6693,7 +9939,11 @@
           }
         ],
         "fallbackCorrectValue": "catastrophe"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "catastrophe_peel"
+      ]
     },
     {
       "topicId": "bio_cb_microtubules_dynamic_instability",
@@ -6736,6 +9986,58 @@
           }
         ],
         "fallbackCorrectValue": "stabilizes"
+      },
+      "itemKind": "contrast",
+      "visual": {
+        "kind": "interactive_sim",
+        "archetype": "compare_mirror",
+        "mode": "explore",
+        "badge": "Visual Contrast",
+        "title": "Paclitaxel (Taxol) vs Colchicine / Vinca",
+        "subtitle": "Both arrest mitotic spindles, yet act at opposite ends of microtubule dynamic instability.",
+        "params": {
+          "columns": [
+            {
+              "title": "Paclitaxel (Taxol)",
+              "badge": "Stabilizer",
+              "accent": "teal",
+              "rows": [
+                {
+                  "label": "Binding Site",
+                  "value": "Inner lumen of assembled polymer"
+                },
+                {
+                  "label": "Dynamic Effect",
+                  "value": "Locks polymer against shrinkage (?)",
+                  "highlight": true
+                },
+                {
+                  "label": "Mitotic Outcome",
+                  "value": "Frozen spindle triggers SAC arrest"
+                }
+              ]
+            },
+            {
+              "title": "Colchicine / Vincristine",
+              "badge": "Depolymerizer",
+              "accent": "coral",
+              "rows": [
+                {
+                  "label": "Binding Site",
+                  "value": "Free alpha/beta-tubulin dimers"
+                },
+                {
+                  "label": "Dynamic Effect",
+                  "value": "Blocks polymerization; spindle melts"
+                },
+                {
+                  "label": "Mitotic Outcome",
+                  "value": "No spindle forms; SAC arrest"
+                }
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -6779,7 +10081,11 @@
           }
         ],
         "fallbackCorrectValue": "gamma_turc"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "gamma_turc"
+      ]
     },
     {
       "topicId": "bio_cb_kinesin_dynein_transport",
@@ -6842,7 +10148,11 @@
           }
         ],
         "fallbackCorrectValue": "kinesin"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "kinesin_plus"
+      ]
     },
     {
       "topicId": "bio_cb_kinesin_dynein_transport",
@@ -6886,7 +10196,11 @@
           }
         ],
         "fallbackCorrectValue": "nexin"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "nexin_doublets"
+      ]
     },
     {
       "topicId": "bio_cb_kinesin_dynein_transport",
@@ -6929,7 +10243,11 @@
           }
         ],
         "fallbackCorrectValue": "disperses"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "dynein_minus"
+      ]
     },
     {
       "topicId": "bio_cb_intermediate_filaments",
@@ -6991,7 +10309,11 @@
           }
         ],
         "fallbackCorrectValue": "nonpolar"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "antiparallel_tetramer"
+      ]
     },
     {
       "topicId": "bio_cb_intermediate_filaments",
@@ -7034,7 +10356,11 @@
           }
         ],
         "fallbackCorrectValue": "lamin_phos"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "nuclear_lamina"
+      ]
     },
     {
       "topicId": "bio_cb_intermediate_filaments",
@@ -7077,7 +10403,11 @@
           }
         ],
         "fallbackCorrectValue": "shear_rupture"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "keratin_network"
+      ]
     },
     {
       "topicId": "bio_cb_junctions_integrins_ecm",
@@ -7142,7 +10472,11 @@
           }
         ],
         "fallbackCorrectValue": "tight"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "tight_junction"
+      ]
     },
     {
       "topicId": "bio_cb_junctions_integrins_ecm",
@@ -7185,7 +10519,11 @@
           }
         ],
         "fallbackCorrectValue": "cadherins_floppy"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "adherens_cadherin"
+      ]
     },
     {
       "topicId": "bio_cb_junctions_integrins_ecm",
@@ -7227,7 +10565,11 @@
           }
         ],
         "fallbackCorrectValue": "integrins"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "integrin_anchor"
+      ]
     },
     {
       "topicId": "bio_cb_signal_reception_ligands",
@@ -7289,7 +10631,11 @@
           }
         ],
         "fallbackCorrectValue": "gdp_exchange"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "gef_switch"
+      ]
     },
     {
       "topicId": "bio_cb_signal_reception_ligands",
@@ -7332,7 +10678,11 @@
           }
         ],
         "fallbackCorrectValue": "nuclear_tf"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "nuclear_receptor"
+      ]
     },
     {
       "topicId": "bio_cb_signal_reception_ligands",
@@ -7375,7 +10725,8 @@
           }
         ],
         "fallbackCorrectValue": "a_half_sat"
-      }
+      },
+      "itemKind": "contrast"
     },
     {
       "topicId": "bio_cb_gpcr_gproteins",
@@ -7432,7 +10783,11 @@
           }
         ],
         "fallbackCorrectValue": "gs"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "g_alpha_s"
+      ]
     },
     {
       "topicId": "bio_cb_gpcr_gproteins",
@@ -7490,7 +10845,11 @@
           }
         ],
         "fallbackCorrectValue": "locks_gs_on"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "g_alpha_s"
+      ]
     },
     {
       "topicId": "bio_cb_gpcr_gproteins",
@@ -7534,7 +10893,11 @@
           }
         ],
         "fallbackCorrectValue": "g_betagamma"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "g_beta_gamma"
+      ]
     },
     {
       "topicId": "bio_cb_gpcr_gproteins",
@@ -7577,6 +10940,67 @@
           }
         ],
         "fallbackCorrectValue": "locks_gi_off"
+      },
+      "itemKind": "contrast",
+      "visual": {
+        "kind": "interactive_sim",
+        "archetype": "compare_mirror",
+        "mode": "explore",
+        "badge": "Visual Contrast",
+        "title": "Cholera Toxin vs Pertussis Toxin",
+        "subtitle": "Two bacterial ADP-ribosylating toxins that both elevate cAMP by hitting opposite G-alpha switches.",
+        "params": {
+          "columns": [
+            {
+              "title": "Cholera Toxin",
+              "badge": "Hits G-alpha-s",
+              "accent": "amber",
+              "rows": [
+                {
+                  "label": "Target Subunit",
+                  "value": "Stimulatory G-alpha-s"
+                },
+                {
+                  "label": "Molecular Lock",
+                  "value": "Blocks GTPase -> stuck ON (GTP)"
+                },
+                {
+                  "label": "Effect on AC",
+                  "value": "Constitutive AC activation"
+                },
+                {
+                  "label": "Net cAMP",
+                  "value": "Persistently elevated"
+                }
+              ]
+            },
+            {
+              "title": "Pertussis Toxin",
+              "badge": "Hits G-alpha-i",
+              "accent": "coral",
+              "rows": [
+                {
+                  "label": "Target Subunit",
+                  "value": "Inhibitory G-alpha-i",
+                  "highlight": true
+                },
+                {
+                  "label": "Molecular Lock",
+                  "value": "Stuck OFF in inactive state (?)",
+                  "highlight": true
+                },
+                {
+                  "label": "Effect on AC",
+                  "value": "Removes inhibitory brake on AC"
+                },
+                {
+                  "label": "Net cAMP",
+                  "value": "Persistently elevated"
+                }
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -7631,7 +11055,11 @@
           }
         ],
         "fallbackCorrectValue": "ip3_dag"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "plc_ip3_dag"
+      ]
     },
     {
       "topicId": "bio_cb_second_messengers",
@@ -7674,7 +11102,11 @@
           }
         ],
         "fallbackCorrectValue": "release_c"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "camp_pka_tetramer"
+      ]
     },
     {
       "topicId": "bio_cb_second_messengers",
@@ -7717,7 +11149,11 @@
           }
         ],
         "fallbackCorrectValue": "inhibits_pde"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "pde_eraser"
+      ]
     },
     {
       "topicId": "bio_cb_rtk_ras_mapk",
@@ -7770,7 +11206,11 @@
           }
         ],
         "fallbackCorrectValue": "sh2"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "rtk_grb2_sh2"
+      ]
     },
     {
       "topicId": "bio_cb_rtk_ras_mapk",
@@ -7813,6 +11253,58 @@
           }
         ],
         "fallbackCorrectValue": "ras_gef"
+      },
+      "itemKind": "contrast",
+      "visual": {
+        "kind": "interactive_sim",
+        "archetype": "compare_mirror",
+        "mode": "explore",
+        "badge": "Visual Contrast",
+        "title": "GPCR vs Receptor Tyrosine Kinase (RTK)",
+        "subtitle": "Compare seven-pass G-protein switches against dimerizing growth-factor receptor kinases.",
+        "params": {
+          "columns": [
+            {
+              "title": "GPCR",
+              "badge": "7-TM Helix",
+              "accent": "amber",
+              "rows": [
+                {
+                  "label": "Activation",
+                  "value": "Conformational shift acts as GEF"
+                },
+                {
+                  "label": "Immediate Relay",
+                  "value": "Heterotrimeric G-alpha-beta-gamma"
+                },
+                {
+                  "label": "Typical Signals",
+                  "value": "Hormones, neurotransmitters, light"
+                }
+              ]
+            },
+            {
+              "title": "RTK",
+              "badge": "Single-Pass Dimer",
+              "accent": "teal",
+              "rows": [
+                {
+                  "label": "Activation",
+                  "value": "Dimerization + pTyr cross-phosphorylation"
+                },
+                {
+                  "label": "Immediate Relay",
+                  "value": "Grb2 (SH2) -> SOS (?) -> Ras-MAPK",
+                  "highlight": true
+                },
+                {
+                  "label": "Typical Signals",
+                  "value": "Growth factors (EGF, insulin, PDGF)"
+                }
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -7856,7 +11348,11 @@
           }
         ],
         "fallbackCorrectValue": "raf_mek_erk"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "raf_mek_erk"
+      ]
     },
     {
       "topicId": "bio_cb_rtk_ras_mapk",
@@ -7918,7 +11414,11 @@
           }
         ],
         "fallbackCorrectValue": "no_gtp_hydrolysis"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "sos_ras_switch"
+      ]
     },
     {
       "topicId": "bio_cb_pi3k_akt_mtor",
@@ -7972,7 +11472,11 @@
           }
         ],
         "fallbackCorrectValue": "pip3"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "pi3k_pip3_pad"
+      ]
     },
     {
       "topicId": "bio_cb_pi3k_akt_mtor",
@@ -8015,7 +11519,11 @@
           }
         ],
         "fallbackCorrectValue": "pip3_to_pip2"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "pten_brake"
+      ]
     },
     {
       "topicId": "bio_cb_pi3k_akt_mtor",
@@ -8058,7 +11566,11 @@
           }
         ],
         "fallbackCorrectValue": "inhibits_bad"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "akt_bad_mtor"
+      ]
     },
     {
       "topicId": "bio_cb_signal_desensitization_crosstalk",
@@ -8112,7 +11624,11 @@
           }
         ],
         "fallbackCorrectValue": "arrestin"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "grk_beta_arrestin"
+      ]
     },
     {
       "topicId": "bio_cb_signal_desensitization_crosstalk",
@@ -8156,7 +11672,11 @@
           }
         ],
         "fallbackCorrectValue": "bistable"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "bistable_feedback"
+      ]
     },
     {
       "topicId": "bio_cb_signal_desensitization_crosstalk",
@@ -8199,7 +11719,8 @@
           }
         ],
         "fallbackCorrectValue": "tether_enzymes"
-      }
+      },
+      "itemKind": "synthesis"
     },
     {
       "topicId": "bio_cb_cyclin_cdk_engine",
@@ -8261,7 +11782,11 @@
           }
         ],
         "fallbackCorrectValue": "cdc25"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "cdc25_trigger"
+      ]
     },
     {
       "topicId": "bio_cb_cyclin_cdk_engine",
@@ -8304,7 +11829,11 @@
           }
         ],
         "fallbackCorrectValue": "small_cells"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "wee1_brake"
+      ]
     },
     {
       "topicId": "bio_cb_cyclin_cdk_engine",
@@ -8347,7 +11876,8 @@
           }
         ],
         "fallbackCorrectValue": "pos_feedback"
-      }
+      },
+      "itemKind": "synthesis"
     },
     {
       "topicId": "bio_cb_g1s_restriction_rb_e2f",
@@ -8400,7 +11930,11 @@
           }
         ],
         "fallbackCorrectValue": "e2f"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "rb_e2f_gate"
+      ]
     },
     {
       "topicId": "bio_cb_g1s_restriction_rb_e2f",
@@ -8443,7 +11977,8 @@
           }
         ],
         "fallbackCorrectValue": "cdk_separation"
-      }
+      },
+      "itemKind": "synthesis"
     },
     {
       "topicId": "bio_cb_g1s_restriction_rb_e2f",
@@ -8486,7 +12021,11 @@
           }
         ],
         "fallbackCorrectValue": "g1_arrest"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "rb_e2f_gate"
+      ]
     },
     {
       "topicId": "bio_cb_dna_damage_p53",
@@ -8540,7 +12079,11 @@
           }
         ],
         "fallbackCorrectValue": "mdm2_deg"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "mdm2_p53_axis"
+      ]
     },
     {
       "topicId": "bio_cb_dna_damage_p53",
@@ -8583,7 +12126,11 @@
           }
         ],
         "fallbackCorrectValue": "induces_p21"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "p21_cki_brake"
+      ]
     },
     {
       "topicId": "bio_cb_dna_damage_p53",
@@ -8625,7 +12172,8 @@
           }
         ],
         "fallbackCorrectValue": "atm_atr"
-      }
+      },
+      "itemKind": "contrast"
     },
     {
       "topicId": "bio_cb_mitosis_spindle_checkpoint",
@@ -8679,7 +12227,11 @@
           }
         ],
         "fallbackCorrectValue": "sec_sep_coh"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "apcc_separase_cohesin"
+      ]
     },
     {
       "topicId": "bio_cb_mitosis_spindle_checkpoint",
@@ -8722,7 +12274,11 @@
           }
         ],
         "fallbackCorrectValue": "mad2_apc"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "sac_mad2_brake"
+      ]
     },
     {
       "topicId": "bio_cb_mitosis_spindle_checkpoint",
@@ -8784,7 +12340,11 @@
           }
         ],
         "fallbackCorrectValue": "late_anaphase"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "cyclin_b_exit"
+      ]
     },
     {
       "topicId": "bio_cb_mitosis_spindle_checkpoint",
@@ -8826,7 +12386,11 @@
           }
         ],
         "fallbackCorrectValue": "aurora_b"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "aurora_b_sensor"
+      ]
     },
     {
       "topicId": "bio_cb_cytokinesis_contractile_ring",
@@ -8880,7 +12444,11 @@
           }
         ],
         "fallbackCorrectValue": "rhoa"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "ect2_rhoa_zone"
+      ]
     },
     {
       "topicId": "bio_cb_cytokinesis_contractile_ring",
@@ -8923,7 +12491,8 @@
           }
         ],
         "fallbackCorrectValue": "formin_rock"
-      }
+      },
+      "itemKind": "synthesis"
     },
     {
       "topicId": "bio_cb_cytokinesis_contractile_ring",
@@ -8967,7 +12536,11 @@
           }
         ],
         "fallbackCorrectValue": "escrt3"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "escrt_iii_midbody"
+      ]
     },
     {
       "topicId": "bio_cb_apoptosis_caspases",
@@ -9019,7 +12592,11 @@
           }
         ],
         "fallbackCorrectValue": "apoptosome"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "apoptosome_wheel"
+      ]
     },
     {
       "topicId": "bio_cb_apoptosis_caspases",
@@ -9062,7 +12639,11 @@
           }
         ],
         "fallbackCorrectValue": "inhibit_bax_bak"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "bcl2_bax_momp"
+      ]
     },
     {
       "topicId": "bio_cb_apoptosis_caspases",
@@ -9105,7 +12686,11 @@
           }
         ],
         "fallbackCorrectValue": "bid_tbid"
-      }
+      },
+      "itemKind": "synthesis",
+      "knockoutTargetIds": [
+        "disc_bid_bridge"
+      ]
     },
     {
       "topicId": "bio_cb_cell_cycle_cancer_hallmarks",
@@ -9166,7 +12751,11 @@
           }
         ],
         "fallbackCorrectValue": "one_vs_two"
-      }
+      },
+      "itemKind": "occlusion",
+      "occlusionTargetIds": [
+        "oncogene_tsg_balance"
+      ]
     },
     {
       "topicId": "bio_cb_cell_cycle_cancer_hallmarks",
@@ -9209,6 +12798,58 @@
           }
         ],
         "fallbackCorrectValue": "blocks_apoptosis"
+      },
+      "itemKind": "contrast",
+      "visual": {
+        "kind": "interactive_sim",
+        "archetype": "compare_mirror",
+        "mode": "explore",
+        "badge": "Visual Contrast",
+        "title": "Proto-Oncogenes vs Tumor Suppressors",
+        "subtitle": "Compare dominant accelerator mutations against two-hit loss of cellular safety brakes.",
+        "params": {
+          "columns": [
+            {
+              "title": "Proto-Oncogenes",
+              "badge": "Gas Pedal",
+              "accent": "coral",
+              "rows": [
+                {
+                  "label": "Cancer Mutation",
+                  "value": "Gain of function or overexpression"
+                },
+                {
+                  "label": "Genetics",
+                  "value": "Dominant (1 mutated allele suffices)"
+                },
+                {
+                  "label": "Classic Examples",
+                  "value": "KRAS, MYC, HER2, BCL2",
+                  "highlight": true
+                }
+              ]
+            },
+            {
+              "title": "Tumor Suppressors",
+              "badge": "Safety Brakes",
+              "accent": "indigo",
+              "rows": [
+                {
+                  "label": "Cancer Mutation",
+                  "value": "Loss of function (Knudson two-hit)"
+                },
+                {
+                  "label": "Genetics",
+                  "value": "Recessive (both alleles lost)"
+                },
+                {
+                  "label": "Classic Examples",
+                  "value": "RB1, TP53, PTEN, APC"
+                }
+              ]
+            }
+          ]
+        }
       }
     },
     {
@@ -9251,7 +12892,11 @@
           }
         ],
         "fallbackCorrectValue": "e_cadherin"
-      }
+      },
+      "itemKind": "perturbation",
+      "knockoutTargetIds": [
+        "emt_ecadherin_loss"
+      ]
     }
   ]
 }

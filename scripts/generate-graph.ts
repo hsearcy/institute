@@ -6,6 +6,7 @@
 import { readdir, stat } from "node:fs/promises";
 import { basename, extname, join, resolve } from "node:path";
 import {
+  CompareMirrorColumnSchema,
   CurriculumItemSeedSchema,
   CurriculumPackFileSchema,
   DEFAULT_ADULT_MASTERY_RULES,
@@ -53,6 +54,9 @@ export interface PackValidationReport {
   readySubgraphs: number;
   totalSubgraphs: number;
   visualCardRatio: number;
+  compareMirrorCount: number;
+  tieredTopicCount: number;
+  visualPlanCount: number;
   rootIds: string[];
   errors: string[];
   warnings: string[];
@@ -297,6 +301,38 @@ export async function ingestUrlSource(url: string): Promise<CurriculumSource> {
   };
 }
 
+export function lintAndFixTopicTiers(topics: readonly Topic[]): Topic[] {
+  const byId = new Map(topics.map((t) => [t.id, { ...t }]));
+  const memo = new Map<string, 0 | 1 | 2 | 3>();
+  const visiting = new Set<string>();
+
+  const computeTier = (id: string): 0 | 1 | 2 | 3 => {
+    if (memo.has(id)) return memo.get(id)!;
+    const topic = byId.get(id);
+    if (!topic) return 0;
+    if (visiting.has(id)) return topic.tier ?? 0;
+    visiting.add(id);
+
+    let maxPrereqTier = 0;
+    for (const p of topic.prereqs) {
+      if (byId.has(p)) {
+        maxPrereqTier = Math.max(maxPrereqTier, computeTier(p));
+      }
+    }
+    visiting.delete(id);
+
+    const rawTier = topic.tier ?? (topic.prereqs.length === 0 ? 0 : Math.min(3, maxPrereqTier));
+    const fixed = Math.min(3, Math.max(rawTier, maxPrereqTier)) as 0 | 1 | 2 | 3;
+    memo.set(id, fixed);
+    return fixed;
+  };
+
+  return topics.map((t) => ({
+    ...t,
+    tier: computeTier(t.id),
+  }));
+}
+
 export function validatePackObject(
   raw: unknown,
   rawText?: string,
@@ -324,6 +360,9 @@ export function validatePackObject(
       readySubgraphs: 0,
       totalSubgraphs: 0,
       visualCardRatio: 0,
+      compareMirrorCount: 0,
+      tieredTopicCount: 0,
+      visualPlanCount: 0,
       rootIds: [],
       errors,
       warnings,
@@ -332,11 +371,29 @@ export function validatePackObject(
 
   const pack = parsed.data;
   const topicIds = new Set<string>();
+  const topicById = new Map<string, Topic>();
+  const keyStructuresByTopic = new Map<string, Map<string, { occludable: boolean }>>();
+  let tieredTopicCount = 0;
+  let visualPlanCount = 0;
+
   for (const t of pack.topics) {
     if (topicIds.has(t.id)) {
       errors.push(`Duplicate topic id: ${t.id}`);
     }
     topicIds.add(t.id);
+    topicById.set(t.id, t);
+    if (t.tier !== undefined) tieredTopicCount++;
+    if (t.visualPlan) {
+      visualPlanCount++;
+      const ksMap = new Map<string, { occludable: boolean }>();
+      for (const ks of t.visualPlan.keyStructures) {
+        if (ksMap.has(ks.id)) {
+          errors.push(`Topic "${t.id}" visualPlan has duplicate keyStructure id "${ks.id}".`);
+        }
+        ksMap.set(ks.id, { occludable: ks.occludable !== false });
+      }
+      keyStructuresByTopic.set(t.id, ksMap);
+    }
     if (!t.keyConcepts || t.keyConcepts.length === 0) {
       warnings.push(`Topic ${t.id} has no keyConcepts.`);
     }
@@ -347,6 +404,53 @@ export function validatePackObject(
       if (!pack.topics.some((candidate) => candidate.id === hp)) {
         errors.push(`Topic ${t.id} references unknown helpPrereq: ${hp}`);
       }
+    }
+  }
+
+  // Tier 0..3 monotonic ramp linting
+  if (tieredTopicCount > 0) {
+    if (tieredTopicCount < pack.topics.length) {
+      warnings.push(
+        `Only ${tieredTopicCount}/${pack.topics.length} topics define an explicit tier (0 to 3).`,
+      );
+    }
+    const hasTierZero = pack.topics.some((t) => t.tier === 0);
+    if (!hasTierZero) {
+      errors.push("Tiered pack has no Tier 0 foundation topics.");
+    }
+    for (const t of pack.topics) {
+      if (t.tier === undefined) continue;
+      for (const p of t.prereqs) {
+        const prereq = topicById.get(p);
+        if (prereq && prereq.tier !== undefined && t.tier < prereq.tier) {
+          errors.push(
+            `Tier monotonicity violation: topic "${t.id}" (tier ${t.tier}) depends on "${p}" (tier ${prereq.tier}).`,
+          );
+        }
+      }
+    }
+  }
+
+  // Spatial zoomParentId integrity and cycle detection
+  for (const t of pack.topics) {
+    if (!t.zoomParentId) continue;
+    if (t.zoomParentId === t.id) {
+      errors.push(`Topic "${t.id}" has self-referencing zoomParentId.`);
+      continue;
+    }
+    if (!topicIds.has(t.zoomParentId)) {
+      errors.push(`Topic "${t.id}" references unknown zoomParentId "${t.zoomParentId}".`);
+      continue;
+    }
+    const visited = new Set<string>([t.id]);
+    let curr: string | undefined = t.zoomParentId;
+    while (curr) {
+      if (visited.has(curr)) {
+        errors.push(`Spatial zoom cycle detected involving topic "${t.id}".`);
+        break;
+      }
+      visited.add(curr);
+      curr = topicById.get(curr)?.zoomParentId;
     }
   }
 
@@ -391,6 +495,7 @@ export function validatePackObject(
   // Check item coverage and integrity
   const itemsByTopic = new Map<string, CurriculumItemSeed[]>();
   let visualCount = 0;
+  let compareMirrorCount = 0;
   for (let i = 0; i < pack.items.length; i++) {
     const item = pack.items[i]!;
     if (!topicIds.has(item.topicId)) {
@@ -405,7 +510,62 @@ export function validatePackObject(
     }
     if (item.visual?.kind === "concept_card") {
       visualCount++;
+    } else if (item.visual?.kind === "interactive_sim" && item.visual.archetype === "compare_mirror") {
+      const cols = item.visual.params.columns;
+      if (!Array.isArray(cols) || cols.length < 2 || cols.length > 4) {
+        errors.push(
+          `Item #${i} (${item.topicId}) compare_mirror visual must have 2 to 4 columns in params.columns.`,
+        );
+      } else {
+        let allValid = true;
+        for (let c = 0; c < cols.length; c++) {
+          const colCheck = CompareMirrorColumnSchema.safeParse(cols[c]);
+          if (!colCheck.success) {
+            errors.push(
+              `Item #${i} (${item.topicId}) compare_mirror visual has invalid params.columns[${c}]: ${colCheck.error.issues[0]?.message ?? "invalid"}`,
+            );
+            allValid = false;
+          }
+        }
+        if (allValid) compareMirrorCount++;
+      }
     }
+
+    // Occlusion & knockout target integrity against topic visualPlan.keyStructures
+    if (item.occlusionTargetIds && item.occlusionTargetIds.length > 0) {
+      const ksMap = keyStructuresByTopic.get(item.topicId);
+      if (!ksMap) {
+        errors.push(`Item #${i} (${item.topicId}) specifies occlusionTargetIds but topic has no visualPlan.`);
+      } else {
+        for (const targetId of item.occlusionTargetIds) {
+          const ks = ksMap.get(targetId);
+          if (!ks) {
+            errors.push(
+              `Item #${i} (${item.topicId}) occlusionTargetId "${targetId}" not found in topic visualPlan.keyStructures.`,
+            );
+          } else if (!ks.occludable) {
+            errors.push(
+              `Item #${i} (${item.topicId}) occlusionTargetId "${targetId}" is marked occludable=false.`,
+            );
+          }
+        }
+      }
+    }
+    if (item.knockoutTargetIds && item.knockoutTargetIds.length > 0) {
+      const ksMap = keyStructuresByTopic.get(item.topicId);
+      if (!ksMap) {
+        errors.push(`Item #${i} (${item.topicId}) specifies knockoutTargetIds but topic has no visualPlan.`);
+      } else {
+        for (const targetId of item.knockoutTargetIds) {
+          if (!ksMap.has(targetId)) {
+            errors.push(
+              `Item #${i} (${item.topicId}) knockoutTargetId "${targetId}" not found in topic visualPlan.keyStructures.`,
+            );
+          }
+        }
+      }
+    }
+
     const optionValues = new Set(item.input.fallbackOptions.map((o) => o.value));
     if (!optionValues.has(item.input.fallbackCorrectValue)) {
       errors.push(
@@ -438,6 +598,9 @@ export function validatePackObject(
     readySubgraphs,
     totalSubgraphs: pack.subgraphs.length,
     visualCardRatio,
+    compareMirrorCount,
+    tieredTopicCount,
+    visualPlanCount,
     rootIds: dag.rootIds,
     errors,
     warnings,
@@ -460,6 +623,9 @@ export async function validatePackFile(
       readySubgraphs: 0,
       totalSubgraphs: 0,
       visualCardRatio: 0,
+      compareMirrorCount: 0,
+      tieredTopicCount: 0,
+      visualPlanCount: 0,
       rootIds: [],
       errors: [`Invalid JSON in ${packPath}: ${(err as Error).message}`],
       warnings: [],
@@ -704,15 +870,15 @@ async function generateWithGemini(opts: CliOptions, sources: CurriculumSource[])
     baseUrl,
     model,
     jsonMode: true,
-    maxTokens: 12_000,
+    maxTokens: 16_000,
     system:
-      "Return ONLY valid JSON matching { topics: Topic[] }. Never use em-dashes or en-dashes in any string. Every topic must have rigorous domain mechanisms, keyConcepts, misconceptions, and an acyclic prerequisite DAG with 3 to 5 root nodes.",
+      "Return ONLY valid JSON matching { topics: Topic[] }. Never use em-dashes or en-dashes in any string. Every topic must include tier (0=intuitive foundation, 1=core structures, 2=mechanistic pathway, 3=integration/pathology, strictly monotonic so tier(node) >= max(tier(prereqs))), scaleLevel, zoomParentId, zoomLabel, visualPlan (archetype, plateMode: 'art_plate', 3 to 5 keyStructures with { id, label, role, occludable: true }, mentalModelHook), keyConcepts, misconceptions, and an acyclic prerequisite DAG with 3 to 5 root nodes at tier 0.",
     user: [
       `Create ${opts.nodes} atomic topics for subject "${subject}" (subgraphId: "${subgraphId}", depth: ${opts.depth}).`,
       opts.goal ? `Goal: ${opts.goal}` : "",
       `Use snake_case topic ids starting with "${idPrefix}".`,
-      `Organize topics across 4 to 6 clear domains.`,
-      `Required fields per topic: id, name, kidLabel (short display title), domain, ageRange: [18, 99], description, evidence (2 to 3 strings), assessmentPrompt, legacySkill: "add_within_20", gen: { kind: "concept", subgraphId: "${subgraphId}" }, fluentMs: null, prereqs (array of topic ids), helpPrereqs (array of topic ids), subgraphId: "${subgraphId}", keyConcepts (3 to 5 strings), misconceptions (2 to 3 strings).`,
+      `Organize topics across 4 to 6 clear domains with a smooth Tier 0 to Tier 3 difficulty ramp.`,
+      `Required fields per topic: id, name, kidLabel (short display title), domain, ageRange: [18, 99], description, evidence (2 to 3 strings), assessmentPrompt, legacySkill: "add_within_20", gen: { kind: "concept", subgraphId: "${subgraphId}" }, fluentMs: null, prereqs (array of topic ids), helpPrereqs (array of topic ids), subgraphId: "${subgraphId}", keyConcepts (3 to 5 strings), misconceptions (2 to 3 strings), tier (0|1|2|3), scaleLevel ("atomic"|"molecular"|"macromolecular"|"organelle"|"cellular"|"tissue"|"organ"|"system"|"organism"), zoomParentId (optional parent topic id one scale level up), zoomLabel (short spatial crumb label), visualPlan: { archetype ("anatomical_plate"|"pathway_flow"|"contrast_pair"|"cycle_loop"|"gradient_transport"|"dose_kinetics_curve"), plateMode: "art_plate", keyStructures: [{ id, label, role, occludable: true }], mentalModelHook }.`,
       researchBrief ? `Research brief:\n${researchBrief}` : "",
       sourceBundle ? `Ingested sources:\n${sourceBundle.slice(0, 24_000)}` : "",
     ]
@@ -724,17 +890,19 @@ async function generateWithGemini(opts: CliOptions, sources: CurriculumSource[])
   if (!Array.isArray(topicObj?.topics) || topicObj.topics.length === 0) {
     throw new Error("Model failed to return a non-empty topics array.");
   }
-  const parsedTopics: Topic[] = repairTopicDag(
-    topicObj.topics.map((t) =>
-      TopicSchema.parse(
-        sanitizeDeep({
-          ...(t as Record<string, unknown>),
-          subgraphId,
-          legacySkill: "add_within_20",
-          fluentMs: null,
-          ageRange: [18, 99],
-          gen: { kind: "concept", subgraphId },
-        }),
+  const parsedTopics: Topic[] = lintAndFixTopicTiers(
+    repairTopicDag(
+      topicObj.topics.map((t) =>
+        TopicSchema.parse(
+          sanitizeDeep({
+            ...(t as Record<string, unknown>),
+            subgraphId,
+            legacySkill: "add_within_20",
+            fluentMs: null,
+            ageRange: [18, 99],
+            gen: { kind: "concept", subgraphId },
+          }),
+        ),
       ),
     ),
   );
@@ -749,24 +917,26 @@ async function generateWithGemini(opts: CliOptions, sources: CurriculumSource[])
       baseUrl,
       model,
       jsonMode: true,
-      maxTokens: 12_000,
+      maxTokens: 14_000,
       system:
-        "Return ONLY valid JSON matching { items: CurriculumItemSeed[] }. Never use em-dashes or en-dashes. Every prompt must be under 240 chars, test mechanism or causality, have crisp 1 to 6 word expectedAnswer, rich acceptedAnswers, a clear rubric, and 4 realistic misconception-based fallbackOptions with matching fallbackCorrectValue. Include a concept_card visual on at least half of items.",
+        "Return ONLY valid JSON matching { items: CurriculumItemSeed[] }. Never use em-dashes or en-dashes. Every prompt must be under 240 chars, test mechanism or causality, carry an accurate itemKind ('occlusion' | 'contrast' | 'perturbation' | 'synthesis' | 'recall'), reference valid keyStructure ids via occlusionTargetIds (on occlusion items) or knockoutTargetIds (on perturbation items), have a crisp 1 to 6 word expectedAnswer, rich acceptedAnswers, a clear rubric, and 4 realistic misconception-based fallbackOptions with matching fallbackCorrectValue. Include a concept_card visual on at least half of items and interactive_sim (archetype: 'compare_mirror') on key contrast items.",
       user: [
-        `Generate exactly ${opts.itemsPerTopic} items for each of these topics (spread difficulties around 0.3, 0.55, 0.8):`,
+        `Generate exactly ${opts.itemsPerTopic} items for each of these topics (spread difficulties around 0.3, 0.55, 0.8 and spread itemKind across occlusion, contrast/recall, and perturbation/synthesis):`,
         JSON.stringify(
           batch.map((t) => ({
             id: t.id,
             name: t.name,
             domain: t.domain,
+            tier: t.tier,
             description: t.description,
             keyConcepts: t.keyConcepts,
             misconceptions: t.misconceptions,
+            keyStructureIds: (t.visualPlan?.keyStructures ?? []).map((k) => ({ id: k.id, label: k.label })),
           })),
           null,
           2,
         ),
-        `Schema per item: { topicId, difficulty, prompt (<=240 chars), spoken, hint, answerText, visual?: { kind: "concept_card", badge?, title, steps?: string[], facts?: [{ label, value }], note? }, input: { kind: "free_text", expectedAnswer, acceptedAnswers: string[], rubric, placeholder, fallbackOptions: [{ value, label, sublabel }], fallbackCorrectValue } }.`,
+        `Schema per item: { topicId, difficulty, itemKind, occlusionTargetIds?: string[], knockoutTargetIds?: string[], prompt (<=240 chars), spoken, hint, answerText, visual?: { kind: "concept_card", badge?, title, steps?: string[], facts?: [{ label, value }], note? } | { kind: "interactive_sim", archetype: "compare_mirror", mode: "explore", badge?, title, subtitle?, params: { columns: [{ title, badge?, accent?, rows: [{ label, value, highlight? }] }] } }, input: { kind: "free_text", expectedAnswer, acceptedAnswers: string[], rubric, placeholder, fallbackOptions: [{ value, label, sublabel }], fallbackCorrectValue } }.`,
       ].join("\n\n"),
     });
 
@@ -863,9 +1033,11 @@ async function main(): Promise<void> {
     });
     console.log(
       `Pack "${report.graphId ?? opts.validatePath}": ` +
-        `${report.topicCount} topics, ${report.itemCount} items, ` +
+        `${report.topicCount} topics (${report.tieredTopicCount} tiered, ${report.visualPlanCount} visualPlans), ` +
+        `${report.itemCount} items, ` +
         `${report.readySubgraphs}/${report.totalSubgraphs} ready subgraphs, ` +
         `${Math.round(report.visualCardRatio * 100)}% concept_card visuals, ` +
+        `${report.compareMirrorCount} compare_mirror sims, ` +
         `${report.rootIds.length} root nodes.`,
     );
     for (const w of report.warnings) {

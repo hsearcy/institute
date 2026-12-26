@@ -5,12 +5,14 @@ import { join, resolve } from "node:path";
 import { describe, expect, test } from "bun:test";
 import {
   BIOMEDICAL_SCIENCE_SUBGRAPHS,
+  CompareMirrorColumnSchema,
   CurriculumPackFileSchema,
   checkFreeTextLocal,
   validateTopicDag,
 } from "../shared/src/curriculum.ts";
 import {
   ingestLocalSource,
+  lintAndFixTopicTiers,
   mergeSubgraphIntoPack,
   parseCliArgs,
   sanitizeNoDashes,
@@ -20,10 +22,20 @@ import {
   validatePackFile,
   validatePackObject,
 } from "./generate-graph.ts";
+import {
+  buildArtPlatePrompt,
+  formatSummaryTable,
+  hasVerifiedOcclusionHotspots,
+  parsePrebakeArgs,
+  safeDiagramKey,
+  sanitizeVisionHotspots,
+  selectTargetTopics,
+} from "./prebake-diagrams.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 const BIO_PACK_PATH = join(REPO_ROOT, "data/graphs/biomedical_science.json");
 const GENERATOR_PATH = join(REPO_ROOT, "scripts/generate-graph.ts");
+const PREBAKE_PATH = join(REPO_ROOT, "scripts/prebake-diagrams.ts");
 const EM_EN_DASH_RE = /[\u2014\u2013]/;
 
 describe("biomedical_science.json curriculum pack", () => {
@@ -136,23 +148,137 @@ describe("biomedical_science.json curriculum pack", () => {
 
     expect(visualCards / pack.items.length).toBeGreaterThanOrEqual(0.4);
   });
+
+  test("Phase 1 metadata: all 46 topics have valid monotonic tiers, scaleLevel, zoomParentId, visualPlan, and provenance", async () => {
+    const pack = CurriculumPackFileSchema.parse(await Bun.file(BIO_PACK_PATH).json());
+    expect(pack.topics).toHaveLength(46);
+
+    const topicById = new Map(pack.topics.map((t) => [t.id, t]));
+    const sourceIds = new Set(pack.sources.map((s) => s.id).filter(Boolean));
+    expect(sourceIds.size).toBeGreaterThanOrEqual(4);
+
+    const tierCounts: Record<number, number> = { 0: 0, 1: 0, 2: 0, 3: 0 };
+
+    for (const t of pack.topics) {
+      expect(t.tier).toBeDefined();
+      tierCounts[t.tier!] = (tierCounts[t.tier!] ?? 0) + 1;
+      expect(t.scaleLevel).toBeDefined();
+      expect(t.zoomLabel).toBeTruthy();
+
+      // Monotonic tier(node) >= max(tier(prereqs))
+      for (const p of t.prereqs) {
+        const prereq = topicById.get(p);
+        expect(prereq).toBeDefined();
+        expect(t.tier!).toBeGreaterThanOrEqual(prereq!.tier!);
+      }
+
+      // Acyclic spatial zoom chain terminating at bio_cb_cell_basics
+      if (t.id === "bio_cb_cell_basics") {
+        expect(t.zoomParentId).toBeUndefined();
+      } else {
+        expect(t.zoomParentId).toBeDefined();
+        const visited = new Set<string>([t.id]);
+        let curr: string | undefined = t.zoomParentId;
+        let hops = 0;
+        while (curr) {
+          expect(visited.has(curr)).toBe(false);
+          expect(topicById.has(curr)).toBe(true);
+          visited.add(curr);
+          hops++;
+          curr = topicById.get(curr)?.zoomParentId;
+        }
+        expect(hops).toBeLessThanOrEqual(5);
+        expect(visited.has("bio_cb_cell_basics")).toBe(true);
+      }
+
+      // Visual plan with >= 2 key structures
+      expect(t.visualPlan).toBeDefined();
+      expect(t.visualPlan?.plateMode).toBe("art_plate");
+      expect(t.visualPlan?.keyStructures.length).toBeGreaterThanOrEqual(3);
+      expect(t.visualPlan?.mentalModelHook).toBeTruthy();
+
+      // Provenance links to declared pack sources
+      expect((t.provenance ?? []).length).toBeGreaterThanOrEqual(1);
+      for (const prov of t.provenance ?? []) {
+        expect(sourceIds.has(prov.sourceId)).toBe(true);
+      }
+    }
+
+    expect(tierCounts[0]).toBe(8);
+    expect(tierCounts[1]).toBeGreaterThanOrEqual(12);
+    expect(tierCounts[2]).toBeGreaterThanOrEqual(14);
+    expect(tierCounts[3]).toBeGreaterThanOrEqual(6);
+  });
+
+  test("Phase 1 items: valid occlusionTargetIds, knockoutTargetIds, itemKind spread, and >= 12 compare_mirror sims", async () => {
+    const pack = CurriculumPackFileSchema.parse(await Bun.file(BIO_PACK_PATH).json());
+    const topicById = new Map(pack.topics.map((t) => [t.id, t]));
+    const byTopic = new Map<string, typeof pack.items>();
+    let compareMirrorCount = 0;
+    const tier0CompareMirrors = new Set<string>();
+
+    for (const item of pack.items) {
+      const list = byTopic.get(item.topicId) ?? [];
+      list.push(item);
+      byTopic.set(item.topicId, list);
+
+      const topic = topicById.get(item.topicId)!;
+      const ksById = new Map((topic.visualPlan?.keyStructures ?? []).map((k) => [k.id, k]));
+
+      for (const oid of item.occlusionTargetIds ?? []) {
+        const ks = ksById.get(oid);
+        expect(ks).toBeDefined();
+        expect(ks?.occludable).not.toBe(false);
+      }
+      for (const kid of item.knockoutTargetIds ?? []) {
+        expect(ksById.has(kid)).toBe(true);
+      }
+
+      if (item.visual?.kind === "interactive_sim" && item.visual.archetype === "compare_mirror") {
+        const cols = item.visual.params.columns;
+        expect(Array.isArray(cols)).toBe(true);
+        expect((cols as unknown[]).length).toBeGreaterThanOrEqual(2);
+        for (const col of cols as unknown[]) {
+          expect(CompareMirrorColumnSchema.safeParse(col).success).toBe(true);
+        }
+        compareMirrorCount++;
+        if (topic.tier === 0) tier0CompareMirrors.add(topic.id);
+      }
+    }
+
+    expect(compareMirrorCount).toBeGreaterThanOrEqual(12);
+    expect(tier0CompareMirrors.size).toBe(8);
+
+    for (const topic of pack.topics) {
+      const items = byTopic.get(topic.id) ?? [];
+      const hasOcclusion = items.some(
+        (i) => i.itemKind === "occlusion" && (i.occlusionTargetIds?.length ?? 0) > 0,
+      );
+      const hasTransfer = items.some((i) =>
+        ["contrast", "perturbation", "synthesis"].includes(i.itemKind),
+      );
+      expect(hasOcclusion).toBe(true);
+      expect(hasTransfer).toBe(true);
+    }
+  });
 });
 
 describe("scripts/generate-graph.ts CLI & helpers", () => {
-  test("scripts/generate-graph.ts string literals contain zero em/en dashes", async () => {
-    const src = await Bun.file(GENERATOR_PATH).text();
-    const offenders: string[] = [];
-    src.split("\n").forEach((line, i) => {
-      if (/^\s*[*/]/.test(line)) return;
-      const code = line.split("//")[0] ?? "";
-      // Ignore the explicit regex literal checking for em/en dashes
-      if (code.includes("EM_EN_DASH_RE") || code.includes("replace(/\\s*[")) return;
-      for (const m of code.matchAll(/'([^'\\]*)'|"([^"\\]*)"|`([^`]*)`/g)) {
-        const lit = m[1] ?? m[2] ?? m[3] ?? "";
-        if (EM_EN_DASH_RE.test(lit)) offenders.push(`line ${i + 1}: ${lit}`);
-      }
-    });
-    expect(offenders).toEqual([]);
+  test("scripts/generate-graph.ts and scripts/prebake-diagrams.ts string literals contain zero em/en dashes", async () => {
+    for (const filePath of [GENERATOR_PATH, PREBAKE_PATH]) {
+      const src = await Bun.file(filePath).text();
+      const offenders: string[] = [];
+      src.split("\n").forEach((line, i) => {
+        if (/^\s*[*/]/.test(line)) return;
+        const code = line.split("//")[0] ?? "";
+        if (code.includes("EM_EN_DASH_RE") || code.includes("replace(/\\s*[")) return;
+        for (const m of code.matchAll(/'([^'\\]*)'|"([^"\\]*)"|`([^`]*)`/g)) {
+          const lit = m[1] ?? m[2] ?? m[3] ?? "";
+          if (EM_EN_DASH_RE.test(lit)) offenders.push(`${filePath} line ${i + 1}: ${lit}`);
+        }
+      });
+      expect(offenders).toEqual([]);
+    }
   });
 
   test("parseCliArgs parses generation, repeatable sources, urls, and validation flags", () => {
@@ -268,6 +394,114 @@ describe("scripts/generate-graph.ts CLI & helpers", () => {
     expect(report.errors.some((e) => e.includes("minimum required is 3"))).toBe(true);
   });
 
+  test("validatePackObject flags tier monotonicity, zoomParentId, occlusionTargetIds, and compare_mirror issues", () => {
+    const baseItem = (topicId: string, extra: Record<string, unknown> = {}) => ({
+      topicId,
+      difficulty: 0.4,
+      itemKind: "occlusion",
+      prompt: "Identify this structure?",
+      spoken: "Identify this structure?",
+      hint: "Look closely",
+      input: {
+        kind: "free_text",
+        expectedAnswer: "Nucleus",
+        acceptedAnswers: ["nucleus"],
+        rubric: "Nucleus",
+        fallbackOptions: [
+          { value: "a", label: "Nucleus" },
+          { value: "b", label: "Ribosome" },
+          { value: "c", label: "Golgi" },
+          { value: "d", label: "Lysosome" },
+        ],
+        fallbackCorrectValue: "a",
+      },
+      ...extra,
+    });
+
+    const badPhase1 = {
+      graphId: "bad_p1",
+      title: "Bad Phase 1",
+      subject: "Biology",
+      audience: "adult",
+      subgraphs: [{ id: "sg1", title: "SG1", status: "ready", topicCount: 2, generatedAt: 1 }],
+      topics: [
+        {
+          id: "t1",
+          name: "Topic 1",
+          kidLabel: "T1",
+          domain: "D1",
+          ageRange: [18, 99],
+          description: "Desc",
+          evidence: ["e1"],
+          assessmentPrompt: "ap",
+          legacySkill: "add_within_20",
+          gen: { kind: "concept", subgraphId: "sg1" },
+          fluentMs: null,
+          prereqs: [],
+          helpPrereqs: [],
+          subgraphId: "sg1",
+          tier: 2,
+          zoomParentId: "missing_parent",
+          visualPlan: {
+            archetype: "anatomical_plate",
+            plateMode: "art_plate",
+            keyStructures: [
+              { id: "s1", label: "S1", role: "Role 1", occludable: true },
+              { id: "s2", label: "S2", role: "Role 2", occludable: false },
+            ],
+          },
+        },
+        {
+          id: "t2",
+          name: "Topic 2",
+          kidLabel: "T2",
+          domain: "D1",
+          ageRange: [18, 99],
+          description: "Desc",
+          evidence: ["e1"],
+          assessmentPrompt: "ap",
+          legacySkill: "add_within_20",
+          gen: { kind: "concept", subgraphId: "sg1" },
+          fluentMs: null,
+          prereqs: ["t1"],
+          helpPrereqs: [],
+          subgraphId: "sg1",
+          tier: 1,
+        },
+      ],
+      items: [
+        baseItem("t1", { occlusionTargetIds: ["nonexistent_ks"] }),
+        baseItem("t1", { occlusionTargetIds: ["s2"] }),
+        baseItem("t1", {
+          visual: {
+            kind: "interactive_sim",
+            archetype: "compare_mirror",
+            mode: "explore",
+            title: "Bad Mirror",
+            params: { columns: [{ title: "Only One", rows: [{ label: "A", value: "B" }] }] },
+          },
+        }),
+        baseItem("t2"),
+        baseItem("t2"),
+        baseItem("t2"),
+      ],
+    };
+
+    const report = validatePackObject(badPhase1);
+    expect(report.valid).toBe(false);
+    expect(report.errors.some((e) => e.includes("No Tier 0") || e.includes("no Tier 0"))).toBe(true);
+    expect(report.errors.some((e) => e.includes("Tier monotonicity violation"))).toBe(true);
+    expect(report.errors.some((e) => e.includes("unknown zoomParentId"))).toBe(true);
+    expect(report.errors.some((e) => e.includes('occlusionTargetId "nonexistent_ks"'))).toBe(true);
+    expect(report.errors.some((e) => e.includes("occludable=false"))).toBe(true);
+    expect(report.errors.some((e) => e.includes("compare_mirror"))).toBe(true);
+
+    // lintAndFixTopicTiers repairs inverted tiers monotonically
+    const fixed = lintAndFixTopicTiers(badPhase1.topics as any);
+    expect(fixed[0]?.tier).toBe(2);
+    expect(fixed[1]?.tier).toBe(2);
+  });
+
   test("mergeSubgraphIntoPack adds ready subgraph cleanly and preserves existing topics", async () => {
     const existing = CurriculumPackFileSchema.parse(await Bun.file(BIO_PACK_PATH).json());
     const bioTopic = {
@@ -310,5 +544,86 @@ describe("scripts/generate-graph.ts CLI & helpers", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("scripts/prebake-diagrams.ts offline CLI & grounding helpers", () => {
+  test("parsePrebakeArgs parses pack, max-tier, limit, topic, force, and dry-run flags", () => {
+    const opts = parsePrebakeArgs([
+      "--pack",
+      "data/graphs/biomedical_science.json",
+      "--max-tier",
+      "1",
+      "--limit",
+      "15",
+      "--topic",
+      "bio_cb_cell_basics",
+      "--force",
+      "--dry-run",
+    ]);
+    expect(opts.packPath).toBe("data/graphs/biomedical_science.json");
+    expect(opts.maxTier).toBe(1);
+    expect(opts.limit).toBe(15);
+    expect(opts.topicIds).toEqual(["bio_cb_cell_basics"]);
+    expect(opts.force).toBe(true);
+    expect(opts.dryRun).toBe(true);
+  });
+
+  test("selectTargetTopics filters by maxTier and limit and builds text-free 18% gutter prompts", async () => {
+    const pack = CurriculumPackFileSchema.parse(await Bun.file(BIO_PACK_PATH).json());
+    const tier0 = selectTargetTopics(pack.topics, { maxTier: 0, topicIds: [] });
+    expect(tier0).toHaveLength(8);
+    expect(tier0.every((t) => t.tier === 0)).toBe(true);
+
+    const capped = selectTargetTopics(pack.topics, { maxTier: 1, limit: 15, topicIds: [] });
+    expect(capped).toHaveLength(15);
+    expect(capped.slice(0, 8).every((t) => t.tier === 0)).toBe(true);
+
+    const prompt = buildArtPlatePrompt(tier0[0]!);
+    expect(prompt).toContain("#fbf6ea");
+    expect(prompt).toContain("18%");
+    expect(prompt).toContain("ZERO TEXT");
+    expect(prompt).toContain("Nucleus");
+    expect(EM_EN_DASH_RE.test(prompt)).toBe(false);
+    expect(safeDiagramKey("bio_cb_cell_basics", "plate")).toBe("bio_cb_cell_basics_plate");
+  });
+
+  test("sanitizeVisionHotspots clamps anchors, assigns left/right side, filters junk, and checks occlusion gate", () => {
+    const keyStructures = [
+      { id: "nucleus", label: "Nucleus", role: "Stores DNA", occludable: true },
+      { id: "ribosomes", label: "Ribosomes", role: "Builds proteins", occludable: true },
+      { id: "bg", label: "Background", role: "Context", occludable: false },
+    ];
+    const sanitized = sanitizeVisionHotspots(
+      [
+        { id: "nucleus", box2d: [100, 100, 400, 380], anchor: [50, 999], confidence: 0.92 },
+        { id: "ribosomes", box2d: [200, 620, 450, 820], confidence: 0.85 },
+        { id: "bad_box", box2d: [500, 500, 400, 400], confidence: 0.9 },
+        { id: "bg", box2d: [100, 100, 300, 300], confidence: 0.9 },
+      ],
+      keyStructures,
+    );
+    expect(sanitized).toHaveLength(3);
+    expect(sanitized[0]?.anchor).toEqual([100, 400]); // clamped inside [100..380] x [100..400]
+    expect(sanitized[0]?.side).toBe("left");
+    expect(sanitized[1]?.side).toBe("right");
+    expect(sanitized[2]?.occludable).toBe(false);
+    expect(hasVerifiedOcclusionHotspots(sanitized)).toBe(true);
+    expect(hasVerifiedOcclusionHotspots(sanitized.slice(0, 1))).toBe(false);
+
+    const table = formatSummaryTable([
+      {
+        topicId: "bio_cb_cell_basics",
+        tier: 0,
+        status: "dry_run",
+        qaScore: 5,
+        verifiedHotspots: 4,
+        webpKb: 84.2,
+        thumbKb: 22.1,
+      },
+    ]);
+    expect(table).toContain("bio_cb_cell_basics");
+    expect(table).toContain("5/5");
+    expect(table).toContain("84.2");
   });
 });

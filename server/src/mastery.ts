@@ -25,6 +25,16 @@ export type TopicSignals = {
   minAttempts?: number;
   /** Optional custom minimum recent accuracy ratio 0..1 (default 0.85 for math). */
   minAccuracy?: number;
+  /** Optional minimum unaided (assistLevel === 0) correct solves required. */
+  minUnaidedSolves?: number;
+  /** Count of unaided correct solves recorded for this topic. */
+  unaidedCorrectCount?: number;
+  /** Require at least 1 unaided transfer solve when the topic pool has transfer items. */
+  requireTransferSolve?: boolean;
+  /** Whether the topic's item pool contains any transfer items (contrast/perturbation/synthesis). */
+  hasTransferItemInPool?: boolean;
+  /** Count of unaided correct transfer solves recorded for this topic. */
+  transferUnaidedCorrectCount?: number;
 };
 
 export function topicState(s: TopicSignals): "practicing" | "mastered" {
@@ -37,5 +47,20 @@ export function topicState(s: TopicSignals): "practicing" | "mastered" {
   if (acc < minAccuracy) return "practicing";
   if (s.fluentMs !== null && median(s.recentSolveMs) > s.fluentMs) return "practicing";
   if (s.fluentMs !== null && s.recentSolveMs.length < (s.minFluentSolves ?? 0)) return "practicing";
+  if (
+    s.minUnaidedSolves !== undefined &&
+    s.minUnaidedSolves > 0 &&
+    s.unaidedCorrectCount !== undefined &&
+    s.unaidedCorrectCount < s.minUnaidedSolves
+  ) {
+    return "practicing";
+  }
+  if (
+    s.requireTransferSolve &&
+    s.hasTransferItemInPool &&
+    (s.transferUnaidedCorrectCount ?? 0) < 1
+  ) {
+    return "practicing";
+  }
   return "mastered";
 }

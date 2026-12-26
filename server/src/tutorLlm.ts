@@ -294,6 +294,12 @@ export function describeVisual(v: ProblemVisual | undefined): string {
       if (v.note) parts.push(`note: ${v.note}`);
       return `On screen visual: ${parts.join(", ")}.`;
     }
+    case "interactive_sim": {
+      const parts = [`interactive ${v.archetype} visual titled "${v.title}"`];
+      if (v.badge) parts.push(`badge "${v.badge}"`);
+      if (v.subtitle) parts.push(v.subtitle);
+      return `On screen visual: ${parts.join(", ")}.`;
+    }
   }
 }
 

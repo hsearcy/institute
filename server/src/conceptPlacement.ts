@@ -72,12 +72,18 @@ function domainsForTopics(topics: readonly Topic[]): string[] {
   return order;
 }
 
+export type PlacementFamiliarity = "beginner" | "intermediate" | "experienced";
+
 /** Pick the next topological binary-search placement probe, or null when done. */
 export function nextConceptPlacementProbe(
   topics: readonly Topic[],
   history: readonly PlacementAnswerRecord[],
+  familiarity?: PlacementFamiliarity,
 ): ConceptPlacementProbe | null {
   if (topics.length === 0) return null;
+  // Self-identified beginners skip the placement test and start at Tier-0 foundations.
+  if (familiarity === "beginner") return null;
+
   const maxProbes = Math.min(MAX_CONCEPT_PROBES, topics.length);
   if (history.length >= maxProbes) return null;
 
@@ -90,9 +96,15 @@ export function nextConceptPlacementProbe(
   const askedIds = new Set(history.map((h) => h.topicId));
   const correctCount = history.filter((h) => h.correct).length;
   // Early-exit for true beginners: if the learner misses the first 2 gentle probes,
-  // wrap up placement immediately and start them right at the ground-floor foundations
-  // rather than grilling them on deeper concepts they have not learned yet.
+  // or skips 2 consecutive probes, wrap up placement immediately and start at Tier-0.
   if (history.length >= 2 && correctCount === 0) return null;
+  if (
+    history.length >= 2 &&
+    history[history.length - 1]?.skipped === true &&
+    history[history.length - 2]?.skipped === true
+  ) {
+    return null;
+  }
 
   const rawMastered = new Set(history.filter((h) => h.correct).map((h) => h.topicId));
   const knownMastered = effectiveMastered(topicList, rawMastered);
@@ -129,15 +141,22 @@ export function nextConceptPlacementProbe(
     else unresolvedByDomain.set(t.domain, [t]);
   }
 
-  // Pick the domain with fewest probes so far (tie-breaking by shallowest min depth
+  const startGentle = correctCount === 0 && familiarity !== "experienced";
+  const tierRank = (t: Topic) => (t.tier !== undefined ? t.tier : (depths.get(t.id) ?? 0));
+  // Pick the domain with fewest probes so far (tie-breaking by Tier-0 / shallowest depth
   // on early probes so onboarding starts with intuitive ground-floor basics).
+  const minTierOf = (list: Topic[]) =>
+    list.reduce((m, t) => Math.min(m, tierRank(t)), Infinity);
   const minDepthOf = (list: Topic[]) =>
     list.reduce((m, t) => Math.min(m, depths.get(t.id) ?? 0), Infinity);
   const rankedDomains = [...unresolvedByDomain.entries()].sort((a, b) => {
     const pa = probesByDomain.get(a[0]) ?? 0;
     const pb = probesByDomain.get(b[0]) ?? 0;
     if (pa !== pb) return pa - pb;
-    if (correctCount === 0) {
+    if (startGentle) {
+      const ta = minTierOf(a[1]);
+      const tb = minTierOf(b[1]);
+      if (ta !== tb) return ta - tb;
       const ma = minDepthOf(a[1]);
       const mb = minDepthOf(b[1]);
       if (ma !== mb) return ma - mb;
@@ -148,17 +167,18 @@ export function nextConceptPlacementProbe(
 
   const [chosenDomain, domainCandidates] = rankedDomains[0]!;
   domainCandidates.sort((a, b) => {
+    const ta = tierRank(a);
+    const tb = tierRank(b);
     const da = depths.get(a.id) ?? 0;
     const db = depths.get(b.id) ?? 0;
-    return da - db || a.id.localeCompare(b.id);
+    return (startGentle ? ta - tb : 0) || da - db || a.id.localeCompare(b.id);
   });
 
-  // Start gentle at depth 0 until the learner gets a probe right; once they show
-  // prior mastery, switch to median-depth binary search to place them rapidly!
-  const chosen =
-    correctCount === 0
-      ? domainCandidates[0]!
-      : domainCandidates[Math.floor(domainCandidates.length / 2)]!;
+  // Start gentle at Tier-0 / depth 0 until the learner gets a probe right; once they show
+  // prior mastery (or chose "experienced"), switch to median-depth binary search!
+  const chosen = startGentle
+    ? domainCandidates[0]!
+    : domainCandidates[Math.floor(domainCandidates.length / 2)]!;
   const depth = depths.get(chosen.id) ?? 0;
   const rung = Math.max(0, Math.min(6, Math.round((depth / maxDepth) * 6)));
   const dIdx = domainIndex.get(chosenDomain) ?? 0;

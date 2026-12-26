@@ -21,6 +21,10 @@ export type SelectInput = {
   /** topic ids of recent attempts, newest first */
   recentTopicIds: string[];
   lastWasReview: boolean;
+  /** Optional stuck attempt threshold (defaults to 12 for math, minAttempts + 2 for adult graphs). */
+  stuckAttempts?: number;
+  /** Optional consecutive run cap before rotating (defaults to 4 for math, 3 for adult graphs). */
+  runCap?: number;
 };
 export type Selection = { topic: Topic; difficulty: number; mode: "review" | "learn" };
 
@@ -64,12 +68,14 @@ export function selectNext(s: SelectInput): Selection {
     return Math.max(0.2, Math.min(0.95, m?.lastDifficulty ?? 0.25));
   };
 
+  const runCap = s.runCap ?? RUN_CAP;
+
   // (2) stay on the current topic while the run is short
   const current = s.currentTopicId ? frontier.find((t) => t.id === s.currentTopicId) : undefined;
   if (current) {
     let run = 0;
     for (const id of s.recentTopicIds) { if (id === current.id) run++; else break; }
-    if (run < RUN_CAP) return { topic: current, difficulty: learnDifficulty(current), mode: "learn" };
+    if (run < runCap) return { topic: current, difficulty: learnDifficulty(current), mode: "learn" };
   }
 
   // (3) rotate: different domain first, then least-recently-attempted, then youngest
@@ -89,7 +95,7 @@ export function selectNext(s: SelectInput): Selection {
   // help. (Computed over the whole frontier, incl. the current topic, so rotating
   // AWAY from a stuck topic still pulls in its prereqs.) The cure is to interleave
   // the underlying skills it leans on, not to distract him with unrelated novelty.
-  const STUCK_ATTEMPTS = 12; // mastery needs ≥8; past that and still practicing ⇒ struggling
+  const STUCK_ATTEMPTS = s.stuckAttempts ?? 12; // mastery needs ≥8; past that and still practicing ⇒ struggling
   const stuck = frontier.filter((t) => {
     const m = byId.get(t.id);
     return m !== undefined && m.state !== "mastered" && m.attempts >= STUCK_ATTEMPTS;
@@ -148,12 +154,12 @@ export function selectNext(s: SelectInput): Selection {
     // long-worked topics AND stops a freshly-mastered topic from wedging it.
     // (History: "≤2 distinct recent" never fired with 3+ started topics; "any
     // freshly-met in the last 20" was too sticky — blocked discovery ~20 problems.)
-    const FRESH = RUN_CAP * 2; // ≤ ~2 runs in ⇒ still a "new" topic to him
+    const FRESH = runCap * 2; // ≤ ~2 runs in ⇒ still a "new" topic to him
     const freshlyMet = (id: string): boolean => {
       const m = byId.get(id);
       return m !== undefined && m.state !== "mastered" && m.attempts > 0 && m.attempts <= FRESH;
     };
-    const currentRunWasNew = s.recentTopicIds.slice(0, RUN_CAP).some(freshlyMet);
+    const currentRunWasNew = s.recentTopicIds.slice(0, runCap).some(freshlyMet);
     ranked =
       !currentRunWasNew && newTopics.length ? newTopics :  // slot open, just did an old topic → discover one
       inProgress.length ? inProgress :                     // work the active set

@@ -17,18 +17,31 @@ import {
   MasteryRulesSchema,
   TOPICS,
   TopicSchema,
+  WorkshopLessonSchema,
   repairTopicDag,
   topicById,
+  type ConceptCardVisual,
   type CurriculumGraphDetail,
   type CurriculumGraphSummary,
   type CurriculumItemSeed,
   type CurriculumPackFile,
   type CurriculumSource,
   type CurriculumSubgraph,
+  type DiagramOcclusion,
+  type InteractiveSimVisual,
   type MasteryRules,
   type Problem,
   type Topic,
+  type VisualHotspot,
+  type WorkshopLesson,
+  type ZoomCrumb,
 } from "@institute/shared";
+import {
+  getDiagramStatus,
+  hasVerifiedOcclusionHotspots,
+  triggerTopicDiagram,
+} from "./conceptDiagrams.ts";
+import type { TutorConfig } from "./tutorLlm.ts";
 
 const DEFAULT_PACKS_DIR = new URL("../../data/graphs", import.meta.url).pathname;
 
@@ -98,6 +111,18 @@ export function ensureCurriculumGraphSchema(
     );
     CREATE INDEX IF NOT EXISTS idx_curriculum_items_topic
       ON curriculum_items(graph_id, topic_id);
+    CREATE TABLE IF NOT EXISTS concept_demo_cache (
+      topic_id TEXT PRIMARY KEY,
+      payload_json TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS concept_workshop_cache (
+      topic_id TEXT NOT NULL,
+      round INTEGER NOT NULL,
+      payload_json TEXT NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (topic_id, round)
+    );
   `);
 
   seedBiomedicalScienceBlueprint(db);
@@ -336,7 +361,14 @@ function parseMasteryRules(raw: string | null | undefined): MasteryRules {
   if (!raw) return DEFAULT_ADULT_MASTERY_RULES;
   try {
     const parsed = MasteryRulesSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : DEFAULT_ADULT_MASTERY_RULES;
+    if (!parsed.success) return DEFAULT_ADULT_MASTERY_RULES;
+    return {
+      ...parsed.data,
+      minUnaidedSolves:
+        parsed.data.minUnaidedSolves ?? DEFAULT_ADULT_MASTERY_RULES.minUnaidedSolves,
+      requireTransferSolve:
+        parsed.data.requireTransferSolve ?? DEFAULT_ADULT_MASTERY_RULES.requireTransferSolve,
+    };
   } catch {
     return DEFAULT_ADULT_MASTERY_RULES;
   }
@@ -623,7 +655,158 @@ export function getMasteryRulesForProfile(db: Database, profileId: string): Mast
   return parseMasteryRules(row?.mastery_rules_json);
 }
 
+// ---- Persistent SQLite caches for Concept Demos & Workshops ----------------
+
+export interface CachedConceptDemo {
+  script: string;
+  examplePrompt?: string;
+}
+
+export function getCachedConceptDemo(
+  db: Database,
+  topicId: string,
+): CachedConceptDemo | null {
+  if (!hasTable(db, "concept_demo_cache")) return null;
+  const row = db
+    .query(`SELECT payload_json FROM concept_demo_cache WHERE topic_id = ?`)
+    .get(topicId) as { payload_json: string } | null;
+  if (!row) return null;
+  try {
+    const parsed = JSON.parse(row.payload_json) as { script?: unknown; examplePrompt?: unknown };
+    if (typeof parsed.script !== "string" || !parsed.script.trim()) return null;
+    return {
+      script: sanitizeNoDashes(parsed.script),
+      examplePrompt: typeof parsed.examplePrompt === "string" ? parsed.examplePrompt : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedConceptDemo(
+  db: Database,
+  topicId: string,
+  payload: CachedConceptDemo,
+): void {
+  if (!hasTable(db, "concept_demo_cache")) return;
+  db.query(
+    `INSERT INTO concept_demo_cache (topic_id, payload_json, updated_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT(topic_id) DO UPDATE SET
+       payload_json = excluded.payload_json,
+       updated_at = excluded.updated_at`,
+  ).run(
+    topicId,
+    JSON.stringify({
+      script: sanitizeNoDashes(payload.script),
+      examplePrompt: payload.examplePrompt,
+    }),
+    Date.now(),
+  );
+}
+
+export function getCachedConceptWorkshop(
+  db: Database,
+  topicId: string,
+  round: number,
+): WorkshopLesson | null {
+  if (!hasTable(db, "concept_workshop_cache")) return null;
+  const row = db
+    .query(`SELECT payload_json FROM concept_workshop_cache WHERE topic_id = ? AND round = ?`)
+    .get(topicId, round) as { payload_json: string } | null;
+  if (!row) return null;
+  try {
+    const parsed = WorkshopLessonSchema.safeParse(JSON.parse(row.payload_json));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedConceptWorkshop(
+  db: Database,
+  topicId: string,
+  round: number,
+  lesson: WorkshopLesson,
+): void {
+  if (!hasTable(db, "concept_workshop_cache")) return;
+  db.query(
+    `INSERT INTO concept_workshop_cache (topic_id, round, payload_json, updated_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(topic_id, round) DO UPDATE SET
+       payload_json = excluded.payload_json,
+       updated_at = excluded.updated_at`,
+  ).run(topicId, round, JSON.stringify(lesson), Date.now());
+}
+
+/** Format a clean dash-free provenance label from a topic's source citations. */
+export function formatProvenanceLabel(topic: Topic): string | undefined {
+  const first = topic.provenance?.[0];
+  if (!first) return undefined;
+  const parts = [sanitizeNoDashes(first.sourceId).trim()];
+  if (first.location) parts.push(sanitizeNoDashes(first.location).trim());
+  if (first.figureRef) parts.push(`(${sanitizeNoDashes(first.figureRef).trim()})`);
+  const joined = parts.filter(Boolean).join(", ").slice(0, 180);
+  return joined || undefined;
+}
+
+/** Walk `zoomParentId` upward (max 5 hops, cycle-guarded) and return spatial
+ *  zoom breadcrumbs ordered from broadest ancestor to current topic. */
+export function buildZoomTrail(
+  topics: readonly Topic[],
+  topic: Topic,
+): ZoomCrumb[] {
+  const byId = new Map(topics.map((t) => [t.id, t]));
+  const chain: ZoomCrumb[] = [];
+  const visited = new Set<string>();
+  let cur: Topic | undefined = topic;
+  let hops = 0;
+
+  while (cur && hops <= 5 && !visited.has(cur.id)) {
+    visited.add(cur.id);
+    chain.push({
+      topicId: cur.id,
+      label: sanitizeNoDashes(cur.zoomLabel || cur.kidLabel || cur.name).slice(0, 60),
+      scaleLevel: cur.scaleLevel,
+      hasPlate: getDiagramStatus(cur.id).status === "ready",
+    });
+    if (!cur.zoomParentId) break;
+    cur = byId.get(cur.zoomParentId);
+    hops += 1;
+  }
+
+  return chain.reverse();
+}
+
 // ---- Concept item store ----------------------------------------------------
+
+function sanitizeVisual(
+  visual: ConceptCardVisual | InteractiveSimVisual | undefined,
+): ConceptCardVisual | InteractiveSimVisual | undefined {
+  if (!visual) return undefined;
+  if (visual.kind === "interactive_sim") {
+    return {
+      ...visual,
+      badge: visual.badge ? sanitizeNoDashes(visual.badge) : undefined,
+      title: sanitizeNoDashes(visual.title),
+      subtitle: visual.subtitle ? sanitizeNoDashes(visual.subtitle) : undefined,
+    };
+  }
+  return {
+    ...visual,
+    badge: visual.badge ? sanitizeNoDashes(visual.badge) : undefined,
+    title: sanitizeNoDashes(visual.title),
+    imageAlt: visual.imageAlt ? sanitizeNoDashes(visual.imageAlt) : undefined,
+    imageCaption: visual.imageCaption ? sanitizeNoDashes(visual.imageCaption) : undefined,
+    provenanceLabel: visual.provenanceLabel ? sanitizeNoDashes(visual.provenanceLabel) : undefined,
+    steps: visual.steps?.map(sanitizeNoDashes),
+    facts: visual.facts?.map((f) => ({
+      label: sanitizeNoDashes(f.label),
+      value: sanitizeNoDashes(f.value),
+    })),
+    note: visual.note ? sanitizeNoDashes(visual.note) : undefined,
+  };
+}
 
 function sanitizeItemSeed(item: CurriculumItemSeed): CurriculumItemSeed {
   return {
@@ -632,32 +815,8 @@ function sanitizeItemSeed(item: CurriculumItemSeed): CurriculumItemSeed {
     spoken: sanitizeNoDashes(item.spoken),
     hint: sanitizeNoDashes(item.hint),
     answerText: item.answerText ? sanitizeNoDashes(item.answerText) : item.input.expectedAnswer,
-    visual: item.visual
-      ? {
-          ...item.visual,
-          badge: item.visual.badge ? sanitizeNoDashes(item.visual.badge) : undefined,
-          title: sanitizeNoDashes(item.visual.title),
-          steps: item.visual.steps?.map(sanitizeNoDashes),
-          facts: item.visual.facts?.map((f) => ({
-            label: sanitizeNoDashes(f.label),
-            value: sanitizeNoDashes(f.value),
-          })),
-          note: item.visual.note ? sanitizeNoDashes(item.visual.note) : undefined,
-        }
-      : undefined,
-    helpVisual: item.helpVisual
-      ? {
-          ...item.helpVisual,
-          badge: item.helpVisual.badge ? sanitizeNoDashes(item.helpVisual.badge) : undefined,
-          title: sanitizeNoDashes(item.helpVisual.title),
-          steps: item.helpVisual.steps?.map(sanitizeNoDashes),
-          facts: item.helpVisual.facts?.map((f) => ({
-            label: sanitizeNoDashes(f.label),
-            value: sanitizeNoDashes(f.value),
-          })),
-          note: item.helpVisual.note ? sanitizeNoDashes(item.helpVisual.note) : undefined,
-        }
-      : undefined,
+    visual: sanitizeVisual(item.visual),
+    helpVisual: sanitizeVisual(item.helpVisual),
     input: {
       ...item.input,
       expectedAnswer: sanitizeNoDashes(item.input.expectedAnswer),
@@ -731,35 +890,198 @@ export function countConceptItems(db: Database, graphId: string, topicId: string
   return row?.n ?? 0;
 }
 
+const TRANSFER_ITEM_KINDS = new Set(["contrast", "perturbation", "synthesis"]);
+
+export function hasTransferItemForTopic(
+  db: Database,
+  graphId: string,
+  topicId: string,
+): boolean {
+  const items = listConceptItemsForTopic(db, graphId, topicId);
+  return items.some((item) => TRANSFER_ITEM_KINDS.has(item.itemKind));
+}
+
+export interface PickConceptItemOptions {
+  attempts?: number;
+  unaidedSolves?: number;
+  mode?: "learn" | "review";
+  verifiedHotspots?: readonly VisualHotspot[];
+  recentTargetIds?: readonly string[];
+}
+
 export function pickConceptItem(
   db: Database,
   graphId: string,
   topicId: string,
   difficulty: number,
   excludePrompts?: Iterable<string>,
+  opts?: PickConceptItemOptions,
 ): CurriculumItemSeed | null {
   const all = listConceptItemsForTopic(db, graphId, topicId);
   if (all.length === 0) return null;
   const excluded = new Set(excludePrompts ?? []);
   const fresh = all.filter((item) => !excluded.has(item.prompt));
   const pool = fresh.length > 0 ? fresh : all;
+
+  const canOcclude = hasVerifiedOcclusionHotspots(opts?.verifiedHotspots);
+  const attempts = opts?.attempts ?? 0;
+  const mode = opts?.mode ?? "learn";
+  const recentTargets = new Set(opts?.recentTargetIds ?? []);
+
+  let targetDifficulty = difficulty;
+  if (opts) {
+    if (mode === "learn" && attempts <= 1) {
+      targetDifficulty = Math.min(difficulty, 0.5);
+    } else if (mode === "learn" && attempts >= 2) {
+      targetDifficulty = Math.max(difficulty, 0.55);
+    }
+  }
+
+  const stageScore = (item: CurriculumItemSeed): number => {
+    if (!opts) return 0;
+    const kind = item.itemKind ?? "recall";
+    if (mode === "review") {
+      if (kind === "occlusion" && canOcclude) {
+        const hasFreshTarget = (item.occlusionTargetIds ?? []).some((id) => !recentTargets.has(id));
+        return hasFreshTarget ? 0 : 1;
+      }
+      if (kind === "perturbation" || kind === "synthesis" || kind === "contrast") return 1;
+      return 2;
+    }
+    if (attempts <= 1) {
+      if (kind === "occlusion") return canOcclude ? 0 : 2;
+      if (kind === "contrast" || kind === "recall") return 0;
+      return 1;
+    }
+    // Attempts 2+: push transfer / perturbation / synthesis / contrast
+    if (kind === "perturbation" || kind === "synthesis" || kind === "contrast") return 0;
+    if (kind === "occlusion") return canOcclude ? 1 : 2;
+    return 2;
+  };
+
   const ranked = [...pool].sort(
-    (a, b) => Math.abs(a.difficulty - difficulty) - Math.abs(b.difficulty - difficulty),
+    (a, b) =>
+      stageScore(a) - stageScore(b) ||
+      Math.abs(a.difficulty - targetDifficulty) - Math.abs(b.difficulty - targetDifficulty),
   );
-  // Pick among the closest 2 candidates for gentle variety without jumping difficulty.
-  const top = ranked.slice(0, Math.min(2, ranked.length));
+  const bestStage = stageScore(ranked[0]!);
+  const sameStage = ranked.filter((x) => stageScore(x) === bestStage);
+  const top = sameStage.slice(0, Math.min(2, sameStage.length));
   return top[Math.floor(Math.random() * top.length)] ?? ranked[0]!;
 }
 
-/** Convert a stored `CurriculumItemSeed` + `Topic` into an unstamped `Problem` draft. */
+export interface ConceptProblemEnrichOptions {
+  allTopics?: readonly Topic[];
+  cfg?: TutorConfig;
+  mode?: "learn" | "review";
+  reviewRotationIndex?: number;
+  /** When true (default), fires non-blocking background plate generation if missing. */
+  triggerMissingPlate?: boolean;
+}
+
+/** Convert a stored `CurriculumItemSeed` + `Topic` into an unstamped `Problem` draft,
+ *  automatically enriching with `itemKind`, `zoomTrail`, non-blocking plate metadata,
+ *  Strict Occlusion Gate hotspots, and `provenanceLabel`. */
 export function conceptItemToProblemDraft(
   item: CurriculumItemSeed,
   topic: Topic,
+  enrichOpts?: ConceptProblemEnrichOptions,
 ): Omit<Problem, "id"> {
+  let diag = getDiagramStatus(topic.id);
+  if (diag.status === "missing" && enrichOpts?.triggerMissingPlate !== false) {
+    diag = triggerTopicDiagram(topic, { cfg: enrichOpts?.cfg });
+  }
+
+  const verifiedHotspots = diag.status === "ready" ? diag.hotspots : [];
+  const canOcclude = hasVerifiedOcclusionHotspots(verifiedHotspots);
+  const verifiedIds = new Set(verifiedHotspots.map((h) => h.id));
+  const occludableHotspots = verifiedHotspots.filter(
+    (h) => h.occludable !== false && h.confidence >= 0.65,
+  );
+
+  const zoomTrail = enrichOpts?.allTopics
+    ? buildZoomTrail(enrichOpts.allTopics, topic)
+    : undefined;
+  const attachedZoomTrail =
+    zoomTrail && (zoomTrail.length >= 2 || topic.scaleLevel) ? zoomTrail : undefined;
+  const provenanceLabel = formatProvenanceLabel(topic);
+
+  const cardDiagramStatus: ConceptCardVisual["diagramStatus"] =
+    diag.status === "ready"
+      ? "ready"
+      : diag.status === "generating"
+        ? "generating"
+        : "fallback";
+
+  // Build occlusion / knockout metadata ONLY when Strict Occlusion Gate passes!
+  let occlusion: DiagramOcclusion | undefined;
+  if (canOcclude) {
+    let targetHotspotIds = (item.occlusionTargetIds ?? []).filter((id) => verifiedIds.has(id));
+    if (
+      targetHotspotIds.length === 0 &&
+      (item.itemKind === "occlusion" || enrichOpts?.mode === "review") &&
+      occludableHotspots.length > 0
+    ) {
+      const idx = (enrichOpts?.reviewRotationIndex ?? 0) % occludableHotspots.length;
+      targetHotspotIds = [occludableHotspots[idx]!.id];
+    }
+    let knockoutHotspotIds = (item.knockoutTargetIds ?? []).filter((id) => verifiedIds.has(id));
+    if (
+      knockoutHotspotIds.length === 0 &&
+      item.itemKind === "perturbation" &&
+      occludableHotspots.length > 0
+    ) {
+      knockoutHotspotIds = [occludableHotspots[0]!.id];
+    }
+    if (targetHotspotIds.length > 0 || knockoutHotspotIds.length > 0) {
+      occlusion = {
+        targetHotspotIds: targetHotspotIds.length > 0 ? targetHotspotIds : undefined,
+        knockoutHotspotIds: knockoutHotspotIds.length > 0 ? knockoutHotspotIds : undefined,
+        revealOnHint: true,
+        compactBattleLabels: 3,
+      };
+    }
+  }
+
+  const enrichConceptCard = (card: ConceptCardVisual): ConceptCardVisual => ({
+    ...card,
+    imageUrl: card.imageUrl ?? (diag.imageUrl ?? undefined),
+    thumbUrl: card.thumbUrl ?? (diag.thumbUrl ?? undefined),
+    diagramKey: card.diagramKey ?? diag.diagramKey,
+    topicId: card.topicId ?? topic.id,
+    plateMode: card.plateMode ?? diag.plateMode,
+    diagramStatus: card.diagramStatus ?? cardDiagramStatus,
+    imageAlt: card.imageAlt ?? sanitizeNoDashes(`${topic.name} Field Atlas plate`).slice(0, 180),
+    hotspots: canOcclude ? verifiedHotspots : [],
+    occlusion: canOcclude ? occlusion : undefined,
+    zoomTrail: card.zoomTrail ?? attachedZoomTrail,
+    provenanceLabel: card.provenanceLabel ?? provenanceLabel,
+  });
+
+  let visual = item.visual;
+  if (visual?.kind === "concept_card") {
+    visual = enrichConceptCard(visual);
+  } else if (!visual) {
+    visual = enrichConceptCard({
+      kind: "concept_card",
+      badge: sanitizeNoDashes(topic.domain).slice(0, 50),
+      title: sanitizeNoDashes(topic.name).slice(0, 110),
+      facts: topic.keyConcepts?.[0]
+        ? [{ label: "Core Idea", value: sanitizeNoDashes(topic.keyConcepts[0]).slice(0, 150) }]
+        : undefined,
+    });
+  }
+
+  let helpVisual = item.helpVisual;
+  if (helpVisual?.kind === "concept_card") {
+    helpVisual = enrichConceptCard(helpVisual);
+  }
+
   return {
     skill: (topic.legacySkill as Problem["skill"]) || "add_within_20",
     topicId: topic.id,
     topicLabel: topic.kidLabel,
+    itemKind: item.itemKind,
     prompt: item.prompt,
     spoken: item.spoken,
     answer: 0,
@@ -767,8 +1089,8 @@ export function conceptItemToProblemDraft(
     input: item.input,
     difficulty: item.difficulty,
     hint: item.hint,
-    visual: item.visual,
-    helpVisual: item.helpVisual,
+    visual,
+    helpVisual,
   };
 }
 

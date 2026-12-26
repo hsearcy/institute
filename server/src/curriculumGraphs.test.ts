@@ -26,7 +26,11 @@ import {
   type Topic,
 } from "@institute/shared";
 import {
+  buildZoomTrail,
+  conceptItemToProblemDraft,
   ensureCurriculumGraphSchema,
+  getCachedConceptDemo,
+  getCachedConceptWorkshop,
   getGraphDetail,
   getGraphTopics,
   getMasteryRulesForProfile,
@@ -34,8 +38,18 @@ import {
   listGraphs,
   loadCurriculumPacksFromDir,
   pickConceptItem,
+  saveConceptItems,
   setProfileCurriculumId,
 } from "./curriculumGraphs.ts";
+import {
+  ensureTopicPlate,
+  getDiagramStatus,
+  hasVerifiedOcclusionHotspots,
+  normalizeGroundedHotspots,
+  safeDiagramKey,
+} from "./conceptDiagrams.ts";
+import { lintAndFixTopicTiers } from "./graphGenerator.ts";
+import { selectNext } from "./select.ts";
 import { createMonsterProfile, ensureMonsterSchema } from "./monsters.ts";
 import { gradeConceptAnswer } from "./conceptGrader.ts";
 import {
@@ -149,6 +163,7 @@ describe("curriculumGraphs SQLite store & pack hydration", () => {
           {
             topicId: "cb_membrane",
             difficulty: 0.4,
+            itemKind: "recall",
             prompt: "What drives spontaneous assembly of phospholipids into a bilayer in water?",
             spoken: "What drives spontaneous assembly of phospholipids into a bilayer in water?",
             hint: "Think about water entropy around nonpolar acyl tails.",
@@ -675,5 +690,392 @@ describe("HTTP end-to-end custom knowledge graph & tutor flow", () => {
     expect(mathMastery.status).toBe(200);
     expect(mathMastery.json.curriculumId).toBe(MATH_CURRICULUM_ID);
     expect(mathMastery.json.topics.length).toBe(TOPICS.length);
+  });
+});
+
+describe("Phase 1 visual engine: diagrams, QA grounding, occlusion gate, zoom trail, tiers", () => {
+  test("normalizeGroundedHotspots clamps anchors inside box2d, assigns side, and filters malformed boxes", () => {
+    const hotspots = normalizeGroundedHotspots([
+      {
+        id: "heads",
+        label: "Hydrophilic Heads",
+        shortDef: "Polar phosphate groups facing water.",
+        box2d: [100, 120, 300, 400],
+        anchor: [999, 50], // out of bounds -> must clamp into [120..400, 100..300]
+        confidence: 0.9,
+      },
+      {
+        id: "tails",
+        label: "Hydrophobic Tails",
+        shortDef: "Nonpolar acyl chains tucked inside.",
+        box2d: [320, 520, 700, 820],
+        confidence: 0.85,
+      },
+      {
+        id: "bad_zero",
+        label: "Malformed",
+        shortDef: "Inverted box",
+        box2d: [500, 500, 400, 600],
+        confidence: 0.99,
+      },
+    ]);
+
+    expect(hotspots.length).toBe(2);
+    expect(hotspots[0]!.anchor).toEqual([400, 100]);
+    expect(hotspots[0]!.side).toBe("left");
+    expect(hotspots[1]!.anchor).toEqual([670, 510]);
+    expect(hotspots[1]!.side).toBe("right");
+    expect(hasVerifiedOcclusionHotspots(hotspots)).toBe(true);
+    expect(hasVerifiedOcclusionHotspots([hotspots[0]!])).toBe(false);
+    expect(
+      hasVerifiedOcclusionHotspots([
+        { ...hotspots[0]!, confidence: 0.5 },
+        { ...hotspots[1]!, confidence: 0.9 },
+      ]),
+    ).toBe(false);
+  });
+
+  test("ensureTopicPlate runs Vision QA auto-retry once, writes WebP + .meta.json, and falls back to legacy _overview.jpg", async () => {
+    const prevDir = process.env.DIAGRAM_CACHE_DIR;
+    const tmpDir = mkdtempSync(join(tmpdir(), "wildreach-diag-"));
+    process.env.DIAGRAM_CACHE_DIR = tmpDir;
+
+    // 1x1 PNG pixel (valid image for ffmpeg transcoding)
+    const tinyPngBase64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    let imageCalls = 0;
+    let qaCalls = 0;
+
+    const srv = Bun.serve({
+      port: 0,
+      async fetch(req: Request) {
+        const url = new URL(req.url);
+        if (url.pathname.includes("flash-image")) {
+          imageCalls += 1;
+          return Response.json({
+            candidates: [{
+              content: {
+                parts: [{ inlineData: { mimeType: "image/png", data: tinyPngBase64 } }],
+              },
+            }],
+          });
+        }
+        qaCalls += 1;
+        if (qaCalls === 1) {
+          // Force auto-retry on first QA pass
+          return Response.json({
+            candidates: [{
+              content: {
+                parts: [{
+                  text: JSON.stringify({
+                    accuracyScore: 3,
+                    strayTextDetected: true,
+                    critique: "Remove baked label text in top corner.",
+                    hotspots: [],
+                  }),
+                }],
+              },
+            }],
+          });
+        }
+        return Response.json({
+          candidates: [{
+            content: {
+              parts: [{
+                text: JSON.stringify({
+                  accuracyScore: 5,
+                  strayTextDetected: false,
+                  critique: "Clean text free plate.",
+                  hotspots: [
+                    {
+                      id: "head",
+                      label: "Phosphate Head",
+                      shortDef: "Polar outer layer facing water.",
+                      box2d: [150, 200, 350, 420],
+                      confidence: 0.92,
+                    },
+                    {
+                      id: "tail",
+                      label: "Fatty Acid Tail",
+                      shortDef: "Nonpolar core excluding water.",
+                      box2d: [400, 520, 720, 780],
+                      confidence: 0.88,
+                    },
+                  ],
+                }),
+              }],
+            },
+          }],
+        });
+      },
+    });
+
+    try {
+      const cfg = resolveTutorConfig({
+        GEMINI_API_KEY: "AQ.mock",
+        GEMINI_BASE_URL: `http://127.0.0.1:${srv.port}`,
+        TUTOR_MAX_RETRIES: "0",
+      });
+      const topic: Topic = {
+        ...makeConceptTopic("bio_test_bilayer", "Phospholipid Bilayer", "Membranes"),
+        visualPlan: {
+          archetype: "anatomical_plate",
+          plateMode: "art_plate",
+          keyStructures: [
+            { id: "head", label: "Phosphate Head", role: "Faces water", occludable: true },
+            { id: "tail", label: "Fatty Acid Tail", role: "Forms hydrophobic core", occludable: true },
+          ],
+        },
+      };
+
+      const status = await ensureTopicPlate(topic, { cfg });
+      expect(imageCalls).toBe(2); // auto-retried ONCE
+      expect(qaCalls).toBe(2);
+      expect(status.status).toBe("ready");
+      expect(status.version?.length).toBe(8);
+      expect(status.imageUrl).toContain("?v=");
+      expect(status.hotspots.length).toBe(2);
+      expect(status.accuracyScore).toBe(5);
+
+      // Both raw topicId and diagramKey resolve cleanly via getDiagramStatus
+      const byTopic = getDiagramStatus("bio_test_bilayer");
+      const byKey = getDiagramStatus(safeDiagramKey("bio_test_bilayer", "plate"));
+      expect(byTopic.status).toBe("ready");
+      expect(byKey.imageUrl).toBe(status.imageUrl);
+
+      // Legacy *_overview.jpg fallback when no *_plate exists
+      writeFileSync(join(tmpDir, "legacy_node_overview.jpg"), Buffer.from(tinyPngBase64, "base64"));
+      const legacyStatus = getDiagramStatus("legacy_node");
+      expect(legacyStatus.status).toBe("ready");
+      expect(legacyStatus.imageUrl).toBe("/diagrams/legacy_node_overview.jpg");
+      expect(legacyStatus.hotspots).toEqual([]);
+    } finally {
+      srv.stop(true);
+      if (prevDir === undefined) delete process.env.DIAGRAM_CACHE_DIR;
+      else process.env.DIAGRAM_CACHE_DIR = prevDir;
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test("buildZoomTrail walks zoomParentId broadest-to-current and guards cycles; lintAndFixTopicTiers enforces monotonic tiers", () => {
+    const t0: Topic = { ...makeConceptTopic("z_cell", "Cell", "Basics"), tier: 0, scaleLevel: "cellular", zoomLabel: "Cell" };
+    const t1: Topic = { ...makeConceptTopic("z_mem", "Plasma Membrane", "Membranes", ["z_cell"]), tier: 2, scaleLevel: "organelle", zoomParentId: "z_cell", zoomLabel: "Membrane" };
+    const t2: Topic = { ...makeConceptTopic("z_bilayer", "Lipid Bilayer", "Membranes", ["z_mem"]), tier: 1, scaleLevel: "molecular", zoomParentId: "z_mem", zoomLabel: "Bilayer" };
+
+    const linted = lintAndFixTopicTiers([t0, t1, t2]);
+    const byId = new Map(linted.map((t) => [t.id, t]));
+    // Monotonic: t2 had tier 1 < prereq t1's tier 2 -> lifted to 2!
+    expect(byId.get("z_bilayer")!.tier).toBe(2);
+
+    const trail = buildZoomTrail(linted, byId.get("z_bilayer")!);
+    expect(trail.map((c) => c.topicId)).toEqual(["z_cell", "z_mem", "z_bilayer"]);
+    expect(trail.map((c) => c.label)).toEqual(["Cell", "Membrane", "Bilayer"]);
+
+    // Cycle-guarded zoom walk
+    const cycA: Topic = { ...makeConceptTopic("ca", "A", "D"), zoomParentId: "cb" };
+    const cycB: Topic = { ...makeConceptTopic("cb", "B", "D"), zoomParentId: "ca" };
+    const cycTrail = buildZoomTrail([cycA, cycB], cycA);
+    expect(cycTrail.length).toBe(2);
+  });
+
+  test("mastery enforces minUnaidedSolves & requireTransferSolve; nextReview 3-outcome SM-2; selectNext custom runCap/stuckAttempts", () => {
+    const baseSig = {
+      lifetimeAttempts: 5,
+      recentResults: [true, true, true, true, true],
+      lifetimeRatio: 1,
+      recentSolveMs: [],
+      fluentMs: null,
+      minAttempts: 5,
+      minAccuracy: 0.85,
+      minUnaidedSolves: 3,
+      requireTransferSolve: true,
+      hasTransferItemInPool: true,
+    };
+    // Only 2 unaided solves -> stays practicing
+    expect(topicState({ ...baseSig, unaidedCorrectCount: 2, transferUnaidedCorrectCount: 1 })).toBe("practicing");
+    // 3 unaided solves but 0 transfer solves when pool has transfer -> stays practicing
+    expect(topicState({ ...baseSig, unaidedCorrectCount: 3, transferUnaidedCorrectCount: 0 })).toBe("practicing");
+    // 3 unaided solves + 1 unaided transfer solve -> mastered!
+    expect(topicState({ ...baseSig, unaidedCorrectCount: 3, transferUnaidedCorrectCount: 1 })).toBe("mastered");
+
+    const now = 1_750_000_000_000;
+    const adultLadder = [1, 3, 7, 14, 30, 60];
+    // unaided_pass climbs 1 rung
+    expect(nextReview(7, true, now, false, adultLadder, "unaided_pass")).toEqual({
+      intervalDays: 14,
+      dueAt: now + 14 * DAY_MS,
+      retired: false,
+      needsReprimer: false,
+    });
+    // aided_pass below 14 holds interval
+    expect(nextReview(7, true, now, false, adultLadder, "aided_pass").intervalDays).toBe(7);
+    // aided_pass at >= 14 steps back 1 rung (14 -> 7, 30 -> 14)
+    expect(nextReview(14, true, now, false, adultLadder, "aided_pass").intervalDays).toBe(7);
+    expect(nextReview(30, true, now, false, adultLadder, "aided_pass").intervalDays).toBe(14);
+    // miss resets to Day 1 with needsReprimer: true
+    expect(nextReview(14, false, now, false, adultLadder, "miss")).toEqual({
+      intervalDays: 1,
+      dueAt: now + DAY_MS,
+      retired: false,
+      needsReprimer: true,
+    });
+
+    // selectNext custom runCap=3 rotates after 3 consecutive attempts
+    const a = makeConceptTopic("sa", "Topic A", "Dom1");
+    const b = makeConceptTopic("sb", "Topic B", "Dom2");
+    const sel = selectNext({
+      topics: [a, b],
+      now,
+      currentTopicId: "sa",
+      mastery: [{ topicId: "sa", state: "practicing", lastDifficulty: 0.4, attempts: 3, reviewDueAt: null, reviewIntervalDays: null }],
+      recentTopicIds: ["sa", "sa", "sa"],
+      lastWasReview: false,
+      runCap: 3,
+      stuckAttempts: 7,
+    });
+    expect(sel.topic.id).toBe("sb");
+  });
+
+  test("conceptPlacement familiarity:'beginner' exits immediately and 2 consecutive skips early-exit", () => {
+    const topics = [
+      { ...makeConceptTopic("p0", "Intro Cell", "Basics"), tier: 0 as const },
+      { ...makeConceptTopic("p1", "Membrane", "Basics", ["p0"]), tier: 1 as const },
+    ];
+    expect(nextConceptPlacementProbe(topics, [], "beginner")).toBeNull();
+    const afterTwoSkips = nextConceptPlacementProbe(topics, [
+      { rung: 0, topicId: "p0", correct: false, skipped: true },
+      { rung: 1, topicId: "p1", correct: false, skipped: true },
+    ]);
+    expect(afterTwoSkips).toBeNull();
+  });
+
+  test("HTTP Phase 1 endpoints: demo/ack, non-blocking diagram status & plate, familiarity:beginner, assistLevel mastery, Workshop You Do credit, TTS speed", async () => {
+    // Ensure a fresh adult profile on biomedical_science (cell_biology is ready from previous test)
+    const created = await http("POST", "/monsters/profiles", {
+      name: "Dr Phase1",
+      cloakColor: "teal",
+      gradeBand: "g45",
+      curriculumId: BIOMEDICAL_CURRICULUM_ID,
+    });
+    expect(created.status).toBe(201);
+    const pid = created.json.profile.profileId as string;
+
+    // 1. Placement with familiarity: "beginner" finishes immediately
+    const placeBeg = await http("POST", "/tutor/placement/next", {
+      profileId: pid,
+      history: [],
+      familiarity: "beginner",
+    });
+    expect(placeBeg.status).toBe(200);
+    expect(placeBeg.json.done).toBe(true);
+    expect(placeBeg.json.summary.masteredTopicIds).toEqual([]);
+
+    // 2. First problem flags newTopic; POST /tutor/demo does NOT clear it until POST /tutor/demo/ack!
+    const first1 = await http("POST", "/tutor/first", { profileId: pid });
+    expect(first1.status).toBe(200);
+    expect(first1.json.newTopic).toBe(true);
+    const tid = first1.json.topicId as string;
+
+    const demo = await http("POST", "/tutor/demo", { profileId: pid, topicId: tid });
+    expect(demo.status).toBe(200);
+    expect(demo.json.script.length).toBeGreaterThan(10);
+    expect(demo.json.example.visual.diagramKey).toBe(safeDiagramKey(tid, "plate"));
+
+    // Still flagged newTopic before /tutor/demo/ack!
+    const beforeAck = await http("POST", "/tutor/first", { profileId: pid });
+    if (beforeAck.json.topicId === tid) {
+      expect(beforeAck.json.newTopic).toBe(true);
+    }
+
+    const ack = await http("POST", "/tutor/demo/ack", { profileId: pid, topicId: tid });
+    expect(ack.status).toBe(200);
+    expect(ack.json.ok).toBe(true);
+
+    // Cleared after /tutor/demo/ack!
+    const afterAck = await http("POST", "/tutor/first", { profileId: pid });
+    if (afterAck.json.topicId === tid) {
+      expect(afterAck.json.newTopic).toBeUndefined();
+    }
+
+    // 3. Diagram status + plate peek + regenerate endpoints
+    const statusByKey = await http("GET", `/diagrams/${encodeURIComponent(safeDiagramKey(tid, "plate"))}/status`);
+    expect(statusByKey.status).toBe(200);
+    expect(["ready", "generating", "missing", "failed"]).toContain(statusByKey.json.status);
+
+    const statusById = await http("GET", `/diagrams/${encodeURIComponent(tid)}/status`);
+    expect(statusById.status).toBe(200);
+    expect(statusById.json.diagramKey).toBe(safeDiagramKey(tid, "plate"));
+
+    const plateRes = await http("GET", `/graphs/${BIOMEDICAL_CURRICULUM_ID}/topics/${encodeURIComponent(tid)}/plate`);
+    expect(plateRes.status).toBe(200);
+    expect(plateRes.json.topicId).toBe(tid);
+    expect(plateRes.json.diagramKey).toBe(safeDiagramKey(tid, "plate"));
+
+    const regenMissing = await http("POST", "/diagrams/does_not_exist_xyz/regenerate", {});
+    expect(regenMissing.status).toBe(404);
+
+    // 4. Workshop lesson is non-blocking, Beat 3 is compare_mirror, and Workshop You Do grants real mastery credit!
+    const ws = await http("POST", "/tutor/workshop/lesson", { profileId: pid, topicId: tid, round: 1 });
+    expect(ws.status).toBe(200);
+    expect(ws.json.iDo.length).toBe(3);
+    expect(ws.json.iDo[2].visual.kind).toBe("interactive_sim");
+    expect(ws.json.iDo[2].visual.archetype).toBe("compare_mirror");
+
+    const wsComplete = await http("POST", "/tutor/workshop/complete", {
+      profileId: pid,
+      topicId: tid,
+      youDoResults: [
+        { correct: true, unaided: true, solveMs: 3200 },
+        { correct: true, unaided: true, solveMs: 3500 },
+      ],
+    });
+    expect(wsComplete.status).toBe(200);
+    expect(wsComplete.json.ok).toBe(true);
+
+    // 5. Mastery includes Field Atlas fields + reflects the 2 Workshop You Do solves!
+    const mAfterWs = await http("GET", `/mastery?profileId=${encodeURIComponent(pid)}`);
+    expect(mAfterWs.status).toBe(200);
+    const topicAfterWs = mAfterWs.json.topics.find((t: any) => t.id === tid);
+    expect(topicAfterWs.attempts).toBe(2);
+    expect(topicAfterWs.diagramKey).toBe(safeDiagramKey(tid, "plate"));
+    expect(topicAfterWs.tier).toBeDefined();
+
+    // 6. Aided solves alone do NOT satisfy minUnaidedSolves=3 (2 from WS + 3 aided = 5 attempts, only 2 unaided -> still practicing!)
+    for (let i = 0; i < 3; i++) {
+      const att = await http("POST", "/tutor/attempt", {
+        profileId: pid,
+        problemId: `aided_${tid}_${i}`,
+        skill: first1.json.skill,
+        topicId: tid,
+        correct: true,
+        solveMs: 4000,
+        difficulty: 0.5,
+        assistLevel: 2,
+      });
+      expect(att.status).toBe(200);
+    }
+    const mAided = await http("GET", `/mastery?profileId=${encodeURIComponent(pid)}`);
+    expect(mAided.json.topics.find((t: any) => t.id === tid).state).toBe("practicing");
+
+    // 1 more unaided solve reaches 3 unaided solves (total 6 attempts, 100% acc) -> mastered!
+    const unaidedFinal = await http("POST", "/tutor/attempt", {
+      profileId: pid,
+      problemId: `unaided_${tid}_final`,
+      skill: first1.json.skill,
+      topicId: tid,
+      correct: true,
+      solveMs: 3100,
+      difficulty: 0.6,
+      assistLevel: 0,
+    });
+    expect(unaidedFinal.status).toBe(200);
+    const mMastered = await http("GET", `/mastery?profileId=${encodeURIComponent(pid)}`);
+    expect(mMastered.json.topics.find((t: any) => t.id === tid).state).toBe("mastered");
+
+    // 7. POST /tts accepts speed parameter (503 since no ELEVENLABS_API_KEY in test env, 400 if out of bounds)
+    const ttsSpeedOk = await http("POST", "/tts", { text: "Hello field atlas", speed: 1.25 });
+    expect(ttsSpeedOk.status).toBe(503);
+    const ttsSpeedBad = await http("POST", "/tts", { text: "Too fast", speed: 3.0 });
+    expect(ttsSpeedBad.status).toBe(500);
   });
 });

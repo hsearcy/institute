@@ -5,10 +5,15 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, extname, resolve, sep } from "node:path";
 import {
+  BridgePrereqSchema,
   CurriculumItemSeedSchema,
   DEFAULT_ADULT_MASTERY_RULES,
+  ItemKindSchema,
   MATH_CURRICULUM_ID,
+  ScaleLevelSchema,
+  TopicVisualPlanSchema,
   repairTopicDag,
+  type BridgePrereq,
   type ConceptCardVisual,
   type CurriculumGraphDetail,
   type CurriculumItemSeed,
@@ -17,7 +22,9 @@ import {
   type ExpandNodeRequest,
   type GenerateGraphRequest,
   type GenerateSubgraphRequest,
+  type ScaleLevel,
   type Topic,
+  type TopicVisualPlan,
 } from "@institute/shared";
 import { frontierTopics } from "./graph.ts";
 import {
@@ -232,6 +239,7 @@ const ITEM_SEED_JSON_SCHEMA = {
         type: "object",
         properties: {
           difficulty: { type: "number" },
+          itemKind: { type: "string" },
           prompt: { type: "string" },
           spoken: { type: "string" },
           hint: { type: "string" },
@@ -394,6 +402,7 @@ export function buildDeterministicConceptItems(
     const candidate: CurriculumItemSeed = {
       topicId: topic.id,
       difficulty: tpl.diff,
+      itemKind: "recall",
       prompt: sanitizeNoDashes(tpl.prompt),
       spoken: sanitizeNoDashes(tpl.spoken),
       hint: sanitizeNoDashes(tpl.hint),
@@ -503,9 +512,11 @@ export async function generateConceptItemsForTopic(
         };
       }
 
+      const parsedItemKind = ItemKindSchema.safeParse(row.itemKind);
       const candidate = CurriculumItemSeedSchema.safeParse({
         topicId: topic.id,
         difficulty: Math.max(0.15, Math.min(0.95, Number(row.difficulty ?? 0.5) || 0.5)),
+        itemKind: parsedItemKind.success ? parsedItemKind.data : "recall",
         prompt: prompt.slice(0, 390),
         spoken: sanitizeNoDashes(String(row.spoken ?? prompt)).trim().slice(0, 460),
         hint: sanitizeNoDashes(String(row.hint ?? topic.description)).trim().slice(0, 350),
@@ -565,6 +576,48 @@ const TOPIC_NODES_SCHEMA = {
           helpPrereqs: { type: "array", items: { type: "string" } },
           keyConcepts: { type: "array", items: { type: "string" } },
           misconceptions: { type: "array", items: { type: "string" } },
+          tier: { type: "number" },
+          scaleLevel: { type: "string" },
+          zoomParentId: { type: "string" },
+          zoomLabel: { type: "string" },
+          visualPlan: {
+            type: "object",
+            properties: {
+              archetype: { type: "string" },
+              plateMode: { type: "string" },
+              mentalModelHook: { type: "string" },
+              keyStructures: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    id: { type: "string" },
+                    label: { type: "string" },
+                    role: { type: "string" },
+                    occludable: { type: "boolean" },
+                  },
+                  required: ["id", "label", "role"],
+                  additionalProperties: false,
+                },
+              },
+            },
+            required: ["archetype", "keyStructures"],
+            additionalProperties: false,
+          },
+          bridgePrereqs: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                subgraphId: { type: "string" },
+                topicId: { type: "string" },
+                conceptTag: { type: "string" },
+                primerSummary: { type: "string" },
+              },
+              required: ["subgraphId", "conceptTag", "primerSummary"],
+              additionalProperties: false,
+            },
+          },
         },
         required: [
           "id",
@@ -586,16 +639,144 @@ const TOPIC_NODES_SCHEMA = {
   additionalProperties: false,
 } as const;
 
-const GRAPH_SYNTHESIS_SYSTEM = `You are an expert curriculum architect designing an atomic, prerequisite driven Knowledge Graph (DAG) for active recall mastery.
+const GRAPH_SYNTHESIS_SYSTEM = `You are an expert curriculum architect designing an atomic, visual first, prerequisite driven Knowledge Graph (DAG) for active recall mastery.
 Rules:
-- ALWAYS start the graph with 3 to 5 truly intuitive, ground floor Level 0 root nodes (prereqs: []) that require zero prior specialized jargon and build clear mental models from first principles, then layer intermediate concepts and finally deep mechanistic topics on top of them.
+- ALWAYS start the graph with 3 to 5 truly intuitive, ground floor Tier 0 root nodes (tier: 0, prereqs: []) that require zero prior specialized jargon and build clear mental models from first principles, then layer Tier 1 core structures, Tier 2 mechanistic pathways, and Tier 3 integration/clinical nodes on top.
+- Enforce monotonic progression: every node's tier (0, 1, 2, or 3) MUST be >= the maximum tier of its prerequisites.
+- Assign each node a scaleLevel ("atomic", "molecular", "macromolecular", "organelle", "cellular", "tissue", "organ", "system", or "organism") and when appropriate a zoomParentId pointing to a broader parent topic one spatial scale up (plus concise zoomLabel).
+- Include a lean visualPlan on every node: archetype ("anatomical_plate", "pathway_flow", "contrast_pair", "cycle_loop", "gradient_transport", or "dose_kinetics_curve"), plateMode: "art_plate", mentalModelHook, and 2 to 5 crisp keyStructures ({ id, label, role, occludable }).
 - Every node must represent one focused, testable conceptual skill (never a broad chapter dump).
 - Group nodes into 3 to 6 clean domain labels.
 - Wire hard prerequisites (prereqs) strictly as a DAG (acyclic), with 2 to 5 root entry nodes (prereqs: []).
-- When upstream bridge topics from ready prerequisite subgraphs are provided, connect entry nodes to the most relevant upstream topic IDs when mechanistically justified.
+- Keep cross subgraph dependencies in bridgePrereqs ({ subgraphId, topicId, conceptTag, primerSummary }) when referencing external subgraphs.
 - Provide 2 to 4 crisp keyConcepts and 2 to 3 common misconceptions per node.
 - ZERO em dashes or en dashes anywhere in any field. Use commas or periods instead.
 Reply with the JSON object only.`;
+
+function parseTier(raw: unknown): 0 | 1 | 2 | 3 | undefined {
+  const n = Number(raw);
+  if (!Number.isInteger(n)) return undefined;
+  if (n === 0 || n === 1 || n === 2 || n === 3) return n;
+  return undefined;
+}
+
+function parseVisualPlan(raw: unknown, fallbackName: string, keyConcepts: readonly string[]): TopicVisualPlan {
+  if (raw && typeof raw === "object") {
+    const obj = raw as Record<string, unknown>;
+    const rawStructs = Array.isArray(obj.keyStructures)
+      ? (obj.keyStructures as Array<Record<string, unknown>>)
+          .map((s, idx) => ({
+            id: slugify(String(s.id ?? s.label ?? `s_${idx + 1}`), `s_${idx + 1}`).slice(0, 60),
+            label: sanitizeNoDashes(String(s.label ?? "")).trim().slice(0, 80),
+            role: sanitizeNoDashes(String(s.role ?? "")).trim().slice(0, 200),
+            occludable: s.occludable !== false,
+          }))
+          .filter((s) => s.label && s.role)
+          .slice(0, 5)
+      : [];
+    const candidate = TopicVisualPlanSchema.safeParse({
+      archetype: obj.archetype,
+      plateMode: "art_plate",
+      mentalModelHook:
+        typeof obj.mentalModelHook === "string"
+          ? sanitizeNoDashes(obj.mentalModelHook).trim().slice(0, 240)
+          : undefined,
+      keyStructures: rawStructs,
+    });
+    if (candidate.success) return candidate.data;
+  }
+
+  const concepts = keyConcepts.length >= 2 ? keyConcepts.slice(0, 4) : [fallbackName, `${fallbackName} regulation`];
+  return {
+    archetype: "anatomical_plate",
+    plateMode: "art_plate",
+    keyStructures: concepts.map((c, idx) => ({
+      id: `struct_${idx + 1}`,
+      label: sanitizeNoDashes(c).slice(0, 80),
+      role: sanitizeNoDashes(`Key functional element of ${fallbackName}`).slice(0, 200),
+      occludable: true,
+    })),
+  };
+}
+
+function parseBridgePrereqs(raw: unknown): BridgePrereq[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const out: BridgePrereq[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Record<string, unknown>;
+    const parsed = BridgePrereqSchema.safeParse({
+      subgraphId: sanitizeNoDashes(String(obj.subgraphId ?? "")).trim().slice(0, 80),
+      topicId: typeof obj.topicId === "string" && obj.topicId.trim() ? obj.topicId.trim().slice(0, 80) : undefined,
+      conceptTag: sanitizeNoDashes(String(obj.conceptTag ?? "")).trim().slice(0, 100),
+      primerSummary: sanitizeNoDashes(String(obj.primerSummary ?? "")).trim().slice(0, 260),
+    });
+    if (parsed.success) out.push(parsed.data);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+/** Deterministic monotonic tier & zoom-parent linter: guarantees
+ *  `tier(node) >= max(tier(prereqs))` clamped to 0..3 and removes dangling or
+ *  cyclic `zoomParentId` pointers. */
+export function lintAndFixTopicTiers(topics: readonly Topic[]): Topic[] {
+  const repaired = repairTopicDag(topics);
+  const byId = new Map(repaired.map((t) => [t.id, t]));
+  const memoTier = new Map<string, 0 | 1 | 2 | 3>();
+  const visiting = new Set<string>();
+
+  const computeTier = (id: string): 0 | 1 | 2 | 3 => {
+    const cached = memoTier.get(id);
+    if (cached !== undefined) return cached;
+    if (visiting.has(id)) return 0;
+    visiting.add(id);
+    const t = byId.get(id);
+    let minRequired = 0;
+    let hasPrereq = false;
+    if (t) {
+      for (const p of t.prereqs) {
+        if (!byId.has(p)) continue;
+        hasPrereq = true;
+        minRequired = Math.max(minRequired, computeTier(p));
+      }
+    }
+    visiting.delete(id);
+    const declared = t?.tier;
+    const rawTier = declared !== undefined ? Math.max(declared, minRequired) : hasPrereq ? Math.min(3, minRequired + 1) : 0;
+    const clamped = Math.max(0, Math.min(3, rawTier)) as 0 | 1 | 2 | 3;
+    memoTier.set(id, clamped);
+    return clamped;
+  };
+
+  for (const t of repaired) computeTier(t.id);
+
+  // Strip dangling, self-referencing, or cyclic zoomParentId links.
+  const zoomParentOf = new Map<string, string | undefined>();
+  for (const t of repaired) {
+    const zp = t.zoomParentId && t.zoomParentId !== t.id && byId.has(t.zoomParentId)
+      ? t.zoomParentId
+      : undefined;
+    zoomParentOf.set(t.id, zp);
+  }
+  for (const t of repaired) {
+    const seen = new Set<string>([t.id]);
+    let cur = zoomParentOf.get(t.id);
+    while (cur) {
+      if (seen.has(cur)) {
+        zoomParentOf.set(t.id, undefined);
+        break;
+      }
+      seen.add(cur);
+      cur = zoomParentOf.get(cur);
+    }
+  }
+
+  return repaired.map((t) => ({
+    ...t,
+    tier: memoTier.get(t.id) ?? 0,
+    zoomParentId: zoomParentOf.get(t.id),
+  }));
+}
 
 function rawToTopic(
   raw: Record<string, unknown>,
@@ -629,6 +810,19 @@ function rawToTopic(
   const misconceptions = Array.isArray(raw.misconceptions)
     ? raw.misconceptions.map((m) => sanitizeNoDashes(String(m)).trim()).filter(Boolean).slice(0, 5)
     : ["Confusing correlation with causal mechanism"];
+  const tier = parseTier(raw.tier);
+  const parsedScale = ScaleLevelSchema.safeParse(raw.scaleLevel);
+  const scaleLevel: ScaleLevel | undefined = parsedScale.success ? parsedScale.data : undefined;
+  const zoomParentId =
+    typeof raw.zoomParentId === "string" && raw.zoomParentId.trim()
+      ? raw.zoomParentId.trim().slice(0, 80)
+      : undefined;
+  const zoomLabel =
+    typeof raw.zoomLabel === "string" && raw.zoomLabel.trim()
+      ? sanitizeNoDashes(raw.zoomLabel).trim().slice(0, 60)
+      : undefined;
+  const visualPlan = parseVisualPlan(raw.visualPlan, name, keyConcepts);
+  const bridgePrereqs = parseBridgePrereqs(raw.bridgePrereqs);
 
   return {
     id,
@@ -647,6 +841,12 @@ function rawToTopic(
     subgraphId,
     keyConcepts,
     misconceptions,
+    tier,
+    scaleLevel,
+    zoomParentId,
+    zoomLabel,
+    visualPlan,
+    bridgePrereqs,
   };
 }
 
@@ -658,15 +858,21 @@ function deterministicFallbackTopics(
   upstreamBridgeIds: readonly string[] = [],
 ): Topic[] {
   const n = Math.max(4, Math.min(12, targetCount));
-  const stages = [
-    { domain: "Foundations", title: `${subject} Core Architecture`, concept: `Core structure of ${subject}` },
-    { domain: "Foundations", title: `${subject} Key Components`, concept: `Primary functional components of ${subject}` },
-    { domain: "Mechanisms", title: `${subject} Primary Pathways`, concept: `Stepwise mechanism in ${subject}` },
-    { domain: "Mechanisms", title: `${subject} Regulation and Control`, concept: `Feedback regulation in ${subject}` },
-    { domain: "Integration", title: `${subject} Energetics and Coupling`, concept: `Coupled driving forces in ${subject}` },
-    { domain: "Integration", title: `${subject} Perturbations and Failure Modes`, concept: `Consequences of pathway disruption in ${subject}` },
-    { domain: "Applications", title: `${subject} Experimental Assays`, concept: `Diagnostic measurement in ${subject}` },
-    { domain: "Applications", title: `${subject} Applied Synthesis`, concept: `Systems integration across ${subject}` },
+  const stages: Array<{
+    domain: string;
+    title: string;
+    concept: string;
+    tier: 0 | 1 | 2 | 3;
+    scaleLevel: ScaleLevel;
+  }> = [
+    { domain: "Foundations", title: `${subject} Core Architecture`, concept: `Core structure of ${subject}`, tier: 0, scaleLevel: "cellular" },
+    { domain: "Foundations", title: `${subject} Key Components`, concept: `Primary functional components of ${subject}`, tier: 0, scaleLevel: "organelle" },
+    { domain: "Mechanisms", title: `${subject} Primary Pathways`, concept: `Stepwise mechanism in ${subject}`, tier: 1, scaleLevel: "macromolecular" },
+    { domain: "Mechanisms", title: `${subject} Regulation and Control`, concept: `Feedback regulation in ${subject}`, tier: 1, scaleLevel: "molecular" },
+    { domain: "Integration", title: `${subject} Energetics and Coupling`, concept: `Coupled driving forces in ${subject}`, tier: 2, scaleLevel: "molecular" },
+    { domain: "Integration", title: `${subject} Perturbations and Failure Modes`, concept: `Consequences of pathway disruption in ${subject}`, tier: 2, scaleLevel: "cellular" },
+    { domain: "Applications", title: `${subject} Experimental Assays`, concept: `Diagnostic measurement in ${subject}`, tier: 3, scaleLevel: "tissue" },
+    { domain: "Applications", title: `${subject} Applied Synthesis`, concept: `Systems integration across ${subject}`, tier: 3, scaleLevel: "system" },
   ];
 
   const topics: Topic[] = [];
@@ -680,10 +886,11 @@ function deterministicFallbackTopics(
     } else if (i >= 2) {
       prereqs.push(topics[i - 2]!.id);
     }
+    const cleanTitle = sanitizeNoDashes(`${st.title}${suffix}`);
     topics.push({
       id,
-      name: sanitizeNoDashes(`${st.title}${suffix}`),
-      kidLabel: sanitizeNoDashes(`${st.title}${suffix}`.slice(0, 48)),
+      name: cleanTitle,
+      kidLabel: cleanTitle.slice(0, 48),
       domain: st.domain,
       ageRange: [18, 99],
       description: sanitizeNoDashes(`Master ${st.concept.toLowerCase()} and trace how it connects to downstream behavior.`),
@@ -697,9 +904,31 @@ function deterministicFallbackTopics(
       subgraphId,
       keyConcepts: [sanitizeNoDashes(st.concept)],
       misconceptions: ["Assuming passive equilibrium replaces active regulation"],
+      tier: st.tier,
+      scaleLevel: st.scaleLevel,
+      zoomParentId: i > 0 ? topics[0]!.id : undefined,
+      zoomLabel: cleanTitle.slice(0, 40),
+      visualPlan: {
+        archetype: i % 2 === 0 ? "anatomical_plate" : "pathway_flow",
+        plateMode: "art_plate",
+        keyStructures: [
+          {
+            id: "primary_element",
+            label: sanitizeNoDashes(st.concept).slice(0, 60),
+            role: sanitizeNoDashes(`Central structural driver of ${cleanTitle}`).slice(0, 180),
+            occludable: true,
+          },
+          {
+            id: "control_step",
+            label: "Regulatory Control",
+            role: sanitizeNoDashes(`Feedback gate controlling ${cleanTitle}`).slice(0, 180),
+            occludable: true,
+          },
+        ],
+      },
     });
   }
-  return topics;
+  return lintAndFixTopicTiers(topics);
 }
 
 async function synthesizeTopicNodes(input: {
@@ -760,7 +989,7 @@ async function synthesizeTopicNodes(input: {
       unique.push(t);
     }
 
-    if (unique.length >= 3) return unique;
+    if (unique.length >= 3) return lintAndFixTopicTiers(unique);
     return deterministicFallbackTopics(
       input.prefix,
       input.subject,
@@ -859,7 +1088,7 @@ export async function generateCustomGraph(
     cfg,
   });
 
-  const repaired = repairTopicDag(rawTopics);
+  const repaired = lintAndFixTopicTiers(repairTopicDag(rawTopics));
   if (targetSubgraphId) {
     subgraphs = subgraphs.map((s) =>
       s.id === targetSubgraphId
@@ -945,7 +1174,7 @@ export async function generateSubgraph(
       cfg,
     });
 
-    const combinedTopics = repairTopicDag([...otherSubgraphTopics, ...generated]);
+    const combinedTopics = lintAndFixTopicTiers(repairTopicDag([...otherSubgraphTopics, ...generated]));
     const now = Date.now();
     const updatedSubgraphs: CurriculumSubgraph[] = detail.subgraphs.map((s) =>
       s.id === subgraphId
@@ -1043,7 +1272,7 @@ export async function expandGraphNode(
     });
   }
 
-  const merged = repairTopicDag([...allTopics, ...children]);
+  const merged = lintAndFixTopicTiers(repairTopicDag([...allTopics, ...children]));
   upsertGraphDetail(db, {
     graphId,
     title: detail.title,

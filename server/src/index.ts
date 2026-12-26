@@ -16,7 +16,8 @@ import { cors } from "hono/cors";
 import { Database } from "bun:sqlite";
 import {
   SKILLS, SKILL_LABELS, ProblemSchema, formatCorrectAnswer, type Problem,
-  StartRequestSchema, BranchesRequestSchema, TtsRequestSchema, ExplainRequestSchema, DemoRequestSchema,
+  StartRequestSchema, BranchesRequestSchema, TtsRequestSchema, ExplainRequestSchema, DemoRequestSchema, DemoAckRequestSchema,
+  DiagramStatusResponseSchema, ItemKindSchema,
   PlacementNextRequestSchema, PlacementCompleteRequestSchema,
   WorkshopActionRequestSchema, WorkshopCheckResponseSchema, WorkshopCoachRequestSchema,
   WorkshopCoachResponseSchema, WorkshopCompleteResponseSchema,
@@ -54,28 +55,37 @@ import {
   generateConceptWorkshopLesson,
 } from "./conceptWorkshop.ts";
 import {
+  buildZoomTrail,
   conceptItemToProblemDraft,
   countConceptItems,
   ensureCurriculumGraphSchema,
   findTopicAcrossGraphs,
+  formatProvenanceLabel,
+  getAllGraphTopicsRaw,
+  getCachedConceptDemo,
   getGraphDetail,
   getMasteryRulesForProfile,
   getProfileCurriculumId,
   getSubgraphMasterySummaries,
   getTopicForProfile,
   getTopicsForProfile,
+  hasTransferItemForTopic,
   listConceptItemsForTopic,
   listGraphs,
   pickConceptItem,
   sanitizeNoDashes,
+  saveCachedConceptDemo,
   saveConceptItems,
 } from "./curriculumGraphs.ts";
 import { gradeConceptAnswer } from "./conceptGrader.ts";
 import {
   ensureTopicDiagram,
-  getCachedDiagramUrl,
+  ensureTopicPlate,
+  getDiagramStatus,
+  hasVerifiedOcclusionHotspots,
   resolveDiagramFilePath,
-  warmTopicDiagrams,
+  triggerTopicDiagram,
+  warmFrontierDiagrams,
 } from "./conceptDiagrams.ts";
 import {
   expandGraphNode,
@@ -112,7 +122,7 @@ function isDeterministicLocalTopic(t: Topic | undefined): boolean {
 }
 
 const isTableTopic = (id: string | null | undefined): boolean => !!id && topicById(id)?.gen.kind === "table";
-import { nextReview } from "./review.ts";
+import { nextReview, type ReviewOutcome } from "./review.ts";
 import { selectNext } from "./select.ts";
 import { rescueTopic } from "./rescue.ts";
 import { ttsText, speechSimilarity, transcribe, GARBLE_FLOOR } from "./tts.ts";
@@ -206,6 +216,10 @@ try { db.exec(`ALTER TABLE attempts ADD COLUMN topic_id TEXT`); } catch { /* col
 try { db.exec(`ALTER TABLE attempts ADD COLUMN skipped INTEGER DEFAULT 0`); } catch { /* column exists */ }
 // 1 = answered after the help visual (e.g. the whole times table) was shown.
 try { db.exec(`ALTER TABLE attempts ADD COLUMN aided INTEGER DEFAULT 0`); } catch { /* column exists */ }
+// Granular assistance level (0=unaided, 1=hint/primer, 2=4-choice fallback, 3=walkthrough/skip).
+try { db.exec(`ALTER TABLE attempts ADD COLUMN assist_level INTEGER DEFAULT 0`); } catch { /* column exists */ }
+// Cognitive item kind for transfer mastery tracking (occlusion/contrast/perturbation/synthesis/recall).
+try { db.exec(`ALTER TABLE attempts ADD COLUMN item_kind TEXT DEFAULT NULL`); } catch { /* column exists */ }
 // Which topics he has already been shown the worked demonstration for, so a
 // brand-new kind of problem is never a cold graded question — and never
 // demonstrated twice.
@@ -230,6 +244,8 @@ try { db.exec(`ALTER TABLE topic_mastery ADD COLUMN review_due_at INTEGER`); } c
 // The level he PROVED on a topic, kept as a high-water mark so reviews cannot
 // drift easier than the mastery that earned them.
 try { db.exec(`ALTER TABLE topic_mastery ADD COLUMN mastery_difficulty REAL`); } catch { /* exists */ }
+// Set to 1 when a mastered concept topic misses a spaced review so it re-shows the primer.
+try { db.exec(`ALTER TABLE topic_mastery ADD COLUMN needs_reprimer INTEGER DEFAULT 0`); } catch { /* exists */ }
 // Backfill: mastered rows predating the column recover their mark from the
 // hardest problem they ever got right. Reviews had been shaving 0.1 off
 // last_difficulty each time, so that column has already drifted and cannot be
@@ -297,12 +313,32 @@ async function serveProblemForProfile(
   topic: Topic,
   difficulty: number,
   excludePrompts?: Iterable<string>,
+  mode: "learn" | "review" = "learn",
 ): Promise<Problem> {
   if (topic.gen.kind !== "concept") {
     return stampId(serveProblem(topic, difficulty));
   }
   const graphId = getProfileCurriculumId(db, profileId);
-  let item = pickConceptItem(db, graphId, topic.id, difficulty, excludePrompts);
+  const allTopics = topicsForProfile(profileId);
+  const masteryRow = db.query(
+    `SELECT attempts FROM topic_mastery WHERE profile_id = ? AND topic_id = ?`,
+  ).get(profileId, topic.id) as { attempts: number } | null;
+  const unaidedRow = db.query(
+    `SELECT COUNT(*) AS n FROM attempts
+     WHERE profile_id = ? AND topic_id = ? AND correct = 1
+       AND COALESCE(assist_level, 0) = 0 AND COALESCE(aided, 0) = 0`,
+  ).get(profileId, topic.id) as { n: number };
+  const attempts = masteryRow?.attempts ?? 0;
+  const unaidedSolves = unaidedRow?.n ?? 0;
+  const diag = getDiagramStatus(topic.id);
+  const verifiedHotspots = diag.status === "ready" ? diag.hotspots : [];
+
+  let item = pickConceptItem(db, graphId, topic.id, difficulty, excludePrompts, {
+    attempts,
+    unaidedSolves,
+    mode,
+    verifiedHotspots,
+  });
   if (!item) {
     const generated = await generateConceptItemsForTopic(
       topic,
@@ -311,12 +347,26 @@ async function serveProblemForProfile(
       TUTOR_CONFIG,
     );
     saveConceptItems(db, graphId, generated);
-    item = pickConceptItem(db, graphId, topic.id, difficulty, excludePrompts) ?? generated[0] ?? null;
+    item = pickConceptItem(db, graphId, topic.id, difficulty, excludePrompts, {
+      attempts,
+      unaidedSolves,
+      mode,
+      verifiedHotspots,
+    }) ?? generated[0] ?? null;
   } else {
     maybeTopUpConceptTopic(graphId, topic);
   }
   if (item) {
-    return ProblemSchema.parse(stampId(conceptItemToProblemDraft(item, topic)));
+    return ProblemSchema.parse(
+      stampId(
+        conceptItemToProblemDraft(item, topic, {
+          allTopics,
+          cfg: TUTOR_CONFIG,
+          mode,
+          reviewRotationIndex: attempts,
+        }),
+      ),
+    );
   }
   return ProblemSchema.parse(stampId(serveProblem(topic, difficulty)));
 }
@@ -358,16 +408,18 @@ function topicMasteryRows(profileId: string): TopicMasteryRow[] {
 const masteredTopicIds = (profileId: string): Set<string> =>
   new Set(topicMasteryRows(profileId).filter((r) => r.state === "mastered").map((r) => r.topic_id));
 
-/** True when this topic is GENUINELY new to him: no mastery row, no attempts,
- *  and no demonstration shown yet. (Pre-taxonomy attempt rows carry a NULL
- *  topic_id, hence the mastery-row check too.) */
+/** True when this topic is GENUINELY new to him (no mastery row, no attempts,
+ *  and no demonstration shown yet), OR when a mastered concept topic missed a
+ *  spaced review and is flagged `needs_reprimer = 1`. */
 function needsDemo(profileId: string, topicId: string | undefined): boolean {
   if (!topicId) return false;
+  const mastery = db.query(
+    `SELECT COALESCE(needs_reprimer, 0) AS needs_reprimer FROM topic_mastery WHERE profile_id = ? AND topic_id = ?`,
+  ).get(profileId, topicId) as { needs_reprimer: number } | null;
+  if (mastery && mastery.needs_reprimer === 1) return true;
   const seen = db.query(`SELECT 1 FROM topic_demos WHERE profile_id = ? AND topic_id = ?`)
     .get(profileId, topicId);
   if (seen) return false;
-  const mastery = db.query(`SELECT 1 FROM topic_mastery WHERE profile_id = ? AND topic_id = ?`)
-    .get(profileId, topicId);
   if (mastery) return false;
   const attempt = db.query(`SELECT 1 FROM attempts WHERE profile_id = ? AND topic_id = ? LIMIT 1`)
     .get(profileId, topicId);
@@ -379,16 +431,23 @@ function needsDemo(profileId: string, topicId: string | undefined): boolean {
  *  already-mastered topic is a REVIEW — it reschedules the next one. NOTE: the
  *  /tutor/attempt handler inserts the attempt row BEFORE calling this, so the
  *  windows include the attempt being recorded. */
-function recordTopicMastery(profileId: string, topicId: string, correct: boolean, difficulty: number): void {
+function recordTopicMastery(
+  profileId: string,
+  topicId: string,
+  correct: boolean,
+  difficulty: number,
+  assistLevel = 0,
+): void {
   const topic = topicForProfile(profileId, topicId);
   if (!topic) return;
   const rules = getMasteryRulesForProfile(db, profileId);
   const row = db.query(
-    `SELECT attempts, correct, state, review_interval_days, mastery_difficulty, mastered_at
+    `SELECT attempts, correct, state, review_interval_days, mastery_difficulty, mastered_at,
+            COALESCE(needs_reprimer, 0) AS needs_reprimer
      FROM topic_mastery WHERE profile_id = ? AND topic_id = ?`,
   ).get(profileId, topicId) as
     { attempts: number; correct: number; state: string; review_interval_days: number | null;
-      mastery_difficulty: number | null; mastered_at: number | null } | null;
+      mastery_difficulty: number | null; mastered_at: number | null; needs_reprimer: number } | null;
   const now = Date.now();
   const wasMastered = row?.state === "mastered";
   const attempts = (row?.attempts ?? 0) + 1;
@@ -405,11 +464,39 @@ function recordTopicMastery(profileId: string, topicId: string, correct: boolean
        AND difficulty >= ? AND COALESCE(aided, 0) <= ?
      ORDER BY created_at DESC, id DESC LIMIT 8`,
   ).all(profileId, topicId, aided ? UNAIDED_FROM : 0, aided ? 0 : 1) as { solve_ms: number }[]).map((r) => r.solve_ms);
+
+  const isConcept = topic.gen.kind === "concept";
+  let unaidedCorrectCount: number | undefined;
+  let hasTransferItemInPool: boolean | undefined;
+  let transferUnaidedCorrectCount: number | undefined;
+  if (isConcept && recentResults.length > 0) {
+    const graphId = getProfileCurriculumId(db, profileId);
+    const unaidedRow = db.query(
+      `SELECT COUNT(*) AS n FROM attempts
+       WHERE profile_id = ? AND topic_id = ? AND correct = 1
+         AND COALESCE(assist_level, 0) = 0 AND COALESCE(aided, 0) = 0`,
+    ).get(profileId, topicId) as { n: number };
+    const transferRow = db.query(
+      `SELECT COUNT(*) AS n FROM attempts
+       WHERE profile_id = ? AND topic_id = ? AND correct = 1
+         AND COALESCE(assist_level, 0) = 0 AND COALESCE(aided, 0) = 0
+         AND item_kind IN ('contrast', 'perturbation', 'synthesis')`,
+    ).get(profileId, topicId) as { n: number };
+    unaidedCorrectCount = unaidedRow?.n ?? 0;
+    hasTransferItemInPool = hasTransferItemForTopic(db, graphId, topicId);
+    transferUnaidedCorrectCount = transferRow?.n ?? 0;
+  }
+
   const state = topicState({
     lifetimeAttempts: attempts, recentResults, lifetimeRatio: corr / attempts,
     recentSolveMs, fluentMs: topic.fluentMs, minFluentSolves: aided ? 4 : undefined,
     minAttempts: rules.minAttempts,
     minAccuracy: rules.minAccuracy,
+    minUnaidedSolves: isConcept ? rules.minUnaidedSolves : undefined,
+    unaidedCorrectCount,
+    requireTransferSolve: isConcept ? rules.requireTransferSolve : undefined,
+    hasTransferItemInPool,
+    transferUnaidedCorrectCount,
   });
   // Mastery difficulty is a HIGH-WATER MARK: the hardest level he has proved on
   // this topic. It only rises, and only on a correct answer, so a review can
@@ -424,18 +511,30 @@ function recordTopicMastery(profileId: string, topicId: string, correct: boolean
   // Review schedule: any attempt while mastered is a review outcome; the moment
   // of first mastery schedules the first review.
   // Foundational (age-start ≤ 5) skills can graduate out of review once durable.
-  let schedule: { intervalDays: number; dueAt: number | null } | null = null;
-  const foundational = topic.gen.kind !== "concept" && topic.ageRange[0] <= 5;
-  if (wasMastered) schedule = nextReview(row?.review_interval_days ?? null, correct, now, foundational, rules.reviewLadderDays);
-  else if (state === "mastered") schedule = nextReview(null, correct, now, foundational, rules.reviewLadderDays);
+  let schedule: { intervalDays: number; dueAt: number | null; needsReprimer?: boolean } | null = null;
+  const foundational = !isConcept && topic.ageRange[0] <= 5;
+  const reviewOutcome: ReviewOutcome | undefined = isConcept
+    ? (!correct ? "miss" : assistLevel > 0 ? "aided_pass" : "unaided_pass")
+    : undefined;
+  if (wasMastered) {
+    schedule = nextReview(row?.review_interval_days ?? null, correct, now, foundational, rules.reviewLadderDays, reviewOutcome);
+  } else if (state === "mastered") {
+    schedule = nextReview(null, correct, now, foundational, rules.reviewLadderDays, reviewOutcome);
+  }
+  const nextNeedsReprimer =
+    schedule?.needsReprimer === true
+      ? 1
+      : correct && assistLevel === 0
+        ? 0
+        : (row?.needs_reprimer ?? 0);
   // When there's a schedule we WRITE it (incl. a null due-date = retired); when
   // there isn't (an ordinary non-mastered attempt) we leave the schedule intact.
   // COALESCE can't express "set null on retire", so gate the write with a flag.
   const hasSchedule = schedule ? 1 : 0;
   const masteredAt = state !== "mastered" ? null : (wasMastered && row?.mastered_at != null ? row.mastered_at : now);
   db.query(
-    `INSERT INTO topic_mastery (profile_id, topic_id, attempts, correct, last_difficulty, state, mastery_difficulty, review_interval_days, review_due_at, mastered_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO topic_mastery (profile_id, topic_id, attempts, correct, last_difficulty, state, mastery_difficulty, review_interval_days, review_due_at, mastered_at, needs_reprimer, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(profile_id, topic_id) DO UPDATE SET
        attempts = excluded.attempts, correct = excluded.correct,
        last_difficulty = excluded.last_difficulty, state = excluded.state,
@@ -443,9 +542,10 @@ function recordTopicMastery(profileId: string, topicId: string, correct: boolean
        review_interval_days = CASE WHEN ? THEN excluded.review_interval_days ELSE topic_mastery.review_interval_days END,
        review_due_at = CASE WHEN ? THEN excluded.review_due_at ELSE topic_mastery.review_due_at END,
        mastered_at = excluded.mastered_at,
+       needs_reprimer = excluded.needs_reprimer,
        updated_at = excluded.updated_at`,
   ).run(profileId, topicId, attempts, corr, difficulty, state, masteryDifficulty,
-    schedule?.intervalDays ?? null, schedule?.dueAt ?? null, masteredAt, now,
+    schedule?.intervalDays ?? null, schedule?.dueAt ?? null, masteredAt, nextNeedsReprimer, now,
     hasSchedule, hasSchedule);
 
   // If a previously mastered topic just demoted back to practicing, also clear any
@@ -864,6 +964,8 @@ function selectFor(profileId: string, currentTopicId: string | null) {
   const masteredNow = new Set(rows.filter((r) => r.state === "mastered").map((r) => r.topic_id));
   // "last was review" ≈ the most recent attempt hit a topic that is currently mastered
   const lastWasReview = recent[0]?.topic_id != null && masteredNow.has(recent[0].topic_id);
+  const isCustom = getProfileCurriculumId(db, profileId) !== MATH_CURRICULUM_ID;
+  const rules = isCustom ? getMasteryRulesForProfile(db, profileId) : null;
   return selectNext({
     topics, now: Date.now(), currentTopicId,
     mastery: rows.map((r) => ({
@@ -873,6 +975,8 @@ function selectFor(profileId: string, currentTopicId: string | null) {
     })),
     recentTopicIds: recent.map((r) => r.topic_id ?? "").filter(Boolean),
     lastWasReview,
+    stuckAttempts: rules ? rules.minAttempts + 2 : undefined,
+    runCap: isCustom ? 3 : undefined,
   });
 }
 
@@ -949,11 +1053,11 @@ async function conceptBranches(profileId: string, current: Problem): Promise<{ r
   const taken = new Set<string>([current.prompt, ...avoid]);
 
   const right = rightTopic
-    ? await serveProblemForProfile(profileId, rightTopic, plan.rightTarget, taken)
+    ? await serveProblemForProfile(profileId, rightTopic, plan.rightTarget, taken, plan.rightMode)
     : freshLocal(undefined, current.skill, plan.rightTarget, taken);
   taken.add(right.prompt);
   const wrong = wrongTopic
-    ? await serveProblemForProfile(profileId, wrongTopic, wrongTarget, taken)
+    ? await serveProblemForProfile(profileId, wrongTopic, wrongTarget, taken, "learn")
     : freshLocal(undefined, current.skill, wrongTarget, taken);
   notePrompt(profileId, right.prompt);
   notePrompt(profileId, wrong.prompt);
@@ -1248,6 +1352,36 @@ app.post("/tutor/grade", async (c) => {
   return c.json(result);
 });
 
+app.get("/diagrams/:key/status", (c) => {
+  let key = c.req.param("key");
+  try { key = decodeURIComponent(key); } catch { return c.json({ error: "Invalid diagram key." }, 400); }
+  return c.json(DiagramStatusResponseSchema.parse(getDiagramStatus(key)));
+});
+
+app.post("/diagrams/:topicId/regenerate", async (c) => {
+  let topicId = c.req.param("topicId");
+  try { topicId = decodeURIComponent(topicId); } catch { return c.json({ error: "Invalid topic ID." }, 400); }
+  const body = (await c.req.json().catch(() => ({}))) as {
+    graphId?: string;
+    profileId?: string;
+  };
+  let topic: Topic | undefined;
+  if (typeof body.graphId === "string" && body.graphId.trim()) {
+    const detail = getGraphDetail(db, body.graphId.trim());
+    topic = detail?.topics.find((t) => t.id === topicId)
+      ?? getAllGraphTopicsRaw(db, body.graphId.trim()).find((t) => t.id === topicId);
+  }
+  if (!topic && typeof body.profileId === "string" && body.profileId.trim()) {
+    topic = topicForProfile(body.profileId.trim(), topicId);
+  }
+  if (!topic) {
+    topic = findTopicAcrossGraphs(db, topicId);
+  }
+  if (!topic) return c.json({ error: "Topic not found." }, 404);
+  const status = await ensureTopicPlate(topic, { force: true, cfg: TUTOR_CONFIG });
+  return c.json(DiagramStatusResponseSchema.parse(status));
+});
+
 app.get("/diagrams/:filename", async (c) => {
   const filename = c.req.param("filename");
   const fullPath = resolveDiagramFilePath(filename);
@@ -1264,6 +1398,38 @@ app.get("/diagrams/:filename", async (c) => {
   });
 });
 
+app.get("/graphs/:graphId/topics/:topicId/plate", (c) => {
+  let graphId = c.req.param("graphId");
+  let topicId = c.req.param("topicId");
+  try {
+    graphId = decodeURIComponent(graphId);
+    topicId = decodeURIComponent(topicId);
+  } catch {
+    return c.json({ error: "Invalid graph or topic ID." }, 400);
+  }
+  const detail = getGraphDetail(db, graphId);
+  const topic =
+    detail?.topics.find((t) => t.id === topicId) ??
+    getAllGraphTopicsRaw(db, graphId).find((t) => t.id === topicId);
+  if (!topic) return c.json({ error: "Topic not found." }, 404);
+  let status = getDiagramStatus(topic.id);
+  if (status.status === "missing") {
+    status = triggerTopicDiagram(topic, { cfg: TUTOR_CONFIG });
+  }
+  return c.json({
+    topicId: topic.id,
+    name: topic.name,
+    domain: topic.domain,
+    description: topic.description,
+    imageUrl: status.imageUrl,
+    thumbUrl: status.thumbUrl,
+    diagramKey: status.diagramKey,
+    diagramStatus: status.status,
+    hotspots: status.hotspots,
+    provenanceLabel: formatProvenanceLabel(topic) ?? null,
+  });
+});
+
 app.post("/graphs/:graphId/topics/:topicId/diagram", async (c) => {
   const graphId = decodeURIComponent(c.req.param("graphId"));
   const topicId = decodeURIComponent(c.req.param("topicId"));
@@ -1271,10 +1437,10 @@ app.post("/graphs/:graphId/topics/:topicId/diagram", async (c) => {
   const topic = detail?.topics.find((t) => t.id === topicId);
   if (!topic) return c.json({ error: "Topic not found." }, 404);
   const body = (await c.req.json().catch(() => ({}))) as {
-    mode?: "overview" | "mechanism";
+    mode?: "plate" | "overview" | "mechanism";
     force?: boolean;
   };
-  const mode = body.mode === "mechanism" ? "mechanism" : "overview";
+  const mode = body.mode === "mechanism" ? "mechanism" : body.mode === "overview" ? "overview" : "plate";
   const imageUrl = await ensureTopicDiagram(topic, mode, {
     force: body.force === true,
     cfg: TUTOR_CONFIG,
@@ -1304,11 +1470,11 @@ app.get("/tutor/placement/status", (c) => {
 });
 
 app.post("/tutor/placement/next", async (c) => {
-  const { profileId, history } = PlacementNextRequestSchema.parse(await c.req.json());
+  const { profileId, history, familiarity } = PlacementNextRequestSchema.parse(await c.req.json());
   const curriculumId = getProfileCurriculumId(db, profileId);
   if (curriculumId !== MATH_CURRICULUM_ID) {
     const topics = topicsForProfile(profileId);
-    const probe = nextConceptPlacementProbe(topics, history);
+    const probe = nextConceptPlacementProbe(topics, history, familiarity);
     if (!probe) {
       return c.json({ done: true as const, summary: buildConceptPlacementSummary(topics, history) });
     }
@@ -1464,7 +1630,13 @@ app.post("/tutor/workshop/lesson", async (c) => {
     const items = listConceptItemsForTopic(db, graphId, topic.id);
     const lesson = await generateConceptWorkshopLesson(
       topic,
-      { round: round ?? 1, partnerSpeciesId, items },
+      {
+        round: round ?? 1,
+        partnerSpeciesId,
+        items,
+        db,
+        allTopics: topicsForProfile(profileId),
+      },
       TUTOR_CONFIG,
     );
     return c.json(WorkshopLessonSchema.parse(lesson));
@@ -1506,8 +1678,21 @@ app.post("/tutor/workshop/dismiss", async (c) => {
   return c.json({ ok: true });
 });
 
+const WorkshopCompleteRequestSchema = WorkshopActionRequestSchema.extend({
+  youDoResults: z
+    .array(
+      z.object({
+        correct: z.boolean(),
+        unaided: z.boolean(),
+        solveMs: z.number().int().min(0).optional(),
+      }),
+    )
+    .max(10)
+    .optional(),
+});
+
 app.post("/tutor/workshop/complete", async (c) => {
-  const { profileId, topicId } = WorkshopActionRequestSchema.parse(await c.req.json());
+  const { profileId, topicId, youDoResults } = WorkshopCompleteRequestSchema.parse(await c.req.json());
   const now = Date.now();
   const attemptsNow = currentTopicAttemptCount(profileId, topicId);
   db.query(
@@ -1518,6 +1703,39 @@ app.post("/tutor/workshop/complete", async (c) => {
        completed_at = excluded.completed_at,
        attempts_at_event = excluded.attempts_at_event`,
   ).run(profileId, topicId, now, attemptsNow);
+
+  // Completing a Workshop counts as having seen the primer and clears any reprimer flag.
+  db.query(`INSERT OR IGNORE INTO topic_demos (profile_id, topic_id, seen_at) VALUES (?, ?, ?)`)
+    .run(profileId, topicId, now);
+  db.query(`UPDATE topic_mastery SET needs_reprimer = 0 WHERE profile_id = ? AND topic_id = ?`)
+    .run(profileId, topicId);
+
+  // Award real mastery credit for independent Workshop You Do solves!
+  if (youDoResults && youDoResults.length > 0) {
+    const topic = topicForProfile(profileId, topicId);
+    const skill = topic?.legacySkill ?? "add_within_20";
+    youDoResults.forEach((res, idx) => {
+      const assistLevel = res.unaided ? 0 : 1;
+      const probId = `ws_youdo_${topicId}_${now}_${idx}`;
+      db.query(
+        `INSERT INTO attempts (profile_id, problem_id, skill, topic_id, correct, solve_ms, difficulty, aided, assist_level, item_kind, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        profileId,
+        probId,
+        skill,
+        topicId,
+        res.correct ? 1 : 0,
+        Math.round(res.solveMs ?? 4000),
+        0.55,
+        assistLevel > 0 ? 1 : 0,
+        assistLevel,
+        null,
+        now + idx,
+      );
+      recordTopicMastery(profileId, topicId, res.correct, 0.55, assistLevel);
+    });
+  }
 
   // Gently ease difficulty on practicing topics only; never demote a mastered topic.
   db.query(
@@ -1566,11 +1784,14 @@ app.post("/tutor/first", async (c) => {
   if (!picked) {
     return c.json({ error: "No ready topics in this curriculum yet. Generate a subgraph first." }, 409);
   }
-  const { topic, difficulty } = picked;
+  const { topic, difficulty, mode } = picked;
   if (topic.gen.kind === "concept") {
-    warmTopicDiagrams([topic], 1, TUTOR_CONFIG);
+    const allTopics = topicsForProfile(profileId);
+    const frontier = frontierTopics(allTopics, effectiveMastered(allTopics, masteredTopicIds(profileId)));
+    const warmList = [topic, ...frontier.filter((t) => t.id !== topic.id)];
+    warmFrontierDiagrams(warmList, 3, TUTOR_CONFIG);
   }
-  const problem = await serveProblemForProfile(profileId, topic, difficulty, recentPrompts.get(profileId));
+  const problem = await serveProblemForProfile(profileId, topic, difficulty, recentPrompts.get(profileId), mode);
   notePrompt(profileId, problem.prompt);
   rememberServed(db, profileId, [problem]);
   return c.json({ ...problem, newTopic: needsDemo(profileId, topic.id) || undefined });
@@ -1598,13 +1819,22 @@ app.post("/tutor/attempt", async (c) => {
   const { profileId, problemId, skill, correct, solveMs } = body;
   const now = Date.now();
   const difficulty = typeof body.difficulty === "number" ? body.difficulty : 0.5;
+  const assistLevel =
+    typeof body.assistLevel === "number" && Number.isInteger(body.assistLevel)
+      ? Math.max(0, Math.min(3, body.assistLevel))
+      : body.aided === true
+        ? 2
+        : 0;
+  const parsedItemKind = ItemKindSchema.safeParse(body.itemKind);
+  const itemKind = parsedItemKind.success ? parsedItemKind.data : null;
+  const aidedFlag = body.aided === true || assistLevel > 0 ? 1 : 0;
   db.query(
-    `INSERT INTO attempts (profile_id, problem_id, skill, topic_id, correct, solve_ms, difficulty, aided, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO attempts (profile_id, problem_id, skill, topic_id, correct, solve_ms, difficulty, aided, assist_level, item_kind, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(profileId, problemId, skill, typeof body.topicId === "string" ? body.topicId : null,
-    correct ? 1 : 0, Math.round(solveMs ?? 0), difficulty, body.aided === true ? 1 : 0, now);
+    correct ? 1 : 0, Math.round(solveMs ?? 0), difficulty, aidedFlag, assistLevel, itemKind, now);
   recordMastery(profileId, skill, !!correct, difficulty);
-  if (typeof body.topicId === "string") recordTopicMastery(profileId, body.topicId, !!correct, difficulty);
+  if (typeof body.topicId === "string") recordTopicMastery(profileId, body.topicId, !!correct, difficulty, assistLevel);
 
   // ---- Reward state update (one first-try answer) --------------------------
   const state = getProfileState(profileId);
@@ -1792,10 +2022,11 @@ app.get("/mastery", (c) => {
       .filter((t) => !effMastered.has(t.id) && (rows.get(t.id)?.attempts ?? 0) > 0)
       .map((t) => t.id),
   );
+  const isCustomGraph = curriculumId !== MATH_CURRICULUM_ID;
   const topics = profileTopics.map((t) => {
     const r = rows.get(t.id);
     const isEffMastered = effMastered.has(t.id);
-    return {
+    const base = {
       id: t.id, name: t.name, kidLabel: t.kidLabel, domain: t.domain,
       subgraphId: t.subgraphId,
       prereqs: t.prereqs, unlocked: unlocked.has(t.id) || isEffMastered,
@@ -1806,6 +2037,20 @@ app.get("/mastery", (c) => {
       skips: skipCounts.get(t.id) ?? 0,
       reviewDueAt: r?.review_due_at ?? null,
       reviewIntervalDays: r?.review_interval_days ?? null,
+    };
+    if (!isCustomGraph) return base;
+    const diag = getDiagramStatus(t.id);
+    return {
+      ...base,
+      tier: t.tier,
+      scaleLevel: t.scaleLevel,
+      zoomParentId: t.zoomParentId,
+      imageUrl: diag.imageUrl,
+      thumbUrl: diag.thumbUrl,
+      diagramKey: diag.diagramKey,
+      diagramStatus: diag.status,
+      hotspots: diag.hotspots,
+      provenanceLabel: formatProvenanceLabel(t),
     };
   });
   const subgraphs = getSubgraphMasterySummaries(
@@ -1931,12 +2176,12 @@ const TTS_CACHE_ENTRIES = 150;  // ~30-60KB each → a few MB tops
  *  Runs after the audio has already gone out, so it costs the child no wait: a
  *  garbled take plays once, then the cache entry goes and the next miss gets a
  *  fresh take. Without this, one bad take repeats for the life of the server. */
-async function keepOnlyIfIntelligible(text: string, mp3: ArrayBuffer): Promise<void> {
+async function keepOnlyIfIntelligible(cacheKey: string, text: string, mp3: ArrayBuffer): Promise<void> {
   const heard = await transcribe(mp3.slice(0));
   if (heard === null) return; // no transcriber — keep the take, as before
   const score = speechSimilarity(text, heard);
   if (score >= GARBLE_FLOOR) return;
-  if (ttsCache.get(text) === mp3) ttsCache.delete(text);
+  if (ttsCache.get(cacheKey) === mp3) ttsCache.delete(cacheKey);
   console.warn(`[tts] garbled take dropped (${score.toFixed(2)}): sent "${text}" / heard "${heard}"`);
 }
 
@@ -1972,41 +2217,69 @@ app.post("/tutor/demo", async (c) => {
   const { profileId, topicId } = DemoRequestSchema.parse(await c.req.json());
   const topic = topicForProfile(profileId, topicId);
   if (!topic) return c.json({ error: "unknown topic" }, 404);
+  const isConcept = topic.gen.kind === "concept";
   // Easiest end of the topic's range, and never costumed — a first look should
   // be as plain as possible.
-  const example = topic.gen.kind === "concept"
+  const example = isConcept
     ? await serveProblemForProfile(profileId, topic, 0.25)
     : problemForTopic(topic, 0.2);
   const ansDisplay = example.answerText ?? String(example.answer);
-  const fallback = topic.gen.kind === "concept"
+  const fallback = isConcept
     ? sanitizeNoDashes(`New concept unlocked: ${topic.name}. ${topic.description} For example, ${example.prompt} points to ${ansDisplay}. Now you try one!`)
     : `New field discovery! Here is how this trail skill works.${example.hint ? " " + example.hint : ""} So ${example.prompt} gives ${ansDisplay}. Now you try one!`;
-  const key = `${topicId}::${example.prompt}`;
-  const cached = demoCache.get(key);
-  const diagramPromise =
-    topic.gen.kind === "concept"
-      ? ensureTopicDiagram(topic, "overview", { cfg: TUTOR_CONFIG })
-      : Promise.resolve<string | null>(null);
-  const reply = (script: string, diagramUrl: string | null) => {
-    db.query(`INSERT OR IGNORE INTO topic_demos (profile_id, topic_id, seen_at) VALUES (?, ?, ?)`)
-      .run(profileId, topicId, Date.now());
-    let demoVisual = example.visual;
-    if (diagramUrl) {
-      if (demoVisual && demoVisual.kind === "concept_card") {
-        demoVisual = {
-          ...demoVisual,
-          imageUrl: diagramUrl,
-          imageAlt: sanitizeNoDashes(`${topic.name} diagram`).slice(0, 180),
-        };
-      } else if (!demoVisual) {
-        demoVisual = {
-          kind: "concept_card",
-          badge: sanitizeNoDashes(topic.domain).slice(0, 50),
-          title: sanitizeNoDashes(topic.name).slice(0, 110),
-          imageUrl: diagramUrl,
-          imageAlt: sanitizeNoDashes(`${topic.name} diagram`).slice(0, 180),
-        };
-      }
+
+  // Non-blocking Field Atlas plate lookup for concept topics (NEVER await cold image gen!).
+  let diag = isConcept ? getDiagramStatus(topic.id) : null;
+  if (isConcept && diag?.status === "missing") {
+    diag = triggerTopicDiagram(topic, { cfg: TUTOR_CONFIG });
+  }
+
+  const buildDemoVisual = () => {
+    if (!isConcept || !diag) return example.visual;
+    const allTopics = topicsForProfile(profileId);
+    const zoomTrail = buildZoomTrail(allTopics, topic);
+    const attachedZoom = zoomTrail.length >= 2 || topic.scaleLevel ? zoomTrail : undefined;
+    const provenanceLabel = formatProvenanceLabel(topic);
+    const cardStatus =
+      diag.status === "ready"
+        ? ("ready" as const)
+        : diag.status === "generating"
+          ? ("generating" as const)
+          : ("fallback" as const);
+    const verifiedHotspots = diag.status === "ready" ? diag.hotspots : [];
+    const baseCard =
+      example.visual?.kind === "concept_card"
+        ? example.visual
+        : {
+            kind: "concept_card" as const,
+            badge: sanitizeNoDashes(topic.domain).slice(0, 50),
+            title: sanitizeNoDashes(topic.name).slice(0, 110),
+            facts: topic.keyConcepts?.[0]
+              ? [{ label: "Core Idea", value: sanitizeNoDashes(topic.keyConcepts[0]).slice(0, 150) }]
+              : undefined,
+          };
+    return {
+      ...baseCard,
+      imageUrl: diag.imageUrl ?? baseCard.imageUrl,
+      thumbUrl: diag.thumbUrl ?? baseCard.thumbUrl,
+      diagramKey: diag.diagramKey,
+      topicId: topic.id,
+      plateMode: diag.plateMode ?? "art_plate",
+      diagramStatus: cardStatus,
+      imageAlt: sanitizeNoDashes(`${topic.name} Field Atlas plate`).slice(0, 180),
+      hotspots: hasVerifiedOcclusionHotspots(verifiedHotspots) ? verifiedHotspots : verifiedHotspots,
+      occlusion: undefined,
+      zoomTrail: attachedZoom,
+      provenanceLabel,
+    };
+  };
+
+  const reply = (script: string) => {
+    // For math profiles, preserve legacy behavior (marks demo seen immediately).
+    // For concept profiles, NEVER write topic_demos eagerly; client calls POST /tutor/demo/ack!
+    if (!isConcept) {
+      db.query(`INSERT OR IGNORE INTO topic_demos (profile_id, topic_id, seen_at) VALUES (?, ?, ?)`)
+        .run(profileId, topicId, Date.now());
     }
     return c.json({
       kidLabel: topic.kidLabel, name: topic.name,
@@ -2017,42 +2290,64 @@ app.post("/tutor/demo", async (c) => {
         answerText: example.answerText,
         input: example.input,
         hint: example.hint,
-        visual: demoVisual,
+        visual: buildDemoVisual(),
       },
       script,
     });
   };
-  if (cached) return reply(cached, await diagramPromise);
+
+  // Check persistent SQLite cache first for concept topics (<10ms, $0 across restarts).
+  if (isConcept) {
+    const dbCached = getCachedConceptDemo(db, topic.id);
+    if (dbCached) return reply(dbCached.script);
+  }
+  const key = `${topicId}::${example.prompt}`;
+  const cached = demoCache.get(key);
+  if (cached) return reply(cached);
+
   try {
-    const [rawText, diagramUrl] = await Promise.all([
-      generateTutorText({
-        system: topic.gen.kind === "concept" ? CONCEPT_DEMO_SYSTEM : DEMO_SYSTEM,
-        user: [
-          `New topic: "${topic.name}" (${topic.kidLabel}), ${topic.description}`,
-          topic.keyConcepts?.length ? `Key ideas to introduce clearly: ${topic.keyConcepts.join("; ")}` : "",
-          `Worked example to demonstrate: "${example.prompt}" (read aloud: "${example.spoken}"). The answer is ${ansDisplay}.`,
-          describeVisual(example.visual),
-          describeInputChoices(example.input),
-          example.hint ? `A strategy that works: ${example.hint}` : "",
-        ].filter(Boolean).join("\n"),
-        maxTokens: 1400,
-        thinking: "minimal",
-      }, TUTOR_CONFIG),
-      diagramPromise,
-    ]);
-    let text = topic.gen.kind === "concept" ? sanitizeNoDashes(rawText.trim()) : rawText.trim();
+    const rawText = await generateTutorText({
+      system: isConcept ? CONCEPT_DEMO_SYSTEM : DEMO_SYSTEM,
+      user: [
+        `New topic: "${topic.name}" (${topic.kidLabel}), ${topic.description}`,
+        topic.keyConcepts?.length ? `Key ideas to introduce clearly: ${topic.keyConcepts.join("; ")}` : "",
+        `Worked example to demonstrate: "${example.prompt}" (read aloud: "${example.spoken}"). The answer is ${ansDisplay}.`,
+        describeVisual(example.visual),
+        describeInputChoices(example.input),
+        example.hint ? `A strategy that works: ${example.hint}` : "",
+      ].filter(Boolean).join("\n"),
+      maxTokens: 1400,
+      thinking: "minimal",
+    }, TUTOR_CONFIG);
+    let text = isConcept ? sanitizeNoDashes(rawText.trim()) : rawText.trim();
     if (text.length > 550) {
       const cut = text.slice(0, 550);
       text = cut.slice(0, Math.max(cut.lastIndexOf("."), cut.lastIndexOf("!"), cut.lastIndexOf("?")) + 1) || cut;
     }
     const out = text || fallback;
+    if (isConcept) {
+      saveCachedConceptDemo(db, topic.id, { script: out, examplePrompt: example.prompt });
+    }
     demoCache.set(key, out);
     if (demoCache.size > 60) demoCache.delete(demoCache.keys().next().value!);
-    return reply(out, diagramUrl);
+    return reply(out);
   } catch (e) {
     console.warn("[tutor] demo failed; scripted fallback:", (e as Error)?.message);
-    return reply(fallback, getCachedDiagramUrl(topic.id, "overview"));
+    if (isConcept) {
+      saveCachedConceptDemo(db, topic.id, { script: fallback, examplePrompt: example.prompt });
+    }
+    return reply(fallback);
   }
+});
+
+app.post("/tutor/demo/ack", async (c) => {
+  const { profileId, topicId } = DemoAckRequestSchema.parse(await c.req.json());
+  const now = Date.now();
+  db.query(`INSERT OR IGNORE INTO topic_demos (profile_id, topic_id, seen_at) VALUES (?, ?, ?)`)
+    .run(profileId, topicId, now);
+  db.query(`UPDATE topic_mastery SET needs_reprimer = 0 WHERE profile_id = ? AND topic_id = ?`)
+    .run(profileId, topicId);
+  return c.json({ ok: true });
 });
 
 // ---- "I'm not sure yet" (the escape hatch) ---------------------------------
@@ -2071,11 +2366,11 @@ app.post("/tutor/skip", async (c) => {
     .get(profileId, problemId);
   if (seen) return c.json({ ok: true, duplicate: true });
   db.query(
-    `INSERT INTO attempts (profile_id, problem_id, skill, topic_id, correct, solve_ms, difficulty, skipped, created_at)
-     VALUES (?, ?, ?, ?, 0, 0, ?, 1, ?)`,
+    `INSERT INTO attempts (profile_id, problem_id, skill, topic_id, correct, solve_ms, difficulty, skipped, assist_level, created_at)
+     VALUES (?, ?, ?, ?, 0, 0, ?, 1, 3, ?)`,
   ).run(profileId, problemId, skill, topicId, difficulty, Date.now());
   recordMastery(profileId, skill, false, difficulty);
-  if (topicId) recordTopicMastery(profileId, topicId, false, difficulty);
+  if (topicId) recordTopicMastery(profileId, topicId, false, difficulty, 3);
   return c.json({ ok: true });
 });
 
@@ -2134,8 +2429,13 @@ app.post("/tutor/walkthrough", async (c) => {
 });
 
 app.post("/tts", async (c) => {
-  const { text } = TtsRequestSchema.parse(await c.req.json());
-  const cached = ttsCache.get(text);
+  const { text, speed } = TtsRequestSchema.parse(await c.req.json());
+  const effectiveSpeed =
+    typeof speed === "number" && Number.isFinite(speed)
+      ? Math.max(0.75, Math.min(1.5, speed))
+      : 0.88;
+  const cacheKey = `${effectiveSpeed.toFixed(2)}::${text}`;
+  const cached = ttsCache.get(cacheKey);
   if (cached) return new Response(cached.slice(0), { headers: { "Content-Type": "audio/mpeg" } });
   const key = process.env.ELEVENLABS_API_KEY;
   if (!key) return c.json({ error: "no tts key" }, 503);
@@ -2154,16 +2454,16 @@ app.post("/tts", async (c) => {
         text: ttsText(text),
         model_id: ELEVEN_MODEL,
         language_code: "en",
-        voice_settings: { stability: 0.5, similarity_boost: 0.78, speed: 0.88 },
+        voice_settings: { stability: 0.5, similarity_boost: 0.78, speed: effectiveSpeed },
       }),
     },
   );
   if (!r.ok) return c.json({ error: `tts ${r.status}` }, 502);
   if (text.length <= TTS_CACHE_MAX_LEN) {
     const buf = await r.arrayBuffer();
-    ttsCache.set(text, buf);
+    ttsCache.set(cacheKey, buf);
     if (ttsCache.size > TTS_CACHE_ENTRIES) ttsCache.delete(ttsCache.keys().next().value!);
-    void keepOnlyIfIntelligible(text, buf); // after the response — a bad take never repeats
+    void keepOnlyIfIntelligible(cacheKey, text, buf); // after the response — a bad take never repeats
     return new Response(buf.slice(0), { headers: { "Content-Type": "audio/mpeg" } });
   }
   return new Response(r.body, { headers: { "Content-Type": "audio/mpeg" } });

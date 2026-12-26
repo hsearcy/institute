@@ -66,6 +66,7 @@ import {
   getGraphDetail,
   getMasteryRulesForProfile,
   getProfileCurriculumId,
+  getPromptRecencyForTopic,
   getSubgraphMasterySummaries,
   getTopicForProfile,
   getTopicsForProfile,
@@ -290,13 +291,21 @@ const topicForProfile = (profileId: string, topicId: string): Topic | undefined 
   getTopicForProfile(db, profileId, topicId);
 
 const conceptTopUpInFlight = new Set<string>();
-function maybeTopUpConceptTopic(graphId: string, topic: Topic): void {
-  if (countConceptItems(db, graphId, topic.id) >= 3) return;
+const CONCEPT_ITEM_TARGET = 12;
+const CONCEPT_ITEM_HARD_CAP = 18;
+
+function maybeTopUpConceptTopic(graphId: string, topic: Topic, unseenCount?: number): void {
+  const total = countConceptItems(db, graphId, topic.id);
+  const needsMore =
+    total < CONCEPT_ITEM_TARGET ||
+    (unseenCount !== undefined && unseenCount <= 2 && total < CONCEPT_ITEM_HARD_CAP);
+  if (!needsMore) return;
   const key = `${graphId}::${topic.id}`;
   if (conceptTopUpInFlight.has(key)) return;
   conceptTopUpInFlight.add(key);
   const existingPrompts = listConceptItemsForTopic(db, graphId, topic.id).map((i) => i.prompt);
-  void generateConceptItemsForTopic(topic, 3, existingPrompts, TUTOR_CONFIG)
+  const batchSize = Math.min(6, Math.max(4, CONCEPT_ITEM_TARGET - total));
+  void generateConceptItemsForTopic(topic, batchSize, existingPrompts, TUTOR_CONFIG)
     .then((items) => {
       if (items.length > 0) saveConceptItems(db, graphId, items);
     })
@@ -332,17 +341,25 @@ async function serveProblemForProfile(
   const unaidedSolves = unaidedRow?.n ?? 0;
   const diag = getDiagramStatus(topic.id);
   const verifiedHotspots = diag.status === "ready" ? diag.hotspots : [];
+  const lastSeenAtByPrompt = getPromptRecencyForTopic(db, profileId, topic.id);
+
+  const allItems = listConceptItemsForTopic(db, graphId, topic.id);
+  const excludedSet = new Set(excludePrompts ?? []);
+  const unseenCount = allItems.filter(
+    (it) => !excludedSet.has(it.prompt) && !lastSeenAtByPrompt.has(it.prompt),
+  ).length;
 
   let item = pickConceptItem(db, graphId, topic.id, difficulty, excludePrompts, {
     attempts,
     unaidedSolves,
     mode,
     verifiedHotspots,
+    lastSeenAtByPrompt,
   });
   if (!item) {
     const generated = await generateConceptItemsForTopic(
       topic,
-      3,
+      5,
       [...(excludePrompts ?? [])],
       TUTOR_CONFIG,
     );
@@ -352,9 +369,10 @@ async function serveProblemForProfile(
       unaidedSolves,
       mode,
       verifiedHotspots,
+      lastSeenAtByPrompt,
     }) ?? generated[0] ?? null;
   } else {
-    maybeTopUpConceptTopic(graphId, topic);
+    maybeTopUpConceptTopic(graphId, topic, unseenCount);
   }
   if (item) {
     return ProblemSchema.parse(
@@ -985,7 +1003,7 @@ const recentPrompts = new Map<string, string[]>();
 function notePrompt(profileId: string, prompt: string): void {
   const arr = recentPrompts.get(profileId) ?? [];
   arr.push(prompt);
-  while (arr.length > 12) arr.shift();
+  while (arr.length > 30) arr.shift();
   recentPrompts.set(profileId, arr);
 }
 /** A locally-generated problem whose prompt isn't already in `taken`. Uses the
@@ -1059,8 +1077,11 @@ async function conceptBranches(profileId: string, current: Problem): Promise<{ r
   const wrong = wrongTopic
     ? await serveProblemForProfile(profileId, wrongTopic, wrongTarget, taken, "learn")
     : freshLocal(undefined, current.skill, wrongTarget, taken);
-  notePrompt(profileId, right.prompt);
-  notePrompt(profileId, wrong.prompt);
+  // Always record the prompt the learner actually saw; avoid poisoning concept anti-repeat
+  // with unshown speculative branches (served_problems + attempts tracks actual solves!).
+  notePrompt(profileId, current.prompt);
+  if (rightTopic?.gen.kind !== "concept") notePrompt(profileId, right.prompt);
+  if (wrongTopic?.gen.kind !== "concept") notePrompt(profileId, wrong.prompt);
   return {
     right: { ...right, newTopic: needsDemo(profileId, right.topicId) || undefined },
     wrong: { ...wrong, newTopic: needsDemo(profileId, wrong.topicId) || undefined },

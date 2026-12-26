@@ -922,6 +922,33 @@ export interface PickConceptItemOptions {
   mode?: "learn" | "review";
   verifiedHotspots?: readonly VisualHotspot[];
   recentTargetIds?: readonly string[];
+  /** Map of prompt -> most recent timestamp when this profile saw/answered it. */
+  lastSeenAtByPrompt?: ReadonlyMap<string, number>;
+}
+
+/** Query SQLite for the most recent timestamp this profile attempted each prompt
+ *  on `topicId`, so anti-repeat survives page reloads and server restarts. */
+export function getPromptRecencyForTopic(
+  db: Database,
+  profileId: string,
+  topicId: string,
+): Map<string, number> {
+  const map = new Map<string, number>();
+  if (!hasTable(db, "served_problems") || !hasTable(db, "attempts")) return map;
+  const rows = db
+    .query(
+      `SELECT sp.prompt AS prompt, MAX(a.created_at) AS last_at
+       FROM attempts a
+       JOIN served_problems sp
+         ON sp.profile_id = a.profile_id AND sp.problem_id = a.problem_id
+       WHERE a.profile_id = ? AND a.topic_id = ?
+       GROUP BY sp.prompt`,
+    )
+    .all(profileId, topicId) as { prompt: string; last_at: number }[];
+  for (const r of rows) {
+    if (r.prompt) map.set(r.prompt, r.last_at ?? 0);
+  }
+  return map;
 }
 
 export function pickConceptItem(
@@ -935,8 +962,15 @@ export function pickConceptItem(
   const all = listConceptItemsForTopic(db, graphId, topicId);
   if (all.length === 0) return null;
   const excluded = new Set(excludePrompts ?? []);
-  const fresh = all.filter((item) => !excluded.has(item.prompt));
-  const pool = fresh.length > 0 ? fresh : all;
+  const seenMap = opts?.lastSeenAtByPrompt;
+
+  // Priority 1: never-seen-by-this-profile AND not currently excluded.
+  const neverSeen = all.filter(
+    (item) => !excluded.has(item.prompt) && !(seenMap && seenMap.has(item.prompt)),
+  );
+  // Priority 2: not currently excluded (e.g. different from current question & sibling branch).
+  const notExcluded = all.filter((item) => !excluded.has(item.prompt));
+  const pool = neverSeen.length > 0 ? neverSeen : notExcluded.length > 0 ? notExcluded : all;
 
   const canOcclude = hasVerifiedOcclusionHotspots(opts?.verifiedHotspots);
   const attempts = opts?.attempts ?? 0;
@@ -974,6 +1008,18 @@ export function pickConceptItem(
     return 2;
   };
 
+  // When cycling through previously seen items, strict least-recently-seen order
+  // ALWAYS wins over stageScore so the learner rotates through the full bank!
+  if (neverSeen.length === 0 && seenMap && seenMap.size > 0) {
+    const byRecency = [...pool].sort(
+      (a, b) =>
+        (seenMap.get(a.prompt) ?? 0) - (seenMap.get(b.prompt) ?? 0) ||
+        stageScore(a) - stageScore(b) ||
+        Math.abs(a.difficulty - targetDifficulty) - Math.abs(b.difficulty - targetDifficulty),
+    );
+    return byRecency[0]!;
+  }
+
   const ranked = [...pool].sort(
     (a, b) =>
       stageScore(a) - stageScore(b) ||
@@ -981,7 +1027,7 @@ export function pickConceptItem(
   );
   const bestStage = stageScore(ranked[0]!);
   const sameStage = ranked.filter((x) => stageScore(x) === bestStage);
-  const top = sameStage.slice(0, Math.min(2, sameStage.length));
+  const top = sameStage.slice(0, Math.min(3, sameStage.length));
   return top[Math.floor(Math.random() * top.length)] ?? ranked[0]!;
 }
 

@@ -429,26 +429,38 @@ export function buildDeterministicConceptItems(
 
 export async function generateConceptItemsForTopic(
   topic: Topic,
-  count = 3,
+  count = 5,
   existingPrompts: readonly string[] = [],
   cfg: TutorConfig = resolveTutorConfig(),
 ): Promise<CurriculumItemSeed[]> {
-  const targetCount = Math.max(1, Math.min(8, count));
+  const targetCount = Math.max(1, Math.min(10, count));
   const hasKey = cfg.provider === "gemini" ? !!cfg.geminiApiKey : !!cfg.anthropicApiKey;
   if (!hasKey) {
     return buildDeterministicConceptItems(topic, targetCount, existingPrompts);
   }
 
+  const keyStructures = topic.visualPlan?.keyStructures ?? [];
+  const tierHint =
+    topic.tier === 0
+      ? "Tier 0 FOUNDATION topic: use crystal-clear plain English, vivid everyday analogies, and NEVER drop unexplained technical jargon."
+      : topic.tier === 1
+        ? "Tier 1 CORE topic: build clear intuition first and define any specialized term plainly in context."
+        : "Focus on causal mechanisms, perturbations, and applied scenarios with clear wording.";
+
   const userContent = [
-    `Generate ${targetCount} distinct active recall items for this topic:`,
+    `Generate ${targetCount} genuinely DISTINCT active recall items for this topic (every question MUST test a different angle, structure, scenario, or causal link, NEVER reword an existing question):`,
     `Topic: ${topic.name} (short label: ${topic.kidLabel})`,
     `Domain: ${topic.domain}`,
+    `Level guidance: ${tierHint}`,
     `Description: ${topic.description}`,
     topic.keyConcepts?.length ? `Key concepts: ${topic.keyConcepts.join("; ")}` : "",
+    keyStructures.length
+      ? `Visual structures available to test across different questions: ${keyStructures.map((s) => `${s.id} (${s.label}: ${s.role})`).join("; ")}`
+      : "",
     topic.misconceptions?.length ? `Common misconceptions: ${topic.misconceptions.join("; ")}` : "",
     topic.evidence.length ? `Mastery evidence: ${topic.evidence.join("; ")}` : "",
-    existingPrompts.length ? `Do NOT repeat these existing prompts:\n- ${existingPrompts.join("\n- ")}` : "",
-    "Spread difficulty across 0.35 (foundational recall), 0.55 (mechanistic comparison), and 0.78 (perturbation or applied scenario).",
+    existingPrompts.length ? `Do NOT repeat or closely paraphrase ANY of these existing prompts:\n- ${existingPrompts.join("\n- ")}` : "",
+    "Mix question angles across the batch: (1) direct structure/role recall, (2) everyday analogy or real-world example, (3) A vs B contrast, (4) 'what happens if X breaks/changes?' perturbation, (5) mini lab or medical scenario. Spread difficulty smoothly from 0.25 to 0.85.",
   ].filter(Boolean).join("\n");
 
   try {
@@ -456,10 +468,10 @@ export async function generateConceptItemsForTopic(
       {
         system: ITEMS_SYSTEM,
         user: userContent,
-        maxTokens: 2400,
+        maxTokens: 4800,
         schema: ITEM_SEED_JSON_SCHEMA as unknown as Record<string, unknown>,
         thinking: "minimal",
-        timeoutMs: Math.max(cfg.timeoutMs, 25_000),
+        timeoutMs: Math.max(cfg.timeoutMs, 30_000),
       },
       cfg,
     );

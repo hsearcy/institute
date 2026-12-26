@@ -1078,4 +1078,51 @@ describe("Phase 1 visual engine: diagrams, QA grounding, occlusion gate, zoom tr
     const ttsSpeedBad = await http("POST", "/tts", { text: "Too fast", speed: 3.0 });
     expect(ttsSpeedBad.status).toBe(500);
   });
+
+  test("pickConceptItem exhausts every unseen item before cycling in strict least-recently-seen order", () => {
+    const db = new Database(":memory:");
+    ensureCurriculumGraphSchema(db, "");
+    const seeds = Array.from({ length: 6 }, (_, i) => ({
+      topicId: "bio_anti_repeat",
+      difficulty: 0.3 + i * 0.1,
+      itemKind: (i % 2 === 0 ? "recall" : "perturbation") as "recall" | "perturbation",
+      prompt: `Distinct biology question number ${i + 1}?`,
+      spoken: `Distinct biology question number ${i + 1}?`,
+      hint: `Hint ${i + 1}`,
+      input: {
+        kind: "free_text" as const,
+        expectedAnswer: `Answer ${i + 1}`,
+        acceptedAnswers: [],
+        rubric: `Accept Answer ${i + 1}`,
+        fallbackOptions: [
+          { value: "a", label: `Answer ${i + 1}` },
+          { value: "b", label: "Distractor" },
+        ],
+        fallbackCorrectValue: "a",
+      },
+    }));
+    saveConceptItems(db, "g_anti", seeds);
+
+    const seenAt = new Map<string, number>();
+    const firstPass: string[] = [];
+    for (let turn = 0; turn < 6; turn++) {
+      const picked = pickConceptItem(db, "g_anti", "bio_anti_repeat", 0.5, [], {
+        attempts: turn,
+        lastSeenAtByPrompt: seenAt,
+      });
+      expect(picked).not.toBeNull();
+      expect(firstPass).not.toContain(picked!.prompt);
+      firstPass.push(picked!.prompt);
+      seenAt.set(picked!.prompt, 1000 + turn * 100);
+    }
+    expect(new Set(firstPass).size).toBe(6);
+
+    // 7th pick must return the oldest (least-recently-seen) prompt, never the most recent!
+    const seventh = pickConceptItem(db, "g_anti", "bio_anti_repeat", 0.5, [firstPass[5]!], {
+      attempts: 6,
+      lastSeenAtByPrompt: seenAt,
+    });
+    expect(seventh?.prompt).toBe(firstPass[0]);
+    db.close();
+  });
 });

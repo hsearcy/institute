@@ -13041,6 +13041,3281 @@
         ],
         "fallbackCorrectValue": "eat_me"
       }
+    },
+    {
+      "topicId": "bio_cb_cell_basics",
+      "difficulty": 0.25,
+      "itemKind": "recall",
+      "prompt": "Every living cell, from a tiny bacterium to a human brain cell, needs an outer selective skin to keep its insides separate from the outside world. What is this universal outer boundary called?",
+      "spoken": "What is the outer selective boundary called that every living cell uses to separate its insides from the outside world?",
+      "hint": "Think of the flexible outer gatekeeper that surrounds both animal cells and plant or bacterial cells.",
+      "answerText": "plasma membrane",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Organelles & Trafficking",
+        "title": "Universal Cell Boundary",
+        "facts": [
+          {
+            "label": "Found in",
+            "value": "Every living cell (bacteria, plants, animals, fungi)"
+          },
+          {
+            "label": "Job",
+            "value": "Controls what enters and leaves the cell"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "plasma membrane",
+        "acceptedAnswers": [
+          "plasma membrane",
+          "cell membrane",
+          "the plasma membrane",
+          "the cell membrane",
+          "outer membrane"
+        ],
+        "rubric": "Must identify the plasma membrane (or cell membrane) as the outer selective boundary of all cells.",
+        "placeholder": "Type the name of the outer boundary...",
+        "fallbackOptions": [
+          {
+            "value": "a",
+            "label": "Plasma membrane"
+          },
+          {
+            "value": "b",
+            "label": "Cell wall"
+          },
+          {
+            "value": "c",
+            "label": "Nuclear envelope"
+          },
+          {
+            "value": "d",
+            "label": "Cytoplasm"
+          }
+        ],
+        "fallbackCorrectValue": "a"
+      }
+    },
+    {
+      "topicId": "bio_cb_cell_basics",
+      "difficulty": 0.35,
+      "itemKind": "recall",
+      "prompt": "Imagine a cell is a busy workshop. The outer walls are the plasma membrane, and the instruction manual is the DNA. What is the jelly-like fluid filling the workshop floor that holds all the parts in place?",
+      "spoken": "In a cell workshop analogy, what is the jelly-like fluid that fills the cell and holds all its parts in place?",
+      "hint": "It is the watery, gel-like interior shared by every single living cell.",
+      "answerText": "cytoplasm",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Organelles & Trafficking",
+        "title": "The Four Universal Parts",
+        "steps": [
+          "Plasma membrane: outer selective boundary",
+          "DNA: genetic instruction manual",
+          "Ribosomes: protein-building machines",
+          "The jelly-like interior fluid (fill this in)"
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "cytoplasm",
+        "acceptedAnswers": [
+          "cytoplasm",
+          "cytosol",
+          "the cytoplasm",
+          "the cytosol"
+        ],
+        "rubric": "Must identify cytoplasm (or cytosol) as the jelly-like interior fluid of the cell.",
+        "placeholder": "Type the name of the fluid...",
+        "fallbackOptions": [
+          {
+            "value": "a",
+            "label": "Cytoplasm"
+          },
+          {
+            "value": "b",
+            "label": "Nucleoid"
+          },
+          {
+            "value": "c",
+            "label": "Nucleus"
+          },
+          {
+            "value": "d",
+            "label": "Cell wall"
+          }
+        ],
+        "fallbackCorrectValue": "a"
+      }
+    },
+    {
+      "topicId": "bio_cb_cell_basics",
+      "difficulty": 0.45,
+      "itemKind": "contrast",
+      "prompt": "A bacterium has no nucleus to lock away its DNA. Instead, where does a bacterium keep its genetic material inside the cell?",
+      "spoken": "Since a bacterium has no nucleus, where does it keep its DNA inside the cell?",
+      "hint": "It is an open region inside the jelly-like interior where the DNA loop floats without a membrane wrapper.",
+      "answerText": "in the nucleoid region of the cytoplasm",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Organelles & Trafficking",
+        "title": "DNA Storage: Two Strategies",
+        "facts": [
+          {
+            "label": "Eukaryotes",
+            "value": "DNA locked inside a double-membrane nucleus"
+          },
+          {
+            "label": "Prokaryotes",
+            "value": "DNA loop has no surrounding membrane"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "in the nucleoid region of the cytoplasm",
+        "acceptedAnswers": [
+          "nucleoid",
+          "in the nucleoid",
+          "floating in the cytoplasm",
+          "in the cytoplasm",
+          "nucleoid region"
+        ],
+        "rubric": "Must state that bacterial DNA is unenclosed in the cytoplasm or in the nucleoid region.",
+        "placeholder": "Where is bacterial DNA kept?",
+        "fallbackOptions": [
+          {
+            "value": "a",
+            "label": "In the nucleoid region, floating directly in the cytoplasm"
+          },
+          {
+            "value": "b",
+            "label": "Bacteria do not have any DNA at all"
+          },
+          {
+            "value": "c",
+            "label": "Inside a miniature nucleus"
+          },
+          {
+            "value": "d",
+            "label": "Inside mitochondria"
+          }
+        ],
+        "fallbackCorrectValue": "a"
+      }
+    },
+    {
+      "topicId": "bio_cb_cell_basics",
+      "difficulty": 0.55,
+      "itemKind": "perturbation",
+      "prompt": "A eukaryotic cell breaks down old waste using harsh digestive chemicals inside a membrane-wrapped room called a lysosome. What would happen if that membrane broke open and released those chemicals into the main cell?",
+      "spoken": "What would happen if the membrane around a cell's digestive waste room broke open into the main cell?",
+      "hint": "Think about why dangerous chemical reactions are kept in separate sealed rooms in the first place.",
+      "answerText": "the chemicals would damage or digest the rest of the cell",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Organelles & Trafficking",
+        "title": "Why Cells Use Separate Rooms",
+        "facts": [
+          {
+            "label": "Advantage",
+            "value": "Incompatible reactions happen safely at the same time"
+          },
+          {
+            "label": "Risk if breached",
+            "value": "Harsh conditions leak into the rest of the cell"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "the chemicals would damage or digest the rest of the cell",
+        "acceptedAnswers": [
+          "damage the cell",
+          "digest the cell",
+          "destroy the cell",
+          "kill the cell",
+          "harm other cell parts"
+        ],
+        "rubric": "Must explain that releasing incompatible harsh chemicals would damage, digest, or destroy the rest of the cell.",
+        "placeholder": "Describe what would happen...",
+        "fallbackOptions": [
+          {
+            "value": "a",
+            "label": "The harsh chemicals would damage or digest the rest of the cell"
+          },
+          {
+            "value": "b",
+            "label": "The cell would immediately turn into a bacterium"
+          },
+          {
+            "value": "c",
+            "label": "Nothing, because the cytoplasm neutralizes all chemicals instantly"
+          },
+          {
+            "value": "d",
+            "label": "The cell would stop needing a plasma membrane"
+          }
+        ],
+        "fallbackCorrectValue": "a"
+      }
+    },
+    {
+      "topicId": "bio_cb_cell_basics",
+      "difficulty": 0.65,
+      "itemKind": "recall",
+      "prompt": "A mystery single-celled pond organism has a plasma membrane, cytoplasm, DNA, and ribosomes, but no nucleus or organelles. Prokaryote or eukaryote?",
+      "spoken": "A pond microbe has a plasma membrane, cytoplasm, DNA, and ribosomes, but no nucleus or internal membrane rooms. Is it a prokaryote or a eukaryote?",
+      "hint": "Remember which cell type keeps its DNA loose in the cytoplasm without a membrane-bound vault.",
+      "answerText": "prokaryote",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Organelles & Trafficking",
+        "title": "Lab Check: Unknown Pond Microbe",
+        "facts": [
+          {
+            "label": "Present",
+            "value": "Plasma membrane, cytoplasm, DNA, ribosomes"
+          },
+          {
+            "label": "Absent",
+            "value": "Nucleus and membrane-bound organelles"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "prokaryote",
+        "acceptedAnswers": [
+          "prokaryote",
+          "a prokaryote",
+          "prokaryotic cell",
+          "bacterium",
+          "bacteria"
+        ],
+        "rubric": "Must identify the organism as a prokaryote (or prokaryotic cell / bacterium).",
+        "placeholder": "Prokaryote or eukaryote?",
+        "fallbackOptions": [
+          {
+            "value": "a",
+            "label": "Prokaryote"
+          },
+          {
+            "value": "b",
+            "label": "Eukaryote"
+          },
+          {
+            "value": "c",
+            "label": "Neither, because all cells have a nucleus"
+          },
+          {
+            "value": "d",
+            "label": "Plant cell"
+          }
+        ],
+        "fallbackCorrectValue": "a"
+      }
+    },
+    {
+      "topicId": "bio_cb_cell_basics",
+      "difficulty": 0.75,
+      "itemKind": "recall",
+      "prompt": "Like separate walled rooms in a factory for painting, welding, and assembly, what main advantage does a eukaryotic cell get from organelles?",
+      "spoken": "Just like a factory puts painting, welding, and electronics into separate rooms, what main advantage do organelles give a eukaryotic cell?",
+      "hint": "Think about what happens when two chemical jobs need completely different conditions to work safely.",
+      "answerText": "incompatible chemical reactions can happen safely at the same time",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Organelles & Trafficking",
+        "title": "Factory Analogy: Division of Labor",
+        "steps": [
+          "Welding room: high heat, sparks",
+          "Electronics room: clean, dry, delicate",
+          "Separate walls let both jobs run simultaneously without wrecking each other"
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "incompatible chemical reactions can happen safely at the same time",
+        "acceptedAnswers": [
+          "incompatible reactions happen safely at once",
+          "keeps incompatible reactions separate",
+          "divides labor safely",
+          "different reactions happen simultaneously without interfering"
+        ],
+        "rubric": "Must convey that separate compartments allow incompatible chemical reactions to occur safely and simultaneously (division of labor).",
+        "placeholder": "Explain the main advantage...",
+        "fallbackOptions": [
+          {
+            "value": "a",
+            "label": "Incompatible chemical reactions can happen safely at the same time"
+          },
+          {
+            "value": "b",
+            "label": "The cell no longer needs ribosomes to make proteins"
+          },
+          {
+            "value": "c",
+            "label": "The cell can survive without a plasma membrane"
+          },
+          {
+            "value": "d",
+            "label": "It makes the cell smaller than a bacterium"
+          }
+        ],
+        "fallbackCorrectValue": "a"
+      }
+    },
+    {
+      "topicId": "bio_cb_cell_basics",
+      "difficulty": 0.85,
+      "itemKind": "recall",
+      "prompt": "A student argues that a plant cell cannot have a plasma membrane because it already has a tough outer cell wall, and only animal cells have plasma membranes. What is wrong with this claim?",
+      "spoken": "A student claims only animal cells have a plasma membrane because plants have a cell wall. What is wrong with that claim?",
+      "hint": "Think about the four basic structures that every single living cell shares, regardless of kingdom.",
+      "answerText": "all living cells have a plasma membrane, including plant cells",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Organelles & Trafficking",
+        "title": "Common Misconception Check",
+        "facts": [
+          {
+            "label": "Student claim",
+            "value": "Only animal cells have plasma membranes"
+          },
+          {
+            "label": "Plant structure",
+            "value": "Tough cell wall sits outside the inner boundary"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "all living cells have a plasma membrane, including plant cells",
+        "acceptedAnswers": [
+          "all cells have a plasma membrane",
+          "plant cells also have a plasma membrane",
+          "every living cell has a plasma membrane",
+          "plasma membranes are in all cells"
+        ],
+        "rubric": "Must state that every living cell, including plant cells (and bacteria and fungi), has a plasma membrane.",
+        "placeholder": "Explain why the student is mistaken...",
+        "fallbackOptions": [
+          {
+            "value": "a",
+            "label": "Every living cell has a plasma membrane, including plant cells inside their cell wall"
+          },
+          {
+            "value": "b",
+            "label": "Only bacteria lack a plasma membrane; plants and animals both have one"
+          },
+          {
+            "value": "c",
+            "label": "The student is right; cell walls completely replace plasma membranes"
+          },
+          {
+            "value": "d",
+            "label": "Plant cells only have a nucleus, not a plasma membrane"
+          }
+        ],
+        "fallbackCorrectValue": "a"
+      }
+    },
+    {
+      "topicId": "bio_cb_membrane_basics",
+      "difficulty": 0.25,
+      "itemKind": "recall",
+      "prompt": "If you think of a cell membrane like a sandwich, what part of the phospholipid molecules forms the outer bread slices touching the watery inside and outside of the cell?",
+      "spoken": "If you think of a cell membrane like a sandwich, what part of the phospholipid molecules forms the outer bread slices touching the watery inside and outside of the cell?",
+      "hint": "Look for the water-loving polar end that is happy to sit right next to water.",
+      "answerText": "Hydrophilic heads",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Membranes & Transport",
+        "title": "The Membrane Sandwich",
+        "facts": [
+          {
+            "label": "Outside the cell",
+            "value": "Watery fluid"
+          },
+          {
+            "label": "Inside the cell",
+            "value": "Watery cytosol"
+          },
+          {
+            "label": "Middle of membrane",
+            "value": "Oily, water-fearing core"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Hydrophilic heads",
+        "acceptedAnswers": [
+          "hydrophilic heads",
+          "water-loving heads",
+          "phosphate heads",
+          "polar heads"
+        ],
+        "rubric": "Must identify the hydrophilic, polar, phosphate, or water-loving heads of the phospholipids.",
+        "placeholder": "e.g. oily tails or water-loving heads",
+        "fallbackOptions": [
+          {
+            "value": "hydrophilic_heads",
+            "label": "Hydrophilic heads"
+          },
+          {
+            "value": "hydrophobic_tails",
+            "label": "Hydrophobic fatty acid tails"
+          },
+          {
+            "value": "rigid_wall",
+            "label": "A rigid solid sugar wall"
+          },
+          {
+            "value": "sodium_ions",
+            "label": "Charged sodium ions"
+          }
+        ],
+        "fallbackCorrectValue": "hydrophilic_heads"
+      }
+    },
+    {
+      "topicId": "bio_cb_membrane_basics",
+      "difficulty": 0.35,
+      "itemKind": "recall",
+      "prompt": "Imagine a cell membrane is like a soap bubble floating in water rather than a brick wall. Why is this a better everyday analogy for the phospholipid bilayer?",
+      "spoken": "Imagine a cell membrane is like a soap bubble floating in water rather than a brick wall. Why is this a better everyday analogy for the phospholipid bilayer?",
+      "hint": "Think about whether the molecules are locked stiffly in place or can drift and bend.",
+      "answerText": "It is a flexible fluid layer",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Membranes & Transport",
+        "title": "Fluid Barrier, Not a Brick Wall",
+        "steps": [
+          "Phospholipids are not glued rigidly together.",
+          "They slide past one another like people in a crowd.",
+          "This lets the cell bend, squeeze, and reseal."
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "It is a flexible fluid layer",
+        "acceptedAnswers": [
+          "it is flexible and fluid",
+          "flexible fluid layer",
+          "it moves and bends",
+          "it is not rigid or solid",
+          "fluid barrier"
+        ],
+        "rubric": "Must convey that the membrane is flexible, fluid, or movable rather than a rigid, stiff, or solid wall.",
+        "placeholder": "Describe how the membrane feels or moves",
+        "fallbackOptions": [
+          {
+            "value": "flexible_fluid",
+            "label": "It is a flexible, fluid layer that can bend and move"
+          },
+          {
+            "value": "rigid_brick",
+            "label": "It is a hard, rigid wall that never changes shape"
+          },
+          {
+            "value": "pops_permanently",
+            "label": "It dissolves completely the moment it touches water"
+          },
+          {
+            "value": "solid_metal",
+            "label": "It is completely sealed so nothing can ever cross it"
+          }
+        ],
+        "fallbackCorrectValue": "flexible_fluid"
+      }
+    },
+    {
+      "topicId": "bio_cb_membrane_basics",
+      "difficulty": 0.45,
+      "itemKind": "contrast",
+      "prompt": "A cell is surrounded by watery fluid outside and filled with watery cytosol inside. Why do phospholipids automatically form a two-layer bilayer instead of a single flat sheet?",
+      "spoken": "A cell is surrounded by watery fluid outside and filled with watery cytosol inside. Why do phospholipids automatically form a two-layer bilayer instead of a single flat sheet?",
+      "hint": "In a single sheet, one side would expose the oily tails directly to water.",
+      "answerText": "To hide oily tails from water on both sides",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Membranes & Transport",
+        "title": "Water on Both Sides",
+        "facts": [
+          {
+            "label": "Single sheet problem",
+            "value": "One side exposes oily tails to water"
+          },
+          {
+            "label": "Double layer solution",
+            "value": "Heads face water on both sides"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "To hide oily tails from water on both sides",
+        "acceptedAnswers": [
+          "to hide the oily tails from water",
+          "keep hydrophobic tails away from water",
+          "both sides face water so tails tuck inside",
+          "so only water-loving heads touch water"
+        ],
+        "rubric": "Must explain that because there is water on both the inside and outside, a double layer keeps all hydrophobic tails tucked away from water while hydrophilic heads face water on both sides.",
+        "placeholder": "Why does a single layer fail in water?",
+        "fallbackOptions": [
+          {
+            "value": "hide_tails",
+            "label": "To keep the oily tails hidden from water on both sides"
+          },
+          {
+            "value": "stronger_glue",
+            "label": "Because single layers are too weak to hold charged ions"
+          },
+          {
+            "value": "block_oxygen",
+            "label": "To stop small oxygen molecules from entering the cell"
+          },
+          {
+            "value": "form_brick",
+            "label": "To turn the membrane into a hard, rigid shell"
+          }
+        ],
+        "fallbackCorrectValue": "hide_tails"
+      }
+    },
+    {
+      "topicId": "bio_cb_membrane_basics",
+      "difficulty": 0.55,
+      "itemKind": "recall",
+      "prompt": "What scientific word means 'water-loving' and describes the phosphate heads facing the watery exterior and interior of the cell?",
+      "spoken": "What scientific word means water-loving and describes the phosphate heads facing the watery exterior and interior of the cell?",
+      "hint": "It starts with 'hydro-' meaning water, and ends with a root meaning loving.",
+      "answerText": "Hydrophilic",
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Hydrophilic",
+        "acceptedAnswers": [
+          "hydrophilic",
+          "hydrophilic head",
+          "hydrophilic heads"
+        ],
+        "rubric": "Must correctly state the term hydrophilic.",
+        "placeholder": "Type the one-word scientific term",
+        "fallbackOptions": [
+          {
+            "value": "hydrophilic",
+            "label": "Hydrophilic"
+          },
+          {
+            "value": "hydrophobic",
+            "label": "Hydrophobic"
+          },
+          {
+            "value": "nonpolar",
+            "label": "Nonpolar"
+          },
+          {
+            "value": "rigid",
+            "label": "Rigid"
+          }
+        ],
+        "fallbackCorrectValue": "hydrophilic"
+      }
+    },
+    {
+      "topicId": "bio_cb_membrane_basics",
+      "difficulty": 0.65,
+      "itemKind": "perturbation",
+      "prompt": "Suppose you magically changed the middle core of the cell membrane from oily and water-fearing to watery and water-loving. What would happen to charged sodium ions (Na+) trying to cross?",
+      "spoken": "Suppose you magically changed the middle core of the cell membrane from oily and water-fearing to watery and water-loving. What would happen to charged sodium ions trying to cross?",
+      "hint": "Remember that charged ions are normally repelled by oil, but they dissolve easily in water.",
+      "answerText": "They would pass through easily",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Membranes & Transport",
+        "title": "What If the Core Were Watery?",
+        "steps": [
+          "Normally, the oily center repels charged ions like Na+.",
+          "Without that oily barrier, Na+ loses its main obstacle."
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "They would pass through easily",
+        "acceptedAnswers": [
+          "they would pass through easily",
+          "they could cross freely",
+          "they would leak across",
+          "no longer blocked"
+        ],
+        "rubric": "Must predict that charged sodium ions would no longer be blocked and could cross or pass through the membrane easily.",
+        "placeholder": "Would Na+ be blocked or pass through?",
+        "fallbackOptions": [
+          {
+            "value": "pass_easily",
+            "label": "They would pass through easily because the core is no longer oily"
+          },
+          {
+            "value": "still_blocked",
+            "label": "They would still be completely blocked by the outer heads"
+          },
+          {
+            "value": "freeze_solid",
+            "label": "They would freeze the membrane into a rigid wall"
+          },
+          {
+            "value": "block_o2_instead",
+            "label": "They would push oxygen molecules straight through"
+          }
+        ],
+        "fallbackCorrectValue": "pass_easily"
+      }
+    },
+    {
+      "topicId": "bio_cb_membrane_basics",
+      "difficulty": 0.75,
+      "itemKind": "recall",
+      "prompt": "In a biology lab, a student drips oil-soluble dye and water-soluble salt ions onto an artificial phospholipid bilayer. Which substance slips straight across the oily core without help?",
+      "spoken": "In a biology lab, a student drips oil-soluble dye and water-soluble salt ions onto an artificial phospholipid bilayer. Which substance slips straight across the oily core without help?",
+      "hint": "Think about the rule 'like dissolves like' when a molecule meets the fatty acid tails.",
+      "answerText": "Oil-soluble dye",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Membranes & Transport",
+        "title": "Lab Test: Artificial Bilayer",
+        "facts": [
+          {
+            "label": "Sample A",
+            "value": "Oil-soluble dye (uncharged, oily-friendly)"
+          },
+          {
+            "label": "Sample B",
+            "value": "Salt ions (charged, water-loving)"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Oil-soluble dye",
+        "acceptedAnswers": [
+          "oil-soluble dye",
+          "the oil-soluble dye",
+          "the dye",
+          "oil soluble dye"
+        ],
+        "rubric": "Must identify the oil-soluble dye as the substance that can cross the oily core.",
+        "placeholder": "Oil-soluble dye or salt ions?",
+        "fallbackOptions": [
+          {
+            "value": "oil_dye",
+            "label": "The oil-soluble dye"
+          },
+          {
+            "value": "salt_ions",
+            "label": "The water-soluble salt ions"
+          },
+          {
+            "value": "both_equally",
+            "label": "Both cross at the exact same speed"
+          },
+          {
+            "value": "neither",
+            "label": "Neither can ever cross a lipid bilayer"
+          }
+        ],
+        "fallbackCorrectValue": "oil_dye"
+      }
+    },
+    {
+      "topicId": "bio_cb_membrane_basics",
+      "difficulty": 0.85,
+      "itemKind": "recall",
+      "prompt": "A doctor explains why your lungs can pull oxygen gas (O2) straight through cell membranes into the blood, while sodium ions (Na+) require special doorways. What property of the membrane's middle layer explains this difference?",
+      "spoken": "A doctor explains why your lungs can pull oxygen gas straight through cell membranes into the blood, while sodium ions require special doorways. What property of the membrane's middle layer explains this difference?",
+      "hint": "Focus on the chemical nature of the tucked-in fatty acid tails.",
+      "answerText": "It is oily and water-fearing",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Membranes & Transport",
+        "title": "Selective Barrier in the Lungs",
+        "facts": [
+          {
+            "label": "Oxygen (O2)",
+            "value": "Tiny, uncharged gas"
+          },
+          {
+            "label": "Sodium (Na+)",
+            "value": "Charged ion wrapped in water"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "It is oily and water-fearing",
+        "acceptedAnswers": [
+          "it is oily and water-fearing",
+          "it is hydrophobic and oily",
+          "nonpolar oily core",
+          "hydrophobic fatty core"
+        ],
+        "rubric": "Must state that the middle layer is oily, hydrophobic, water-fearing, or nonpolar, which lets small uncharged gases cross while repelling charged ions.",
+        "placeholder": "Describe the middle layer's chemical property",
+        "fallbackOptions": [
+          {
+            "value": "oily_hydrophobic",
+            "label": "It is oily and hydrophobic, repelling charged ions"
+          },
+          {
+            "value": "watery_hydrophilic",
+            "label": "It is watery and hydrophilic, attracting oxygen"
+          },
+          {
+            "value": "rigid_solid",
+            "label": "It is a rigid solid wall with tiny oxygen holes"
+          },
+          {
+            "value": "positively_charged",
+            "label": "It is positively charged to pull oxygen inward"
+          }
+        ],
+        "fallbackCorrectValue": "oily_hydrophobic"
+      }
+    },
+    {
+      "topicId": "bio_cb_atp_energy_basics",
+      "difficulty": 0.25,
+      "itemKind": "recall",
+      "prompt": "What does the 'T' in ATP stand for, and how many phosphate groups are attached to this charged energy carrier?",
+      "spoken": "What does the T in A T P stand for, and how many phosphate groups are attached to this charged energy carrier?",
+      "hint": "Think about the prefix used for a three-wheeled bicycle or a triangle.",
+      "answerText": "triphosphate, three phosphates",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Bioenergetics & Metabolism",
+        "title": "Inside the ATP Molecule",
+        "facts": [
+          {
+            "label": "Base",
+            "value": "Adenine ring"
+          },
+          {
+            "label": "Sugar",
+            "value": "Ribose"
+          },
+          {
+            "label": "Tail",
+            "value": "Chain of linked phosphate groups"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "triphosphate, three phosphates",
+        "acceptedAnswers": [
+          "triphosphate and three",
+          "triphosphate, 3",
+          "tri, three phosphates",
+          "triphosphate (three)"
+        ],
+        "rubric": "Must identify 'triphosphate' and state that there are three phosphate groups.",
+        "placeholder": "e.g., triphosphate, three",
+        "fallbackOptions": [
+          {
+            "value": "tri",
+            "label": "Triphosphate, with three phosphate groups"
+          },
+          {
+            "value": "di",
+            "label": "Diphosphate, with two phosphate groups"
+          },
+          {
+            "value": "mono",
+            "label": "Monophosphate, with one phosphate group"
+          },
+          {
+            "value": "tetra",
+            "label": "Tetraphosphate, with four phosphate groups"
+          }
+        ],
+        "fallbackCorrectValue": "tri"
+      }
+    },
+    {
+      "topicId": "bio_cb_atp_energy_basics",
+      "difficulty": 0.35,
+      "itemKind": "recall",
+      "prompt": "If a glucose molecule is like a crisp $100 bill that a vending machine cannot accept, why do cells convert glucose energy into ATP first?",
+      "spoken": "If a glucose molecule is like a crisp one hundred dollar bill that a vending machine cannot accept, why do cells convert glucose energy into A T P first?",
+      "hint": "Think about making change so tiny machines can spend small, exact amounts.",
+      "answerText": "to get small, usable packets of energy",
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "to get small, usable packets of energy",
+        "acceptedAnswers": [
+          "glucose is too large to use directly",
+          "protein machines need smaller energy packets",
+          "to break energy into spendable coins",
+          "to release energy in small controlled amounts"
+        ],
+        "rubric": "Must explain that glucose holds too much energy to spend all at once, so cells break it into small, spendable ATP packets.",
+        "placeholder": "Why not use glucose directly?",
+        "fallbackOptions": [
+          {
+            "value": "small",
+            "label": "Cells need small, spendable packets of energy instead of one huge burst"
+          },
+          {
+            "value": "destroy",
+            "label": "Glucose is toxic to protein pumps and must be destroyed immediately"
+          },
+          {
+            "value": "storage",
+            "label": "ATP is the cell's permanent long-term fat storage molecule"
+          },
+          {
+            "value": "oxygen",
+            "label": "Glucose cannot dissolve in water inside the cell"
+          }
+        ],
+        "fallbackCorrectValue": "small"
+      }
+    },
+    {
+      "topicId": "bio_cb_atp_energy_basics",
+      "difficulty": 0.45,
+      "itemKind": "recall",
+      "prompt": "When ATP loses its third phosphate to power a cell task, what exact two-letter abbreviation names that newly released single phosphate group?",
+      "spoken": "When A T P loses its third phosphate to power a cell task, what exact two-letter abbreviation names that newly released single phosphate group?",
+      "hint": "The first letter is P for phosphate, and the second stands for inorganic.",
+      "answerText": "Pi",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Bioenergetics & Metabolism",
+        "title": "Breaking the Energy Bond",
+        "steps": [
+          "ATP enters the protein machine with three phosphates",
+          "The outer bond snaps open",
+          "ADP and a free single phosphate drift away to be recycled"
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Pi",
+        "acceptedAnswers": [
+          "P i",
+          "inorganic phosphate",
+          "Pi (inorganic phosphate)"
+        ],
+        "rubric": "Must identify Pi (or inorganic phosphate) as the released third phosphate group.",
+        "placeholder": "Two-letter abbreviation",
+        "fallbackOptions": [
+          {
+            "value": "pi",
+            "label": "Pi (inorganic phosphate)"
+          },
+          {
+            "value": "adp",
+            "label": "ADP (spent two-phosphate carrier)"
+          },
+          {
+            "value": "amp",
+            "label": "AMP (one-phosphate carrier)"
+          },
+          {
+            "value": "p3",
+            "label": "P3 (triple phosphate)"
+          }
+        ],
+        "fallbackCorrectValue": "pi"
+      }
+    },
+    {
+      "topicId": "bio_cb_atp_energy_basics",
+      "difficulty": 0.55,
+      "itemKind": "contrast",
+      "prompt": "How is the fate of a spent ADP molecule fundamentally different from a burned log in a campfire?",
+      "spoken": "How is the fate of a spent A D P molecule fundamentally different from a burned log in a campfire?",
+      "hint": "Think about what happens to a rechargeable battery versus single-use firewood.",
+      "answerText": "ADP is recycled back into ATP, not destroyed",
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "ADP is recycled back into ATP, not destroyed",
+        "acceptedAnswers": [
+          "ADP is reused and recharged",
+          "ADP is not destroyed forever",
+          "ADP gets a phosphate reattached to make ATP",
+          "it is rechargeable and reused"
+        ],
+        "rubric": "Must contrast permanent destruction/ash with ADP being recycled and recharged back into ATP.",
+        "placeholder": "What happens to spent ADP?",
+        "fallbackOptions": [
+          {
+            "value": "recycle",
+            "label": "ADP is recycled and recharged back into ATP rather than destroyed"
+          },
+          {
+            "value": "ash",
+            "label": "ADP turns into waste gas and leaves the body in every breath"
+          },
+          {
+            "value": "permanent",
+            "label": "ADP is permanently broken down into sugar after one use"
+          },
+          {
+            "value": "heat",
+            "label": "ADP burns with open flames inside the mitochondrion"
+          }
+        ],
+        "fallbackCorrectValue": "recycle"
+      }
+    },
+    {
+      "topicId": "bio_cb_atp_energy_basics",
+      "difficulty": 0.65,
+      "itemKind": "perturbation",
+      "prompt": "Imagine a cell suddenly lost all the enzymes that break down glucose gradually and instead released all of glucose's energy in one single burst. What would happen to the cell?",
+      "spoken": "Imagine a cell suddenly lost all the enzymes that break down glucose gradually and instead released all of glucose's energy in one single burst. What would happen to the cell?",
+      "hint": "Think about what happens when fuel burns all at once in heat rather than controlled steps.",
+      "answerText": "most energy would be lost as damaging heat",
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "most energy would be lost as damaging heat",
+        "acceptedAnswers": [
+          "it would overheat and die",
+          "energy lost as heat instead of making ATP",
+          "it would burn up and waste the energy",
+          "too much heat, not enough ATP captured"
+        ],
+        "rubric": "Must explain that a single burst releases energy mostly as wasted, damaging heat rather than capturing it safely in ATP.",
+        "placeholder": "Predict the effect on the cell",
+        "fallbackOptions": [
+          {
+            "value": "heat",
+            "label": "Most energy would escape as damaging heat instead of charging ATP"
+          },
+          {
+            "value": "super",
+            "label": "The cell would double its ATP supply instantaneously"
+          },
+          {
+            "value": "nothing",
+            "label": "Protein pumps would simply absorb the giant burst directly"
+          },
+          {
+            "value": "freeze",
+            "label": "The cell would freeze because the reaction absorbs heat"
+          }
+        ],
+        "fallbackCorrectValue": "heat"
+      }
+    },
+    {
+      "topicId": "bio_cb_atp_energy_basics",
+      "difficulty": 0.75,
+      "itemKind": "recall",
+      "prompt": "A toxin completely stops mitochondria from consuming oxygen, halting ATP recharging. What happens first to tiny protein pumps that rely on ATP to keep a cell healthy?",
+      "spoken": "A toxin completely stops mitochondria from consuming oxygen, halting A T P recharging. What happens first to tiny protein pumps that rely on A T P to keep a cell healthy?",
+      "hint": "Without a fresh supply of charged batteries, what happens to the devices plugged into them?",
+      "answerText": "they stall and stop working",
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "they stall and stop working",
+        "acceptedAnswers": [
+          "they run out of ATP and shut down",
+          "they stop pumping",
+          "protein pumps fail without ATP",
+          "they lose power and stop"
+        ],
+        "rubric": "Must state that without recharged ATP, protein pumps quickly lose energy and stop functioning.",
+        "placeholder": "Effect on protein pumps",
+        "fallbackOptions": [
+          {
+            "value": "stall",
+            "label": "They run out of ATP and stall, stopping their work"
+          },
+          {
+            "value": "glucose",
+            "label": "They switch to burning whole glucose molecules directly"
+          },
+          {
+            "value": "grow",
+            "label": "They speed up to make extra energy on their own"
+          },
+          {
+            "value": "explode",
+            "label": "They turn into new mitochondria to replace the lost ones"
+          }
+        ],
+        "fallbackCorrectValue": "stall"
+      }
+    },
+    {
+      "topicId": "bio_cb_atp_energy_basics",
+      "difficulty": 0.85,
+      "itemKind": "recall",
+      "prompt": "During an intense sprint, a muscle cell rapidly turns ATP into ADP. Which two ingredients must the mitochondrion put back together to recharge that ADP into ATP?",
+      "spoken": "During an intense sprint, a muscle cell rapidly turns A T P into A D P. Which two ingredients must the mitochondrion put back together to recharge that A D P into A T P?",
+      "hint": "Look at the two pieces that broke apart when the battery discharged, plus the energy needed to snap them back.",
+      "answerText": "ADP and inorganic phosphate (Pi) using energy from food",
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "ADP and inorganic phosphate (Pi) using energy from food",
+        "acceptedAnswers": [
+          "ADP and Pi",
+          "ADP and a third phosphate group",
+          "ADP plus inorganic phosphate",
+          "ADP, Pi, and energy"
+        ],
+        "rubric": "Must identify ADP and inorganic phosphate (Pi) (ideally noting energy from food/oxygen drives the reconnection).",
+        "placeholder": "Which pieces get reconnected?",
+        "fallbackOptions": [
+          {
+            "value": "adp_pi",
+            "label": "ADP and a free phosphate group (Pi), using energy from food"
+          },
+          {
+            "value": "two_gluc",
+            "label": "Two glucose molecules fused together without phosphates"
+          },
+          {
+            "value": "atp_o2",
+            "label": "ATP and oxygen gas welded into a larger ring"
+          },
+          {
+            "value": "amp_water",
+            "label": "AMP and plain water split by a protein pump"
+          }
+        ],
+        "fallbackCorrectValue": "adp_pi"
+      }
+    },
+    {
+      "topicId": "bio_cb_organelle_tour",
+      "difficulty": 0.25,
+      "itemKind": "recall",
+      "prompt": "Which organelle acts as the cell's power plant, using folded inner membranes to generate the ATP fuel that powers daily cellular work?",
+      "spoken": "Which organelle acts as the cell's power plant, generating the ATP fuel that powers cellular work?",
+      "hint": "Think of the compartment with folded inner ridges where chemical energy from food becomes usable cell fuel.",
+      "answerText": "mitochondria",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Organelles & Trafficking",
+        "title": "Cell Power Supply",
+        "facts": [
+          {
+            "label": "Main fuel made",
+            "value": "ATP"
+          },
+          {
+            "label": "Inner shape",
+            "value": "Folded ridges (cristae)"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "mitochondria",
+        "acceptedAnswers": [
+          "mitochondria",
+          "mitochondrion",
+          "the mitochondria"
+        ],
+        "rubric": "Must identify mitochondria (or mitochondrion) as the ATP-generating organelle.",
+        "placeholder": "Name the organelle",
+        "fallbackOptions": [
+          {
+            "value": "mitochondria",
+            "label": "Mitochondria"
+          },
+          {
+            "value": "nucleus",
+            "label": "Nucleus"
+          },
+          {
+            "value": "golgi_apparatus",
+            "label": "Golgi apparatus"
+          },
+          {
+            "value": "lysosome",
+            "label": "Lysosome"
+          }
+        ],
+        "fallbackCorrectValue": "mitochondria"
+      }
+    },
+    {
+      "topicId": "bio_cb_organelle_tour",
+      "difficulty": 0.35,
+      "itemKind": "recall",
+      "prompt": "The nucleus keeps the master blueprint safe, while tiny machines read a copy of that blueprint to link amino acids into a new protein. What are those protein-building machines called?",
+      "spoken": "What are the tiny machines called that read RNA instructions to link amino acids into a new protein?",
+      "hint": "These RNA-and-protein builders float free or dot the surface of the rough ER, and they are not wrapped in a membrane.",
+      "answerText": "ribosomes",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Organelles & Trafficking",
+        "title": "From Blueprint to Product",
+        "steps": [
+          "DNA blueprint stays in the nucleus",
+          "RNA copy leaves the nucleus",
+          "Protein builder reads RNA and links amino acids"
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "ribosomes",
+        "acceptedAnswers": [
+          "ribosomes",
+          "ribosome",
+          "the ribosomes"
+        ],
+        "rubric": "Must identify ribosomes as the machines that read RNA instructions to build proteins.",
+        "placeholder": "Name the protein builders",
+        "fallbackOptions": [
+          {
+            "value": "ribosomes",
+            "label": "Ribosomes"
+          },
+          {
+            "value": "lysosomes",
+            "label": "Lysosomes"
+          },
+          {
+            "value": "golgi_apparatus",
+            "label": "Golgi apparatus"
+          },
+          {
+            "value": "nucleus",
+            "label": "Nucleus"
+          }
+        ],
+        "fallbackCorrectValue": "ribosomes"
+      }
+    },
+    {
+      "topicId": "bio_cb_organelle_tour",
+      "difficulty": 0.45,
+      "itemKind": "contrast",
+      "prompt": "How is a ribosome structurally different from organelles like the Golgi apparatus or lysosomes?",
+      "spoken": "How is a ribosome structurally different from organelles like the Golgi apparatus or lysosomes?",
+      "hint": "Compare what wraps around the outside of each structure.",
+      "answerText": "ribosomes have no surrounding membrane",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Organelles & Trafficking",
+        "title": "Two Types of Cell Parts",
+        "facts": [
+          {
+            "label": "Golgi and lysosomes",
+            "value": "Wrapped in a membrane sac"
+          },
+          {
+            "label": "Ribosomes",
+            "value": "Made of RNA and protein"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "ribosomes have no surrounding membrane",
+        "acceptedAnswers": [
+          "ribosomes lack a membrane",
+          "no membrane",
+          "not membrane-bound",
+          "ribosomes are not membrane-bound",
+          "it is an RNA-protein complex without a membrane"
+        ],
+        "rubric": "Must state that ribosomes are not membrane-bound (they lack a surrounding membrane), unlike the Golgi or lysosomes.",
+        "placeholder": "Describe the structural difference",
+        "fallbackOptions": [
+          {
+            "value": "no_membrane",
+            "label": "Ribosomes have no surrounding membrane"
+          },
+          {
+            "value": "double_membrane",
+            "label": "Ribosomes have a double membrane, while Golgi has one"
+          },
+          {
+            "value": "contains_dna",
+            "label": "Ribosomes store chromosomal DNA inside them"
+          },
+          {
+            "value": "acidic_interior",
+            "label": "Ribosomes are filled with acidic digestive enzymes"
+          }
+        ],
+        "fallbackCorrectValue": "no_membrane"
+      }
+    },
+    {
+      "topicId": "bio_cb_organelle_tour",
+      "difficulty": 0.55,
+      "itemKind": "recall",
+      "prompt": "A hormone protein is being made to leave the cell. After a ribosome on the rough ER builds and folds it inside the rough ER, which organelle must it visit next before heading out to its final destination?",
+      "spoken": "After a secreted protein is built and folded in the rough ER, which organelle must it visit next before leaving the cell?",
+      "hint": "Think of the stacked ribbons that inspect, modify, and sort incoming proteins like a shipping center.",
+      "answerText": "golgi apparatus",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Organelles & Trafficking",
+        "title": "Protein Shipping Route",
+        "steps": [
+          "Ribosome builds the protein",
+          "Rough ER folds the protein",
+          "Next organelle modifies and sorts it",
+          "Final destination outside the cell"
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "golgi apparatus",
+        "acceptedAnswers": [
+          "golgi apparatus",
+          "golgi",
+          "the golgi apparatus",
+          "the golgi",
+          "golgi body"
+        ],
+        "rubric": "Must identify the Golgi apparatus as the next stop after the rough ER in the protein shipping route.",
+        "placeholder": "Name the next organelle",
+        "fallbackOptions": [
+          {
+            "value": "golgi_apparatus",
+            "label": "Golgi apparatus"
+          },
+          {
+            "value": "nucleus",
+            "label": "Nucleus"
+          },
+          {
+            "value": "mitochondria",
+            "label": "Mitochondria"
+          },
+          {
+            "value": "lysosome",
+            "label": "Lysosome"
+          }
+        ],
+        "fallbackCorrectValue": "golgi_apparatus"
+      }
+    },
+    {
+      "topicId": "bio_cb_organelle_tour",
+      "difficulty": 0.65,
+      "itemKind": "perturbation",
+      "prompt": "What would happen inside a cell if its lysosomes suddenly lost their acidic environment and digestive enzymes stopped working?",
+      "spoken": "What would happen inside a cell if its lysosomes lost their acid and digestive enzymes stopped working?",
+      "hint": "Lysosomes act as the recycling center; without working enzymes, worn-out parts have nowhere to be broken down.",
+      "answerText": "cellular waste and worn-out parts would build up",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Organelles & Trafficking",
+        "title": "When Recycling Stops",
+        "facts": [
+          {
+            "label": "Normal condition",
+            "value": "Acidic interior activates enzymes"
+          },
+          {
+            "label": "Job",
+            "value": "Break down debris for reuse"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "cellular waste and worn-out parts would build up",
+        "acceptedAnswers": [
+          "waste would build up",
+          "cellular waste accumulates",
+          "worn-out parts build up",
+          "trash piles up inside the cell",
+          "broken parts would not be recycled"
+        ],
+        "rubric": "Must explain that cellular waste, debris, or worn-out organelles would accumulate and fail to be broken down or recycled.",
+        "placeholder": "Describe the cellular outcome",
+        "fallbackOptions": [
+          {
+            "value": "waste_buildup",
+            "label": "Worn-out parts and cellular waste would build up"
+          },
+          {
+            "value": "no_atp",
+            "label": "The cell would immediately stop making ATP"
+          },
+          {
+            "value": "dna_escapes",
+            "label": "DNA would leak out into the cell fluid"
+          },
+          {
+            "value": "extra_proteins",
+            "label": "Ribosomes would start secreting extra proteins"
+          }
+        ],
+        "fallbackCorrectValue": "waste_buildup"
+      }
+    },
+    {
+      "topicId": "bio_cb_organelle_tour",
+      "difficulty": 0.75,
+      "itemKind": "recall",
+      "prompt": "A patient has a rare disorder where the rough ER works fine, so proteins are folded correctly, yet those proteins never get sorted into the right shipping packages for the cell surface. Which organelle is most likely malfunctioning?",
+      "spoken": "If proteins fold correctly in the rough ER but never get sorted into the right shipping packages, which organelle is malfunctioning?",
+      "hint": "Distinguish between the workshop that initially folds the protein and the sorting hub that labels and ships it.",
+      "answerText": "golgi apparatus",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Organelles & Trafficking",
+        "title": "Case Check: Misrouted Proteins",
+        "facts": [
+          {
+            "label": "Rough ER status",
+            "value": "Normal folding"
+          },
+          {
+            "label": "Observed defect",
+            "value": "Proteins are not sorted or shipped"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "golgi apparatus",
+        "acceptedAnswers": [
+          "golgi apparatus",
+          "golgi",
+          "the golgi apparatus",
+          "the golgi",
+          "golgi body"
+        ],
+        "rubric": "Must identify the Golgi apparatus as the organelle responsible for sorting and packaging folded proteins from the ER.",
+        "placeholder": "Name the malfunctioning organelle",
+        "fallbackOptions": [
+          {
+            "value": "golgi_apparatus",
+            "label": "Golgi apparatus"
+          },
+          {
+            "value": "rough_er",
+            "label": "Rough ER"
+          },
+          {
+            "value": "mitochondria",
+            "label": "Mitochondria"
+          },
+          {
+            "value": "nucleus",
+            "label": "Nucleus"
+          }
+        ],
+        "fallbackCorrectValue": "golgi_apparatus"
+      }
+    },
+    {
+      "topicId": "bio_cb_organelle_tour",
+      "difficulty": 0.85,
+      "itemKind": "recall",
+      "prompt": "If a cell's nucleus were damaged so it could no longer send out RNA blueprints, why would the rough ER eventually stop producing new secreted proteins?",
+      "spoken": "If the nucleus stopped sending out RNA blueprints, why would the rough ER eventually stop producing new secreted proteins?",
+      "hint": "Trace the chain backward from the protein builder on the rough ER to the instructions it needs.",
+      "answerText": "ribosomes would lack instructions to assemble proteins",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Organelles & Trafficking",
+        "title": "Command Center Link",
+        "steps": [
+          "Nucleus holds DNA blueprints",
+          "RNA carries instructions outward",
+          "Ribosomes on rough ER build proteins"
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "ribosomes would lack instructions to assemble proteins",
+        "acceptedAnswers": [
+          "ribosomes would have no RNA instructions",
+          "no instructions for ribosomes to build proteins",
+          "ribosomes lack blueprints to make proteins",
+          "no RNA to read for protein assembly"
+        ],
+        "rubric": "Must connect the loss of RNA blueprints from the nucleus to ribosomes lacking the instructions needed to build proteins for the rough ER to fold.",
+        "placeholder": "Explain the causal link",
+        "fallbackOptions": [
+          {
+            "value": "no_instructions",
+            "label": "Ribosomes would lack RNA instructions to build proteins"
+          },
+          {
+            "value": "no_atp",
+            "label": "The rough ER would run out of ATP from the nucleus"
+          },
+          {
+            "value": "no_acid",
+            "label": "The rough ER would lose its acidic digestive enzymes"
+          },
+          {
+            "value": "membrane_dissolves",
+            "label": "The cell membrane would immediately dissolve without DNA"
+          }
+        ],
+        "fallbackCorrectValue": "no_instructions"
+      }
+    },
+    {
+      "topicId": "bio_cb_diffusion_osmosis_basics",
+      "difficulty": 0.25,
+      "itemKind": "recall",
+      "prompt": "If you spray perfume in one corner of a quiet room, the scent eventually spreads everywhere. Which zone do the scent molecules naturally leave first: the high concentration zone or the low concentration zone?",
+      "spoken": "If you spray perfume in one corner of a quiet room, the scent spreads everywhere. Which zone do the scent molecules naturally leave first, the high concentration zone or the low concentration zone?",
+      "hint": "Think about where the molecules are most crowded right after you press the spray nozzle.",
+      "answerText": "high concentration zone",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Membranes & Transport",
+        "title": "Everyday Diffusion",
+        "facts": [
+          {
+            "label": "Analogy",
+            "value": "Perfume spreading across a quiet room"
+          },
+          {
+            "label": "Energy Cost",
+            "value": "Zero ATP required"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "high concentration zone",
+        "acceptedAnswers": [
+          "high concentration",
+          "high concentration side",
+          "the high concentration zone",
+          "crowded side"
+        ],
+        "rubric": "Full credit for identifying the high concentration zone (or crowded area) as the starting point of net diffusion.",
+        "placeholder": "Type the starting zone...",
+        "fallbackOptions": [
+          {
+            "value": "high_conc_zone",
+            "label": "High concentration zone (most crowded)"
+          },
+          {
+            "value": "low_conc_zone",
+            "label": "Low concentration zone (least crowded)"
+          },
+          {
+            "value": "equilibrium",
+            "label": "Equilibrium zone (equal everywhere)"
+          },
+          {
+            "value": "membrane",
+            "label": "Semipermeable membrane"
+          }
+        ],
+        "fallbackCorrectValue": "high_conc_zone"
+      }
+    },
+    {
+      "topicId": "bio_cb_diffusion_osmosis_basics",
+      "difficulty": 0.35,
+      "itemKind": "recall",
+      "prompt": "What do we call a selective cell barrier that lets small water molecules slip through freely while holding back larger dissolved solutes like sugar or salt?",
+      "spoken": "What do we call a selective cell barrier that lets small water molecules slip through freely while holding back larger dissolved solutes like sugar or salt?",
+      "hint": "It is only partly open to passage, letting some things cross while blocking others.",
+      "answerText": "semipermeable membrane",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Membranes & Transport",
+        "title": "Selective Barriers",
+        "steps": [
+          "Small water molecules pass through easily.",
+          "Large dissolved solutes are blocked from crossing.",
+          "This sets the stage for osmotic water flow."
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "semipermeable membrane",
+        "acceptedAnswers": [
+          "semipermeable membrane",
+          "semi-permeable membrane",
+          "selectively permeable membrane",
+          "cell membrane"
+        ],
+        "rubric": "Full credit for naming the semipermeable membrane (or selectively permeable membrane).",
+        "placeholder": "Name the barrier...",
+        "fallbackOptions": [
+          {
+            "value": "semipermeable_membrane",
+            "label": "Semipermeable membrane"
+          },
+          {
+            "value": "solid_wall",
+            "label": "Completely impermeable wall"
+          },
+          {
+            "value": "open_pore",
+            "label": "Completely open mesh"
+          },
+          {
+            "value": "atp_pump",
+            "label": "Active transport pump"
+          }
+        ],
+        "fallbackCorrectValue": "semipermeable_membrane"
+      }
+    },
+    {
+      "topicId": "bio_cb_diffusion_osmosis_basics",
+      "difficulty": 0.45,
+      "itemKind": "recall",
+      "prompt": "Once food coloring has spread evenly throughout a glass of water (reaching equilibrium), do the individual dye molecules stop moving completely, or do they keep moving randomly in all directions?",
+      "spoken": "Once food coloring has spread evenly throughout a glass of water, do the individual dye molecules stop moving completely, or do they keep moving randomly in all directions?",
+      "hint": "Even when the color looks totally still to your eyes, molecules still have heat energy and bounce around.",
+      "answerText": "they keep moving randomly",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Membranes & Transport",
+        "title": "Equilibrium Myth Check",
+        "facts": [
+          {
+            "label": "Visual look",
+            "value": "Color appears uniform and still"
+          },
+          {
+            "label": "Net movement",
+            "value": "Zero net change from one side to the other"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "they keep moving randomly",
+        "acceptedAnswers": [
+          "keep moving randomly",
+          "they keep moving",
+          "keep moving in all directions",
+          "still moving"
+        ],
+        "rubric": "Full credit for stating that molecules keep moving randomly even though there is no longer a net shift in concentration.",
+        "placeholder": "Stop or keep moving?",
+        "fallbackOptions": [
+          {
+            "value": "keep_moving",
+            "label": "They keep moving randomly with no net change"
+          },
+          {
+            "value": "stop_completely",
+            "label": "They freeze and stop moving completely"
+          },
+          {
+            "value": "move_back",
+            "label": "They bounce back to the original drop spot"
+          },
+          {
+            "value": "sink",
+            "label": "They immediately sink to the bottom"
+          }
+        ],
+        "fallbackCorrectValue": "keep_moving"
+      }
+    },
+    {
+      "topicId": "bio_cb_diffusion_osmosis_basics",
+      "difficulty": 0.55,
+      "itemKind": "recall",
+      "prompt": "Contrast passive transport and active transport: which one requires the cell to spend ATP energy to push molecules uphill from low concentration to high concentration?",
+      "spoken": "Contrast passive transport and active transport. Which one requires the cell to spend ATP energy to push molecules uphill from low concentration to high concentration?",
+      "hint": "Think of riding a bike uphill versus coasting downhill without pedaling.",
+      "answerText": "active transport",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Membranes & Transport",
+        "title": "Uphill vs Downhill",
+        "facts": [
+          {
+            "label": "Downhill (High to Low)",
+            "value": "Costs zero ATP energy"
+          },
+          {
+            "label": "Uphill (Low to High)",
+            "value": "Requires cell energy (ATP)"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "active transport",
+        "acceptedAnswers": [
+          "active transport",
+          "active",
+          "active pumping"
+        ],
+        "rubric": "Full credit for identifying active transport as the energy-requiring uphill process.",
+        "placeholder": "Passive or active?",
+        "fallbackOptions": [
+          {
+            "value": "active",
+            "label": "Active transport"
+          },
+          {
+            "value": "passive",
+            "label": "Passive transport"
+          },
+          {
+            "value": "osmosis",
+            "label": "Osmosis"
+          },
+          {
+            "value": "simple_diffusion",
+            "label": "Simple diffusion"
+          }
+        ],
+        "fallbackCorrectValue": "active"
+      }
+    },
+    {
+      "topicId": "bio_cb_diffusion_osmosis_basics",
+      "difficulty": 0.65,
+      "itemKind": "recall",
+      "prompt": "In a lab dish, a synthetic membrane separates pure water on the left from very salty water on the right. Salt cannot cross the membrane. Which side will experience a net gain of water via osmotic water flow?",
+      "spoken": "In a lab dish, a synthetic membrane separates pure water on the left from very salty water on the right. Salt cannot cross the membrane. Which side will experience a net gain of water via osmotic water flow?",
+      "hint": "Water always flows across a membrane toward the side with more dissolved solutes.",
+      "answerText": "the salty right side",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Membranes & Transport",
+        "title": "Osmotic Direction Lab",
+        "steps": [
+          "Left side: pure water (zero salt).",
+          "Right side: very salty water (high solute).",
+          "Barrier blocks salt, lets water pass."
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "the salty right side",
+        "acceptedAnswers": [
+          "right side",
+          "salty side",
+          "very salty water side",
+          "the right",
+          "salty water"
+        ],
+        "rubric": "Full credit for predicting that water flows into the salty (right) side.",
+        "placeholder": "Left (pure) or right (salty)?",
+        "fallbackOptions": [
+          {
+            "value": "right_salty",
+            "label": "Right side (very salty water)"
+          },
+          {
+            "value": "left_pure",
+            "label": "Left side (pure water)"
+          },
+          {
+            "value": "neither",
+            "label": "Neither side, water cannot move without ATP"
+          },
+          {
+            "value": "both_equal",
+            "label": "Both sides gain equal water from nowhere"
+          }
+        ],
+        "fallbackCorrectValue": "right_salty"
+      }
+    },
+    {
+      "topicId": "bio_cb_diffusion_osmosis_basics",
+      "difficulty": 0.75,
+      "itemKind": "recall",
+      "prompt": "Medical scenario: If a hospital accidentally gives a patient an IV drip of pure water instead of saline (salt water), their red blood cells are surrounded by fluid with zero salt. What will happen to those red blood cells?",
+      "spoken": "If a hospital accidentally gives a patient an IV drip of pure water instead of saline, their red blood cells are surrounded by fluid with zero salt. What will happen to those red blood cells?",
+      "hint": "The inside of a red blood cell is saltier than pure water, so water will rush in.",
+      "answerText": "they will swell and burst",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Membranes & Transport",
+        "title": "Clinical IV Error",
+        "facts": [
+          {
+            "label": "Outside cell",
+            "value": "Pure water (0% solute)"
+          },
+          {
+            "label": "Inside cell",
+            "value": "Contains dissolved salts and proteins"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "they will swell and burst",
+        "acceptedAnswers": [
+          "swell",
+          "swell up",
+          "swell and burst",
+          "expand",
+          "burst"
+        ],
+        "rubric": "Full credit for predicting that water rushes into the cells causing them to swell (and potentially burst).",
+        "placeholder": "Swell or shrink?",
+        "fallbackOptions": [
+          {
+            "value": "swell_burst",
+            "label": "They swell up and may burst as water rushes in"
+          },
+          {
+            "value": "shrink",
+            "label": "They shrink and shrivel up as water leaves"
+          },
+          {
+            "value": "no_change",
+            "label": "They stay the exact same size"
+          },
+          {
+            "value": "pump_salt",
+            "label": "They instantly stop all molecular motion"
+          }
+        ],
+        "fallbackCorrectValue": "swell_burst"
+      }
+    },
+    {
+      "topicId": "bio_cb_diffusion_osmosis_basics",
+      "difficulty": 0.85,
+      "itemKind": "recall",
+      "prompt": "Suppose a cell suddenly loses its entire supply of ATP energy. Will passive diffusion of oxygen across its membrane stop immediately, or will it continue normally?",
+      "spoken": "Suppose a cell suddenly loses its entire supply of ATP energy. Will passive diffusion of oxygen across its membrane stop immediately, or will it continue normally?",
+      "hint": "Ask yourself whether downhill passive movement relies on cellular energy currency.",
+      "answerText": "it will continue normally",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Membranes & Transport",
+        "title": "ATP Outage Test",
+        "facts": [
+          {
+            "label": "Condition",
+            "value": "Cell ATP drops to zero"
+          },
+          {
+            "label": "Process tested",
+            "value": "Downhill diffusion of oxygen"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "it will continue normally",
+        "acceptedAnswers": [
+          "continue normally",
+          "keep going",
+          "it continues",
+          "continue",
+          "will not stop"
+        ],
+        "rubric": "Full credit for stating that passive diffusion continues normally because it does not require ATP.",
+        "placeholder": "Stop or continue?",
+        "fallbackOptions": [
+          {
+            "value": "continue",
+            "label": "Continue normally (requires zero ATP)"
+          },
+          {
+            "value": "stop",
+            "label": "Stop immediately without ATP fuel"
+          },
+          {
+            "value": "reverse",
+            "label": "Reverse direction and go uphill"
+          },
+          {
+            "value": "freeze_membrane",
+            "label": "Turn the membrane completely solid"
+          }
+        ],
+        "fallbackCorrectValue": "continue"
+      }
+    },
+    {
+      "topicId": "bio_cb_cytoskeleton_basics",
+      "difficulty": 0.25,
+      "itemKind": "recall",
+      "prompt": "Which thin, flexible cytoskeleton fibers sit right beneath the cell membrane to drive crawling and rapid shape changes?",
+      "spoken": "Which thin, flexible cytoskeleton fibers sit right beneath the cell membrane to drive crawling and rapid shape changes?",
+      "hint": "Think of the thinnest 7 nanometer threads that act like tiny push-rods near the outer edge of the cell.",
+      "answerText": "Actin filaments",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Cytoskeleton & Motility",
+        "title": "Three Fiber Families",
+        "facts": [
+          {
+            "label": "Thickness",
+            "value": "7 nm (thinnest of the three fibers)"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Actin filaments",
+        "acceptedAnswers": [
+          "actin filaments",
+          "actin",
+          "microfilaments",
+          "actin mesh"
+        ],
+        "rubric": "Must identify actin filaments (or microfilaments) as the thin fibers driving edge movement and shape changes.",
+        "placeholder": "Name the fiber type...",
+        "fallbackOptions": [
+          {
+            "value": "actin",
+            "label": "Actin filaments"
+          },
+          {
+            "value": "intermediate",
+            "label": "Intermediate filaments"
+          },
+          {
+            "value": "microtubules",
+            "label": "Microtubules"
+          },
+          {
+            "value": "myosin",
+            "label": "Motor proteins alone"
+          }
+        ],
+        "fallbackCorrectValue": "actin"
+      }
+    },
+    {
+      "topicId": "bio_cb_cytoskeleton_basics",
+      "difficulty": 0.35,
+      "itemKind": "recall",
+      "prompt": "If a skin cell is tugged like a piece of taffy, which tough, braided rope-like fibers keep it from tearing apart?",
+      "spoken": "If a skin cell is tugged like a piece of taffy, which tough, braided rope-like fibers keep it from tearing apart?",
+      "hint": "Their name describes their medium thickness, sitting right between the thinnest threads and the widest hollow tubes.",
+      "answerText": "Intermediate filaments",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Cytoskeleton & Motility",
+        "title": "Mechanical Strength",
+        "facts": [
+          {
+            "label": "Role",
+            "value": "Acts like steel cables inside the cell against stretching"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Intermediate filaments",
+        "acceptedAnswers": [
+          "intermediate filaments",
+          "intermediate fibers",
+          "intermediate ropes",
+          "keratin ropes"
+        ],
+        "rubric": "Must identify intermediate filaments as the tension-resisting, rope-like structural fibers.",
+        "placeholder": "Name the rope-like fibers...",
+        "fallbackOptions": [
+          {
+            "value": "intermediate",
+            "label": "Intermediate filaments"
+          },
+          {
+            "value": "actin",
+            "label": "Actin filaments"
+          },
+          {
+            "value": "microtubules",
+            "label": "Microtubules"
+          },
+          {
+            "value": "lipids",
+            "label": "Cell membrane lipids"
+          }
+        ],
+        "fallbackCorrectValue": "intermediate"
+      }
+    },
+    {
+      "topicId": "bio_cb_cytoskeleton_basics",
+      "difficulty": 0.45,
+      "itemKind": "recall",
+      "prompt": "Unlike the permanent, rigid bones in your arm, how does the cell's internal skeleton handle changing needs like crawling or dividing?",
+      "spoken": "Unlike the permanent, rigid bones in your arm, how does the cell's internal skeleton handle changing needs like crawling or dividing?",
+      "hint": "Think of a construction crew that can tear down and snap together scaffolding in minutes rather than poured concrete.",
+      "answerText": "It constantly breaks down and rebuilds itself",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Cytoskeleton & Motility",
+        "title": "Living Scaffolding",
+        "steps": [
+          "1. Protein subunits snap together to extend a fiber",
+          "2. Old sections unclip and recycle elsewhere"
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "It constantly breaks down and rebuilds itself",
+        "acceptedAnswers": [
+          "it constantly breaks down and rebuilds itself",
+          "it dynamically disassembles and reassembles",
+          "it rebuilds itself",
+          "it is dynamic and constantly reorganizes",
+          "it rearranges and rebuilds"
+        ],
+        "rubric": "Must convey that the cytoskeleton is dynamic, actively assembling and disassembling rather than being permanently fixed.",
+        "placeholder": "Explain how it adapts...",
+        "fallbackOptions": [
+          {
+            "value": "dynamic",
+            "label": "It constantly breaks down and rebuilds itself"
+          },
+          {
+            "value": "static",
+            "label": "It stays permanently locked in place like bone"
+          },
+          {
+            "value": "melt",
+            "label": "It melts completely into water until the cell dies"
+          },
+          {
+            "value": "outside",
+            "label": "It sheds outside the cell wall every hour"
+          }
+        ],
+        "fallbackCorrectValue": "dynamic"
+      }
+    },
+    {
+      "topicId": "bio_cb_cytoskeleton_basics",
+      "difficulty": 0.55,
+      "itemKind": "contrast",
+      "prompt": "How do the main jobs of actin filaments and intermediate filaments differ inside a cell?",
+      "spoken": "How do the main jobs of actin filaments and intermediate filaments differ inside a cell?",
+      "hint": "One specializes in active movement and reshaping, while the other specializes in passive toughness against pulling.",
+      "answerText": "Actin drives movement; intermediate filaments resist stretching",
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Actin drives movement; intermediate filaments resist stretching",
+        "acceptedAnswers": [
+          "actin drives movement while intermediate filaments resist stretching",
+          "actin is for shape change and crawling, intermediate filaments provide strength",
+          "actin moves the cell and intermediate filaments prevent tearing",
+          "actin powers motility, intermediate resists tension"
+        ],
+        "rubric": "Must contrast actin (movement, crawling, shape change) against intermediate filaments (mechanical strength, resisting stretching or tearing).",
+        "placeholder": "Contrast their two jobs...",
+        "fallbackOptions": [
+          {
+            "value": "move_vs_strength",
+            "label": "Actin drives movement; intermediate filaments resist stretching"
+          },
+          {
+            "value": "tracks_vs_move",
+            "label": "Actin hauls long-distance cargo; intermediate filaments drive crawling"
+          },
+          {
+            "value": "strength_vs_divide",
+            "label": "Actin prevents tearing; intermediate filaments pull chromosomes apart"
+          },
+          {
+            "value": "same",
+            "label": "Both perform the exact same job but in different colors"
+          }
+        ],
+        "fallbackCorrectValue": "move_vs_strength"
+      }
+    },
+    {
+      "topicId": "bio_cb_cytoskeleton_basics",
+      "difficulty": 0.65,
+      "itemKind": "perturbation",
+      "prompt": "If a drug suddenly freezes microtubules so they can neither grow nor shrink, which major cell event gets jammed right away?",
+      "spoken": "If a drug suddenly freezes microtubules so they can neither grow nor shrink, which major cell event gets jammed right away?",
+      "hint": "Think about the moment a cell needs to build tracks to pull its copied DNA evenly into two new cells.",
+      "answerText": "Cell division",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Cytoskeleton & Motility",
+        "title": "Frozen Tracks",
+        "facts": [
+          {
+            "label": "Medical Link",
+            "value": "Some cancer drugs work by freezing these exact tubes"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Cell division",
+        "acceptedAnswers": [
+          "cell division",
+          "mitosis",
+          "separating chromosomes",
+          "pulling chromosomes apart"
+        ],
+        "rubric": "Must identify cell division, mitosis, or chromosome separation as the process blocked by frozen microtubules.",
+        "placeholder": "Name the jammed process...",
+        "fallbackOptions": [
+          {
+            "value": "division",
+            "label": "Cell division (pulling chromosomes apart during mitosis)"
+          },
+          {
+            "value": "diffusion",
+            "label": "Simple oxygen drifting across the membrane"
+          },
+          {
+            "value": "dna_read",
+            "label": "Storing genetic code inside the nucleus"
+          },
+          {
+            "value": "peeling",
+            "label": "Skin cells resisting stretching forces"
+          }
+        ],
+        "fallbackCorrectValue": "division"
+      }
+    },
+    {
+      "topicId": "bio_cb_cytoskeleton_basics",
+      "difficulty": 0.75,
+      "itemKind": "perturbation",
+      "prompt": "Suppose a cell's motor proteins break and can no longer walk along microtubules. What happens to packaged protein vesicles trying to reach the cell edge?",
+      "spoken": "Suppose a cell's motor proteins break and can no longer walk along microtubules. What happens to packaged protein vesicles trying to reach the cell edge?",
+      "hint": "Do heavy cargo packages zip quickly across a huge cell on their own without a courier?",
+      "answerText": "They stall and fail to reach the edge efficiently",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Cytoskeleton & Motility",
+        "title": "No Walking Motors",
+        "steps": [
+          "1. Microtubule highway remains intact",
+          "2. Cargo-carrying motor loses its grip and power"
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "They stall and fail to reach the edge efficiently",
+        "acceptedAnswers": [
+          "they stall and fail to reach the edge efficiently",
+          "cargo piles up and stops moving along the tracks",
+          "they cannot be delivered efficiently",
+          "they stall in place"
+        ],
+        "rubric": "Must explain that cargo vesicles cannot travel efficiently by random drifting alone and will stall or fail to reach their destination.",
+        "placeholder": "Describe what happens to the cargo...",
+        "fallbackOptions": [
+          {
+            "value": "stall",
+            "label": "They stall and fail to reach the edge efficiently"
+          },
+          {
+            "value": "float_fast",
+            "label": "They just randomly float to the edge just as fast"
+          },
+          {
+            "value": "actin_takeover",
+            "label": "The outer cell membrane dissolves to release them"
+          },
+          {
+            "value": "rope_slide",
+            "label": "Intermediate filaments shoot them out like rubber bands"
+          }
+        ],
+        "fallbackCorrectValue": "stall"
+      }
+    },
+    {
+      "topicId": "bio_cb_cytoskeleton_basics",
+      "difficulty": 0.85,
+      "itemKind": "recall",
+      "prompt": "In a rare genetic skin disorder, a person's outer skin cells tear and blister easily from the slightest friction. A defect in which cytoskeleton fiber family best explains this fragility?",
+      "spoken": "In a rare genetic skin disorder, a person's outer skin cells tear and blister easily from the slightest friction. A defect in which cytoskeleton fiber family best explains this fragility?",
+      "hint": "Which of the three fiber types acts specifically as the braided tension cable that absorbs pulling and rubbing forces?",
+      "answerText": "Intermediate filaments",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Cytoskeleton & Motility",
+        "title": "Clinical Case: Fragile Skin",
+        "facts": [
+          {
+            "label": "Symptom",
+            "value": "Cells rip apart under normal rubbing and stretching"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Intermediate filaments",
+        "acceptedAnswers": [
+          "intermediate filaments",
+          "intermediate fibers",
+          "keratin intermediate filaments"
+        ],
+        "rubric": "Must link skin cell tearing under mechanical stress to a defect in intermediate filaments.",
+        "placeholder": "Name the defective fiber family...",
+        "fallbackOptions": [
+          {
+            "value": "intermediate",
+            "label": "Intermediate filaments"
+          },
+          {
+            "value": "microtubules",
+            "label": "Microtubules"
+          },
+          {
+            "value": "actin",
+            "label": "Actin filaments"
+          },
+          {
+            "value": "motor",
+            "label": "Walking motor proteins"
+          }
+        ],
+        "fallbackCorrectValue": "intermediate"
+      }
+    },
+    {
+      "topicId": "bio_cb_signaling_basics",
+      "difficulty": 0.25,
+      "itemKind": "recall",
+      "prompt": "Think of a key unlocking a front door. In cell signaling, the ligand is the key. What protein structure on the cell surface acts as the matching lock?",
+      "spoken": "Think of a key unlocking a front door. In cell signaling, the ligand is the key. What protein structure on the cell surface acts as the matching lock?",
+      "hint": "It spans the outer membrane and waits to catch a specific chemical messenger.",
+      "answerText": "receptor protein",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Cell Signaling",
+        "title": "Lock and Key Signaling",
+        "facts": [
+          {
+            "label": "The Key",
+            "value": "Ligand (hormone or neurotransmitter)"
+          },
+          {
+            "label": "The Lock",
+            "value": "Specific protein embedded in the membrane"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "receptor protein",
+        "acceptedAnswers": [
+          "receptor",
+          "surface receptor",
+          "receptor protein",
+          "target receptor"
+        ],
+        "rubric": "Must identify the docking protein as a receptor or surface receptor.",
+        "placeholder": "Name the docking structure...",
+        "fallbackOptions": [
+          {
+            "value": "receptor",
+            "label": "A receptor protein on the cell surface"
+          },
+          {
+            "value": "channel",
+            "label": "A non-specific membrane pore"
+          },
+          {
+            "value": "enzyme",
+            "label": "A digestive enzyme inside the nucleus"
+          },
+          {
+            "value": "ribosome",
+            "label": "A ribosome building new proteins"
+          }
+        ],
+        "fallbackCorrectValue": "receptor"
+      }
+    },
+    {
+      "topicId": "bio_cb_signaling_basics",
+      "difficulty": 0.35,
+      "itemKind": "recall",
+      "prompt": "In the three-step sequence of cell signaling, reception comes first and transduction comes second. What is the third and final step, such as activating a gene or speeding up an enzyme?",
+      "spoken": "In the three-step sequence of cell signaling, reception comes first and transduction comes second. What is the third and final step, such as activating a gene or speeding up an enzyme?",
+      "hint": "This is the actual action the cell takes after receiving and relaying the message.",
+      "answerText": "cellular response",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Cell Signaling",
+        "title": "The Three Steps",
+        "steps": [
+          "1. Reception: A signal binds at the surface.",
+          "2. Transduction: An internal relay passes the message.",
+          "3. ?: The cell carries out the final command."
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "cellular response",
+        "acceptedAnswers": [
+          "response",
+          "cellular response",
+          "cell response",
+          "the response"
+        ],
+        "rubric": "Must identify the final step as the response or cellular response.",
+        "placeholder": "Name the third step...",
+        "fallbackOptions": [
+          {
+            "value": "response",
+            "label": "Cellular response"
+          },
+          {
+            "value": "amplification",
+            "label": "Signal amplification"
+          },
+          {
+            "value": "secretion",
+            "label": "Hormone secretion"
+          },
+          {
+            "value": "absorption",
+            "label": "Ligand absorption"
+          }
+        ],
+        "fallbackCorrectValue": "response"
+      }
+    },
+    {
+      "topicId": "bio_cb_signaling_basics",
+      "difficulty": 0.45,
+      "itemKind": "recall",
+      "prompt": "When a matching ligand docks onto a surface receptor, the ligand stays outside the cell. What physical change happens to the receptor itself to pass the message inside?",
+      "spoken": "When a matching ligand docks onto a surface receptor, the ligand stays outside the cell. What physical change happens to the receptor itself to pass the message inside?",
+      "hint": "Like a lever being flipped or a lock turning, its 3D geometry shifts.",
+      "answerText": "it changes shape",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Cell Signaling",
+        "title": "Crossing the Membrane",
+        "facts": [
+          {
+            "label": "Outside",
+            "value": "Ligand binds to the outer face of the receptor"
+          },
+          {
+            "label": "Inside",
+            "value": "Relay proteins detect the newly activated receptor"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "it changes shape",
+        "acceptedAnswers": [
+          "changes shape",
+          "it changes shape",
+          "shape change",
+          "conformational change",
+          "shifts shape"
+        ],
+        "rubric": "Must explain that the receptor changes its 3D shape or undergoes a conformational change.",
+        "placeholder": "What happens to the receptor?",
+        "fallbackOptions": [
+          {
+            "value": "shape",
+            "label": "It changes its 3D shape"
+          },
+          {
+            "value": "dissolves",
+            "label": "It dissolves into the cytoplasm"
+          },
+          {
+            "value": "carries",
+            "label": "It pulls the ligand inside the nucleus"
+          },
+          {
+            "value": "splits",
+            "label": "It splits the cell membrane open"
+          }
+        ],
+        "fallbackCorrectValue": "shape"
+      }
+    },
+    {
+      "topicId": "bio_cb_signaling_basics",
+      "difficulty": 0.55,
+      "itemKind": "recall",
+      "prompt": "Most water-soluble hormones cannot slip through the oily cell membrane to enter the cell. Yet they still change what happens deep inside the cell. How do they accomplish this without entering?",
+      "spoken": "Most water-soluble hormones cannot slip through the oily cell membrane to enter the cell. Yet they still change what happens deep inside the cell. How do they accomplish this without entering?",
+      "hint": "Think of ringing a doorbell: the visitor stays outside, but a wire carries the signal inside.",
+      "answerText": "by triggering an internal relay chain via a surface receptor",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Cell Signaling",
+        "title": "The Doorbell Analogy",
+        "facts": [
+          {
+            "label": "Problem",
+            "value": "Water-soluble signals are blocked by the fatty membrane"
+          },
+          {
+            "label": "Solution",
+            "value": "Transmembrane receptors pass the message without letting the ligand in"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "by triggering an internal relay chain via a surface receptor",
+        "acceptedAnswers": [
+          "binding a surface receptor",
+          "activating a surface receptor",
+          "signal transduction",
+          "triggering an internal relay",
+          "via a surface receptor relay"
+        ],
+        "rubric": "Must state that the signal binds a surface receptor to trigger an internal relay or transduction cascade without physically entering.",
+        "placeholder": "How does the message get inside?",
+        "fallbackOptions": [
+          {
+            "value": "relay",
+            "label": "They bind a surface receptor that triggers an internal relay chain"
+          },
+          {
+            "value": "pores",
+            "label": "They melt temporary holes in the oily membrane"
+          },
+          {
+            "value": "water",
+            "label": "They hitch a ride on water molecules entering the nucleus"
+          },
+          {
+            "value": "only_surface",
+            "label": "They cannot affect the inside; they only change the outer wall"
+          }
+        ],
+        "fallbackCorrectValue": "relay"
+      }
+    },
+    {
+      "topicId": "bio_cb_signaling_basics",
+      "difficulty": 0.65,
+      "itemKind": "recall",
+      "prompt": "A single whisper of a hormone can make a liver cell dump millions of sugar molecules into the blood. What property of the internal relay chain allows just a few ligands to produce such a massive response?",
+      "spoken": "A single whisper of a hormone can make a liver cell dump millions of sugar molecules into the blood. What property of the internal relay chain allows just a few ligands to produce such a massive response?",
+      "hint": "Each activated relay protein turns on many copies of the next protein in line, like a pyramid scheme of messages.",
+      "answerText": "signal amplification",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Cell Signaling",
+        "title": "From Whisper to Roar",
+        "steps": [
+          "1 ligand activates 1 surface receptor",
+          "That receptor activates 10 relay proteins",
+          "Each relay protein activates 100 enzymes",
+          "Result: 1,000 enzymes working at once"
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "signal amplification",
+        "acceptedAnswers": [
+          "amplification",
+          "signal amplification",
+          "cascade amplification",
+          "magnifying the signal"
+        ],
+        "rubric": "Must identify signal amplification or explain that one relay step activates many molecules in the next step.",
+        "placeholder": "Name this property...",
+        "fallbackOptions": [
+          {
+            "value": "amplification",
+            "label": "Signal amplification across the relay steps"
+          },
+          {
+            "value": "duplication",
+            "label": "The ligand duplicates itself inside the cell"
+          },
+          {
+            "value": "recycling",
+            "label": "The cell slows down to save energy"
+          },
+          {
+            "value": "filtering",
+            "label": "The receptor blocks weak signals entirely"
+          }
+        ],
+        "fallbackCorrectValue": "amplification"
+      }
+    },
+    {
+      "topicId": "bio_cb_signaling_basics",
+      "difficulty": 0.75,
+      "itemKind": "recall",
+      "prompt": "Suppose a genetic mutation breaks the second protein in an internal relay cascade so it can never activate the third protein. If a normal ligand binds to a normal surface receptor, what will happen to the final cellular response?",
+      "spoken": "Suppose a genetic mutation breaks the second protein in an internal relay cascade so it can never activate the third protein. If a normal ligand binds to a normal surface receptor, what will happen to the final cellular response?",
+      "hint": "Think of a bucket brigade where one person drops every bucket passed to them.",
+      "answerText": "it will not happen",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Cell Signaling",
+        "title": "Broken Relay Scenario",
+        "facts": [
+          {
+            "label": "Reception",
+            "value": "Normal (ligand binds receptor)"
+          },
+          {
+            "label": "Transduction",
+            "value": "Broken at step 2 of the relay"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "it will not happen",
+        "acceptedAnswers": [
+          "no response",
+          "it will not happen",
+          "the response is blocked",
+          "it stops",
+          "nothing happens"
+        ],
+        "rubric": "Must state that the cellular response fails to occur or is blocked because the internal relay is broken.",
+        "placeholder": "What happens to the response?",
+        "fallbackOptions": [
+          {
+            "value": "blocked",
+            "label": "The cellular response is blocked and does not happen"
+          },
+          {
+            "value": "normal",
+            "label": "The response happens normally because the receptor still works"
+          },
+          {
+            "value": "stronger",
+            "label": "The response becomes much stronger to compensate"
+          },
+          {
+            "value": "enters",
+            "label": "The ligand enters the cell to finish the job itself"
+          }
+        ],
+        "fallbackCorrectValue": "blocked"
+      }
+    },
+    {
+      "topicId": "bio_cb_signaling_basics",
+      "difficulty": 0.85,
+      "itemKind": "recall",
+      "prompt": "A new heart medication works as a receptor blocker: it fits tightly into adrenaline receptors on heart cells without changing their shape. In a patient taking this drug, how does the heart respond to a burst of adrenaline?",
+      "spoken": "A new heart medication works as a receptor blocker: it fits tightly into adrenaline receptors on heart cells without changing their shape. In a patient taking this drug, how does the heart respond to a burst of adrenaline?",
+      "hint": "If a fake key is jammed inside the lock, can the real key get in to turn it?",
+      "answerText": "it does not speed up",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Cell Signaling",
+        "title": "Medical Scenario: Receptor Blockers",
+        "facts": [
+          {
+            "label": "Drug Action",
+            "value": "Occupies the receptor without changing its shape"
+          },
+          {
+            "label": "Natural Ligand",
+            "value": "Adrenaline (tries to speed up the heart)"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "it does not speed up",
+        "acceptedAnswers": [
+          "it does not speed up",
+          "no response",
+          "adrenaline is blocked",
+          "heart rate stays slow",
+          "the response is prevented"
+        ],
+        "rubric": "Must state that adrenaline is prevented from binding or triggering the relay, so the heart does not speed up (or responds much less).",
+        "placeholder": "How does the heart respond?",
+        "fallbackOptions": [
+          {
+            "value": "blocked",
+            "label": "It does not speed up because adrenaline cannot bind the receptor"
+          },
+          {
+            "value": "faster",
+            "label": "It beats even faster because two molecules are bound"
+          },
+          {
+            "value": "inside",
+            "label": "Adrenaline bypasses the lock and enters the cell directly"
+          },
+          {
+            "value": "damage",
+            "label": "The internal relay runs backward and stops the heart"
+          }
+        ],
+        "fallbackCorrectValue": "blocked"
+      }
+    },
+    {
+      "topicId": "bio_cb_cell_cycle_basics",
+      "difficulty": 0.25,
+      "itemKind": "recall",
+      "prompt": "A cell spends most of its life preparing to divide rather than actually splitting. What is the name of this long preparation stage?",
+      "spoken": "A cell spends most of its life preparing to divide rather than actually splitting. What is the name of this long preparation stage?",
+      "hint": "This stage includes cell growth and DNA copying, and it happens before mitosis.",
+      "answerText": "Interphase",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Cell Cycle & Division",
+        "title": "The Cell Cycle Timeline",
+        "facts": [
+          {
+            "label": "Longest phase",
+            "value": "Growth and DNA copying"
+          },
+          {
+            "label": "Shortest phase",
+            "value": "Active chromosome and cell splitting"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Interphase",
+        "acceptedAnswers": [
+          "Interphase",
+          "interphase stage",
+          "the interphase"
+        ],
+        "rubric": "Must identify interphase as the long preparation phase where the cell grows and copies its DNA.",
+        "placeholder": "Name the stage...",
+        "fallbackOptions": [
+          {
+            "value": "interphase",
+            "label": "Interphase"
+          },
+          {
+            "value": "mitosis",
+            "label": "Mitosis"
+          },
+          {
+            "value": "cytokinesis",
+            "label": "Cytokinesis"
+          },
+          {
+            "value": "cleavage_furrow",
+            "label": "Cleavage furrow"
+          }
+        ],
+        "fallbackCorrectValue": "interphase"
+      }
+    },
+    {
+      "topicId": "bio_cb_cell_cycle_basics",
+      "difficulty": 0.35,
+      "itemKind": "recall",
+      "prompt": "Imagine moving to a new house and photocopying every instruction manual before you pack, so both houses end up with a complete set. Which part of interphase acts like that photocopier?",
+      "spoken": "Imagine photocopying every instruction manual so two houses each get a full set. Which part of interphase acts like that photocopier?",
+      "hint": "It is the specific sub-phase of interphase whose letter stands for synthesis, meaning to build or make.",
+      "answerText": "S phase",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Cell Cycle & Division",
+        "title": "Inside Interphase",
+        "steps": [
+          "G1: Cell grows larger and makes supplies",
+          "Next step: Copies every chromosome into identical sister copies",
+          "G2: Final checks and prep for division"
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "S phase",
+        "acceptedAnswers": [
+          "S phase",
+          "synthesis phase",
+          "S stage",
+          "interphase S phase"
+        ],
+        "rubric": "Must identify S phase (or synthesis phase) as the part of interphase that copies DNA.",
+        "placeholder": "Name the sub-phase...",
+        "fallbackOptions": [
+          {
+            "value": "s_phase",
+            "label": "S phase"
+          },
+          {
+            "value": "g1_phase",
+            "label": "G1 phase"
+          },
+          {
+            "value": "mitosis",
+            "label": "Mitosis"
+          },
+          {
+            "value": "cytokinesis",
+            "label": "Cytokinesis"
+          }
+        ],
+        "fallbackCorrectValue": "s_phase"
+      }
+    },
+    {
+      "topicId": "bio_cb_cell_cycle_basics",
+      "difficulty": 0.45,
+      "itemKind": "recall",
+      "prompt": "During cell division, mitosis handles the chromosomes. What part of the cell does cytokinesis physically divide?",
+      "spoken": "During cell division, mitosis handles the chromosomes. What part of the cell does cytokinesis physically divide?",
+      "hint": "Think of the jelly-like interior that holds the cell together around the nucleus.",
+      "answerText": "The cytoplasm",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Cell Cycle & Division",
+        "title": "Two Kinds of Splitting",
+        "facts": [
+          {
+            "label": "Mitosis",
+            "value": "Separates copied chromosomes to opposite sides"
+          },
+          {
+            "label": "Cytokinesis",
+            "value": "Pinches the cell into two separate units"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "The cytoplasm",
+        "acceptedAnswers": [
+          "cytoplasm",
+          "the cytoplasm",
+          "cell body",
+          "the rest of the cell"
+        ],
+        "rubric": "Must specify that cytokinesis divides the cytoplasm (or cell body) to create two separate daughter cells.",
+        "placeholder": "What gets divided?",
+        "fallbackOptions": [
+          {
+            "value": "cytoplasm",
+            "label": "The cytoplasm"
+          },
+          {
+            "value": "dna",
+            "label": "The DNA strands"
+          },
+          {
+            "value": "spindle_fibers",
+            "label": "The spindle fibers"
+          },
+          {
+            "value": "sister_chromosomes",
+            "label": "The sister chromosomes"
+          }
+        ],
+        "fallbackCorrectValue": "cytoplasm"
+      }
+    },
+    {
+      "topicId": "bio_cb_cell_cycle_basics",
+      "difficulty": 0.55,
+      "itemKind": "recall",
+      "prompt": "During mitosis, what rope-like protein fibers attach to the copied chromosomes and pull them to opposite sides of the cell?",
+      "spoken": "During mitosis, what rope-like protein fibers attach to the copied chromosomes and pull them to opposite sides of the cell?",
+      "hint": "These tiny tubes form a football-shaped framework that reels in the sister copies.",
+      "answerText": "Microtubule fibers",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Cell Cycle & Division",
+        "title": "Mitosis Chromosome Split",
+        "facts": [
+          {
+            "label": "Job",
+            "value": "Pull identical sister chromosomes to opposite poles"
+          },
+          {
+            "label": "Result",
+            "value": "Each new side gets one complete set"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Microtubule fibers",
+        "acceptedAnswers": [
+          "microtubule fibers",
+          "spindle fibers",
+          "mitotic spindle",
+          "microtubules"
+        ],
+        "rubric": "Must name microtubule fibers, spindle fibers, or the mitotic spindle as the structure pulling chromosomes apart.",
+        "placeholder": "Name the fibers...",
+        "fallbackOptions": [
+          {
+            "value": "microtubules",
+            "label": "Microtubule fibers (mitotic spindle)"
+          },
+          {
+            "value": "contractile_ring",
+            "label": "Contractile ring"
+          },
+          {
+            "value": "dna_polymerase",
+            "label": "DNA copying enzymes"
+          },
+          {
+            "value": "cell_wall",
+            "label": "Cell wall plates"
+          }
+        ],
+        "fallbackCorrectValue": "microtubules"
+      }
+    },
+    {
+      "topicId": "bio_cb_cell_cycle_basics",
+      "difficulty": 0.65,
+      "itemKind": "perturbation",
+      "prompt": "If a cell completes mitosis normally but the contractile ring fails to pinch the cell during cytokinesis, what will the resulting cell look like?",
+      "spoken": "If mitosis finishes normally but the contractile ring fails during cytokinesis, what will the resulting cell look like?",
+      "hint": "The DNA was split into two sets, but the outer body never separated.",
+      "answerText": "One large cell with two nuclei",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Cell Cycle & Division",
+        "title": "Cleavage Furrow Failure",
+        "facts": [
+          {
+            "label": "Normal step",
+            "value": "Contractile ring pinches cytoplasm in half"
+          },
+          {
+            "label": "What worked",
+            "value": "Chromosomes already moved to opposite poles"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "One large cell with two nuclei",
+        "acceptedAnswers": [
+          "one cell with two nuclei",
+          "a single cell with two nuclei",
+          "multinucleated cell",
+          "one large cell with two sets of chromosomes"
+        ],
+        "rubric": "Must explain that there will be a single cell containing two nuclei (or two full sets of chromosomes).",
+        "placeholder": "Describe the cell...",
+        "fallbackOptions": [
+          {
+            "value": "two_nuclei",
+            "label": "One large cell with two nuclei"
+          },
+          {
+            "value": "two_empty",
+            "label": "Two separate cells with no DNA"
+          },
+          {
+            "value": "half_dna",
+            "label": "Two cells with half the normal DNA"
+          },
+          {
+            "value": "dead_immediately",
+            "label": "A cell that dissolves its chromosomes"
+          }
+        ],
+        "fallbackCorrectValue": "two_nuclei"
+      }
+    },
+    {
+      "topicId": "bio_cb_cell_cycle_basics",
+      "difficulty": 0.75,
+      "itemKind": "recall",
+      "prompt": "A skin cell suffers sun damage to its DNA right before it prepares to divide. Why does a cell-cycle checkpoint pause division instead of letting the cell enter mitosis right away?",
+      "spoken": "A skin cell has sun-damaged DNA. Why does a cell-cycle checkpoint pause division instead of letting it enter mitosis right away?",
+      "hint": "Think about what happens to the future daughter cells if the cell splits before fixing its instruction manual.",
+      "answerText": "To repair the DNA and avoid passing mutations to daughter cells",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Cell Cycle & Division",
+        "title": "Cell-Cycle Checkpoints",
+        "facts": [
+          {
+            "label": "Role",
+            "value": "Quality-control stops before major steps"
+          },
+          {
+            "label": "Trigger",
+            "value": "Damaged or uncopied DNA"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "To repair the DNA and avoid passing mutations to daughter cells",
+        "acceptedAnswers": [
+          "to repair DNA first",
+          "prevent passing damaged DNA to daughter cells",
+          "avoid copying mutations into new cells",
+          "to fix the damage before dividing"
+        ],
+        "rubric": "Must state that checkpoints pause division so DNA can be repaired, preventing damaged DNA or mutations from being passed to new cells.",
+        "placeholder": "Explain why it pauses...",
+        "fallbackOptions": [
+          {
+            "value": "repair_dna",
+            "label": "To repair DNA so mutations are not passed to new cells"
+          },
+          {
+            "value": "extra_cytoplasm",
+            "label": "To give the cell time to shrink its cytoplasm"
+          },
+          {
+            "value": "skip_s_phase",
+            "label": "To skip DNA copying and save energy"
+          },
+          {
+            "value": "speed_mitosis",
+            "label": "To force mitosis to run twice as fast"
+          }
+        ],
+        "fallbackCorrectValue": "repair_dna"
+      }
+    },
+    {
+      "topicId": "bio_cb_cell_cycle_basics",
+      "difficulty": 0.85,
+      "itemKind": "perturbation",
+      "prompt": "If a cell somehow skipped DNA replication in S phase and jumped straight into mitosis and cytokinesis, how much DNA would each daughter cell receive compared to a normal cell?",
+      "spoken": "If a cell skipped S phase and jumped straight into mitosis and cytokinesis, how much DNA would each daughter cell get compared to normal?",
+      "hint": "The cell is splitting one complete set of chromosomes between two new cells.",
+      "answerText": "Half the normal amount of DNA",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Cell Cycle & Division",
+        "title": "Skipping the Copy Step",
+        "facts": [
+          {
+            "label": "Starting amount",
+            "value": "1 normal set of DNA"
+          },
+          {
+            "label": "Normal S phase",
+            "value": "Doubles to 2 full sets before splitting"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Half the normal amount of DNA",
+        "acceptedAnswers": [
+          "half the normal amount",
+          "half",
+          "50 percent",
+          "half as much DNA"
+        ],
+        "rubric": "Must state that each daughter cell would receive only half the normal amount of DNA (or an incomplete set).",
+        "placeholder": "How much DNA?",
+        "fallbackOptions": [
+          {
+            "value": "half",
+            "label": "Half the normal amount of DNA"
+          },
+          {
+            "value": "double",
+            "label": "Double the normal amount of DNA"
+          },
+          {
+            "value": "normal",
+            "label": "The exact normal amount of DNA"
+          },
+          {
+            "value": "none",
+            "label": "Zero DNA in either cell"
+          }
+        ],
+        "fallbackCorrectValue": "half"
+      }
+    },
+    {
+      "topicId": "bio_cb_phospholipid_bilayer",
+      "difficulty": 0.25,
+      "itemKind": "recall",
+      "prompt": "If a cell membrane is made mostly of straight (saturated) fatty tails with no bends, how does its physical stiffness compare to a membrane rich in bent tails?",
+      "spoken": "If a cell membrane is made mostly of straight, saturated fatty tails with no bends, how does its physical stiffness compare to a membrane rich in bent tails?",
+      "hint": "Think about how easily straight sticks of butter stack together side by side.",
+      "answerText": "It is stiffer and less fluid",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Membranes & Transport",
+        "title": "Packing Straight Tails",
+        "facts": [
+          {
+            "label": "Tail shape",
+            "value": "Straight (saturated)"
+          },
+          {
+            "label": "Analogy",
+            "value": "Sticks of butter"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "It is stiffer and less fluid",
+        "acceptedAnswers": [
+          "stiffer",
+          "more rigid",
+          "less fluid",
+          "more solid",
+          "stiffer and less fluid"
+        ],
+        "rubric": "Learner must state that the membrane is stiffer, more rigid, or less fluid because straight tails pack tightly together.",
+        "placeholder": "Compare its stiffness...",
+        "fallbackOptions": [
+          {
+            "value": "stiffer",
+            "label": "Stiffer and less fluid because straight tails pack tightly"
+          },
+          {
+            "value": "looser",
+            "label": "More fluid because straight tails slide past each other easily"
+          },
+          {
+            "value": "same",
+            "label": "The same stiffness because only the heads control fluidity"
+          },
+          {
+            "value": "broken",
+            "label": "It dissolves immediately in water"
+          }
+        ],
+        "fallbackCorrectValue": "stiffer"
+      }
+    },
+    {
+      "topicId": "bio_cb_phospholipid_bilayer",
+      "difficulty": 0.35,
+      "itemKind": "recall",
+      "prompt": "In the kitchen, olive oil stays liquid at room temperature while butter stays solid. Which chemical feature inside a phospholipid tail creates the 'kink' that mimics olive oil?",
+      "spoken": "In the kitchen, olive oil stays liquid at room temperature while butter stays solid. Which chemical feature inside a phospholipid tail creates the kink that mimics olive oil?",
+      "hint": "It is a type of bond between carbon atoms that puts a permanent bend in the chain.",
+      "answerText": "A double bond",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Membranes & Transport",
+        "title": "The Olive Oil Kink",
+        "steps": [
+          "Straight tails have only single bonds between carbons.",
+          "Unsaturated tails have a bend that pushes neighbors apart."
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "A double bond",
+        "acceptedAnswers": [
+          "double bond",
+          "double bonds",
+          "carbon-carbon double bond",
+          "unsaturated double bond",
+          "cis double bond"
+        ],
+        "rubric": "Learner must identify a double bond (or unsaturated double bond) as the cause of the bend or kink in the fatty acid tail.",
+        "placeholder": "Name the chemical bond...",
+        "fallbackOptions": [
+          {
+            "value": "double",
+            "label": "A double bond that bends the carbon chain"
+          },
+          {
+            "value": "hydrogen",
+            "label": "A hydrogen bond pulling the tail inward"
+          },
+          {
+            "value": "ionic",
+            "label": "An ionic bond between neighboring tails"
+          },
+          {
+            "value": "single",
+            "label": "A single bond that snaps under pressure"
+          }
+        ],
+        "fallbackCorrectValue": "double"
+      }
+    },
+    {
+      "topicId": "bio_cb_phospholipid_bilayer",
+      "difficulty": 0.45,
+      "itemKind": "contrast",
+      "prompt": "At high body temperature, a cell membrane risks becoming too runny and falling apart. How does cholesterol act differently in hot conditions compared to cold conditions?",
+      "spoken": "At high body temperature, a cell membrane risks becoming too runny and falling apart. How does cholesterol act differently in hot conditions compared to cold conditions?",
+      "hint": "Cholesterol acts like a spacer in the cold, but in the heat it restricts tail movement.",
+      "answerText": "It holds tails together to stop excessive melting",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Membranes & Transport",
+        "title": "Two-Way Temperature Buffer",
+        "facts": [
+          {
+            "label": "In cold",
+            "value": "Prevents tight packing and freezing"
+          },
+          {
+            "label": "In heat",
+            "value": "Acts as a brake on wild tail motion"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "It holds tails together to stop excessive melting",
+        "acceptedAnswers": [
+          "stiffens it",
+          "reduces fluidity",
+          "stops melting",
+          "restricts tail movement",
+          "prevents excessive melting"
+        ],
+        "rubric": "Learner must explain that in the heat cholesterol stabilizes, stiffens, or restrains the fatty tails to prevent the membrane from becoming too fluid or melting.",
+        "placeholder": "Describe its effect in heat...",
+        "fallbackOptions": [
+          {
+            "value": "restrain",
+            "label": "It restrains tail movement to stop excessive melting"
+          },
+          {
+            "value": "fluidize",
+            "label": "It pushes tails farther apart to make it even runnier"
+          },
+          {
+            "value": "dissolve",
+            "label": "It dissolves out of the membrane into the water"
+          },
+          {
+            "value": "flip",
+            "label": "It flips phospholipids upside down to cool the cell"
+          }
+        ],
+        "fallbackCorrectValue": "restrain"
+      }
+    },
+    {
+      "topicId": "bio_cb_phospholipid_bilayer",
+      "difficulty": 0.55,
+      "itemKind": "perturbation",
+      "prompt": "Suppose you genetically engineer a cold-water fish so its cells can no longer make bent (unsaturated) fatty tails. What happens to the fish's cell membranes when the water turns icy?",
+      "spoken": "Suppose you genetically engineer a cold-water fish so its cells can no longer make bent, unsaturated fatty tails. What happens to the fish's cell membranes when the water turns icy?",
+      "hint": "Without kinks to space the tails apart, cold temperatures lock them together.",
+      "answerText": "They pack tightly and freeze stiff",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Membranes & Transport",
+        "title": "Cold-Water Survival",
+        "steps": [
+          "Cold slows molecular motion.",
+          "Without kinks, neighboring tails lock into a tight crystal."
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "They pack tightly and freeze stiff",
+        "acceptedAnswers": [
+          "freeze solid",
+          "become rigid",
+          "stiffen and freeze",
+          "pack tightly and solidify",
+          "lose fluidity and stiffen"
+        ],
+        "rubric": "Learner must state that the membranes stiffen, solidify, or freeze because straight tails pack tightly in the cold without kinks to keep them apart.",
+        "placeholder": "Predict what happens in icy water...",
+        "fallbackOptions": [
+          {
+            "value": "freeze",
+            "label": "They pack tightly and freeze into a rigid solid"
+          },
+          {
+            "value": "melt",
+            "label": "They melt and dissolve into the icy water"
+          },
+          {
+            "value": "normal",
+            "label": "They stay flexible because water-loving heads keep them loose"
+          },
+          {
+            "value": "flip",
+            "label": "They flip rapidly to generate heat"
+          }
+        ],
+        "fallbackCorrectValue": "freeze"
+      }
+    },
+    {
+      "topicId": "bio_cb_phospholipid_bilayer",
+      "difficulty": 0.65,
+      "itemKind": "recall",
+      "prompt": "Glowing dye on outer membrane phospholipids spreads across the outer surface in seconds, yet almost none appears inside. What movement caused this?",
+      "spoken": "A researcher tags phospholipids on the outside of a red blood cell with a glowing dye. Within seconds, the dye spreads evenly across the entire outer surface, yet almost none appears on the inner surface. What kind of movement caused the dye to spread so fast?",
+      "hint": "Think of lipids drifting side by side like people moving around in a crowded pool.",
+      "answerText": "Lateral diffusion (sliding sideways)",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Membranes & Transport",
+        "title": "Dye-Tagging Experiment",
+        "facts": [
+          {
+            "label": "Outer surface",
+            "value": "Dye spreads rapidly"
+          },
+          {
+            "label": "Inner surface",
+            "value": "Almost no dye appears"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Lateral diffusion (sliding sideways)",
+        "acceptedAnswers": [
+          "lateral diffusion",
+          "sliding sideways",
+          "sideways diffusion",
+          "moving sideways",
+          "lateral movement"
+        ],
+        "rubric": "Learner must identify sideways movement or lateral diffusion within the same leaflet/layer.",
+        "placeholder": "Name the type of movement...",
+        "fallbackOptions": [
+          {
+            "value": "lateral",
+            "label": "Sliding sideways within the same layer (lateral diffusion)"
+          },
+          {
+            "value": "flipflop",
+            "label": "Flipping upside down across the oily core"
+          },
+          {
+            "value": "pumping",
+            "label": "Being pumped through the oily middle by cholesterol"
+          },
+          {
+            "value": "evaporation",
+            "label": "Evaporating into the water and landing elsewhere"
+          }
+        ],
+        "fallbackCorrectValue": "lateral"
+      }
+    },
+    {
+      "topicId": "bio_cb_phospholipid_bilayer",
+      "difficulty": 0.75,
+      "itemKind": "perturbation",
+      "prompt": "Imagine a drug removes all cholesterol from an animal cell's membrane. Compared to a normal membrane, how will it behave during both a sudden freeze and a sudden heatwave?",
+      "spoken": "Imagine a drug removes all cholesterol from an animal cell's membrane. Compared to a normal membrane, how will it behave during both a sudden freeze and a sudden heatwave?",
+      "hint": "Without the four-ring spacer, the membrane loses its safety buffer at both extremes.",
+      "answerText": "Freezes stiffer in cold and melts runnier in heat",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Membranes & Transport",
+        "title": "Losing the Buffer",
+        "steps": [
+          "Cholesterol is a two-way temperature stabilizer.",
+          "Removing it exposes the membrane to extreme temperatures."
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "Freezes stiffer in cold and melts runnier in heat",
+        "acceptedAnswers": [
+          "stiffer in cold and more fluid in heat",
+          "freezes more easily and melts more easily",
+          "less buffered at both extremes",
+          "more rigid in cold and too runny in heat"
+        ],
+        "rubric": "Learner must indicate BOTH extremes: stiffer/more frozen in the cold AND overly fluid/melty in the heat.",
+        "placeholder": "Describe both cold and heat effects...",
+        "fallbackOptions": [
+          {
+            "value": "both",
+            "label": "It freezes stiffer in the cold and melts runnier in the heat"
+          },
+          {
+            "value": "stiff_only",
+            "label": "It stays overly runny at both cold and hot temperatures"
+          },
+          {
+            "value": "fluid_only",
+            "label": "It freezes solid at both cold and hot temperatures"
+          },
+          {
+            "value": "unaffected",
+            "label": "Nothing changes because fatty tails do all the buffering"
+          }
+        ],
+        "fallbackCorrectValue": "both"
+      }
+    },
+    {
+      "topicId": "bio_cb_phospholipid_bilayer",
+      "difficulty": 0.85,
+      "itemKind": "recall",
+      "prompt": "Flipping a phospholipid upside down across the bilayer is normally blocked. What must a cell use to push its water-loving head across the oily core?",
+      "spoken": "A cell biologist sees a few phospholipids slowly moving from the inner layer to the outer layer of a live cell membrane, even though flipping upside down is normally blocked. What must the cell be using to push the water-loving head across the oily core?",
+      "hint": "A spontaneous flip is blocked, so the cell needs a specialized helper molecule.",
+      "answerText": "A helper protein (enzyme)",
+      "visual": {
+        "kind": "concept_card",
+        "badge": "Membranes & Transport",
+        "title": "Crossing the Oily Core",
+        "facts": [
+          {
+            "label": "Spontaneous rate",
+            "value": "Almost never happens"
+          },
+          {
+            "label": "In live cells",
+            "value": "Controlled by dedicated machinery"
+          }
+        ]
+      },
+      "input": {
+        "kind": "free_text",
+        "expectedAnswer": "A helper protein (enzyme)",
+        "acceptedAnswers": [
+          "protein",
+          "enzyme",
+          "flippase",
+          "transport protein",
+          "helper protein"
+        ],
+        "rubric": "Learner must identify a protein, enzyme, or specialized transporter (such as flippase) that assists the polar head across the hydrophobic core.",
+        "placeholder": "What helps it flip?",
+        "fallbackOptions": [
+          {
+            "value": "protein",
+            "label": "A specialized helper protein or enzyme"
+          },
+          {
+            "value": "cholesterol",
+            "label": "Cholesterol wedging open a permanent hole"
+          },
+          {
+            "value": "kinks",
+            "label": "Unsaturated kinks pulling the head straight through"
+          },
+          {
+            "value": "gravity",
+            "label": "Gravity pulling the polar head downward"
+          }
+        ],
+        "fallbackCorrectValue": "protein"
+      }
     }
   ]
 }

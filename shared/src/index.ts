@@ -5,6 +5,7 @@ import { z } from "zod";
 import {
   ConceptCardVisualSchema,
   FreeTextInputSchema,
+  InteractiveSimVisualSchema,
   checkFreeTextLocal,
 } from "./curriculum.ts";
 
@@ -147,8 +148,10 @@ export const ProblemVisualSchema = z.discriminatedUnion("kind", [
     patternItems: z.array(z.string()).optional(),
     showQuestionSlot: z.boolean().optional(),
   }),
-  /** Structured concept card / pathway visual for custom knowledge-graph subjects. */
+  /** Structured concept card / Field Atlas plate visual for custom knowledge-graph subjects. */
   ConceptCardVisualSchema,
+  /** Declarative parameterized interactive micro-simulation (e.g. compare_mirror, pathway_cascade). */
+  InteractiveSimVisualSchema,
 ]);
 export type ProblemVisual = z.infer<typeof ProblemVisualSchema>;
 
@@ -202,6 +205,8 @@ export const ProblemSchema = z.object({
   topicId: z.string().optional(),
   /** Short kid-facing topic label for the HUD, e.g. "Number Bonds". */
   topicLabel: z.string().optional(),
+  /** Cognitive item kind for custom Knowledge Graphs (occlusion, contrast, perturbation, synthesis, recall). */
+  itemKind: z.enum(["occlusion", "contrast", "perturbation", "synthesis", "recall"]).optional(),
   /** He has never met this topic: show the worked demonstration first. */
   newTopic: z.boolean().optional(),
   /** Written form shown on screen, e.g. "8 + 7" or a short conceptual scenario. */
@@ -314,6 +319,10 @@ export const AttemptSchema = z.object({
   topicId: z.string().optional(),
   correct: z.boolean(),
   solveMs: z.number().int().min(0),
+  /** Granular assistance level: 0=unaided, 1=visual hint/primer, 2=4-choice fallback, 3=walkthrough/skip. */
+  assistLevel: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).optional(),
+  /** Cognitive item kind for transfer mastery tracking. */
+  itemKind: z.enum(["occlusion", "contrast", "perturbation", "synthesis", "recall"]).optional(),
 });
 export type Attempt = z.infer<typeof AttemptSchema>;
 
@@ -360,7 +369,16 @@ export type ExplainRequest = z.infer<typeof ExplainRequestSchema>;
 export const ExplainResponseSchema = z.object({ text: z.string().min(1).max(600) });
 export type ExplainResponse = z.infer<typeof ExplainResponseSchema>;
 
-export const TtsRequestSchema = z.object({ text: z.string().min(1).max(600) });
+export const DemoAckRequestSchema = z.object({
+  profileId: z.string().min(1),
+  topicId: z.string().min(1),
+});
+export type DemoAckRequest = z.infer<typeof DemoAckRequestSchema>;
+
+export const TtsRequestSchema = z.object({
+  text: z.string().min(1).max(600),
+  speed: z.number().min(0.75).max(1.5).optional(),
+});
 export type TtsRequest = z.infer<typeof TtsRequestSchema>;
 
 // ---- Adaptive onboarding placement (Professor Ares Field Check) ------------
@@ -381,6 +399,8 @@ export type PlacementAnswerRecord = z.infer<typeof PlacementAnswerRecordSchema>;
 export const PlacementNextRequestSchema = z.object({
   profileId: z.string(),
   history: z.array(PlacementAnswerRecordSchema).max(24),
+  /** Optional familiarity calibration for custom graphs: "beginner" skips straight to Tier-0 roots. */
+  familiarity: z.enum(["beginner", "intermediate", "experienced"]).optional(),
 });
 export type PlacementNextRequest = z.infer<typeof PlacementNextRequestSchema>;
 

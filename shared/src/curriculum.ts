@@ -2,6 +2,15 @@
 // composable subgraphs), free-text recall grading, and Biomedical Science blueprint.
 import { z } from "zod";
 import { TopicSchema, type Topic } from "./topics.ts";
+import {
+  DiagramOcclusionSchema,
+  InteractiveSimVisualSchema,
+  ItemKindSchema,
+  PlateModeSchema,
+  VisualHotspotSchema,
+  ZoomCrumbSchema,
+} from "./visualTypes.ts";
+export * from "./visualTypes.ts";
 
 export const MATH_CURRICULUM_ID = "math";
 export const BIOMEDICAL_CURRICULUM_ID = "biomedical_science";
@@ -10,11 +19,13 @@ export const SubgraphStatusSchema = z.enum(["planned", "generating", "ready"]);
 export type SubgraphStatus = z.infer<typeof SubgraphStatusSchema>;
 
 export const CurriculumSourceSchema = z.object({
-  type: z.enum(["text", "url", "file", "web_research"]),
+  id: z.string().max(100).optional(),
+  type: z.enum(["text", "url", "file", "web_research", "pdf", "obsidian_vault", "transcript"]),
   label: z.string().min(1).max(160),
   uri: z.string().max(600).optional(),
   content: z.string().max(40_000).optional(),
   addedAt: z.number().int().optional(),
+  meta: z.record(z.string(), z.unknown()).optional(),
 });
 export type CurriculumSource = z.infer<typeof CurriculumSourceSchema>;
 
@@ -22,6 +33,10 @@ export const MasteryRulesSchema = z.object({
   minAttempts: z.number().int().min(2).max(20).default(5),
   minAccuracy: z.number().min(0.5).max(1).default(0.85),
   reviewLadderDays: z.array(z.number().int().positive()).min(1).default([1, 3, 7, 14, 30, 60]),
+  /** Minimum unaided (assistLevel === 0) correct solves required to master an adult topic. */
+  minUnaidedSolves: z.number().int().min(0).max(12).optional(),
+  /** Require at least 1 unaided transfer/perturbation/contrast/synthesis solve when available. */
+  requireTransferSolve: z.boolean().optional(),
 });
 export type MasteryRules = z.infer<typeof MasteryRulesSchema>;
 
@@ -35,6 +50,8 @@ export const DEFAULT_ADULT_MASTERY_RULES: MasteryRules = {
   minAttempts: 5,
   minAccuracy: 0.85,
   reviewLadderDays: [1, 3, 7, 14, 30, 60],
+  minUnaidedSolves: 3,
+  requireTransferSolve: true,
 };
 
 export const CurriculumSubgraphSchema = z.object({
@@ -76,10 +93,24 @@ export const ConceptCardVisualSchema = z.object({
   kind: z.literal("concept_card"),
   badge: z.string().max(60).optional(),
   title: z.string().min(1).max(120),
-  /** Optional cached Field Atlas scientific diagram URL (e.g. "/diagrams/bio_cb_cell_basics_overview.jpg"). */
+  /** Cached Field Atlas scientific diagram URL (full <=1280px WebP/JPEG with ?v= hash). */
   imageUrl: z.string().max(400).optional(),
+  /** Compact battle thumbnail URL (<=560px _sm.webp). */
+  thumbUrl: z.string().max(400).optional(),
+  /** Topic diagram cache key used for polling /diagrams/:key/status and Regenerate Plate. */
+  diagramKey: z.string().max(120).optional(),
+  topicId: z.string().max(100).optional(),
+  plateMode: PlateModeSchema.optional(),
+  diagramStatus: z.enum(["ready", "generating", "fallback"]).optional(),
   imageAlt: z.string().max(200).optional(),
   imageCaption: z.string().max(240).optional(),
+  /** Vision-grounded anatomical hotspots for interactive perimeter rails & battle pins. */
+  hotspots: z.array(VisualHotspotSchema).max(8).optional(),
+  /** Battle occlusion (?) and perturbation knockout (X) targets on the plate. */
+  occlusion: DiagramOcclusionSchema.optional(),
+  /** Clickable spatial zoom trail (Macro -> Cell -> Organelle -> Molecule). */
+  zoomTrail: z.array(ZoomCrumbSchema).max(6).optional(),
+  provenanceLabel: z.string().max(180).optional(),
   steps: z.array(z.string().min(1).max(140)).min(2).max(7).optional(),
   facts: z.array(z.object({
     label: z.string().min(1).max(50),
@@ -116,15 +147,30 @@ export type FreeTextInput = z.infer<typeof FreeTextInputSchema>;
 export const CurriculumItemSeedSchema = z.object({
   topicId: z.string().min(1),
   difficulty: z.number().min(0).max(1).default(0.5),
+  itemKind: ItemKindSchema.default("recall"),
+  occlusionTargetIds: z.array(z.string()).optional(),
+  knockoutTargetIds: z.array(z.string()).optional(),
   prompt: z.string().min(1).max(400),
   spoken: z.string().min(1).max(480),
   hint: z.string().min(1).max(360),
   answerText: z.string().max(160).optional(),
-  visual: ConceptCardVisualSchema.optional(),
-  helpVisual: ConceptCardVisualSchema.optional(),
+  visual: z.union([ConceptCardVisualSchema, InteractiveSimVisualSchema]).optional(),
+  helpVisual: z.union([ConceptCardVisualSchema, InteractiveSimVisualSchema]).optional(),
   input: FreeTextInputSchema,
 });
 export type CurriculumItemSeed = z.infer<typeof CurriculumItemSeedSchema>;
+
+export const DiagramStatusResponseSchema = z.object({
+  diagramKey: z.string(),
+  status: z.enum(["ready", "generating", "missing", "failed"]),
+  imageUrl: z.string().nullable().default(null),
+  thumbUrl: z.string().nullable().default(null),
+  plateMode: PlateModeSchema.optional(),
+  hotspots: z.array(VisualHotspotSchema).default([]),
+  version: z.string().optional(),
+  accuracyScore: z.number().min(0).max(5).optional(),
+});
+export type DiagramStatusResponse = z.infer<typeof DiagramStatusResponseSchema>;
 
 export const CurriculumPackFileSchema = z.object({
   graphId: z.string().min(1).max(80),

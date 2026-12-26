@@ -81,4 +81,62 @@ describe("curriculum shared helpers", () => {
     expect(v.danglingPrereqs).toEqual([]);
     expect(v.rootIds.length).toBeGreaterThan(0);
   });
+
+  test("Phase 1 visual schemas parse art_plate hotspots, occlusion, and compare_mirror sims", async () => {
+    const { ConceptCardVisualSchema, InteractiveSimVisualSchema, TopicSchema } = await import("./index.ts");
+    const card = ConceptCardVisualSchema.parse({
+      kind: "concept_card",
+      badge: "Membranes",
+      title: "Phospholipid Bilayer",
+      imageUrl: "/diagrams/bio_cb_membrane_basics_plate.webp?v=12345678",
+      thumbUrl: "/diagrams/bio_cb_membrane_basics_plate_sm.webp?v=12345678",
+      diagramKey: "bio_cb_membrane_basics_plate",
+      plateMode: "art_plate",
+      diagramStatus: "ready",
+      hotspots: [
+        { id: "heads", label: "Hydrophilic Heads", shortDef: "Face watery fluid", box2d: [100, 200, 300, 800], anchor: [500, 200], confidence: 0.92 },
+        { id: "tails", label: "Hydrophobic Tails", shortDef: "Oily core", box2d: [300, 200, 700, 800], anchor: [500, 500], confidence: 0.9 },
+      ],
+      occlusion: { targetHotspotIds: ["tails"], revealOnHint: true },
+      zoomTrail: [{ topicId: "bio_cb_cell_basics", label: "Cell", scaleLevel: "cellular", hasPlate: true }],
+    });
+    expect(card.hotspots?.length).toBe(2);
+
+    const sim = InteractiveSimVisualSchema.parse({
+      kind: "interactive_sim",
+      archetype: "compare_mirror",
+      mode: "explore",
+      title: "Prokaryote vs Eukaryote",
+      params: { columns: [{ title: "Prokaryote", rows: [{ label: "Nucleus", value: "None" }] }] },
+    });
+    expect(sim.archetype).toBe("compare_mirror");
+
+    const t = TopicSchema.parse({
+      id: "bio_cb_test",
+      name: "Test",
+      kidLabel: "Test",
+      domain: "Test",
+      ageRange: [18, 99],
+      description: "desc",
+      evidence: ["ev"],
+      assessmentPrompt: "ap",
+      legacySkill: "add_within_20",
+      gen: { kind: "concept", subgraphId: "cell_biology" },
+      fluentMs: null,
+      prereqs: [],
+      helpPrereqs: [],
+      tier: 0,
+      scaleLevel: "molecular",
+      zoomParentId: "bio_cb_cell_basics",
+      visualPlan: {
+        archetype: "anatomical_plate",
+        plateMode: "art_plate",
+        keyStructures: [
+          { id: "s1", label: "Head", role: "Water loving", occludable: true },
+          { id: "s2", label: "Tail", role: "Water fearing", occludable: true },
+        ],
+      },
+    });
+    expect(t.tier).toBe(0);
+  });
 });

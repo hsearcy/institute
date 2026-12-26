@@ -3,6 +3,12 @@
 // how to synthesize problems for a topic.
 import { z } from "zod";
 import raw from "./topics.json";
+import {
+  BridgePrereqSchema,
+  ScaleLevelSchema,
+  TopicProvenanceSchema,
+  TopicVisualPlanSchema,
+} from "./visualTypes.ts";
 
 export const GenSpecSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("add_sub"), max: z.number().int(), carry: z.boolean().optional() }),
@@ -129,6 +135,20 @@ export const TopicSchema = z.object({
   keyConcepts: z.array(z.string()).optional(),
   /** Optional common misconceptions used to craft sharp distractors and feedback. */
   misconceptions: z.array(z.string()).optional(),
+  /** Curriculum ramp tier: 0=foundation intuition, 1=core structures, 2=mechanistic, 3=integration/clinical. */
+  tier: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).optional(),
+  /** Spatial scale level for persistent mental map breadcrumbs. */
+  scaleLevel: ScaleLevelSchema.optional(),
+  /** Parent topic id one scale level up (for clickable Spatial Zoom Breadcrumbs). */
+  zoomParentId: z.string().optional(),
+  zoomRegion: z.string().max(80).optional(),
+  zoomLabel: z.string().max(60).optional(),
+  /** Visual-first plan guiding Field Atlas plate generation, grounding, occlusion, and sims. */
+  visualPlan: TopicVisualPlanSchema.optional(),
+  /** Cross-subgraph prerequisite bridges kept separate from intra-subgraph prereqs. */
+  bridgePrereqs: z.array(BridgePrereqSchema).optional(),
+  /** Source citations linking this node back to textbooks, notes, or URLs. */
+  provenance: z.array(TopicProvenanceSchema).optional(),
 });
 export type Topic = z.infer<typeof TopicSchema>;
 

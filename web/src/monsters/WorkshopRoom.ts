@@ -160,6 +160,7 @@ export class WorkshopRoom {
   private elapsed = 0;
   private cueSeq = 0;
   private disposed = false;
+  private conceptMode = false;
 
   private readonly camBasePos = new THREE.Vector3(0, 5.15, 9.45);
   private readonly camBaseLook = new THREE.Vector3(0, 0.72, -0.55);
@@ -415,9 +416,33 @@ export class WorkshopRoom {
     this.clockFaceTexture.needsUpdate = true;
   }
 
+  /** Switch between kid math rug staging and clean concept/Field Atlas studio staging. */
+  setConceptMode(enabled: boolean): void {
+    if (this.disposed) return;
+    this.conceptMode = enabled;
+    if (enabled) {
+      this.clearRings();
+      this.ringsGroup.visible = false;
+      this.clockVisible = false;
+      this.clockGroup.visible = false;
+      this.actorsGroup.visible = true;
+    } else {
+      this.ringsGroup.visible = !this.clockVisible;
+      this.clockGroup.visible = this.clockVisible;
+      this.actorsGroup.visible = !this.clockVisible;
+    }
+  }
+
   /** Show or hide the giant 3D standing teaching clock on the Workshop rug. */
   setVisual(visual?: ProblemVisual): void {
     if (this.disposed) return;
+    if (this.conceptMode) {
+      this.clockVisible = false;
+      this.clockGroup.visible = false;
+      this.ringsGroup.visible = false;
+      this.actorsGroup.visible = true;
+      return;
+    }
     if (visual && visual.kind === "clock_face") {
       if (Boolean(visual.roman) !== this.clockFaceRoman) {
         this.redrawClockDial(Boolean(visual.roman));
@@ -970,6 +995,24 @@ export class WorkshopRoom {
     const groups = cue.groups ?? [];
     const mode = cue.mode;
     const action = cue.action ?? "idle";
+
+    if (this.conceptMode) {
+      // Clean Field Atlas concept staging: Professor Ares + 1 attentive lead partner beside the desk.
+      this.ringsGroup.visible = false;
+      const companionSpecies = resolveSpeciesId(
+        partnerSpeciesId,
+        groups[0]?.speciesId,
+      );
+      slots.push({
+        speciesId: companionSpecies,
+        pos: new THREE.Vector3(-1.75, FLOOR_Y, -1.55),
+        yaw: 0.34,
+        hopArc: 0.32,
+        hopDelay: 0,
+        scaleMul: 1.0,
+      });
+      return slots;
+    }
 
     if (mode === "chalkboard") {
       // 1 to 2 friendly helper Wildlings beside Professor Ares while chalkboard takes focus

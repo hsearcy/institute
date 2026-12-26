@@ -12,6 +12,7 @@ import {
   BADGE_ORDER,
   CLOAK_COLORS,
   DAILY_VILLAGER_QUESTS,
+  MATH_CURRICULUM_ID,
   compassFlagForBadge,
   dailyQuestClaimId,
   FRIENDLY_NPCS,
@@ -128,6 +129,7 @@ import {
   type BattleXpAwardEntry,
   type DailyQuestSnapshot,
   type MonsterAction,
+  type WorkshopYouDoResult,
 } from "./MathGateClient";
 import { SoundEngine } from "./SoundEngine";
 import { collectPendingNpcTurnIns, runSerialNpcTurnIns } from "./npcTurnInFlow";
@@ -793,6 +795,13 @@ export class MonsterGame {
       onContextPromptClick: () => {
         if (this.canControlExplorer() && !this.sneakAiming) this.contextAction?.run();
       },
+      onFetchMastery: () =>
+        this.state
+          ? this.client.fetchMastery(this.state.profileId, this.state.name)
+          : Promise.resolve(null),
+      onStartWorkshopTopic: (topicId, label) => void this.enterWorkshop(topicId, label),
+      onFetchTopicPlate: (graphId, topicId) =>
+        this.client.fetchTopicPlate(graphId, topicId),
       touch: {
         canPlay: () => this.canControlExplorer(),
         jump: () => this.jump(),
@@ -1722,30 +1731,49 @@ export class MonsterGame {
     }
   }
 
-  private mathGateTutorHooks() {
+  private mathGateTutorHooks(opts?: { inBattle?: boolean }) {
+    const graphId = this.state?.curriculumId || MATH_CURRICULUM_ID;
     return {
+      curriculumId: this.state?.curriculumId,
       onSpeak: (t: string) => void this.client.speakText(t),
       onStopSpeech: () => this.client.stopSpeech(),
       onFetchDemo: (topicId: string) => this.client.fetchDemo(topicId),
+      onAckDemo: (topicId: string) => {
+        if (!this.state) return;
+        return this.client.ackDemo(this.state.profileId, topicId).then(() => {});
+      },
       onFetchExplain: (p: Problem) => this.client.fetchExplain(p),
       onFetchWalkthrough: (p: Problem) => this.client.fetchWalkthrough(p),
       onRecordSkip: (p: Problem) => void this.client.recordSkip(p),
       onGradeFreeText: (req: Parameters<MathGateClient["gradeConceptAnswer"]>[0]) =>
         this.client.gradeConceptAnswer(req),
+      onPeekZoomTopic: (topicId: string) =>
+        this.client.fetchTopicPlate(graphId, topicId),
+      onJumpToWorkshop: (topicId: string) => {
+        if (opts?.inBattle || this.mode === "battle") {
+          void this.tacticalRetreatToWorkshop(topicId);
+        } else {
+          this.sneakBusy = false;
+          void this.enterWorkshop(topicId);
+        }
+      },
     };
   }
 
   private recordMathGateResult(problem: Problem, res: MathGateResult) {
     // If skipped via "I don't know" on try 0, onRecordSkip already recorded it!
     if (res.usedWalkthrough && res.answer === -1) return;
-    void this.client.recordAttempt(problem, res.firstTry, res.solveMs, res.aided);
+    void this.client.recordAttempt(problem, res.firstTry, res.solveMs, res.aided, {
+      assistLevel: res.assistLevel,
+      itemKind: res.itemKind ?? problem.itemKind,
+    });
   }
 
   private async enterProfile(st: MonsterSaveState) {
     this.state = st;
     this.mapFog?.loadProfile(st.profileId, st.exploredFog);
     setLastPlayedProfileId(st.profileId);
-    this.client.setProfile(st.profileId, st.gradeBand);
+    this.client.setProfile(st.profileId, st.gradeBand, st.curriculumId);
     await this.loadTamer(st.gender);
     const cloakHex =
       CLOAK_COLORS.find((c) => c.id === st.cloakColor)?.hex ?? "#4d7c5d";
@@ -1826,6 +1854,9 @@ export class MonsterGame {
     resuming = false,
   ) {
     if (!this.state) return;
+    const isCustomCurriculum = Boolean(
+      this.state.curriculumId && this.state.curriculumId !== MATH_CURRICULUM_ID,
+    );
     const intro = getPlacementIntroDialogue(this.state, pName, speciesId);
     const lines = resuming
       ? [
@@ -1834,27 +1865,50 @@ export class MonsterGame {
         ]
       : intro.lines;
     this.faceNpcInDialogue(aresNpc);
+    const actions: DialogueAction[] = isCustomCurriculum
+      ? [
+          {
+            label: "Brand new to this topic (Start at Basics)",
+            variant: "emerald",
+            onClick: () => {
+              void this.finishOnboardingPlacement(aresNpc, [], 0, pName, speciesId);
+            },
+          },
+          {
+            label: "I know some basics (Quick Field Check)",
+            variant: "teal",
+            onClick: () => {
+              void this.runOnboardingPlacement(
+                aresNpc,
+                pName,
+                speciesId,
+                "intermediate",
+              );
+            },
+          },
+        ]
+      : [
+          {
+            label: "Start Field Check!",
+            variant: "emerald",
+            onClick: () => {
+              void this.runOnboardingPlacement(aresNpc, pName, speciesId);
+            },
+          },
+          {
+            label: "Start From Beginning",
+            variant: "secondary",
+            onClick: () => {
+              void this.finishOnboardingPlacement(aresNpc, [], 0, pName, speciesId);
+            },
+          },
+        ];
     this.ui.showDialogue({
       speaker: intro.speaker,
       role: intro.role ?? "Lead Field Researcher",
       portraitId: intro.portraitId ?? "prof_ares",
       lines,
-      actions: [
-        {
-          label: "Start Field Check!",
-          variant: "emerald",
-          onClick: () => {
-            void this.runOnboardingPlacement(aresNpc, pName, speciesId);
-          },
-        },
-        {
-          label: "Start From Beginning",
-          variant: "secondary",
-          onClick: () => {
-            void this.finishOnboardingPlacement(aresNpc, [], 0, pName, speciesId);
-          },
-        },
-      ],
+      actions,
     });
   }
 
@@ -2036,9 +2090,11 @@ export class MonsterGame {
     aresNpc: WorldNpcInstance | null,
     partnerName?: string,
     speciesId?: MonsterSpeciesId,
+    familiarity?: "beginner" | "intermediate" | "experienced",
   ) {
     if (!this.state) return;
     const profileId = this.state.profileId;
+    const graphId = this.state.curriculumId || MATH_CURRICULUM_ID;
     const history: PlacementAnswerRecord[] = [];
     let correctCount = 0;
     this.placementActive = true;
@@ -2047,7 +2103,11 @@ export class MonsterGame {
     try {
       while (true) {
         if (!this.state || this.state.profileId !== profileId) return;
-        const res = await this.client.nextPlacementQuestion(profileId, history);
+        const res = await this.client.nextPlacementQuestion(
+          profileId,
+          history,
+          familiarity,
+        );
         if (!this.state || this.state.profileId !== profileId) return;
         if (!res) {
           this.placementActive = false;
@@ -2064,9 +2124,12 @@ export class MonsterGame {
             problem: res.problem,
             streak: correctCount,
             placementMode: true,
+            curriculumId: this.state?.curriculumId,
             onSpeak: (t) => this.client.speakText(t),
             onStopSpeech: () => this.client.stopSpeech(),
             onGradeFreeText: (req) => this.client.gradeConceptAnswer(req),
+            onPeekZoomTopic: (topicId) =>
+              this.client.fetchTopicPlate(graphId, topicId),
             onResolve: (r) => resolve(r),
           });
         });
@@ -2116,7 +2179,7 @@ export class MonsterGame {
       }
       this.state = await this.client.loadState(profileId);
       if (!this.state || this.state.profileId !== profileId) return;
-      this.client.setProfile(this.state.profileId, this.state.gradeBand);
+      this.client.setProfile(this.state.profileId, this.state.gradeBand, this.state.curriculumId);
       this.syncExploreHud();
     } finally {
       this.placementActive = false;
@@ -4482,15 +4545,34 @@ export class MonsterGame {
   private openCampfireMenu(label: string) {
     if (!this.state || this.mode !== "explore") return;
     this.keys.clear();
+    const isCustomCurriculum = Boolean(
+      this.state.curriculumId && this.state.curriculumId !== MATH_CURRICULUM_ID,
+    );
+    const actions: DialogueAction[] = [
+      { label: "Rest and Heal", variant: "emerald", onClick: () => void this.healAtCampfire() },
+      ...(isCustomCurriculum
+        ? [
+            {
+              label: "Field Study with Ares",
+              variant: "teal" as const,
+              onClick: () => {
+                void this.healAtCampfire().then(() => this.openWorkshopTopicPicker());
+              },
+            },
+          ]
+        : []),
+      { label: "Manage Party", onClick: () => this.openPartyMenu() },
+      { label: "Leave", onClick: () => {} },
+    ];
     this.ui.showDialogue({
       speaker: `${label} Campfire`,
       role: "A Place to Rest",
-      lines: ["Take a moment to rest or change your party."],
-      actions: [
-        { label: "Rest and Heal", onClick: () => void this.healAtCampfire() },
-        { label: "Manage Party", onClick: () => this.openPartyMenu() },
-        { label: "Leave", onClick: () => {} },
+      lines: [
+        isCustomCurriculum
+          ? "Take a moment to rest, study with Professor Ares, or change your party."
+          : "Take a moment to rest or change your party.",
       ],
+      actions,
     });
   }
 
@@ -5807,7 +5889,7 @@ export class MonsterGame {
       problem,
       progress: battle.pendingMath?.progress,
       streak: battle.streak,
-      ...this.mathGateTutorHooks(),
+      ...this.mathGateTutorHooks({ inBattle: true }),
       onCancel: battle.tutorialLock === "orb_only" ? undefined : (progress) => {
         if (this.battle !== battle) return;
         battle.pendingMath = { problem, progress: progress ?? battle.pendingMath?.progress };
@@ -7837,6 +7919,37 @@ export class MonsterGame {
     await this.enterExploreMode();
   }
 
+  /** Zero-penalty tactical retreat from battle straight into Professor Ares's Workshop,
+   *  returning the explorer to their exact overworld spot once Workshop closes. */
+  private async tacticalRetreatToWorkshop(topicId: string) {
+    if (!this.state) return;
+    if (this.battle) {
+      const partyHp = Object.fromEntries(this.state.monsters.map((m) => [m.id, m.hp]));
+      try {
+        const res = await this.client.sendAction(this.state, {
+          type: "sync_hp",
+          partyHp,
+        });
+        this.state = res.state;
+      } catch {
+        /* non-fatal */
+      }
+      if (!this.battle) {
+        await this.enterWorkshop(topicId);
+        return;
+      }
+      this.battle.wild.aggroState = "idle";
+      this.battle.wild.aggroTimer = 0;
+      this.battle.wild.aggroCooldown = 20;
+      this.battle.wild.fled = true;
+      this.tamerPos.copy(this.battle.savedTamerPos);
+      this.partnerPos.copy(this.battle.savedPartnerPos);
+      await this.enterExploreMode();
+    }
+    this.ui.toast("Tactical retreat! Stepping into Professor Ares's Field Workshop.", 2800);
+    await this.enterWorkshop(topicId);
+  }
+
   // ---- 3D Slate-Studio Bestiary ----
 
   private async openBestiary() {
@@ -8114,21 +8227,27 @@ export class MonsterGame {
       }
     }
 
+    const isConceptMode = Boolean(
+      this.state.curriculumId && this.state.curriculumId !== MATH_CURRICULUM_ID,
+    );
     const room = new WorkshopRoom();
     this.workshopRoom = room;
     this.scene.add(room.group);
     await room.init();
     if (this.disposed || seq !== this.workshopSessionSeq) return;
+    room.setConceptMode(isConceptMode);
 
     let round = 1;
+    const allYouDoResults: WorkshopYouDoResult[] = [];
     while (!this.disposed && seq === this.workshopSessionSeq) {
       this.ui.showWorkshopLoading(
         topicLabelHint ?? "Field Workshop",
         () => void this.exitWorkshop(),
+        { conceptMode: isConceptMode },
       );
       room.setChalkboard(
         topicLabelHint ?? "Field Workshop",
-        "Getting Ready...",
+        isConceptMode ? "Field Atlas Study" : "Getting Ready...",
         "With Professor Ares",
       );
 
@@ -8159,10 +8278,15 @@ export class MonsterGame {
       const outcome = await this.ui.runWorkshopLesson({
         lesson,
         round,
+        curriculumId: this.state?.curriculumId,
         onSceneCue: (cue) => room.applySceneCue(cue, partnerSpeciesId),
         onChalkboard: (title, eq, sub) => room.setChalkboard(title, eq, sub),
         onVisual: (visual) => room.setVisual(visual),
         onStepMiss: (req) => this.client.fetchWorkshopCoach(req),
+        onGradeFreeText: (req) => this.client.gradeConceptAnswer(req),
+        onYouDoComplete: (results) => {
+          allYouDoResults.push(...results);
+        },
         onFetchExtraWeDo: async (usedPrompts) => {
           // Advance by +2 so mixed add/sub topics stay on the exact same operation parity!
           extraWeDoStep += 1;
@@ -8195,7 +8319,9 @@ export class MonsterGame {
         room.playWave();
         const reteachLine =
           "This one can feel a little tricky at first, and that's totally okay! Want me to show you the trick again from the start, or take a break for now?";
-        void this.client.speakText(reteachLine);
+        if (this.client.shouldAutoSpeak()) {
+          void this.client.speakText(reteachLine);
+        }
         const reteachDecision = await new Promise<"restart" | "break">((resolve) => {
           this.ui.showDialogue({
             speaker: "Professor Ares",
@@ -8268,7 +8394,7 @@ export class MonsterGame {
         continue;
       }
 
-      await this.finishWorkshopWithReward(profileId, topicId, round);
+      await this.finishWorkshopWithReward(profileId, topicId, round, allYouDoResults);
       await this.exitWorkshop();
       return;
     }
@@ -8278,6 +8404,7 @@ export class MonsterGame {
     profileId: string,
     topicId: string,
     roundsCompleted: number,
+    youDoResults?: WorkshopYouDoResult[],
   ) {
     if (!this.state || this.state.profileId !== profileId) return;
     const prevBerries = this.state.xpBerries;
@@ -8287,6 +8414,7 @@ export class MonsterGame {
       profileId,
       topicId,
       roundsCompleted,
+      youDoResults,
     );
     const refreshed = await this.client.loadState(profileId);
     if (!this.state || this.state.profileId !== profileId) return;

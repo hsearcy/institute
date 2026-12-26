@@ -1,5 +1,5 @@
 // Talks to the tutor server. The shared schema types flow across the boundary.
-import type { CurriculumSubgraph, State, TopicTimeline } from '@institute/shared';
+import type { CurriculumSubgraph, State, TopicTimeline, VisualHotspot } from '@institute/shared';
 import { API, PROFILE } from './config';
 
 async function post<T>(path: string, body: unknown): Promise<T> {
@@ -63,6 +63,15 @@ export type MasteryTopic = {
   assessmentPrompt: string;
   skips?: number;
   subgraphId?: string;
+  tier?: number;
+  scaleLevel?: string;
+  zoomParentId?: string;
+  imageUrl?: string | null;
+  thumbUrl?: string | null;
+  diagramKey?: string | null;
+  diagramStatus?: string;
+  hotspots?: VisualHotspot[];
+  provenanceLabel?: string;
 };
 
 export type Mastery = {

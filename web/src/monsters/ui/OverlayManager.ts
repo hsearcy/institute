@@ -51,6 +51,7 @@ import {
   type GradeBand,
   type GradeConceptRequest,
   type GradeConceptResponse,
+  type ItemKind,
   type MonsterElement,
   type MonsterMove,
   type MonsterProfile,
@@ -77,7 +78,19 @@ import {
   type WorkshopSceneCue,
   type WorkshopTopicOption,
   type WorkshopWeDoProblem,
+  type ZoomCrumb,
 } from "@institute/shared";
+import {
+  getVoicePrefs,
+  resolveApiBase,
+  setVoicePrefs,
+  VOICE_SPEED_OPTIONS,
+  type TopicPlateResponse,
+  type VoiceMode,
+  type VoicePrefs,
+  type WorkshopYouDoResult,
+} from "../MathGateClient";
+import type { Mastery, MasteryTopic } from "../../rpg/tutor";
 import { openKnowledgeGraphModal } from "./KnowledgeGraphModal";
 import {
   ELEMENT_THEMES,
@@ -196,6 +209,8 @@ export interface MathGateResult {
   skipped?: boolean;
   solveMs: number;
   answer: number;
+  assistLevel: 0 | 1 | 2 | 3;
+  itemKind?: ItemKind;
 }
 
 export interface MathGateProgress {
@@ -211,17 +226,24 @@ export interface MathGatePromptOpts {
   problem: Problem;
   streak: number;
   placementMode?: boolean;
+  curriculumId?: string;
   onSpeak: (text: string) => void;
   onStopSpeech?: () => void;
   onResolve: (result: MathGateResult) => void;
   onCancel?: (progress?: MathGateProgress) => void;
   onFetchDemo?: (topicId: string) => Promise<MathGateDemo | null>;
+  onAckDemo?: (topicId: string) => void | Promise<void>;
   onFetchExplain?: (problem: Problem) => Promise<string | null>;
   onFetchWalkthrough?: (problem: Problem) => Promise<string | null>;
   onRecordSkip?: (problem: Problem) => void;
   onGradeFreeText?: (
     req: Omit<GradeConceptRequest, "profileId">,
   ) => Promise<GradeConceptResponse>;
+  onJumpToWorkshop?: (topicId: string) => void;
+  onPeekZoomTopic?: (
+    topicId: string,
+    label: string,
+  ) => Promise<TopicPlateResponse | null>;
 }
 
 export interface ExploreTutorialOverlayOpts {
@@ -298,10 +320,15 @@ export interface WorkshopTopicPickerOpts {
 export interface WorkshopLessonRunOpts {
   lesson: WorkshopLesson;
   round: number;
+  curriculumId?: string;
   onSceneCue: (cue: WorkshopSceneCue) => void | Promise<void>;
   onChalkboard?: (title: string, equation?: string, subline?: string) => void;
   onVisual?: (visual?: ProblemVisual) => void;
   onStepMiss?: (req: WorkshopCoachRequest) => Promise<WorkshopCoachResponse>;
+  onGradeFreeText?: (
+    req: Omit<GradeConceptRequest, "profileId">,
+  ) => Promise<GradeConceptResponse>;
+  onYouDoComplete?: (results: WorkshopYouDoResult[]) => void;
   onFetchExtraWeDo?: (usedPrompts: string[]) => Promise<WorkshopWeDoProblem | null>;
   onCheer: () => void;
   onSpeak: (text: string) => void | Promise<void>;
@@ -385,6 +412,12 @@ export interface OverlayCallbacks {
   onBattleOpenParty: () => void;
   onBattleRun: () => void;
   onContextPromptClick: () => void;
+  onFetchMastery?: () => Promise<Mastery | null>;
+  onStartWorkshopTopic?: (topicId: string, label?: string) => void;
+  onFetchTopicPlate?: (
+    graphId: string,
+    topicId: string,
+  ) => Promise<TopicPlateResponse | null>;
   getParentDashboardUrl: () => string;
 }
 
@@ -625,6 +658,256 @@ function formatPromptForDock(problem: Problem): string {
   return isRawArithmeticExpression(raw, problem.input?.kind) ? `${raw} = ?` : raw;
 }
 
+function resolvePlateAssetUrl(url: string | null | undefined): string {
+  if (!url) return "";
+  const trimmed = url.trim();
+  if (!trimmed) return "";
+  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith("data:")) return trimmed;
+  const base = resolveApiBase();
+  if (!base) return trimmed;
+  return trimmed.startsWith("/") ? `${base}${trimmed}` : `${base}/${trimmed}`;
+}
+
+function renderVisualCompat(
+  visual: ProblemVisual | undefined,
+  compact = false,
+): HTMLDivElement | null {
+  const fn = renderProblemVisual as unknown as (
+    v: ProblemVisual | undefined,
+    opts?: { compact?: boolean },
+  ) => HTMLDivElement | null;
+  const node = fn(visual, compact ? { compact: true } : undefined);
+  if (node && compact) {
+    node.setAttribute("data-plate-compact", "true");
+  }
+  return node;
+}
+
+function openPlatePeekLightbox(opts: {
+  title: string;
+  subtitle?: string;
+  description?: string;
+  imageUrl?: string | null;
+  provenanceLabel?: string;
+  topicId?: string;
+  onStudyInWorkshop?: (topicId: string) => void;
+}): void {
+  document.querySelector(".iw-plate-peek-lightbox")?.remove();
+
+  const overlay = el("div", "iw-diagram-lightbox iw-plate-peek-lightbox");
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+  overlay.setAttribute("aria-label", opts.title);
+
+  const frame = el("div", "iw-diagram-lightbox-frame iw-plate-peek-frame");
+  const header = el("div", "iw-diagram-lightbox-head");
+  const headText = el("div", "iw-plate-peek-head-copy");
+  if (opts.subtitle) {
+    headText.appendChild(el("div", "iw-plate-peek-sub", opts.subtitle));
+  }
+  headText.appendChild(el("div", "iw-diagram-lightbox-title", opts.title));
+
+  const headActions = el("div", "iw-plate-peek-head-actions");
+  if (opts.onStudyInWorkshop && opts.topicId) {
+    const studyBtn = el("button", "iw-btn iw-btn-emerald iw-btn-sm", "Study with Ares");
+    studyBtn.type = "button";
+    studyBtn.onclick = () => {
+      close();
+      opts.onStudyInWorkshop?.(opts.topicId!);
+    };
+    headActions.appendChild(studyBtn);
+  }
+  const closeBtn = el("button", "iw-diagram-lightbox-close", "Close");
+  closeBtn.type = "button";
+  headActions.appendChild(closeBtn);
+  header.append(headText, headActions);
+  frame.appendChild(header);
+
+  const resolvedSrc = resolvePlateAssetUrl(opts.imageUrl);
+  if (resolvedSrc) {
+    const img = document.createElement("img");
+    img.className = "iw-diagram-lightbox-img";
+    img.src = resolvedSrc;
+    img.alt = opts.title;
+    frame.appendChild(img);
+  } else {
+    frame.appendChild(
+      el(
+        "div",
+        "iw-plate-peek-empty",
+        "Field Atlas plate is still being illustrated for this topic.",
+      ),
+    );
+  }
+
+  if (opts.description) {
+    frame.appendChild(el("p", "iw-plate-peek-desc", opts.description));
+  }
+  if (opts.provenanceLabel) {
+    frame.appendChild(el("div", "iw-plate-peek-prov", opts.provenanceLabel));
+  }
+
+  overlay.appendChild(frame);
+
+  const close = () => {
+    window.removeEventListener("keydown", onKey);
+    overlay.remove();
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    }
+  };
+  closeBtn.onclick = close;
+  overlay.onclick = (e) => {
+    if (e.target === overlay) close();
+  };
+  window.addEventListener("keydown", onKey);
+  document.body.appendChild(overlay);
+}
+
+function renderZoomCrumbBar(
+  zoomTrail: readonly ZoomCrumb[] | undefined,
+  currentTopicId: string | undefined,
+  onPeek?: (topicId: string, label: string) => void,
+): HTMLDivElement | null {
+  if (!zoomTrail || zoomTrail.length === 0) return null;
+  const bar = el("div", "iw-zoom-crumb-bar");
+  bar.setAttribute("aria-label", "Spatial scale zoom trail");
+  zoomTrail.forEach((crumb, idx) => {
+    if (idx > 0) {
+      bar.appendChild(el("span", "iw-zoom-crumb-sep", "›"));
+    }
+    const isCurrent = Boolean(currentTopicId && crumb.topicId === currentTopicId);
+    if (isCurrent || !onPeek) {
+      bar.appendChild(
+        el("span", `iw-zoom-crumb-item${isCurrent ? " is-current" : ""}`, crumb.label),
+      );
+    } else {
+      const btn = el("button", "iw-zoom-crumb-btn", crumb.label);
+      btn.type = "button";
+      btn.title = `Inspect ${crumb.label} plate`;
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        onPeek(crumb.topicId, crumb.label);
+      };
+      bar.appendChild(btn);
+    }
+  });
+  return bar;
+}
+
+function voiceModeLabel(mode: VoiceMode): string {
+  if (mode === "auto") return "Auto";
+  if (mode === "muted") return "Muted";
+  return "On-Demand";
+}
+
+function createVoiceControlPill(
+  curriculumId: string | undefined,
+  opts: {
+    compact?: boolean;
+    onSpeakNow?: () => void;
+    onChange?: (prefs: VoicePrefs) => void;
+  } = {},
+): HTMLDivElement {
+  const wrap = el("div", opts.compact ? "iw-voice-pill is-compact" : "iw-voice-pill");
+  wrap.setAttribute("data-voice-control", "true");
+
+  const modeOrder: readonly VoiceMode[] = ["on_demand", "auto", "muted"];
+
+  const render = () => {
+    wrap.innerHTML = "";
+    const prefs = getVoicePrefs(curriculumId);
+
+    if (opts.compact) {
+      if (opts.onSpeakNow) {
+        const readBtn = el("button", "iw-voice-pill-btn is-read");
+        readBtn.type = "button";
+        readBtn.title = "Read aloud";
+        readBtn.innerHTML = `${UI_ICONS.speaker(13)}<span>Read</span>`;
+        readBtn.onclick = () => opts.onSpeakNow?.();
+        wrap.appendChild(readBtn);
+      }
+      const modeBtn = el(
+        "button",
+        `iw-voice-pill-btn is-mode is-${prefs.mode}`,
+        voiceModeLabel(prefs.mode),
+      );
+      modeBtn.type = "button";
+      modeBtn.title = "Switch voice mode: On-Demand, Auto, or Muted";
+      modeBtn.onclick = () => {
+        const nextMode =
+          modeOrder[(modeOrder.indexOf(prefs.mode) + 1) % modeOrder.length];
+        const next = setVoicePrefs({ mode: nextMode }, curriculumId);
+        opts.onChange?.(next);
+        render();
+      };
+      wrap.appendChild(modeBtn);
+
+      if (prefs.mode !== "muted") {
+        const speedBtn = el(
+          "button",
+          "iw-voice-pill-btn is-speed",
+          `${prefs.speed}x`,
+        );
+        speedBtn.type = "button";
+        speedBtn.title = "Change narration speed";
+        speedBtn.onclick = () => {
+          const idx = VOICE_SPEED_OPTIONS.indexOf(prefs.speed);
+          const nextSpeed =
+            VOICE_SPEED_OPTIONS[(idx + 1) % VOICE_SPEED_OPTIONS.length];
+          const next = setVoicePrefs({ speed: nextSpeed }, curriculumId);
+          opts.onChange?.(next);
+          render();
+        };
+        wrap.appendChild(speedBtn);
+      }
+      return;
+    }
+
+    const modeGroup = el("div", "iw-voice-mode-group");
+    modeGroup.setAttribute("role", "group");
+    modeGroup.setAttribute("aria-label", "Voice narration mode");
+    for (const m of modeOrder) {
+      const btn = el(
+        "button",
+        `iw-voice-seg-btn${prefs.mode === m ? " is-active" : ""}`,
+        voiceModeLabel(m),
+      );
+      btn.type = "button";
+      btn.setAttribute("aria-pressed", prefs.mode === m ? "true" : "false");
+      btn.onclick = () => {
+        const next = setVoicePrefs({ mode: m }, curriculumId);
+        opts.onChange?.(next);
+        render();
+      };
+      modeGroup.appendChild(btn);
+    }
+    const speedBtn = el(
+      "button",
+      "iw-voice-speed-btn",
+      `${prefs.speed}x`,
+    );
+    speedBtn.type = "button";
+    speedBtn.title = "Change narration speed";
+    speedBtn.onclick = () => {
+      const idx = VOICE_SPEED_OPTIONS.indexOf(prefs.speed);
+      const nextSpeed =
+        VOICE_SPEED_OPTIONS[(idx + 1) % VOICE_SPEED_OPTIONS.length];
+      const next = setVoicePrefs({ speed: nextSpeed }, curriculumId);
+      opts.onChange?.(next);
+      render();
+    };
+    wrap.append(modeGroup, speedBtn);
+  };
+
+  render();
+  return wrap;
+}
+
 export class OverlayManager {
   readonly root: HTMLDivElement;
   private cb: OverlayCallbacks;
@@ -664,6 +947,7 @@ export class OverlayManager {
   private journalLayer: HTMLDivElement;
   private journalCleanup: (() => void) | null = null;
   private journalFilter: "all" | "frontier" | "daily" = "all";
+  private journalMainTab: "quests" | "atlas" = "quests";
   private shopLayer: HTMLDivElement;
   private ideaLayer: HTMLDivElement;
   private activeSuggestionPanel: SuggestionPanel | null = null;
@@ -3142,6 +3426,7 @@ export class OverlayManager {
     const closeDock = () => {
       clearKeyListener();
       opts.onStopSpeech?.();
+      this.mathLayer.classList.remove("is-visual-gate");
       this.mathLayer.classList.add("iw-hidden");
       const bar = this.battleLayer.querySelector(".iw-battle-actions");
       if (bar) bar.classList.remove("iw-hidden");
@@ -3153,6 +3438,14 @@ export class OverlayManager {
     this.mathLayer.appendChild(card);
 
     const isPlacement = Boolean(opts.placementMode);
+    const isCustomTrack = Boolean(
+      opts.curriculumId && opts.curriculumId !== MATH_CURRICULUM_ID,
+    );
+    const speakIfAuto = (text: string) => {
+      if (!isCustomTrack || getVoicePrefs(opts.curriculumId).mode === "auto") {
+        opts.onSpeak(text);
+      }
+    };
 
     const renderProblemPhase = () => {
       if (isStale() || settled) return;
@@ -3165,6 +3458,18 @@ export class OverlayManager {
       let lastWrongNum = opts.progress?.lastWrongNum ?? -1;
       let hintFetchedText: string | null = null;
       let hintLoading = false;
+
+      const visSpec = opts.problem.visual;
+      const isVisualGate =
+        visSpec?.kind === "interactive_sim" ||
+        (visSpec?.kind === "concept_card" &&
+          Boolean(
+            visSpec.imageUrl ||
+              visSpec.thumbUrl ||
+              visSpec.diagramStatus === "generating",
+          ));
+      this.mathLayer.classList.toggle("is-visual-gate", isVisualGate);
+      card.classList.toggle("is-visual-gate", isVisualGate);
 
       const correctDisplay = formatCorrectAnswer(opts.problem);
       const isShortArith = isRawArithmeticExpression(
@@ -3188,16 +3493,31 @@ export class OverlayManager {
       );
       rightMeta.appendChild(topicSpan);
 
-      const speakBtn = el("button", "iw-math-mini-btn");
-      speakBtn.type = "button";
-      speakBtn.innerHTML = `${UI_ICONS.speaker(13)}<span>Read</span>`;
-      speakBtn.onclick = () => opts.onSpeak(opts.problem.spoken);
-      rightMeta.appendChild(speakBtn);
+      if (isCustomTrack) {
+        rightMeta.appendChild(
+          createVoiceControlPill(opts.curriculumId, {
+            compact: true,
+            onSpeakNow: () => opts.onSpeak(opts.problem.spoken),
+            onChange: (prefs) => {
+              if (prefs.mode !== "auto") opts.onStopSpeech?.();
+            },
+          }),
+        );
+      } else {
+        const speakBtn = el("button", "iw-math-mini-btn");
+        speakBtn.type = "button";
+        speakBtn.innerHTML = `${UI_ICONS.speaker(13)}<span>Read</span>`;
+        speakBtn.onclick = () => opts.onSpeak(opts.problem.spoken);
+        rightMeta.appendChild(speakBtn);
+      }
 
       const visualSlot = el("div", "iw-math-visual-slot");
+      if (isVisualGate) {
+        visualSlot.setAttribute("data-plate-compact", "true");
+      }
       const setVisual = (v: ProblemVisual | undefined) => {
         visualSlot.innerHTML = "";
-        const vis = renderProblemVisual(v);
+        const vis = renderVisualCompat(v, isVisualGate);
         if (vis) visualSlot.appendChild(vis);
       };
       setVisual(opts.problem.visual);
@@ -3225,14 +3545,14 @@ export class OverlayManager {
           hintFetchedText = opts.problem.hint;
           hintBox.textContent = opts.problem.hint;
           hintBox.classList.remove("iw-hidden");
-          opts.onSpeak(opts.problem.hint);
+          speakIfAuto(opts.problem.hint);
           return;
         }
 
         if (hintFetchedText) {
           hintBox.textContent = hintFetchedText;
           hintBox.classList.remove("iw-hidden");
-          opts.onSpeak(hintFetchedText);
+          speakIfAuto(hintFetchedText);
           return;
         }
 
@@ -3243,7 +3563,7 @@ export class OverlayManager {
           hintFetchedText = fallback;
           hintBox.textContent = fallback;
           hintBox.classList.remove("iw-hidden");
-          opts.onSpeak(fallback);
+          speakIfAuto(fallback);
           return;
         }
 
@@ -3262,7 +3582,7 @@ export class OverlayManager {
             hintFetchedText = text;
             hintBox.textContent = text;
             hintBox.classList.remove("iw-hidden");
-            opts.onSpeak(text);
+            speakIfAuto(text);
           });
       };
       if (!isPlacement) {
@@ -3278,6 +3598,8 @@ export class OverlayManager {
           opts.onRecordSkip?.(opts.problem);
         }
 
+        this.mathLayer.classList.remove("is-visual-gate");
+        card.classList.remove("is-visual-gate");
         card.innerHTML = "";
         const wrap = el("div", "iw-math-teach-view");
         wrap.setAttribute("data-math-walkthrough", "true");
@@ -3295,8 +3617,9 @@ export class OverlayManager {
             el("div", "iw-math-teach-question", opts.problem.prompt.trim()),
           );
         }
-        const walkVisual = renderProblemVisual(
+        const walkVisual = renderVisualCompat(
           opts.problem.helpVisual ?? opts.problem.visual,
+          false,
         );
         if (walkVisual) wrap.appendChild(walkVisual);
 
@@ -3340,12 +3663,45 @@ export class OverlayManager {
             skipped: fromSkipButton,
             solveMs,
             answer: wrongCount > 0 ? lastWrongNum : -1,
+            assistLevel: 3,
+            itemKind: opts.problem.itemKind,
           });
         };
 
-        actRow.append(hearBtn, contBtn);
+        actRow.append(hearBtn);
+        if (opts.onJumpToWorkshop && opts.problem.topicId) {
+          const wsBtn = el(
+            "button",
+            "iw-btn iw-btn-teal iw-btn-sm",
+            "Study in Workshop",
+          );
+          wsBtn.type = "button";
+          wsBtn.setAttribute("data-math-study-workshop", "true");
+          wsBtn.onclick = () => {
+            if (isStale()) return;
+            closeDock();
+            opts.onJumpToWorkshop?.(opts.problem.topicId!);
+          };
+          actRow.appendChild(wsBtn);
+        }
+        actRow.append(contBtn);
         wrap.appendChild(actRow);
         card.appendChild(wrap);
+
+        const onWalkthroughKey = (e: KeyboardEvent) => {
+          if (isStale() || contBtn.disabled) return;
+          if (document.querySelector(".iw-diagram-lightbox, .iw-plate-lightbox")) return;
+          if (e.key === "Enter" || e.key === " ") {
+            const active = document.activeElement;
+            if (active?.tagName === "BUTTON" && active !== contBtn) return;
+            e.preventDefault();
+            e.stopPropagation();
+            contBtn.click();
+          }
+        };
+        window.addEventListener("keydown", onWalkthroughKey);
+        this.mathKeyCleanup = () =>
+          window.removeEventListener("keydown", onWalkthroughKey);
 
         const fallback =
           opts.problem.input?.kind === "free_text"
@@ -3356,7 +3712,7 @@ export class OverlayManager {
           scriptEl.textContent = text;
           hearBtn.disabled = false;
           hearBtn.onclick = () => opts.onSpeak(text);
-          opts.onSpeak(text);
+          speakIfAuto(text);
         };
 
         if (opts.onFetchWalkthrough) {
@@ -3401,6 +3757,8 @@ export class OverlayManager {
               usedWalkthrough: true,
               solveMs,
               answer: -1,
+              assistLevel: 3,
+              itemKind: opts.problem.itemKind,
             });
           }, 350);
           return;
@@ -3422,7 +3780,81 @@ export class OverlayManager {
       }
 
       topMeta.append(actionPill, rightMeta);
-      card.appendChild(topMeta);
+
+      const zoomBar =
+        visSpec?.kind === "concept_card"
+          ? renderZoomCrumbBar(
+              visSpec.zoomTrail,
+              opts.problem.topicId,
+              opts.onPeekZoomTopic
+                ? (zTopicId, zLabel) => {
+                    void opts.onPeekZoomTopic!(zTopicId, zLabel).then((plate) => {
+                      openPlatePeekLightbox({
+                        title: plate?.name || zLabel,
+                        subtitle: plate?.domain,
+                        description: plate?.description,
+                        imageUrl: plate?.imageUrl || plate?.thumbUrl,
+                        provenanceLabel: plate?.provenanceLabel,
+                        topicId: zTopicId,
+                        onStudyInWorkshop: opts.onJumpToWorkshop
+                          ? (tid) => {
+                              settled = true;
+                              closeDock();
+                              opts.onJumpToWorkshop?.(tid);
+                            }
+                          : undefined,
+                      });
+                    });
+                  }
+                : undefined,
+            )
+          : null;
+
+      let contentHost: HTMLElement = card;
+      let visualCol: HTMLDivElement | null = null;
+      if (isVisualGate) {
+        visualCol = el("div", "iw-math-visual-col");
+        visualCol.setAttribute("data-plate-compact", "true");
+        visualCol.appendChild(visualSlot);
+
+        const rightCol = el("div", "iw-math-right-col");
+        rightCol.appendChild(topMeta);
+        if (zoomBar) rightCol.appendChild(zoomBar);
+
+        card.append(visualCol, rightCol);
+        contentHost = rightCol;
+      } else {
+        card.appendChild(topMeta);
+        if (zoomBar) card.appendChild(zoomBar);
+      }
+
+      const bindZoomShortcut = (extraHandler?: (e: KeyboardEvent) => void) => {
+        clearKeyListener();
+        if (!isVisualGate && !extraHandler) return;
+        const onKey = (e: KeyboardEvent) => {
+          if (settled || isStale()) return;
+          if (isVisualGate && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === "z" || e.key === "Z")) {
+            const active = document.activeElement;
+            if (!active || (active.tagName !== "INPUT" && active.tagName !== "TEXTAREA")) {
+              const zoomTarget = visualCol?.querySelector<HTMLElement>(
+                "[data-plate-zoom], .iw-concept-diagram-btn",
+              );
+              if (zoomTarget) {
+                e.preventDefault();
+                e.stopPropagation();
+                zoomTarget.click();
+                return;
+              }
+            }
+          }
+          extraHandler?.(e);
+        };
+        window.addEventListener("keydown", onKey);
+        this.mathKeyCleanup = () => window.removeEventListener("keydown", onKey);
+      };
+      if (isVisualGate) {
+        bindZoomShortcut();
+      }
 
       const formattedPrompt = formatPromptForDock(opts.problem);
       const promptClass =
@@ -3480,6 +3912,8 @@ export class OverlayManager {
               usedWalkthrough: false,
               solveMs,
               answer: resolvedAnswer,
+              assistLevel: !isPlacement && aided ? 1 : 0,
+              itemKind: opts.problem.itemKind,
             });
           }, isPlacement ? 450 : 560);
           return;
@@ -3505,6 +3939,8 @@ export class OverlayManager {
               usedWalkthrough: false,
               solveMs,
               answer: resolvedWrong,
+              assistLevel: 0,
+              itemKind: opts.problem.itemKind,
             });
           }, 450);
           return;
@@ -3539,9 +3975,9 @@ export class OverlayManager {
       if (mode?.kind === "free_text") {
         const mainRow = el("div", "iw-math-main-row is-choice is-concept-row");
         mainRow.appendChild(promptEl);
-        card.appendChild(mainRow);
-        card.appendChild(visualSlot);
-        card.appendChild(hintBox);
+        contentHost.appendChild(mainRow);
+        if (!isVisualGate) contentHost.appendChild(visualSlot);
+        contentHost.appendChild(hintBox);
 
         const recallWrap = el("div", "iw-free-text-wrap");
         const textarea = el("textarea", "iw-free-text-input") as HTMLTextAreaElement;
@@ -3563,7 +3999,9 @@ export class OverlayManager {
         const keyHint = el(
           "span",
           "iw-free-text-keyhint",
-          "Enter to submit · Shift+Enter for new line",
+          isVisualGate
+            ? "Enter to submit · Z to zoom plate"
+            : "Enter to submit · Shift+Enter for new line",
         );
 
         let showChoicesBtn: HTMLButtonElement | null = null;
@@ -3582,11 +4020,11 @@ export class OverlayManager {
         rightActions.appendChild(submitBtn);
         actionBar.append(keyHint, rightActions);
         recallWrap.append(textarea, actionBar);
-        card.appendChild(recallWrap);
+        contentHost.appendChild(recallWrap);
 
         const fallbackSlot = el("div", "iw-free-text-fallback iw-hidden");
-        card.appendChild(fallbackSlot);
-        card.appendChild(feedback);
+        contentHost.appendChild(fallbackSlot);
+        contentHost.appendChild(feedback);
 
         let grading = false;
         let fallbackRevealed = false;
@@ -3608,6 +4046,7 @@ export class OverlayManager {
           feedbackText: string,
           wasAided: boolean,
           wasFirstTry: boolean,
+          assistLevel: 0 | 1 | 2 | 3,
         ) => {
           settled = true;
           clearKeyListener();
@@ -3627,6 +4066,8 @@ export class OverlayManager {
               usedWalkthrough: false,
               solveMs,
               answer: opts.problem.answer,
+              assistLevel,
+              itemKind: opts.problem.itemKind,
             });
           }, isPlacement ? 480 : 620);
         };
@@ -3682,6 +4123,7 @@ export class OverlayManager {
                     : `Locked in! ${correctDisplay}`,
                   true,
                   false,
+                  2,
                 );
                 return;
               }
@@ -3705,6 +4147,8 @@ export class OverlayManager {
                     usedWalkthrough: false,
                     solveMs,
                     answer: 0,
+                    assistLevel: 2,
+                    itemKind: opts.problem.itemKind,
                   });
                 }, 460);
                 return;
@@ -3722,9 +4166,7 @@ export class OverlayManager {
 
           fallbackSlot.appendChild(grid);
 
-          clearKeyListener();
-          const onFallbackKeyDown = (e: KeyboardEvent) => {
-            if (settled || isStale()) return;
+          bindZoomShortcut((e: KeyboardEvent) => {
             if (e.metaKey || e.ctrlKey || e.altKey) return;
             const active = document.activeElement;
             if (
@@ -3739,10 +4181,7 @@ export class OverlayManager {
               e.stopPropagation();
               choiceBtns[num - 1].click();
             }
-          };
-          window.addEventListener("keydown", onFallbackKeyDown);
-          this.mathKeyCleanup = () =>
-            window.removeEventListener("keydown", onFallbackKeyDown);
+          });
         };
 
         if (showChoicesBtn) {
@@ -3768,6 +4207,7 @@ export class OverlayManager {
                 : `Spot on! ${correctDisplay}`,
               aided,
               wrongCount === 0,
+              aided ? 1 : 0,
             );
             return;
           }
@@ -3821,6 +4261,7 @@ export class OverlayManager {
               grade.feedback || `Spot on! ${correctDisplay}`,
               aided,
               wrongCount === 0,
+              aided ? 1 : 0,
             );
             return;
           }
@@ -3844,6 +4285,8 @@ export class OverlayManager {
                 usedWalkthrough: false,
                 solveMs,
                 answer: 0,
+                assistLevel: 0,
+                itemKind: opts.problem.itemKind,
               });
             }, 650);
             return;
@@ -3893,9 +4336,9 @@ export class OverlayManager {
       if (mode?.kind === "choice") {
         const mainRow = el("div", "iw-math-main-row is-choice");
         mainRow.appendChild(promptEl);
-        card.appendChild(mainRow);
-        card.appendChild(visualSlot);
-        card.appendChild(hintBox);
+        contentHost.appendChild(mainRow);
+        if (!isVisualGate) contentHost.appendChild(visualSlot);
+        contentHost.appendChild(hintBox);
 
         const count = mode.options.length;
         const gridClass =
@@ -3981,8 +4424,7 @@ export class OverlayManager {
           for (const b of choiceBtns) b.disabled = true;
         };
 
-        const onChoiceKeyDown = (e: KeyboardEvent) => {
-          if (settled || isStale()) return;
+        bindZoomShortcut((e: KeyboardEvent) => {
           if (e.metaKey || e.ctrlKey || e.altKey) return;
           const active = document.activeElement;
           if (
@@ -3997,13 +4439,10 @@ export class OverlayManager {
             e.stopPropagation();
             choiceBtns[num - 1].click();
           }
-        };
-        window.addEventListener("keydown", onChoiceKeyDown);
-        this.mathKeyCleanup = () =>
-          window.removeEventListener("keydown", onChoiceKeyDown);
+        });
 
-        card.appendChild(grid);
-        card.appendChild(feedback);
+        contentHost.appendChild(grid);
+        contentHost.appendChild(feedback);
         return;
       }
 
@@ -4043,9 +4482,9 @@ export class OverlayManager {
 
         inputRow.append(fracBox, goBtn);
         mainRow.append(promptEl, inputRow);
-        card.appendChild(mainRow);
-        card.appendChild(visualSlot);
-        card.appendChild(hintBox);
+        contentHost.appendChild(mainRow);
+        if (!isVisualGate) contentHost.appendChild(visualSlot);
+        contentHost.appendChild(hintBox);
 
         let activeField: HTMLInputElement = numInput;
         numInput.onfocus = () => {
@@ -4164,8 +4603,8 @@ export class OverlayManager {
         };
         numpad.appendChild(backKey);
         numpad.style.setProperty("--iw-num-cols", String(numpad.childElementCount));
-        card.appendChild(numpad);
-        card.appendChild(feedback);
+        contentHost.appendChild(numpad);
+        contentHost.appendChild(feedback);
 
         window.setTimeout(() => {
           if (!isStale() && !settled) numInput.focus();
@@ -4209,9 +4648,9 @@ export class OverlayManager {
 
         inputRow.append(timeBox, goBtn);
         mainRow.append(promptEl, inputRow);
-        card.appendChild(mainRow);
-        card.appendChild(visualSlot);
-        card.appendChild(hintBox);
+        contentHost.appendChild(mainRow);
+        if (!isVisualGate) contentHost.appendChild(visualSlot);
+        contentHost.appendChild(hintBox);
 
         let activeField: HTMLInputElement = hourInput;
         hourInput.onfocus = () => {
@@ -4350,8 +4789,8 @@ export class OverlayManager {
         };
         numpad.appendChild(backKey);
         numpad.style.setProperty("--iw-num-cols", String(numpad.childElementCount));
-        card.appendChild(numpad);
-        card.appendChild(feedback);
+        contentHost.appendChild(numpad);
+        contentHost.appendChild(feedback);
 
         window.setTimeout(() => {
           if (!isStale() && !settled) hourInput.focus();
@@ -4385,9 +4824,9 @@ export class OverlayManager {
       inputRow.append(input, goBtn);
 
       mainRow.append(promptEl, inputRow);
-      card.appendChild(mainRow);
-      card.appendChild(visualSlot);
-      card.appendChild(hintBox);
+      contentHost.appendChild(mainRow);
+      if (!isVisualGate) contentHost.appendChild(visualSlot);
+      contentHost.appendChild(hintBox);
 
       focusPrimaryInput = () => input.focus({ preventScroll: true });
       disableControls = () => {
@@ -4448,8 +4887,8 @@ export class OverlayManager {
       };
       numpad.appendChild(backKey);
       numpad.style.setProperty("--iw-num-cols", String(numpad.childElementCount));
-      card.appendChild(numpad);
-      card.appendChild(feedback);
+      contentHost.appendChild(numpad);
+      contentHost.appendChild(feedback);
 
       const submitNumeric = () => {
         if (settled) return;
@@ -4504,9 +4943,15 @@ export class OverlayManager {
       Boolean(opts.onFetchDemo);
 
     if (shouldShowDemo && topicId && opts.onFetchDemo) {
+      this.mathLayer.classList.remove("is-visual-gate");
+      card.classList.remove("is-visual-gate");
       const loadingWrap = el("div", "iw-math-teach-view");
       loadingWrap.append(
-        el("div", "iw-math-eyebrow is-demo", "NEW MATH SKILL"),
+        el(
+          "div",
+          "iw-math-eyebrow is-demo",
+          isCustomTrack ? "NEW CONCEPT" : "NEW MATH SKILL",
+        ),
         el("div", "iw-math-teach-title", opts.problem.topicLabel ?? "New Skill"),
         el("p", "iw-math-teach-script", "Preparing a quick example..."),
       );
@@ -4544,7 +4989,9 @@ export class OverlayManager {
             el(
               "div",
               "iw-math-eyebrow is-demo",
-              opts.problem.input?.kind === "free_text" ? "NEW CONCEPT" : "NEW MATH SKILL",
+              isCustomTrack || opts.problem.input?.kind === "free_text"
+                ? "NEW CONCEPT"
+                : "NEW MATH SKILL",
             ),
           );
           if (opts.onCancel) {
@@ -4568,7 +5015,7 @@ export class OverlayManager {
               el("div", "iw-math-teach-question", demo.example.prompt.trim()),
             );
           }
-          const demoVisual = renderProblemVisual(demo.example.visual);
+          const demoVisual = renderVisualCompat(demo.example.visual, false);
           if (demoVisual) wrap.appendChild(demoVisual);
 
           const demoChoices = renderTeachChoicePreview(demo.example.input);
@@ -4594,20 +5041,58 @@ export class OverlayManager {
           const tryBtn = el(
             "button",
             "iw-btn iw-btn-emerald iw-btn-sm",
-            "Got it, let me try!",
+            isCustomTrack ? "Got it, test me!" : "Got it, let me try!",
           );
           tryBtn.type = "button";
           tryBtn.setAttribute("data-math-demo-go", "true");
-          tryBtn.onclick = () => {
+          const acceptDemo = () => {
+            if (isStale() || settled || tryBtn.disabled) return;
+            tryBtn.disabled = true;
+            clearKeyListener();
             opts.onStopSpeech?.();
             this.seenDemoTopics.add(topicId);
+            void opts.onAckDemo?.(topicId);
             renderProblemPhase();
           };
+          tryBtn.onclick = acceptDemo;
 
-          actions.append(hearBtn, tryBtn);
+          actions.append(hearBtn);
+          if (opts.onJumpToWorkshop) {
+            const wsBtn = el(
+              "button",
+              "iw-btn iw-btn-teal iw-btn-sm",
+              "Study in Workshop",
+            );
+            wsBtn.type = "button";
+            wsBtn.setAttribute("data-math-study-workshop", "true");
+            wsBtn.onclick = () => {
+              if (isStale() || settled) return;
+              settled = true;
+              closeDock();
+              opts.onJumpToWorkshop?.(topicId);
+            };
+            actions.appendChild(wsBtn);
+          }
+          actions.append(tryBtn);
           wrap.append(scriptEl, actions);
           card.appendChild(wrap);
-          opts.onSpeak(demo.script);
+          speakIfAuto(demo.script);
+
+          clearKeyListener();
+          const onDemoKey = (e: KeyboardEvent) => {
+            if (isStale() || settled || tryBtn.disabled) return;
+            if (document.querySelector(".iw-diagram-lightbox, .iw-plate-lightbox")) return;
+            if (e.key === "Enter" || e.key === " ") {
+              const active = document.activeElement;
+              if (active?.tagName === "BUTTON" && active !== tryBtn) return;
+              e.preventDefault();
+              e.stopPropagation();
+              acceptDemo();
+            }
+          };
+          window.addEventListener("keydown", onDemoKey);
+          this.mathKeyCleanup = () =>
+            window.removeEventListener("keydown", onDemoKey);
         });
       return;
     }
@@ -6479,8 +6964,14 @@ export class OverlayManager {
     const prevBody = this.journalLayer.querySelector<HTMLElement>(".iw-journal-body");
     const wasOpen = Boolean(prevBody);
     const prevScrollTop = prevBody ? prevBody.scrollTop : 0;
+    const isCustomCurriculum = Boolean(
+      state.curriculumId && state.curriculumId !== MATH_CURRICULUM_ID,
+    );
     if (!wasOpen) {
       this.journalFilter = "all";
+      this.journalMainTab = "quests";
+    } else if (!isCustomCurriculum) {
+      this.journalMainTab = "quests";
     }
 
     this.journalLayer.innerHTML = "";
@@ -6493,7 +6984,7 @@ export class OverlayManager {
     const headLeft = el("div", "iw-journal-head-copy");
     headLeft.innerHTML = `
       <div class="iw-brand-badge">${UI_ICONS.quest(15)}<span>Explorer Case · ${state.badges.length} Frontier Badge${state.badges.length === 1 ? "" : "s"} Earned</span></div>
-      <h2 class="iw-title iw-journal-title">Badge Case and Quests</h2>
+      <h2 class="iw-title iw-journal-title">${isCustomCurriculum ? "Journal and Field Atlas" : "Badge Case and Quests"}</h2>
     `;
     const closeBtn = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Close");
     closeBtn.type = "button";
@@ -6501,6 +6992,29 @@ export class OverlayManager {
     closeBtn.onclick = () => this.closeQuestJournal();
     head.append(headLeft, closeBtn);
     modal.appendChild(head);
+
+    let mainTabQuestsBtn: HTMLButtonElement | null = null;
+    let mainTabAtlasBtn: HTMLButtonElement | null = null;
+    const questsWrap = el("div", "iw-journal-quests-pane");
+    const atlasPane = el("div", "iw-journal-body iw-atlas-pane iw-hidden");
+    atlasPane.setAttribute("data-field-atlas-pane", "true");
+
+    if (isCustomCurriculum) {
+      const mainTabs = el("div", "iw-journal-main-tabs");
+      mainTabs.setAttribute("role", "tablist");
+      mainTabQuestsBtn = el("button", "iw-journal-main-tab", "Quests & Badges");
+      mainTabQuestsBtn.type = "button";
+      mainTabQuestsBtn.setAttribute("role", "tab");
+      mainTabQuestsBtn.setAttribute("data-journal-main-tab", "quests");
+
+      mainTabAtlasBtn = el("button", "iw-journal-main-tab", "Field Atlas");
+      mainTabAtlasBtn.type = "button";
+      mainTabAtlasBtn.setAttribute("role", "tab");
+      mainTabAtlasBtn.setAttribute("data-journal-main-tab", "atlas");
+
+      mainTabs.append(mainTabQuestsBtn, mainTabAtlasBtn);
+      modal.appendChild(mainTabs);
+    }
 
     // Reveal only earned badges and badges belonging to discovered/unlocked regions!
     const caseGrid = el("div", "iw-badge-case");
@@ -6538,7 +7052,7 @@ export class OverlayManager {
       `;
       caseGrid.appendChild(mysterySlot);
     }
-    modal.appendChild(caseGrid);
+    questsWrap.appendChild(caseGrid);
 
     const dayStr = daily?.day ?? "";
     const dailyEntries = DAILY_VILLAGER_QUESTS.map((dq) => {
@@ -6615,7 +7129,7 @@ export class OverlayManager {
       filterButtons.set(def.id, btn);
       filterBar.appendChild(btn);
     }
-    modal.appendChild(filterBar);
+    questsWrap.appendChild(filterBar);
 
     // Single unified scrollable body
     const scrollBody = el("div", "iw-journal-body");
@@ -6778,7 +7292,211 @@ export class OverlayManager {
     }
     applyFilter(this.journalFilter, false);
 
-    modal.appendChild(scrollBody);
+    questsWrap.appendChild(scrollBody);
+    modal.appendChild(questsWrap);
+
+    if (isCustomCurriculum && mainTabQuestsBtn && mainTabAtlasBtn) {
+      modal.appendChild(atlasPane);
+      let atlasLoaded = false;
+
+      const renderFieldAtlas = async () => {
+        if (atlasLoaded) return;
+        atlasLoaded = true;
+        atlasPane.innerHTML = "";
+        atlasPane.appendChild(
+          el("div", "iw-atlas-empty", "Loading your Field Atlas plates..."),
+        );
+        const mastery = await this.cb.onFetchMastery?.().catch(() => null);
+        if (!atlasPane.isConnected) return;
+        atlasPane.innerHTML = "";
+        if (!mastery || !mastery.topics || mastery.topics.length === 0) {
+          atlasPane.appendChild(
+            el(
+              "div",
+              "iw-atlas-empty",
+              "No Field Atlas plates are unlocked yet. Battle or visit Professor Ares to begin collecting plates.",
+            ),
+          );
+          return;
+        }
+
+        const masteredCount = mastery.topics.filter((t) => t.state === "mastered").length;
+        const practicingCount = mastery.topics.filter((t) => t.state === "practicing").length;
+        const summary = el("div", "iw-atlas-summary-bar");
+        summary.innerHTML = `
+          <span class="iw-atlas-summary-chip is-mastered">${masteredCount} Mastered</span>
+          <span class="iw-atlas-summary-chip is-practicing">${practicingCount} Practicing</span>
+          <span class="iw-atlas-summary-chip">${mastery.topics.length} Total Plates</span>
+        `;
+        atlasPane.appendChild(summary);
+
+        const subgraphTitles = new Map<string, string>();
+        for (const sg of mastery.subgraphs ?? []) {
+          subgraphTitles.set(sg.id, sg.title);
+        }
+
+        const groups = new Map<string, MasteryTopic[]>();
+        for (const topic of mastery.topics) {
+          const key =
+            (topic.subgraphId && subgraphTitles.get(topic.subgraphId)) ||
+            topic.domain ||
+            "Field Plates";
+          const bucket = groups.get(key) ?? [];
+          bucket.push(topic);
+          groups.set(key, bucket);
+        }
+
+        for (const [groupTitle, topics] of groups) {
+          const section = el("section", "iw-atlas-group");
+          const groupMastered = topics.filter((t) => t.state === "mastered").length;
+          const heading = el("div", "iw-atlas-group-head");
+          heading.append(
+            el("h3", "iw-section-heading iw-journal-section-title", groupTitle),
+            el(
+              "span",
+              "iw-atlas-group-count",
+              `${groupMastered} / ${topics.length} Mastered`,
+            ),
+          );
+          section.appendChild(heading);
+
+          const grid = el("div", "iw-atlas-plate-grid");
+          for (const topic of topics) {
+            const sealState =
+              topic.state === "mastered"
+                ? "mastered"
+                : topic.state === "practicing"
+                  ? "practicing"
+                  : "unseen";
+            const sealLabel =
+              sealState === "mastered"
+                ? "Mastered"
+                : sealState === "practicing"
+                  ? "Practicing"
+                  : "Unseen";
+
+            const cardEl = el("div", `iw-atlas-plate-card is-${sealState}`);
+            cardEl.setAttribute("data-atlas-topic", topic.id);
+
+            const thumbBtn = el("button", "iw-atlas-plate-thumb-btn") as HTMLButtonElement;
+            thumbBtn.type = "button";
+            thumbBtn.title = `Inspect ${topic.kidLabel || topic.name}`;
+            const thumbSrc = resolvePlateAssetUrl(topic.thumbUrl || topic.imageUrl);
+            if (thumbSrc) {
+              const img = document.createElement("img");
+              img.className = "iw-atlas-plate-thumb";
+              img.src = thumbSrc;
+              img.alt = topic.kidLabel || topic.name;
+              img.loading = "lazy";
+              thumbBtn.appendChild(img);
+            } else {
+              thumbBtn.appendChild(
+                el(
+                  "div",
+                  "iw-atlas-plate-placeholder",
+                  topic.diagramStatus === "generating"
+                    ? "Illustrating plate..."
+                    : "Field Note",
+                ),
+              );
+            }
+
+            const seal = el("span", `iw-atlas-seal is-${sealState}`, sealLabel);
+            thumbBtn.appendChild(seal);
+            if (topic.scaleLevel) {
+              thumbBtn.appendChild(
+                el("span", "iw-atlas-scale-pill", topic.scaleLevel),
+              );
+            }
+
+            const openInspect = () => {
+              const graphId = state.curriculumId || MATH_CURRICULUM_ID;
+              const fallbackFull = topic.imageUrl || topic.thumbUrl;
+              if (fallbackFull || !this.cb.onFetchTopicPlate) {
+                openPlatePeekLightbox({
+                  title: topic.kidLabel || topic.name,
+                  subtitle: `${groupTitle} · ${sealLabel}`,
+                  description: topic.assessmentPrompt || topic.name,
+                  imageUrl: fallbackFull,
+                  provenanceLabel: topic.provenanceLabel,
+                  topicId: topic.id,
+                  onStudyInWorkshop: this.cb.onStartWorkshopTopic
+                    ? (tid) => {
+                        this.closeQuestJournal();
+                        this.cb.onStartWorkshopTopic?.(tid, topic.kidLabel);
+                      }
+                    : undefined,
+                });
+                return;
+              }
+              void this.cb.onFetchTopicPlate(graphId, topic.id).then((plate) => {
+                openPlatePeekLightbox({
+                  title: plate?.name || topic.kidLabel || topic.name,
+                  subtitle: plate?.domain || groupTitle,
+                  description: plate?.description || topic.assessmentPrompt,
+                  imageUrl: plate?.imageUrl || plate?.thumbUrl,
+                  provenanceLabel: plate?.provenanceLabel || topic.provenanceLabel,
+                  topicId: topic.id,
+                  onStudyInWorkshop: this.cb.onStartWorkshopTopic
+                    ? (tid) => {
+                        this.closeQuestJournal();
+                        this.cb.onStartWorkshopTopic?.(tid, topic.kidLabel);
+                      }
+                    : undefined,
+                });
+              });
+            };
+            thumbBtn.onclick = openInspect;
+
+            const body = el("div", "iw-atlas-plate-body");
+            body.appendChild(
+              el("div", "iw-atlas-plate-title", topic.kidLabel || topic.name),
+            );
+            if (topic.provenanceLabel) {
+              body.appendChild(
+                el("div", "iw-atlas-plate-prov", topic.provenanceLabel),
+              );
+            }
+
+            const footer = el("div", "iw-atlas-plate-actions");
+            const studyBtn = el(
+              "button",
+              "iw-btn iw-btn-teal iw-btn-sm iw-atlas-study-btn",
+              "Study with Ares",
+            );
+            studyBtn.type = "button";
+            studyBtn.setAttribute("data-atlas-study", topic.id);
+            studyBtn.onclick = () => {
+              this.closeQuestJournal();
+              this.cb.onStartWorkshopTopic?.(topic.id, topic.kidLabel);
+            };
+            footer.appendChild(studyBtn);
+
+            cardEl.append(thumbBtn, body, footer);
+            grid.appendChild(cardEl);
+          }
+          section.appendChild(grid);
+          atlasPane.appendChild(section);
+        }
+      };
+
+      const applyMainTab = (tab: "quests" | "atlas") => {
+        this.journalMainTab = tab;
+        const isAtlas = tab === "atlas";
+        mainTabQuestsBtn!.classList.toggle("is-active", !isAtlas);
+        mainTabQuestsBtn!.setAttribute("aria-selected", !isAtlas ? "true" : "false");
+        mainTabAtlasBtn!.classList.toggle("is-active", isAtlas);
+        mainTabAtlasBtn!.setAttribute("aria-selected", isAtlas ? "true" : "false");
+        questsWrap.classList.toggle("iw-hidden", isAtlas);
+        atlasPane.classList.toggle("iw-hidden", !isAtlas);
+        if (isAtlas) void renderFieldAtlas();
+      };
+
+      mainTabQuestsBtn.onclick = () => applyMainTab("quests");
+      mainTabAtlasBtn.onclick = () => applyMainTab("atlas");
+      applyMainTab(this.journalMainTab);
+    }
+
     this.journalLayer.appendChild(modal);
     if (wasOpen && prevScrollTop > 0) {
       scrollBody.scrollTop = prevScrollTop;
@@ -7253,7 +7971,11 @@ export class OverlayManager {
     this.workshopPickerLayer.appendChild(modal);
   }
 
-  showWorkshopLoading(topicLabel: string, onExit: () => void): void {
+  showWorkshopLoading(
+    topicLabel: string,
+    onExit: () => void,
+    opts?: { conceptMode?: boolean },
+  ): void {
     this.setModeVisibility("workshop");
     this.workshopLayer.innerHTML = "";
     this.workshopLayer.classList.remove("iw-hidden");
@@ -7281,7 +8003,9 @@ export class OverlayManager {
     const msg = el(
       "p",
       "iw-ws-spoken",
-      "Professor Ares is getting the Wildlings ready on the rug for your lesson...",
+      opts?.conceptMode
+        ? "Professor Ares is preparing your Field Atlas plate..."
+        : "Professor Ares is getting the Wildlings ready on the rug for your lesson...",
     );
     card.append(speakerRow, msg);
     dock.appendChild(card);
@@ -7292,11 +8016,16 @@ export class OverlayManager {
   private mountWorkshopAnswerControl(opts: {
     container: HTMLElement;
     answerSpec: Pick<Problem, "answer" | "answerText" | "input">;
-    onSubmit: (rawAnswer: string, shakeOnWrong: () => void) => void;
+    onSubmit: (
+      rawAnswer: string,
+      shakeOnWrong: () => void,
+      viaFallbackChoice?: boolean,
+    ) => void;
     onWrongShakeTarget?: (target: HTMLElement) => void;
     isStale: () => boolean;
   }): {
     disable: () => void;
+    setBusy?: (busy: boolean) => void;
     focus: () => void;
     cleanupKeys: () => void;
   } {
@@ -7427,13 +8156,17 @@ export class OverlayManager {
           btn.append(idxBadge, tw);
           btn.onclick = () => {
             if (isStale() || btn.disabled) return;
-            const ok = checkProblemAnswer(answerSpec, opt.value);
+            const ok = checkFreeTextLocal(mode, opt.value, true);
             if (ok) btn.classList.add("is-correct");
-            onSubmit(opt.value, () => {
-              btn.classList.add("is-wrong");
-              shakeEl(btn);
-              window.setTimeout(() => btn.classList.remove("is-wrong"), 500);
-            });
+            onSubmit(
+              opt.value,
+              () => {
+                btn.classList.add("is-wrong");
+                shakeEl(btn);
+                window.setTimeout(() => btn.classList.remove("is-wrong"), 500);
+              },
+              true,
+            );
           };
           fallbackBtns.push(btn);
           grid.appendChild(btn);
@@ -7448,16 +8181,20 @@ export class OverlayManager {
           input.focus();
           return;
         }
-        onSubmit(raw, () => {
-          localMisses += 1;
-          shakeEl(input);
-          if (localMisses >= 2) {
-            revealFallback();
-          } else {
-            input.select();
-            input.focus();
-          }
-        });
+        onSubmit(
+          raw,
+          () => {
+            localMisses += 1;
+            shakeEl(input);
+            if (localMisses >= 2) {
+              revealFallback();
+            } else {
+              input.select();
+              input.focus();
+            }
+          },
+          false,
+        );
       };
 
       goBtn.onclick = submitText;
@@ -7492,6 +8229,12 @@ export class OverlayManager {
           input.disabled = true;
           goBtn.disabled = true;
           fallbackBtns.forEach((b) => (b.disabled = true));
+        },
+        setBusy: (busy: boolean) => {
+          if (isStale()) return;
+          input.disabled = busy;
+          goBtn.disabled = busy;
+          fallbackBtns.forEach((b) => (b.disabled = busy));
         },
         focus: () => input.focus({ preventScroll: true }),
         cleanupKeys: () => window.removeEventListener("keydown", onChoiceKey),
@@ -7842,7 +8585,17 @@ export class OverlayManager {
 
       this.workshopAbort = () => finish("exited");
 
-      // ---- Top Bar: Topic badge + Strategy pill + 3-stage Stepper + Leave button ----
+      const isConceptMode = Boolean(
+        opts.curriculumId && opts.curriculumId !== MATH_CURRICULUM_ID,
+      );
+      const shouldAutoSpeak = () =>
+        !isConceptMode || getVoicePrefs(opts.curriculumId).mode === "auto";
+      const autoSpeak = (text: string): Promise<void> => {
+        if (!shouldAutoSpeak()) return Promise.resolve();
+        return Promise.resolve(opts.onSpeak(text)).catch(() => {});
+      };
+
+      // ---- Top Bar: Topic badge + Strategy pill + 3-stage Stepper + Voice Pill + Leave button ----
       const topbar = el("div", "iw-ws-topbar iw-interactive");
       const topLeft = el("div", "iw-ws-top-left");
       topLeft.append(
@@ -7879,6 +8632,18 @@ export class OverlayManager {
         });
       };
 
+      const topRight = el("div", "iw-ws-top-right");
+      if (isConceptMode) {
+        topRight.appendChild(
+          createVoiceControlPill(opts.curriculumId, {
+            compact: false,
+            onChange: (prefs) => {
+              if (prefs.mode !== "auto") opts.onStopSpeech();
+            },
+          }),
+        );
+      }
+
       const leaveBtn = el("button", "iw-ws-leave-btn", "Leave Workshop");
       leaveBtn.type = "button";
       leaveBtn.setAttribute("data-ws-leave", "true");
@@ -7886,8 +8651,9 @@ export class OverlayManager {
         opts.onUiPop?.();
         finish("exited");
       };
+      topRight.appendChild(leaveBtn);
 
-      topbar.append(topLeft, stepper, leaveBtn);
+      topbar.append(topLeft, stepper, topRight);
 
       // ---- Floating Chalkboard / Scene Callout Pill + Large Stage Visual Easel ----
       const calloutChip = el("div", "iw-ws-scene-callout iw-hidden");
@@ -7995,6 +8761,7 @@ export class OverlayManager {
       };
 
       let activeAdvanceBtn: HTMLButtonElement | null = null;
+      let activePrevBtn: HTMLButtonElement | null = null;
       const setBannerMeta = (roleText: string, spokenToReplay: string, interactive: boolean) => {
         roleSpan.textContent = roleText;
         currentSpokenLine = spokenToReplay;
@@ -8003,24 +8770,35 @@ export class OverlayManager {
           activeAdvanceBtn.remove();
           activeAdvanceBtn = null;
         }
+        if (activePrevBtn) {
+          activePrevBtn.remove();
+          activePrevBtn = null;
+        }
         copyHost.innerHTML = "";
       };
 
       const renderDialogueBeat = (cfg: {
         roleText: string;
         spoken: string;
+        introNote?: string;
         equation?: string;
         visual?: Problem["visual"];
         nextLabel?: string;
+        canGoPrev?: boolean;
       }) =>
-        new Promise<void>((nextBeat) => {
+        new Promise<"next" | "prev">((nextBeat) => {
           clearStepKeys();
           setBannerMeta(cfg.roleText, cfg.spoken, false);
           setStageVisual(cfg.visual);
-          opts.onSpeak(cfg.spoken);
+          void autoSpeak(cfg.spoken);
 
           const body = el("div", "iw-ws-atlas-narrative");
           const textCol = el("div", "iw-ws-text-col");
+          if (cfg.introNote && cfg.introNote.trim()) {
+            textCol.appendChild(
+              el("div", "iw-ws-welcome-note", cfg.introNote.trim()),
+            );
+          }
           if (cfg.equation && cfg.equation.trim()) {
             const eqRow = el("div", "iw-ws-title-row");
             eqRow.appendChild(el("span", "iw-ws-equation-pill", cfg.equation.trim()));
@@ -8032,13 +8810,23 @@ export class OverlayManager {
           copyHost.appendChild(body);
 
           let advanced = false;
-          const advance = () => {
+          const finishBeat = (dir: "next" | "prev") => {
             if (advanced || isStale() || finished) return;
             advanced = true;
             clearStepKeys();
             opts.onUiPop?.();
-            nextBeat();
+            nextBeat(dir);
           };
+
+          if (cfg.canGoPrev) {
+            const prevBtn = el("button", "iw-ws-prev-btn", "Prev");
+            prevBtn.type = "button";
+            prevBtn.setAttribute("data-ws-prev", "true");
+            prevBtn.setAttribute("aria-label", "Previous step");
+            prevBtn.onclick = () => finishBeat("prev");
+            banner.appendChild(prevBtn);
+            activePrevBtn = prevBtn;
+          }
 
           const advanceBtn = document.createElement("button");
           advanceBtn.type = "button";
@@ -8051,19 +8839,25 @@ export class OverlayManager {
             <svg viewBox="0 0 32 24"><path d="M4 6 16 17 28 6" stroke="currentColor" stroke-width="4.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
           `;
           advanceBtn.appendChild(chevronWrap);
-          advanceBtn.onclick = advance;
+          advanceBtn.onclick = () => finishBeat("next");
           banner.appendChild(advanceBtn);
           activeAdvanceBtn = advanceBtn;
 
           const onKey = (e: KeyboardEvent) => {
             if (isStale() || finished) return;
+            if (document.querySelector(".iw-diagram-lightbox, .iw-plate-lightbox")) return;
+            if (cfg.canGoPrev && e.key === "ArrowLeft") {
+              e.preventDefault();
+              finishBeat("prev");
+              return;
+            }
             if (e.key === "Enter" || e.key === " ") {
               const activeTag = document.activeElement?.tagName;
               if (activeTag === "BUTTON" && document.activeElement !== advanceBtn) {
                 return;
               }
               e.preventDefault();
-              advance();
+              finishBeat("next");
             }
           };
           window.addEventListener("keydown", onKey);
@@ -8072,9 +8866,46 @@ export class OverlayManager {
           };
         });
 
+      const evaluateWorkshopAnswer = async (args: {
+        answerSpec: Pick<Problem, "answer" | "answerText" | "input">;
+        problemId: string;
+        prompt: string;
+        raw: string;
+        viaFallbackChoice?: boolean;
+        attemptNumber: number;
+      }): Promise<{ correct: boolean; feedback?: string }> => {
+        const mode = args.answerSpec.input;
+        if (mode?.kind === "free_text") {
+          if (checkFreeTextLocal(mode, args.raw, Boolean(args.viaFallbackChoice))) {
+            return { correct: true };
+          }
+          if (args.viaFallbackChoice || !opts.onGradeFreeText) {
+            return { correct: false };
+          }
+          try {
+            const grade = await opts.onGradeFreeText({
+              problemId: args.problemId,
+              topicId: opts.lesson.topicId,
+              prompt: args.prompt,
+              userAnswer: args.raw,
+              expectedAnswer: mode.expectedAnswer,
+              acceptedAnswers: mode.acceptedAnswers ?? [],
+              rubric: mode.rubric,
+              attemptNumber: args.attemptNumber,
+            });
+            return { correct: grade.correct, feedback: grade.feedback };
+          } catch {
+            return {
+              correct: false,
+              feedback: "Could not verify online. Refine your key term or try again.",
+            };
+          }
+        }
+        return { correct: checkProblemAnswer(args.answerSpec, args.raw) };
+      };
+
       // ---- Async Lesson State Machine: Welcome -> I Do -> We Do -> You Do ----
       const runSequence = async () => {
-        // 0. Natural Welcome Beat right inside Professor Ares's dialogue box
         setPhase("ido");
         const iDoBeats = opts.lesson.iDo;
         if (iDoBeats[0]) {
@@ -8085,33 +8916,48 @@ export class OverlayManager {
           opts.lesson.strategyName,
           "Field Workshop",
         );
-        if (opts.lesson.welcomeLine && opts.lesson.welcomeLine.trim()) {
+
+        // Fold welcome cleanly into Beat 1 when concept mode (or whenever Beat 1 has a visual)
+        // so iDo[0].visual is never duplicated across two consecutive beats!
+        const welcomeText = opts.lesson.welcomeLine?.trim() || "";
+        const foldWelcomeIntoFirstBeat =
+          Boolean(welcomeText) &&
+          (isConceptMode || Boolean(iDoBeats[0]?.visual));
+        if (welcomeText && !foldWelcomeIntoFirstBeat) {
           await renderDialogueBeat({
             roleText: "Field Workshop",
-            spoken: opts.lesson.welcomeLine.trim(),
-            visual: iDoBeats[0]?.visual,
+            spoken: welcomeText,
+            visual: undefined,
             nextLabel: "Continue",
           });
           if (isStale() || finished) return;
         }
 
-        // 1. I DO ("See the Trick")
-        for (let i = 0; i < iDoBeats.length; i++) {
+        // 1. I DO ("See the Trick") with Prev navigation for idx > 0
+        let i = 0;
+        while (i < iDoBeats.length) {
           if (isStale() || finished) return;
           const beat = iDoBeats[i];
           applyCue(beat.scene);
           opts.onChalkboard?.(
             opts.lesson.topicLabel,
             beat.equation || beat.scene.callout || beat.title,
-            opts.lesson.strategyName,
+            isConceptMode ? `See the Trick ${i + 1}/${iDoBeats.length}` : opts.lesson.strategyName,
           );
-          await renderDialogueBeat({
+          const dir = await renderDialogueBeat({
             roleText: `See the Trick ${i + 1}/${iDoBeats.length}`,
             spoken: beat.spoken,
+            introNote: i === 0 && foldWelcomeIntoFirstBeat ? welcomeText : undefined,
             equation: beat.equation,
             visual: beat.visual,
             nextLabel: i === iDoBeats.length - 1 ? "Build Together!" : "Next",
+            canGoPrev: i > 0,
           });
+          if (dir === "prev") {
+            i = Math.max(0, i - 1);
+          } else {
+            i += 1;
+          }
         }
 
         // 2. WE DO ("Build Together")
@@ -8130,12 +8976,12 @@ export class OverlayManager {
             applyCue(step.scene);
             opts.onChalkboard?.(
               opts.lesson.topicLabel,
-              item.problemPrompt,
+              isConceptMode ? `Build Together (${sIdx + 1}/${item.steps.length})` : item.problemPrompt,
               step.scene.callout || opts.lesson.strategyName,
             );
             const introSpeak =
               sIdx === 0 && item.intro ? `${item.intro} ${step.spoken}` : step.spoken;
-            opts.onSpeak(introSpeak);
+            void autoSpeak(introSpeak);
 
             await new Promise<void>((nextStep) => {
               clearStepKeys();
@@ -8182,6 +9028,7 @@ export class OverlayManager {
               copyHost.appendChild(body);
 
               let solved = false;
+              let checking = false;
               let advanced = false;
               let misses = 0;
               let coachSeq = 0;
@@ -8202,69 +9049,124 @@ export class OverlayManager {
                 container: inputCol,
                 answerSpec: step,
                 isStale: () => isStale() || finished || solved,
-                onSubmit: (raw, shakeOnWrong) => {
-                  if (solved || isStale() || finished) return;
-                  if (checkProblemAnswer(step, raw)) {
-                    solved = true;
-                    coachSeq += 1;
-                    ctrl.disable();
-                    ctrl.cleanupKeys();
-                    opts.onCorrectSfx();
-                    opts.onCheer();
-                    if (step.afterScene) {
-                      applyCue(step.afterScene);
-                      opts.onChalkboard?.(
-                        opts.lesson.topicLabel,
-                        step.afterScene.callout || item.problemPrompt,
-                        step.praise || opts.lesson.strategyName,
-                      );
+                onSubmit: (raw, shakeOnWrong, viaFallbackChoice) => {
+                  if (solved || checking || isStale() || finished) return;
+                  void (async () => {
+                    const needsAsyncGrade =
+                      step.input?.kind === "free_text" &&
+                      !viaFallbackChoice &&
+                      !checkFreeTextLocal(step.input, raw, false) &&
+                      Boolean(opts.onGradeFreeText);
+                    if (needsAsyncGrade) {
+                      checking = true;
+                      ctrl.setBusy?.(true);
+                      feedbackEl.className = "iw-ws-feedback is-hint is-checking";
+                      feedbackEl.textContent = "Checking...";
                     }
-                    const praiseText = step.praise || "Great job!";
-                    feedbackEl.className = "iw-ws-feedback is-right";
-                    feedbackEl.textContent = praiseText;
-                    currentSpokenLine = praiseText;
 
-                    const contBtn = el(
-                      "button",
-                      "iw-btn iw-btn-emerald iw-ws-next-btn",
-                      "Next",
-                    );
-                    contBtn.type = "button";
-                    contBtn.onclick = proceed;
-                    inputCol.innerHTML = "";
-                    inputCol.appendChild(contBtn);
-
-                    const onNextKey = (e: KeyboardEvent) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        proceed();
-                      }
-                    };
-                    window.addEventListener("keydown", onNextKey);
-                    this.workshopKeyCleanup = () => {
-                      window.removeEventListener("keydown", onNextKey);
-                      if (autoTimer !== null) {
-                        window.clearTimeout(autoTimer);
-                        autoTimer = null;
-                      }
-                    };
-
-                    // Wait until Professor Ares actually finishes speaking her praise (+ calm 450ms beat)
-                    // before auto-advancing, so her voice is never cut off mid-sentence!
-                    const minRead = new Promise<void>((r) => window.setTimeout(r, 1500));
-                    void Promise.all([
-                      Promise.resolve(opts.onSpeak(praiseText)).catch(() => {}),
-                      minRead,
-                    ]).then(() => {
-                      if (advanced || isStale() || finished) return;
-                      autoTimer = window.setTimeout(() => {
-                        if (!advanced && !isStale() && !finished) proceed();
-                      }, 450);
+                    const evalRes = await evaluateWorkshopAnswer({
+                      answerSpec: step,
+                      problemId: `${opts.lesson.lessonId}_wedo_${pIdx}_${sIdx}`,
+                      prompt: step.prompt || item.problemPrompt,
+                      raw,
+                      viaFallbackChoice,
+                      attemptNumber: misses + 1,
                     });
-                  } else {
+
+                    if (solved || isStale() || finished) return;
+                    if (needsAsyncGrade) {
+                      checking = false;
+                      ctrl.setBusy?.(false);
+                    }
+
+                    if (evalRes.correct) {
+                      solved = true;
+                      coachSeq += 1;
+                      ctrl.disable();
+                      ctrl.cleanupKeys();
+                      opts.onCorrectSfx();
+                      opts.onCheer();
+                      if (step.afterScene) {
+                        applyCue(step.afterScene);
+                        opts.onChalkboard?.(
+                          opts.lesson.topicLabel,
+                          step.afterScene.callout || item.problemPrompt,
+                          step.praise || opts.lesson.strategyName,
+                        );
+                      }
+                      const praiseText =
+                        evalRes.feedback || step.praise || "Great job!";
+                      feedbackEl.className = "iw-ws-feedback is-right";
+                      feedbackEl.textContent = praiseText;
+                      currentSpokenLine = praiseText;
+
+                      const contBtn = el(
+                        "button",
+                        "iw-btn iw-btn-emerald iw-ws-next-btn",
+                        "Next",
+                      );
+                      contBtn.type = "button";
+                      contBtn.onclick = proceed;
+                      inputCol.innerHTML = "";
+                      inputCol.appendChild(contBtn);
+
+                      const onNextKey = (e: KeyboardEvent) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          proceed();
+                        }
+                      };
+                      window.addEventListener("keydown", onNextKey);
+                      this.workshopKeyCleanup = () => {
+                        window.removeEventListener("keydown", onNextKey);
+                        if (autoTimer !== null) {
+                          window.clearTimeout(autoTimer);
+                          autoTimer = null;
+                        }
+                      };
+
+                      if (shouldAutoSpeak()) {
+                        // Wait until Professor Ares finishes speaking her praise (+ calm 450ms beat)
+                        const minRead = new Promise<void>((r) => window.setTimeout(r, 1500));
+                        void Promise.all([
+                          autoSpeak(praiseText),
+                          minRead,
+                        ]).then(() => {
+                          if (advanced || isStale() || finished) return;
+                          autoTimer = window.setTimeout(() => {
+                            if (!advanced && !isStale() && !finished) proceed();
+                          }, 450);
+                        });
+                      } else {
+                        autoTimer = window.setTimeout(() => {
+                          if (!advanced && !isStale() && !finished) proceed();
+                        }, 1150);
+                      }
+                      return;
+                    }
+
                     misses += 1;
                     opts.onWrongSfx();
                     shakeOnWrong();
+
+                    if (step.input?.kind === "free_text" && evalRes.feedback) {
+                      lastHintText = evalRes.feedback;
+                      if (misses >= 3) {
+                        problemNeededReveal = true;
+                        const revealLine = `${evalRes.feedback} Key answer: ${step.input.expectedAnswer}.`;
+                        feedbackEl.className = "iw-ws-feedback is-right";
+                        feedbackEl.textContent = revealLine;
+                        currentSpokenLine = revealLine;
+                        void autoSpeak(revealLine);
+                      } else {
+                        feedbackEl.className = "iw-ws-feedback is-hint";
+                        feedbackEl.textContent = evalRes.feedback;
+                        currentSpokenLine = evalRes.feedback;
+                        void autoSpeak(evalRes.feedback);
+                      }
+                      return;
+                    }
+
                     const firstHint =
                       step.hint ||
                       "Almost! Take another look at the Wildlings on the rug and try again.";
@@ -8274,7 +9176,7 @@ export class OverlayManager {
                       feedbackEl.className = "iw-ws-feedback is-hint";
                       feedbackEl.textContent = firstHint;
                       currentSpokenLine = firstHint;
-                      opts.onSpeak(firstHint);
+                      void autoSpeak(firstHint);
                     } else {
                       const myCoachSeq = ++coachSeq;
                       feedbackEl.className = "iw-ws-feedback is-hint";
@@ -8302,10 +9204,10 @@ export class OverlayManager {
                             : "iw-ws-feedback is-hint";
                           feedbackEl.textContent = res.text;
                           currentSpokenLine = res.text;
-                          opts.onSpeak(res.text);
+                          void autoSpeak(res.text);
                         });
                     }
-                  }
+                  })();
                 },
               });
 
@@ -8351,6 +9253,7 @@ export class OverlayManager {
         // 3. YOU DO ("Your Turn")
         setPhase("youdo");
         const youDoList = opts.lesson.youDo;
+        const youDoResults: WorkshopYouDoResult[] = [];
         for (let yIdx = 0; yIdx < youDoList.length; yIdx++) {
           if (isStale() || finished) return;
           const item = youDoList[yIdx];
@@ -8358,14 +9261,14 @@ export class OverlayManager {
           applyCue(item.scene);
           opts.onChalkboard?.(
             opts.lesson.topicLabel,
-            prob.prompt,
+            isConceptMode ? `Your Turn (${yIdx + 1}/${youDoList.length})` : prob.prompt,
             item.scene.callout || opts.lesson.strategyName,
           );
           const speakStr =
             item.intro && yIdx === 0
               ? `${item.intro} ${prob.spoken}`
               : prob.spoken;
-          opts.onSpeak(speakStr);
+          void autoSpeak(speakStr);
 
           await new Promise<void>((nextProb) => {
             clearStepKeys();
@@ -8390,7 +9293,9 @@ export class OverlayManager {
             body.append(leftCol, inputCol);
             copyHost.appendChild(body);
 
+            const probStartedAt = performance.now();
             let solved = false;
+            let checking = false;
             let advanced = false;
             let misses = 0;
             let coachSeq = 0;
@@ -8412,63 +9317,115 @@ export class OverlayManager {
               container: inputCol,
               answerSpec: prob,
               isStale: () => isStale() || finished || solved,
-              onSubmit: (raw, shakeOnWrong) => {
-                if (solved || isStale() || finished) return;
-                if (checkProblemAnswer(prob, raw)) {
-                  solved = true;
-                  coachSeq += 1;
-                  ctrl.disable();
-                  ctrl.cleanupKeys();
-                  opts.onCorrectSfx();
-                  opts.onCheer();
-                  const answerDisp = formatCorrectAnswer(prob);
-                  const praise =
-                    yIdx === youDoList.length - 1
-                      ? `Brilliant! The answer is ${answerDisp}!`
-                      : `Awesome job! The answer is ${answerDisp}!`;
-                  feedbackEl.className = "iw-ws-feedback is-right";
-                  feedbackEl.textContent = praise;
-                  currentSpokenLine = praise;
+              onSubmit: (raw, shakeOnWrong, viaFallbackChoice) => {
+                if (solved || checking || isStale() || finished) return;
+                void (async () => {
+                  const needsAsyncGrade =
+                    prob.input?.kind === "free_text" &&
+                    !viaFallbackChoice &&
+                    !checkFreeTextLocal(prob.input, raw, false) &&
+                    Boolean(opts.onGradeFreeText);
+                  if (needsAsyncGrade) {
+                    checking = true;
+                    ctrl.setBusy?.(true);
+                    feedbackEl.className = "iw-ws-feedback is-hint is-checking";
+                    feedbackEl.textContent = "Checking...";
+                  }
 
-                  const contBtn = el(
-                    "button",
-                    "iw-btn iw-btn-emerald iw-ws-next-btn",
-                    yIdx === youDoList.length - 1 ? "Finish!" : "Next",
-                  );
-                  contBtn.type = "button";
-                  contBtn.onclick = proceed;
-                  inputCol.innerHTML = "";
-                  inputCol.appendChild(contBtn);
-
-                  const onNextKey = (e: KeyboardEvent) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      proceed();
-                    }
-                  };
-                  window.addEventListener("keydown", onNextKey);
-                  this.workshopKeyCleanup = () => {
-                    window.removeEventListener("keydown", onNextKey);
-                    if (autoTimer !== null) {
-                      window.clearTimeout(autoTimer);
-                      autoTimer = null;
-                    }
-                  };
-
-                  const minRead = new Promise<void>((r) => window.setTimeout(r, 1450));
-                  void Promise.all([
-                    Promise.resolve(opts.onSpeak(praise)).catch(() => {}),
-                    minRead,
-                  ]).then(() => {
-                    if (advanced || isStale() || finished) return;
-                    autoTimer = window.setTimeout(() => {
-                      if (!advanced && !isStale() && !finished) proceed();
-                    }, 450);
+                  const evalRes = await evaluateWorkshopAnswer({
+                    answerSpec: prob,
+                    problemId: prob.id || `${opts.lesson.lessonId}_youdo_${yIdx}`,
+                    prompt: prob.prompt,
+                    raw,
+                    viaFallbackChoice,
+                    attemptNumber: misses + 1,
                   });
-                } else {
+
+                  if (solved || isStale() || finished) return;
+                  if (needsAsyncGrade) {
+                    checking = false;
+                    ctrl.setBusy?.(false);
+                  }
+
+                  if (evalRes.correct) {
+                    solved = true;
+                    coachSeq += 1;
+                    ctrl.disable();
+                    ctrl.cleanupKeys();
+                    opts.onCorrectSfx();
+                    opts.onCheer();
+                    youDoResults.push({
+                      correct: true,
+                      unaided: misses === 0 && !viaFallbackChoice,
+                      solveMs: Math.max(0, Math.round(performance.now() - probStartedAt)),
+                    });
+                    const answerDisp = formatCorrectAnswer(prob);
+                    const praise =
+                      evalRes.feedback ||
+                      (yIdx === youDoList.length - 1
+                        ? `Brilliant! The answer is ${answerDisp}!`
+                        : `Awesome job! The answer is ${answerDisp}!`);
+                    feedbackEl.className = "iw-ws-feedback is-right";
+                    feedbackEl.textContent = praise;
+                    currentSpokenLine = praise;
+
+                    const contBtn = el(
+                      "button",
+                      "iw-btn iw-btn-emerald iw-ws-next-btn",
+                      yIdx === youDoList.length - 1 ? "Finish!" : "Next",
+                    );
+                    contBtn.type = "button";
+                    contBtn.onclick = proceed;
+                    inputCol.innerHTML = "";
+                    inputCol.appendChild(contBtn);
+
+                    const onNextKey = (e: KeyboardEvent) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        proceed();
+                      }
+                    };
+                    window.addEventListener("keydown", onNextKey);
+                    this.workshopKeyCleanup = () => {
+                      window.removeEventListener("keydown", onNextKey);
+                      if (autoTimer !== null) {
+                        window.clearTimeout(autoTimer);
+                        autoTimer = null;
+                      }
+                    };
+
+                    if (shouldAutoSpeak()) {
+                      const minRead = new Promise<void>((r) => window.setTimeout(r, 1450));
+                      void Promise.all([
+                        autoSpeak(praise),
+                        minRead,
+                      ]).then(() => {
+                        if (advanced || isStale() || finished) return;
+                        autoTimer = window.setTimeout(() => {
+                          if (!advanced && !isStale() && !finished) proceed();
+                        }, 450);
+                      });
+                    } else {
+                      autoTimer = window.setTimeout(() => {
+                        if (!advanced && !isStale() && !finished) proceed();
+                      }, 1150);
+                    }
+                    return;
+                  }
+
                   misses += 1;
                   opts.onWrongSfx();
                   shakeOnWrong();
+
+                  if (prob.input?.kind === "free_text" && evalRes.feedback) {
+                    lastHintText = evalRes.feedback;
+                    feedbackEl.className = "iw-ws-feedback is-hint";
+                    feedbackEl.textContent = evalRes.feedback;
+                    currentSpokenLine = evalRes.feedback;
+                    void autoSpeak(evalRes.feedback);
+                    return;
+                  }
+
                   const firstHint =
                     prob.hint ||
                     "Good try! Use the trick we practiced with the Wildlings and try once more.";
@@ -8478,7 +9435,7 @@ export class OverlayManager {
                     feedbackEl.className = "iw-ws-feedback is-hint";
                     feedbackEl.textContent = firstHint;
                     currentSpokenLine = firstHint;
-                    opts.onSpeak(firstHint);
+                    void autoSpeak(firstHint);
                   } else {
                     const myCoachSeq = ++coachSeq;
                     feedbackEl.className = "iw-ws-feedback is-hint";
@@ -8505,10 +9462,10 @@ export class OverlayManager {
                           : "iw-ws-feedback is-hint";
                         feedbackEl.textContent = res.text;
                         currentSpokenLine = res.text;
-                        opts.onSpeak(res.text);
+                        void autoSpeak(res.text);
                       });
                   }
-                }
+                })();
               },
             });
 
@@ -8523,6 +9480,7 @@ export class OverlayManager {
         }
 
         if (!isStale() && !finished) {
+          opts.onYouDoComplete?.(youDoResults);
           // Clear bottom dialogue banner and stage visual so Professor Ares's closing dialogue shines cleanly
           atlasStage.classList.add("iw-hidden");
           setStageVisual(undefined);

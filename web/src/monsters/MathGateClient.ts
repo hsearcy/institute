@@ -17,14 +17,17 @@ import {
   type CurriculumGraphDetail,
   type CurriculumGraphSummary,
   type CurriculumSubgraph,
+  type DiagramStatusResponse,
   type ExpandNodeRequest,
   type FieldPosition,
   type GenerateGraphRequest,
   type GenerateSubgraphRequest,
   type GradeConceptRequest,
   type GradeConceptResponse,
+  type ItemKind,
   type Topic,
   type UseTonicAction,
+  type VisualHotspot,
   type ShopItemDef,
   buyShopItem,
   useTonic,
@@ -73,6 +76,102 @@ const LOCAL_PROFILES_KEY = "institute_wilds_profiles_v1";
 const LOCAL_DELETED_PROFILES_KEY = "institute_wilds_deleted_profiles_v1";
 const LOCAL_SAVE_PREFIX = "institute_wilds_save_v1_";
 const LAST_PROFILE_KEY = "institute_wilds_last_profile_v1";
+export const VOICE_PREFS_STORAGE_KEY = "institute_voice_prefs_v1";
+
+export type VoiceMode = "on_demand" | "auto" | "muted";
+export type VoiceSpeed = 1.0 | 1.15 | 1.25 | 1.5;
+export const VOICE_SPEED_OPTIONS: readonly VoiceSpeed[] = [1.0, 1.15, 1.25, 1.5];
+
+export interface VoicePrefs {
+  mode: VoiceMode;
+  speed: VoiceSpeed;
+}
+
+export interface TopicPlateResponse {
+  topicId: string;
+  name: string;
+  domain: string;
+  description: string;
+  imageUrl: string | null;
+  thumbUrl: string | null;
+  diagramKey: string | null;
+  diagramStatus: string;
+  hotspots: VisualHotspot[];
+  provenanceLabel?: string;
+}
+
+export interface WorkshopYouDoResult {
+  correct: boolean;
+  unaided: boolean;
+  solveMs?: number;
+}
+
+function defaultVoicePrefsFor(curriculumId?: string): VoicePrefs {
+  const isMath = !curriculumId || curriculumId === MATH_CURRICULUM_ID;
+  return isMath
+    ? { mode: "auto", speed: 1.0 }
+    : { mode: "on_demand", speed: 1.15 };
+}
+
+function normalizeVoiceMode(raw: unknown, fallback: VoiceMode): VoiceMode {
+  return raw === "on_demand" || raw === "auto" || raw === "muted" ? raw : fallback;
+}
+
+function normalizeVoiceSpeed(raw: unknown, fallback: VoiceSpeed): VoiceSpeed {
+  const n = Number(raw);
+  if (n === 1.0 || n === 1.15 || n === 1.25 || n === 1.5) return n;
+  return fallback;
+}
+
+export function getVoicePrefs(curriculumId?: string): VoicePrefs {
+  const fallback = defaultVoicePrefsFor(curriculumId);
+  const bucket = !curriculumId || curriculumId === MATH_CURRICULUM_ID ? "kid" : "adult";
+  try {
+    const raw = window.localStorage.getItem(VOICE_PREFS_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const scoped =
+      parsed && typeof parsed[bucket] === "object" && parsed[bucket] !== null
+        ? (parsed[bucket] as Record<string, unknown>)
+        : parsed;
+    if (!scoped || typeof scoped !== "object") return fallback;
+    // Ignore flat legacy fields from the other bucket when bucket key is missing
+    if (!parsed[bucket] && bucket === "kid" && scoped.mode === "on_demand") {
+      return fallback;
+    }
+    return {
+      mode: normalizeVoiceMode(scoped.mode, fallback.mode),
+      speed: normalizeVoiceSpeed(scoped.speed, fallback.speed),
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function setVoicePrefs(
+  patch: Partial<VoicePrefs>,
+  curriculumId?: string,
+): VoicePrefs {
+  const current = getVoicePrefs(curriculumId);
+  const next: VoicePrefs = {
+    mode: normalizeVoiceMode(patch.mode, current.mode),
+    speed: normalizeVoiceSpeed(patch.speed, current.speed),
+  };
+  const bucket = !curriculumId || curriculumId === MATH_CURRICULUM_ID ? "kid" : "adult";
+  try {
+    let store: Record<string, unknown> = {};
+    const raw = window.localStorage.getItem(VOICE_PREFS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") store = parsed as Record<string, unknown>;
+    }
+    store[bucket] = next;
+    window.localStorage.setItem(VOICE_PREFS_STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    /* ignore storage failures */
+  }
+  return next;
+}
 
 class HttpStatusError extends Error {
   readonly status: number;
@@ -434,6 +533,15 @@ export interface ParentMasteryTopic {
   assessmentPrompt: string;
   skips?: number;
   subgraphId?: string;
+  tier?: number;
+  scaleLevel?: string;
+  zoomParentId?: string;
+  imageUrl?: string | null;
+  thumbUrl?: string | null;
+  diagramKey?: string | null;
+  diagramStatus?: string;
+  hotspots?: VisualHotspot[];
+  provenanceLabel?: string;
 }
 
 export interface DailyQuestItem {
@@ -548,6 +656,7 @@ export class MathGateClient {
   online = true;
   private profileId = "default";
   private gradeBand: GradeBand = "k1";
+  private curriculumId: string = MATH_CURRICULUM_ID;
   private nextRight: Problem | null = null;
   private nextWrong: Problem | null = null;
   private lastOutcome: "right" | "wrong" | undefined = undefined;
@@ -556,12 +665,41 @@ export class MathGateClient {
   private speechSeq = 0;
   private speechAbort: AbortController | null = null;
 
-  setProfile(profileId: string, gradeBand: GradeBand) {
+  setProfile(profileId: string, gradeBand: GradeBand, curriculumId?: string) {
     this.profileId = profileId;
     this.gradeBand = gradeBand;
+    this.curriculumId = curriculumId?.trim() || MATH_CURRICULUM_ID;
     this.nextRight = null;
     this.nextWrong = null;
     this.lastOutcome = undefined;
+  }
+
+  getVoicePrefs(): VoicePrefs {
+    return getVoicePrefs(this.curriculumId);
+  }
+
+  setVoicePrefs(patch: Partial<VoicePrefs>): VoicePrefs {
+    const next = setVoicePrefs(patch, this.curriculumId);
+    if (next.mode !== "auto") {
+      this.stopSpeech();
+    }
+    return next;
+  }
+
+  shouldAutoSpeak(): boolean {
+    return this.getVoicePrefs().mode === "auto";
+  }
+
+  async fetchMastery(profileId: string, name?: string): Promise<Mastery | null> {
+    try {
+      const qs = new URLSearchParams({ profileId });
+      if (name) qs.set("name", name);
+      const res = await fetchJson<Mastery>(`/mastery?${qs.toString()}`, undefined, 6000);
+      this.online = true;
+      return res;
+    } catch {
+      return null;
+    }
   }
 
   getParentDashboardUrl(): string {
@@ -1667,9 +1805,12 @@ export class MathGateClient {
     correct: boolean,
     solveMs: number,
     aided = false,
+    extra?: { assistLevel?: 0 | 1 | 2 | 3; itemKind?: ItemKind },
   ): Promise<void> {
     this.lastOutcome = correct ? "right" : "wrong";
     if (!this.online) return;
+    const assistLevel = extra?.assistLevel ?? (aided ? 1 : 0);
+    const itemKind = extra?.itemKind ?? problem.itemKind;
     try {
       await fetchJson("/tutor/attempt", {
         method: "POST",
@@ -1682,10 +1823,84 @@ export class MathGateClient {
           solveMs: Math.max(0, Math.round(solveMs)),
           difficulty: problem.difficulty,
           aided,
+          assistLevel,
+          ...(itemKind ? { itemKind } : {}),
         }),
       });
     } catch {
       /* non-fatal */
+    }
+  }
+
+  async ackDemo(profileId: string, topicId: string): Promise<{ ok: true }> {
+    if (!this.online) return { ok: true };
+    try {
+      const res = await fetchJson<{ ok: true }>(
+        "/tutor/demo/ack",
+        {
+          method: "POST",
+          body: JSON.stringify({ profileId, topicId }),
+        },
+        5000,
+      );
+      this.online = true;
+      return res;
+    } catch {
+      return { ok: true };
+    }
+  }
+
+  async getDiagramStatus(diagramKey: string): Promise<DiagramStatusResponse | null> {
+    try {
+      const res = await fetchJson<DiagramStatusResponse>(
+        `/diagrams/${encodeURIComponent(diagramKey)}/status`,
+        undefined,
+        5000,
+      );
+      this.online = true;
+      return res;
+    } catch {
+      return null;
+    }
+  }
+
+  async regenerateTopicDiagram(
+    topicId: string,
+    graphId?: string,
+  ): Promise<DiagramStatusResponse | null> {
+    try {
+      const res = await fetchJson<DiagramStatusResponse>(
+        `/diagrams/${encodeURIComponent(topicId)}/regenerate`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            ...(graphId ? { graphId } : {}),
+            profileId: this.profileId,
+          }),
+        },
+        15_000,
+      );
+      this.online = true;
+      return res;
+    } catch {
+      return null;
+    }
+  }
+
+  async fetchTopicPlate(
+    graphId: string,
+    topicId: string,
+  ): Promise<TopicPlateResponse | null> {
+    try {
+      const res = await fetchJson<TopicPlateResponse>(
+        `/graphs/${encodeURIComponent(graphId)}/topics/${encodeURIComponent(topicId)}/plate`,
+        undefined,
+        6000,
+      );
+      this.online = true;
+      return res;
+    } catch {
+      return null;
     }
   }
 
@@ -1773,13 +1988,18 @@ export class MathGateClient {
   async nextPlacementQuestion(
     profileId: string,
     history: PlacementAnswerRecord[],
+    familiarity?: "beginner" | "intermediate" | "experienced",
   ): Promise<PlacementNextResponse | null> {
     try {
       const res = await fetchJson<PlacementNextResponse>(
         "/tutor/placement/next",
         {
           method: "POST",
-          body: JSON.stringify({ profileId, history }),
+          body: JSON.stringify({
+            profileId,
+            history,
+            ...(familiarity ? { familiarity } : {}),
+          }),
         },
         8000,
       );
@@ -1902,13 +2122,19 @@ export class MathGateClient {
     profileId: string,
     topicId: string,
     roundsCompleted: number,
+    youDoResults?: WorkshopYouDoResult[],
   ): Promise<WorkshopCompleteResponse> {
     try {
       const res = await fetchJson<WorkshopCompleteResponse>(
         "/tutor/workshop/complete",
         {
           method: "POST",
-          body: JSON.stringify({ profileId, topicId, roundsCompleted }),
+          body: JSON.stringify({
+            profileId,
+            topicId,
+            roundsCompleted,
+            ...(youDoResults && youDoResults.length > 0 ? { youDoResults } : {}),
+          }),
         },
         8000,
       );
@@ -1974,16 +2200,18 @@ export class MathGateClient {
     }
   }
 
-  async speakText(text: string): Promise<void> {
+  async speakText(text: string, opts?: { speed?: number }): Promise<void> {
     this.stopSpeech();
     const seq = this.speechSeq;
+    const rawSpeed = opts?.speed ?? this.getVoicePrefs().speed;
+    const speed = Math.min(1.5, Math.max(0.75, Number.isFinite(rawSpeed) ? rawSpeed : 1.0));
     const controller = new AbortController();
     this.speechAbort = controller;
     try {
       const res = await fetch(`${apiBase()}/tts`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, speed }),
         signal: controller.signal,
       });
       if (seq !== this.speechSeq) return;
@@ -2064,7 +2292,7 @@ export class MathGateClient {
           const guard = window.setTimeout(done, 8000);
           window.speechSynthesis.cancel();
           const u = new SpeechSynthesisUtterance(text);
-          u.rate = 0.92;
+          u.rate = Math.min(1.6, Math.max(0.7, 0.92 * speed));
           u.onend = done;
           u.onerror = done;
           window.speechSynthesis.speak(u);

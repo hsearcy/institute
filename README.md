@@ -45,7 +45,7 @@ Track mastery across **122 math topics** (powered by an adaptive prerequisite gr
 ## Highlights
 
 - **Teaches instead of just drilling:** **Professor Ares's 3D Field Workshop** walks kids through new or tricky concepts (`1. See the Trick → 2. Build Together → 3. Your Turn`) using live 3D Wildlings, a giant 3D teaching clock, chalkboard visuals, and progressive coaching.
-- **Adaptive 122-topic curriculum:** Starts with a story-driven 4-strand **Field Check** placement diagnostic, then adapts practice, spaced review, and prerequisite support across 12 visual renderers and 4 input modes.
+- **Adaptive 122-topic math + Custom Knowledge Graphs:** Starts with a story-driven 4-strand **Field Check** placement diagnostic, then adapts practice, Bidirectional FIRe spaced review, and prerequisite support across 12 math visual renderers — or switch any profile's **Learning Track** to adult subjects like **Biomedical Science** (free-text recall with 4-option scaffolding, Field Atlas visual plates, and source/research ingestion). See the [Custom Subjects Guide](docs/custom-subjects.md) to add your own subjects.
 - **Pokémon-style 3D exploration & combat:** 55 3D Wildlings with multi-stage evolutions, standard Pokémon-compatible elemental types and interactive type chart, trainer battles, Sanctum Badges, Beacon Town Craft Bench, and multi-profile saves so siblings can play independently at their own math levels.
 - **Works offline with zero API keys:** Built-in local problem generators, visuals, and hints work out of the box; optional LLM and voice keys enhance generated hints and spoken audio.
 

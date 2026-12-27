@@ -36,7 +36,8 @@ import {
   leaksNumericAnswer, leaksProblemAnswer, resolveTutorConfig,
 } from "./tutorLlm.ts";
 import { localProblem, type ProblemDraft, type SkillStat } from "./generate.ts";
-import { effectiveMastered, unlockedTopics, frontierTopics, hardDescendants } from "./graph.ts";
+import { effectiveMastered, unlockedTopics, frontierTopics, hardDescendants, encompassingPrereqs } from "./graph.ts";
+import { applyFireStep, fireDeltaForAttempt } from "./fire.ts";
 import { problemForTopic, serveProblem, maybeCostume } from "./topicgen.ts";
 import { buildPlacementSummary, generatePlacementProblem, nextPlacementProbe } from "./placement.ts";
 import {
@@ -247,6 +248,8 @@ try { db.exec(`ALTER TABLE topic_mastery ADD COLUMN review_due_at INTEGER`); } c
 try { db.exec(`ALTER TABLE topic_mastery ADD COLUMN mastery_difficulty REAL`); } catch { /* exists */ }
 // Set to 1 when a mastered concept topic misses a spaced review so it re-shows the primer.
 try { db.exec(`ALTER TABLE topic_mastery ADD COLUMN needs_reprimer INTEGER DEFAULT 0`); } catch { /* exists */ }
+// Bidirectional FIRe signed fractional credit/decay buffer on mastered topics.
+try { db.exec(`ALTER TABLE topic_mastery ADD COLUMN fire_credit REAL DEFAULT 0`); } catch { /* exists */ }
 // Backfill: mastered rows predating the column recover their mark from the
 // hardest problem they ever got right. Reviews had been shaving 0.1 off
 // last_difficulty each time, so that column has already drifted and cannot be
@@ -551,8 +554,8 @@ function recordTopicMastery(
   const hasSchedule = schedule ? 1 : 0;
   const masteredAt = state !== "mastered" ? null : (wasMastered && row?.mastered_at != null ? row.mastered_at : now);
   db.query(
-    `INSERT INTO topic_mastery (profile_id, topic_id, attempts, correct, last_difficulty, state, mastery_difficulty, review_interval_days, review_due_at, mastered_at, needs_reprimer, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO topic_mastery (profile_id, topic_id, attempts, correct, last_difficulty, state, mastery_difficulty, review_interval_days, review_due_at, mastered_at, needs_reprimer, fire_credit, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
      ON CONFLICT(profile_id, topic_id) DO UPDATE SET
        attempts = excluded.attempts, correct = excluded.correct,
        last_difficulty = excluded.last_difficulty, state = excluded.state,
@@ -561,10 +564,56 @@ function recordTopicMastery(
        review_due_at = CASE WHEN ? THEN excluded.review_due_at ELSE topic_mastery.review_due_at END,
        mastered_at = excluded.mastered_at,
        needs_reprimer = excluded.needs_reprimer,
+       fire_credit = CASE WHEN ? THEN 0 ELSE topic_mastery.fire_credit END,
        updated_at = excluded.updated_at`,
   ).run(profileId, topicId, attempts, corr, difficulty, state, masteryDifficulty,
     schedule?.intervalDays ?? null, schedule?.dueAt ?? null, masteredAt, nextNeedsReprimer, now,
-    hasSchedule, hasSchedule);
+    hasSchedule, hasSchedule, hasSchedule);
+
+  // Bidirectional FIRe propagation (applies to BOTH math and custom graphs):
+  // propagate fractional implicit repetition (+0.5^d on unaided passes) or
+  // fractional downward decay (-0.5^d on misses / heavy-scaffold struggles)
+  // down hard prerequisites that are currently mastered.
+  const allProfileTopics = topicsForProfile(profileId);
+  const ancestors = encompassingPrereqs(allProfileTopics, topicId, 3);
+  if (ancestors.length > 0) {
+    const byId = new Map(allProfileTopics.map((t) => [t.id, t]));
+    const selectAnc = db.query(
+      `SELECT state, review_interval_days, review_due_at, COALESCE(fire_credit, 0) AS fire_credit
+       FROM topic_mastery WHERE profile_id = ? AND topic_id = ?`,
+    );
+    const updateAnc = db.query(
+      `UPDATE topic_mastery
+       SET review_interval_days = ?, review_due_at = ?, fire_credit = ?, updated_at = ?
+       WHERE profile_id = ? AND topic_id = ?`,
+    );
+    for (const anc of ancestors) {
+      const ancRow = selectAnc.get(profileId, anc.topicId) as {
+        state: string;
+        review_interval_days: number | null;
+        review_due_at: number | null;
+        fire_credit: number;
+      } | null;
+      if (!ancRow || ancRow.state !== "mastered") continue;
+      const ancTopic = byId.get(anc.topicId);
+      const ancFoundational = !!ancTopic && ancTopic.gen.kind !== "concept" && ancTopic.ageRange[0] <= 5;
+      const delta = fireDeltaForAttempt(correct, assistLevel, anc.weight);
+      const res = applyFireStep(
+        {
+          intervalDays: ancRow.review_interval_days,
+          dueAt: ancRow.review_due_at,
+          fireCredit: ancRow.fire_credit ?? 0,
+          foundational: ancFoundational,
+        },
+        delta,
+        now,
+        rules.reviewLadderDays,
+      );
+      if (res) {
+        updateAnc.run(res.intervalDays, res.dueAt, res.fireCredit, now, profileId, anc.topicId);
+      }
+    }
+  }
 
   // If a previously mastered topic just demoted back to practicing, also clear any
   // unverified (zero real attempts) placement-seeded descendants above it so

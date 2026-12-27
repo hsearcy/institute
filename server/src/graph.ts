@@ -59,3 +59,56 @@ export function hardDescendants(topics: Topic[], topicId: string): string[] {
   }
   return [...seen];
 }
+
+export interface EncompassingPrereq {
+  topicId: string;
+  depth: number;
+  weight: number;
+}
+
+/** Hard prerequisites encompassed beneath `topicId`, with exponential FIRe
+ *  weights (`0.5^depth`, capped at `maxDepth = 3`). On diamond DAGs, each
+ *  ancestor keeps its strongest (shallowest) weight and is never double-counted. */
+export function encompassingPrereqs(
+  topics: readonly Topic[],
+  topicId: string,
+  maxDepth = 3,
+): EncompassingPrereq[] {
+  const byId = new Map(topics.map((t) => [t.id, t]));
+  const root = byId.get(topicId);
+  if (!root || maxDepth <= 0) return [];
+
+  const bestDepth = new Map<string, number>();
+  const queue: Array<{ id: string; depth: number }> = [];
+  for (const p of root.prereqs) {
+    if (p !== topicId && byId.has(p) && !bestDepth.has(p)) {
+      bestDepth.set(p, 1);
+      queue.push({ id: p, depth: 1 });
+    }
+  }
+
+  let head = 0;
+  while (head < queue.length) {
+    const cur = queue[head++]!;
+    if (cur.depth >= maxDepth) continue;
+    const node = byId.get(cur.id);
+    if (!node) continue;
+    for (const p of node.prereqs) {
+      if (p === topicId || !byId.has(p)) continue;
+      const nextDepth = cur.depth + 1;
+      const prev = bestDepth.get(p);
+      if (prev === undefined || nextDepth < prev) {
+        bestDepth.set(p, nextDepth);
+        queue.push({ id: p, depth: nextDepth });
+      }
+    }
+  }
+
+  return [...bestDepth.entries()]
+    .map(([id, depth]) => ({
+      topicId: id,
+      depth,
+      weight: Math.pow(0.5, depth),
+    }))
+    .sort((a, b) => a.depth - b.depth || a.topicId.localeCompare(b.topicId));
+}

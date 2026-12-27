@@ -498,6 +498,8 @@ function buildInteractivePlateDom(opts: {
     }
   }
 
+  stage.appendChild(mediaWrap);
+
   if (opts.allowLightboxTrigger && opts.onRequestLightbox) {
     const zoomBtn = el("button", "iw-plate-zoom-btn", opts.compact ? "Z · Zoom" : "Zoom (Z)");
     zoomBtn.type = "button";
@@ -506,7 +508,7 @@ function buildInteractivePlateDom(opts: {
       e.stopPropagation();
       opts.onRequestLightbox?.();
     });
-    mediaWrap.appendChild(zoomBtn);
+    stage.appendChild(zoomBtn);
 
     mediaWrap.addEventListener?.("click", (e) => {
       e.stopPropagation();
@@ -514,7 +516,6 @@ function buildInteractivePlateDom(opts: {
     });
   }
 
-  stage.appendChild(mediaWrap);
   return { stage, defBar, legendBar };
 }
 

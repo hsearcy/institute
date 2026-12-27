@@ -897,6 +897,12 @@ export class MathGateClient {
         },
       );
       this.online = true;
+      if (profileId === this.profileId) {
+        this.curriculumId = res.curriculumId;
+        this.nextRight = null;
+        this.nextWrong = null;
+        this.lastOutcome = undefined;
+      }
       const cached = readLocalSave(profileId);
       if (cached) {
         writeLocalSave({ ...cached, curriculumId: res.curriculumId, updatedAt: Date.now() });
@@ -908,6 +914,12 @@ export class MathGateClient {
         throw err;
       }
       this.online = false;
+      if (profileId === this.profileId) {
+        this.curriculumId = cleanId;
+        this.nextRight = null;
+        this.nextWrong = null;
+        this.lastOutcome = undefined;
+      }
       const cached = readLocalSave(profileId);
       if (cached) {
         writeLocalSave({ ...cached, curriculumId: cleanId, updatedAt: Date.now() });

@@ -6144,7 +6144,64 @@ body,
   padding-right: 92px;
 }
 
-#rpg-ui.iw-parent-legacy-shell .iw-parent-top-close {
+#rpg-ui.iw-parent-legacy-shell .iw-parent-curriculum-bar {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fffdf7 0%, #f5ecda 100%);
+  border: 2px solid rgba(76, 47, 27, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.iw-parent-curriculum-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.iw-parent-curriculum-label {
+  font-family: var(--iw-font-display);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--iw-ink);
+}
+
+.iw-parent-curriculum-select {
+  flex: 1 1 220px;
+  min-width: 180px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 2px solid rgba(76, 47, 27, 0.3);
+  background: #fffdf9;
+  color: var(--iw-ink);
+  font-family: var(--iw-font-body);
+  font-size: 13.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.iw-parent-curriculum-hint,
+.iw-track-switch-hint {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--iw-muted);
+}
+
+.iw-parent-curriculum-notice {
+  font-size: 12px;
+  font-weight: 800;
+  color: #165e69;
+  background: #e1f5f7;
+  border: 1.4px solid #3ea8b5;
+  border-radius: 10px;
+  padding: 5px 10px;
+}
+
+.iw-parent-top-close {
   position: absolute;
   top: 0;
   right: 0;

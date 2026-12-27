@@ -375,7 +375,12 @@ export interface OverlayCallbacks {
   ) => Promise<{ label: string; content: string }>;
   onCustomizeProfile?: (
     profile: MonsterProfile,
-    updates: { name: string; cloakColor: CloakColorId; gender: PlayerGender },
+    updates: {
+      name: string;
+      cloakColor: CloakColorId;
+      gender: PlayerGender;
+      curriculumId?: string;
+    },
   ) => void;
   onDeleteProfile?: (
     profile: MonsterProfile,
@@ -1803,6 +1808,71 @@ export class OverlayManager {
     colorField.appendChild(swatchRow);
     box.appendChild(colorField);
 
+    let chosenCurriculumId = profile.curriculumId ?? MATH_CURRICULUM_ID;
+    const trackField = el("div", "iw-field");
+    trackField.appendChild(el("label", "", "Learning Track"));
+    const trackSelect = el("select", "iw-input") as HTMLSelectElement;
+    trackSelect.setAttribute("data-customize-curriculum", "true");
+    const populateTrackOptions = (graphs: CurriculumGraphSummary[]) => {
+      const list =
+        graphs.length > 0
+          ? graphs
+          : [
+              {
+                graphId: MATH_CURRICULUM_ID,
+                title: "Wildreach Math",
+                topicCount: 122,
+                readySubgraphs: 0,
+                totalSubgraphs: 0,
+              } as CurriculumGraphSummary,
+            ];
+      const hasCur = list.some((g) => g.graphId === chosenCurriculumId);
+      const merged = hasCur
+        ? list
+        : [
+            ...list,
+            {
+              graphId: chosenCurriculumId,
+              title: formatCurriculumLabel(chosenCurriculumId, list),
+              topicCount: 0,
+              readySubgraphs: 0,
+              totalSubgraphs: 0,
+            } as CurriculumGraphSummary,
+          ];
+      trackSelect.innerHTML = "";
+      for (const g of merged) {
+        const opt = document.createElement("option");
+        opt.value = g.graphId;
+        opt.textContent =
+          g.totalSubgraphs > 0
+            ? `${g.title} (${g.readySubgraphs}/${g.totalSubgraphs} modules)`
+            : `${g.title} (${g.topicCount} topics)`;
+        if (g.graphId === chosenCurriculumId) opt.selected = true;
+        trackSelect.appendChild(opt);
+      }
+    };
+    populateTrackOptions(this.curriculumGraphs);
+    if (this.curriculumGraphs.length === 0 && this.cb.onListCurriculumGraphs) {
+      void this.cb.onListCurriculumGraphs().then((graphs) => {
+        if (graphs.length > 0) {
+          this.curriculumGraphs = graphs;
+          populateTrackOptions(graphs);
+        }
+      });
+    }
+    trackSelect.onchange = () => {
+      chosenCurriculumId = trackSelect.value || MATH_CURRICULUM_ID;
+    };
+    trackField.appendChild(trackSelect);
+    trackField.appendChild(
+      el(
+        "div",
+        "iw-track-switch-hint",
+        "Progress is saved separately for each track, so switching never erases past mastery.",
+      ),
+    );
+    box.appendChild(trackField);
+
     const actions = el("div", "iw-customize-actions");
     const cancelBtn = el("button", "iw-btn iw-btn-secondary iw-btn-sm", "Cancel");
     cancelBtn.type = "button";
@@ -1816,6 +1886,7 @@ export class OverlayManager {
         name: nameInput.value.trim() || profile.name,
         cloakColor: chosenColor,
         gender: chosenGender,
+        curriculumId: chosenCurriculumId,
       };
       backdrop.remove();
       const updatedList = allProfiles.map((item) =>

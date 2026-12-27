@@ -1,6 +1,7 @@
 import {
   CLOAK_COLORS,
   MATH_CURRICULUM_ID,
+  type CurriculumGraphSummary,
   type DeletedMonsterProfile,
   type MonsterSaveState,
   type State,
@@ -47,10 +48,14 @@ export class ParentDashboardHost {
   private client: MathGateClient;
   private state: MonsterSaveState;
   private onClose: () => void;
+  private onCurriculumChanged?: (curriculumId: string) => void;
 
   private panel: ParentPanel = "parent";
   private disposed = false;
   private masteryData: Mastery | null = null;
+  private availableGraphs: CurriculumGraphSummary[] = [];
+  private switchingCurriculum = false;
+  private curriculumNotice: string | null = null;
   private watershedVoyage: Voyage | null = null;
   private watershedSelectedId: string | null = null;
   private watershedTrayOpen = false;
@@ -76,10 +81,12 @@ export class ParentDashboardHost {
     client: MathGateClient,
     state: MonsterSaveState,
     onClose: () => void,
+    onCurriculumChanged?: (curriculumId: string) => void,
   ) {
     this.client = client;
     this.state = state;
     this.onClose = onClose;
+    this.onCurriculumChanged = onCurriculumChanged;
 
     this.shell = document.createElement("div");
     this.shell.id = "rpg-ui";
@@ -101,6 +108,7 @@ export class ParentDashboardHost {
     container.appendChild(this.shell);
 
     this.root.addEventListener("click", this.handleClick);
+    this.root.addEventListener("change", this.handleChange);
     void this.showParent();
   }
 
@@ -175,16 +183,18 @@ export class ParentDashboardHost {
     this.root.scrollTop = 0;
     this.content.innerHTML = `<div class="rpg-parent-journal"><header class="rpg-journal-heading"><p class="rpg-eyebrow">PARENT JOURNAL · ${this.state.name}</p><h2 id="rpg-dialog-title">The learning journey</h2><p>Loading learning progress...</p></header></div>`;
 
-    const [{ mastery, legacy }, deletedProfiles] = await Promise.all([
+    const [{ mastery, legacy }, deletedProfiles, graphs] = await Promise.all([
       this.client.fetchLegacyParentBundle(
         this.state.profileId,
         this.state.name,
       ),
       this.client.listDeletedProfiles(),
+      this.client.listCurriculumGraphs().catch(() => [] as CurriculumGraphSummary[]),
     ]);
     if (this.disposed || this.panel !== "parent") return;
     this.masteryData = mastery;
     this.deletedProfiles = deletedProfiles;
+    if (graphs.length > 0) this.availableGraphs = graphs;
 
     const rawHtml = renderParentJournal(
       this.state.name,
@@ -208,12 +218,11 @@ export class ParentDashboardHost {
 
     const closeHtml = `<button type="button" class="iw-btn iw-btn-secondary iw-btn-sm iw-parent-top-close" data-action="close">Close</button>`;
     const deletedSectionHtml = this.renderDeletedProfilesSection(false);
-    const newGraphBtnHtml = this.isCustomCurriculum()
-      ? `<button type="button" data-action="new-graph">+ New Topic Graph</button>`
-      : "";
+    const switcherHtml = this.renderCurriculumSwitcherHtml();
+    const newGraphBtnHtml = `<button type="button" data-action="new-graph">+ New Topic Graph</button>`;
     const html = this.adaptCopy(rawHtml)
       .replace('<header class="rpg-journal-heading">', `<header class="rpg-journal-heading">${closeHtml}`)
-      .replace(/<div class="rpg-journal-stats">[\s\S]*?<\/div>/, cleanStatsHtml)
+      .replace(/<div class="rpg-journal-stats">[\s\S]*?<\/div>/, `${switcherHtml}${cleanStatsHtml}`)
       .replace(/<details class="rpg-journal-rewards">[\s\S]*?<\/details>/, "")
       .replace(
         '<details class="rpg-journal-rewards rpg-journal-records">',
@@ -229,6 +238,103 @@ export class ParentDashboardHost {
       );
     this.content.innerHTML = html;
   }
+
+  private renderCurriculumSwitcherHtml(): string {
+    const curId = this.currentCurriculumId();
+    const list =
+      this.availableGraphs.length > 0
+        ? this.availableGraphs
+        : [
+            {
+              graphId: MATH_CURRICULUM_ID,
+              title: "Wildreach Math",
+              topicCount: 122,
+              readySubgraphs: 0,
+              totalSubgraphs: 0,
+            } as CurriculumGraphSummary,
+          ];
+    const hasCurrent = list.some((g) => g.graphId === curId);
+    const options = hasCurrent
+      ? list
+      : [
+          ...list,
+          {
+            graphId: curId,
+            title: this.masteryData?.curriculumTitle || curId,
+            topicCount: this.masteryData?.topics.length ?? 0,
+            readySubgraphs: 0,
+            totalSubgraphs: 0,
+          } as CurriculumGraphSummary,
+        ];
+    const optionsHtml = options
+      .map((g) => {
+        const selected = g.graphId === curId ? " selected" : "";
+        const subInfo =
+          g.totalSubgraphs > 0
+            ? ` (${g.readySubgraphs}/${g.totalSubgraphs} modules, ${g.topicCount} topics)`
+            : ` (${g.topicCount} topics)`;
+        return `<option value="${this.escapeText(g.graphId)}"${selected}>${this.escapeText(g.title)}${this.escapeText(subInfo)}</option>`;
+      })
+      .join("");
+    const noticeHtml = this.curriculumNotice
+      ? `<div class="iw-parent-curriculum-notice">${this.escapeText(this.curriculumNotice)}</div>`
+      : "";
+    return `
+      <div class="iw-parent-curriculum-bar" data-curriculum-switcher="true">
+        <div class="iw-parent-curriculum-row">
+          <label class="iw-parent-curriculum-label" for="iw-parent-curriculum-select">Learning Track</label>
+          <select id="iw-parent-curriculum-select" class="iw-parent-curriculum-select" data-curriculum-select="true"${this.switchingCurriculum ? " disabled" : ""}>
+            ${optionsHtml}
+          </select>
+          <button type="button" class="iw-btn iw-btn-secondary iw-btn-sm" data-action="new-graph">+ New Graph</button>
+        </div>
+        <p class="iw-parent-curriculum-hint">Progress is saved separately for each track, so switching never erases past mastery.</p>
+        ${noticeHtml}
+      </div>
+    `;
+  }
+
+  private async switchProfileCurriculum(nextGraphId: string) {
+    const cleanId = nextGraphId.trim() || MATH_CURRICULUM_ID;
+    if (this.switchingCurriculum || cleanId === this.currentCurriculumId()) return;
+    this.switchingCurriculum = true;
+    this.curriculumNotice = "Switching learning track...";
+    const selectEl = this.content.querySelector<HTMLSelectElement>("[data-curriculum-select]");
+    if (selectEl) selectEl.disabled = true;
+    try {
+      await this.client.setProfileCurriculum(this.state.profileId, cleanId);
+      if (this.disposed) return;
+      this.state.curriculumId = cleanId;
+      this.activeSubgraphId = null;
+      this.watershedSelectedId = null;
+      this.onCurriculumChanged?.(cleanId);
+      const chosen = this.availableGraphs.find((g) => g.graphId === cleanId);
+      this.curriculumNotice = `Switched ${this.state.name} to ${chosen?.title || cleanId}!`;
+      if (this.panel === "mastery-map") {
+        await this.showMasteryMap();
+      } else {
+        await this.showParent();
+      }
+    } catch (err) {
+      if (this.disposed) return;
+      this.curriculumNotice =
+        err instanceof Error
+          ? err.message
+          : "Could not switch learning track right now.";
+      await this.showParent();
+    } finally {
+      this.switchingCurriculum = false;
+    }
+  }
+
+  private handleChange = (event: Event) => {
+    const target = event.target as HTMLElement | null;
+    if (!target) return;
+    if (target.matches("[data-curriculum-select]")) {
+      const sel = target as HTMLSelectElement;
+      void this.switchProfileCurriculum(sel.value);
+    }
+  };
 
   private escapeText(value: string): string {
     return value
@@ -578,6 +684,8 @@ export class ParentDashboardHost {
             graph.graphId,
           );
           this.state.curriculumId = graph.graphId;
+          this.onCurriculumChanged?.(graph.graphId);
+          this.availableGraphs = await this.client.listCurriculumGraphs().catch(() => this.availableGraphs);
         } catch {
           /* non-fatal */
         }
@@ -725,6 +833,7 @@ export class ParentDashboardHost {
     this.disposeModal = null;
     this.disposeWatershed();
     this.root.removeEventListener("click", this.handleClick);
+    this.root.removeEventListener("change", this.handleChange);
     this.shell.remove();
   }
 }

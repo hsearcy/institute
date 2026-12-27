@@ -1696,7 +1696,12 @@ export class MonsterGame {
 
   private async customizeProfile(
     profile: MonsterProfile,
-    updates: { name: string; cloakColor: CloakColorId; gender: PlayerGender },
+    updates: {
+      name: string;
+      cloakColor: CloakColorId;
+      gender: PlayerGender;
+      curriculumId?: string;
+    },
   ) {
     try {
       const current = await this.client.loadState(profile.profileId);
@@ -1706,6 +1711,18 @@ export class MonsterGame {
         cloakColor: updates.cloakColor,
         gender: updates.gender,
       });
+      if (
+        updates.curriculumId &&
+        updates.curriculumId !== (profile.curriculumId ?? MATH_CURRICULUM_ID)
+      ) {
+        await this.client.setProfileCurriculum(
+          profile.profileId,
+          updates.curriculumId,
+        );
+        if (this.state?.profileId === profile.profileId) {
+          this.applyActiveCurriculumChange(updates.curriculumId);
+        }
+      }
       const refreshed = await this.client.listProfiles();
       if (this.mode === "profile") {
         this.ui.showProfilePicker(refreshed);
@@ -1714,6 +1731,15 @@ export class MonsterGame {
     } catch {
       this.ui.toast("Could not save profile changes right now.", 2400);
     }
+  }
+
+  private applyActiveCurriculumChange(nextCurriculumId: string) {
+    if (!this.state) return;
+    const cleanId = nextCurriculumId.trim() || MATH_CURRICULUM_ID;
+    this.state.curriculumId = cleanId;
+    this.client.setProfile(this.state.profileId, this.state.gradeBand, cleanId);
+    this.workshopRoom?.setConceptMode(cleanId !== MATH_CURRICULUM_ID);
+    this.syncExploreHud();
   }
 
   private async deleteProfile(profile: MonsterProfile, confirmName: string) {
@@ -3621,6 +3647,7 @@ export class MonsterGame {
         this.client,
         activeState,
         () => this.ui.closeQuestJournal(),
+        (nextCurriculumId) => this.applyActiveCurriculumChange(nextCurriculumId),
       );
       return () => host.dispose();
     });

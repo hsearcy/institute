@@ -39,7 +39,6 @@ import {
   type MonsterSaveState,
   type MonsterSpeciesId,
   applyBattleXpSplit,
-  battleXpReward,
   xpBerryAmount,
   type PendingEvolution,
   type PlayerGender,
@@ -695,6 +694,9 @@ export const ActionSchema = z.discriminatedUnion("type", [
     nickname: z.string().max(24).optional(),
     usedOrb: z.boolean().optional(),
     sendToCamp: z.boolean().optional(),
+    leadMonsterId: z.string().min(1).optional(),
+    participantIds: z.array(z.string().min(1)).optional(),
+    partyHp: z.record(z.string(), z.number().int().min(0)).optional(),
   }),
   z.object({
     type: z.literal("nickname"),
@@ -887,30 +889,31 @@ export function applyMonsterAction(
         },
       );
 
-      // Lead partner also gets a friendly teamwork XP bonus scaled to the caught Wildling!
-      let leveledUp = false;
-      let leadPendingEvolution: PendingEvolution | null = null;
-      const updatedMonsters = state.monsters.map((m) => {
-        if (m.inParty && m.partySlot === 0) {
-          const catchXp = Math.max(
-            15,
-            Math.round(
-              battleXpReward(
-                { speciesId: action.speciesId, level: action.level },
-                false,
-                m.level,
-              ) * 0.4,
-            ),
-          );
-          const r = applyMonsterXp(m, catchXp);
-          if (r.leveledUp) {
-            leveledUp = true;
-            leadPendingEvolution = getPendingEvolution(r.monster);
-          }
-          return r.monster;
-        }
-        return m;
-      });
+      // Catching a Wildling awards the same full wild-defeat XP split as knocking it out!
+      const slot0Lead = party.find((m) => m.partySlot === 0) ?? party[0];
+      const xpLeadId = action.leadMonsterId ?? slot0Lead?.id ?? "";
+      const { monsters: updatedMonsters, meta: xpMeta } = xpLeadId
+        ? applyBattleXpSplit(state, {
+            leadMonsterId: xpLeadId,
+            participantIds: action.participantIds,
+            opponent: { speciesId: action.speciesId, level: action.level },
+            trainer: false,
+            partyHp: action.partyHp,
+          })
+        : {
+            monsters: state.monsters,
+            meta: {
+              leveledUp: false,
+              oldLevel: 1,
+              newLevel: 1,
+              statGains: { maxHp: 0, attack: 0, defense: 0, speed: 0 },
+              learnedMoves: [],
+              pendingMovesToLearn: [],
+              pendingEvolution: null,
+              xpAwards: [],
+              perMonsterXp: 0,
+            },
+          };
 
       const orbs =
         action.usedOrb === false ? state.orbs : Math.max(0, state.orbs - 1);
@@ -923,9 +926,10 @@ export function applyMonsterAction(
       return {
         state: next,
         meta: {
+          ...xpMeta,
           monster: caught,
-          leadLeveledUp: leveledUp,
-          pendingEvolution: leadPendingEvolution,
+          leadLeveledUp: xpMeta.leveledUp,
+          pendingEvolution: xpMeta.pendingEvolution,
         },
       };
     }

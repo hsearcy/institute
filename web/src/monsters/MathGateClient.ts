@@ -592,6 +592,9 @@ export type MonsterAction =
       nickname?: string;
       usedOrb?: boolean;
       sendToCamp?: boolean;
+      leadMonsterId?: string;
+      participantIds?: string[];
+      partyHp?: Record<string, number>;
     }
   | { type: "nickname"; monsterId: string; nickname: string }
   | { type: "set_lead"; monsterId: string }
@@ -1342,29 +1345,49 @@ export class MathGateClient {
 
     if (type === "catch") {
       const sp = action.speciesId as MonsterSpeciesId;
-      const used = new Set(getPartyMonsters(state).map((m) => m.partySlot));
+      const party = getPartyMonsters(state);
+      const used = new Set(party.map((m) => m.partySlot));
       const freeSlot = action.sendToCamp ? null :
         Array.from({ length: MAX_PARTY_SIZE }, (_, i) => i).find(
           (s) => !used.has(s),
         ) ?? null;
-      const mon = createOwnedMonster(sp, Number(action.level ?? 2), idGen(sp), {
+      const monLevel = Number(action.level ?? 2);
+      const mon = createOwnedMonster(sp, monLevel, idGen(sp), {
         nickname: action.nickname as string | undefined,
         inParty: freeSlot !== null,
         partySlot: freeSlot,
       });
-      let leadLeveledUp = false;
-      let leadPendingEvolution: PendingEvolution | null = null;
-      const updatedMonsters = state.monsters.map((m) => {
-        if (m.inParty && m.partySlot === 0) {
-          const r = applyMonsterXp(m, 10);
-          if (r.leveledUp) {
-            leadLeveledUp = true;
-            leadPendingEvolution = getPendingEvolution(r.monster);
-          }
-          return r.monster;
-        }
-        return m;
-      });
+      const partyHp = action.partyHp as Record<string, number> | undefined;
+      const participantIds = Array.isArray(action.participantIds)
+        ? action.participantIds.filter((id): id is string => typeof id === "string" && id.length > 0)
+        : undefined;
+      const slot0Lead = party.find((m) => m.partySlot === 0) ?? party[0];
+      const xpLeadId =
+        typeof action.leadMonsterId === "string" && action.leadMonsterId.length > 0
+          ? action.leadMonsterId
+          : (slot0Lead?.id ?? "");
+      const { monsters: updatedMonsters, meta: xpMeta } = xpLeadId
+        ? applyBattleXpSplit(state, {
+            leadMonsterId: xpLeadId,
+            participantIds,
+            opponent: { speciesId: sp, level: monLevel },
+            trainer: false,
+            partyHp,
+          })
+        : {
+            monsters: state.monsters,
+            meta: {
+              leveledUp: false,
+              oldLevel: 1,
+              newLevel: 1,
+              statGains: { maxHp: 0, attack: 0, defense: 0, speed: 0 },
+              learnedMoves: [],
+              pendingMovesToLearn: [],
+              pendingEvolution: null,
+              xpAwards: [],
+              perMonsterXp: 0,
+            },
+          };
       return {
         state: {
           ...state,
@@ -1376,9 +1399,10 @@ export class MathGateClient {
           updatedAt: Date.now(),
         },
         meta: {
+          ...xpMeta,
           monster: mon,
-          leadLeveledUp,
-          pendingEvolution: leadPendingEvolution,
+          leadLeveledUp: xpMeta.leveledUp,
+          pendingEvolution: xpMeta.pendingEvolution,
         },
       };
     }

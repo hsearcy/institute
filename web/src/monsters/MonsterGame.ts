@@ -4774,27 +4774,79 @@ export class MonsterGame {
     });
   }
 
-  private async completeCatch(target: WildInstance, usedOrb: boolean) {
+  private async completeCatch(
+    target: WildInstance,
+    usedOrb: boolean,
+    opts?: {
+      preResolvedMeta?: Record<string, unknown>;
+      deferredPendingMoves?: Array<{ monsterId: string; moves: MonsterMove[] }>;
+      deferredEvolutions?: PendingEvolution[];
+    },
+  ) {
     if (!this.state) return;
     target.active = false;
     target.respawnTimer = target.spec.site ? 35 + Math.random() * 30 : 28;
     target.actor.anchor.visible = false;
     target.actor.setCaptured(false);
 
-    // Catch XP goes to the original lead, even if the new catch takes its slot.
+    // Catch XP goes to the original lead (or battle participants), even if the new catch takes its slot.
     const beforeCatch = getPartyMonsters(this.state).find(m => m.partySlot === 0);
-    const res = await this.client.sendAction(this.state, {
-      type: "catch",
-      speciesId: target.spec.speciesId,
-      level: target.spec.level,
-      usedOrb,
-    });
-    this.state = res.state;
+    let meta: Record<string, unknown> | undefined = opts?.preResolvedMeta;
+    if (!meta) {
+      const res = await this.client.sendAction(this.state, {
+        type: "catch",
+        speciesId: target.spec.speciesId,
+        level: target.spec.level,
+        usedOrb,
+      });
+      this.state = res.state;
+      meta = res.meta;
+    }
     const newMon =
-      (res.meta?.monster as OwnedMonster | undefined) ??
+      (meta?.monster as OwnedMonster | undefined) ??
       this.state.monsters[this.state.monsters.length - 1];
-    const catchPendingEvo =
-      (res.meta?.pendingEvolution as PendingEvolution | null | undefined) ?? null;
+    const xpAwards = Array.isArray(meta?.xpAwards)
+      ? (meta.xpAwards as BattleXpAwardEntry[])
+      : [];
+    const catchPendingEvos: PendingEvolution[] = opts?.deferredEvolutions
+      ? [...opts.deferredEvolutions]
+      : [];
+    if (!opts?.deferredEvolutions) {
+      for (const award of xpAwards) {
+        if (
+          award.pendingEvolution &&
+          !catchPendingEvos.some((e) => e.monsterId === award.pendingEvolution!.monsterId)
+        ) {
+          catchPendingEvos.push(award.pendingEvolution);
+        }
+      }
+      const singlePending =
+        (meta?.pendingEvolution as PendingEvolution | null | undefined) ?? null;
+      if (
+        singlePending &&
+        !catchPendingEvos.some((e) => e.monsterId === singlePending.monsterId)
+      ) {
+        catchPendingEvos.push(singlePending);
+      }
+    }
+    const catchPendingMoves: Array<{ monsterId: string; moves: MonsterMove[] }> =
+      opts?.deferredPendingMoves
+        ? [...opts.deferredPendingMoves]
+        : xpAwards
+            .filter((a) => a.pendingMovesToLearn.length > 0)
+            .map((a) => ({ monsterId: a.monsterId, moves: [...a.pendingMovesToLearn] }));
+
+    let xpSummary: string | undefined;
+    if (!opts?.preResolvedMeta && xpAwards.length > 0) {
+      const primary = xpAwards[0]!;
+      if (primary.xpGain > 0) {
+        const mon = this.state.monsters.find((m) => m.id === primary.monsterId) ?? beforeCatch;
+        const name = mon ? monsterDisplayName(mon) : "Your partner";
+        xpSummary = primary.leveledUp
+          ? `${name} gained +${primary.xpGain} XP and grew to Lv. ${primary.newLevel}!`
+          : `${name} gained +${primary.xpGain} XP!`;
+      }
+    }
 
     this.tamer?.playAction("cheer");
     this.partner?.playAction("cheer");
@@ -4847,17 +4899,26 @@ export class MonsterGame {
               : `${caughtName} is resting at camp!`,
           3000,
         );
-        const lead = this.state?.monsters.find(m => m.id === beforeCatch?.id);
-        if (beforeCatch && lead && lead.level > beforeCatch.level) {
-          const known = new Set(getActiveMonsterMoves(beforeCatch).map(m => m.id));
-          const learned = getActiveMonsterMoves(lead).filter(m => !known.has(m.id));
-          if (learned.length) {
-            this.sound.playLevelUp();
-            await this.ui.showLearnedMoves(lead, learned);
+        if (!opts?.preResolvedMeta) {
+          const lead = this.state?.monsters.find(m => m.id === beforeCatch?.id);
+          if (beforeCatch && lead && lead.level > beforeCatch.level) {
+            const known = new Set(getActiveMonsterMoves(beforeCatch).map(m => m.id));
+            const learned = getActiveMonsterMoves(lead).filter(m => !known.has(m.id));
+            if (learned.length) {
+              this.sound.playLevelUp();
+              await this.ui.showLearnedMoves(lead, learned);
+            }
           }
         }
-        if (catchPendingEvo && this.state) {
-          await this.promptPendingEvolution(catchPendingEvo);
+        for (const entry of catchPendingMoves) {
+          if (!this.state) break;
+          if (entry.moves.length > 0) {
+            await this.promptPendingMovesToLearn(entry.monsterId, entry.moves);
+          }
+        }
+        for (const evo of catchPendingEvos) {
+          if (!this.state) break;
+          await this.promptPendingEvolution(evo);
         }
         if (activeTutorial && this.state) {
           const aresNpc = activeTutorial.aresNpc ?? this.npcs.find((n) => n.id === "prof_ares") ?? null;
@@ -4896,7 +4957,10 @@ export class MonsterGame {
           });
         }
       },
-      { party: !newMon.inParty ? getPartyMonsters(this.state) : undefined },
+      {
+        party: !newMon.inParty ? getPartyMonsters(this.state) : undefined,
+        ...(xpSummary ? { xpSummary } : {}),
+      },
     );
   }
 
@@ -6902,19 +6966,60 @@ export class MonsterGame {
                   const partyHp = Object.fromEntries(
                     this.state.monsters.map((m) => [m.id, m.hp]),
                   );
-                  const synced = await this.client.sendAction(this.state, {
-                    type: "sync_hp",
-                    partyHp,
-                  });
-                  this.state = synced.state;
                   const targetWild = this.battle.wild;
+                  const leadId = this.battle.playerMonsterId;
+                  const prePlayer = this.state.monsters.find((m) => m.id === leadId);
+                  const participantIds = Array.from(
+                    new Set([...(this.battle.participants ?? []), leadId]),
+                  );
                   if (this.battle?.trainer) {
                     const n = this.battle.trainer.npc;
                     n.actor.anchor.position.copy(n.pos);
                     n.actor.setFacing(n.baseYaw);
                   }
-                  this.battle = null;
-                  await this.completeCatch(targetWild, true);
+                  if (prePlayer) {
+                    const catchResult = await this.awardAndAnimateKoXp({
+                      action: {
+                        type: "catch",
+                        speciesId: targetWild.spec.speciesId,
+                        level: targetWild.spec.level,
+                        usedOrb: true,
+                        leadMonsterId: leadId,
+                        participantIds,
+                        partyHp,
+                      },
+                      leadId,
+                      preSnapshot: { ...prePlayer },
+                      openingBanner: {
+                        title: `Gotcha! ${sp.name} was caught!`,
+                        subtitle: `${monsterDisplayName(prePlayer)} earned full battle XP!`,
+                      },
+                      openingBeatMs: 750,
+                      waitForContinue: false,
+                      autoAdvanceHoldMs: 1100,
+                      onActionResolved: () => {
+                        this.tamer?.playAction("cheer");
+                        this.partner?.playAction("cheer");
+                      },
+                    });
+                    const queuedPendingMoves = [...(this.battle?.deferredPendingMoves ?? [])];
+                    const queuedEvolutions = [...(this.battle?.deferredEvolutions ?? [])];
+                    this.battle = null;
+                    if (!catchResult.completed) return;
+                    await this.completeCatch(targetWild, true, {
+                      preResolvedMeta: catchResult.meta,
+                      deferredPendingMoves: queuedPendingMoves,
+                      deferredEvolutions: queuedEvolutions,
+                    });
+                  } else {
+                    const synced = await this.client.sendAction(this.state, {
+                      type: "sync_hp",
+                      partyHp,
+                    });
+                    this.state = synced.state;
+                    this.battle = null;
+                    await this.completeCatch(targetWild, true);
+                  }
                 } else {
                   this.sound.playOrbBreakout();
                   wild.actor.setCaptured(false);

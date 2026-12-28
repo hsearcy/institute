@@ -5199,7 +5199,7 @@ export class OverlayManager {
   showCatchNicknameModal(
     monster: OwnedMonster,
     onDone: (nickname: string, swapIntoSlot?: number | null) => void,
-    opts?: { party?: OwnedMonster[] },
+    opts?: { party?: OwnedMonster[]; xpSummary?: string },
   ) {
     const sp = MONSTER_SPECIES[monster.speciesId];
     const party = opts?.party ?? [];
@@ -5297,6 +5297,10 @@ export class OverlayManager {
           ? `<div class="iw-catch-status-pill is-full">${UI_ICONS.party(14)}<span>Your party is full (${party.length}/${MAX_PARTY_SIZE})!</span></div>`
           : "";
 
+      const xpHtml = opts?.xpSummary
+        ? `<div class="iw-catch-status-pill is-xp"><span>${escapeHtml(opts.xpSummary)}</span></div>`
+        : "";
+
       modal.innerHTML = `
         <div class="iw-catch-portrait-wrap">
           ${portraitHtml(monster.speciesId, "iw-catch-portrait", true)}
@@ -5304,6 +5308,7 @@ export class OverlayManager {
         <div class="iw-brand-badge">${UI_ICONS.orb(16)}<span>New Friend Caught!</span></div>
         <h2 class="iw-title" style="margin-top:4px;">You caught ${escapeHtml(sp.name)}!</h2>
         ${statusHtml}
+        ${xpHtml}
         <p class="iw-subtitle">${escapeHtml(sp.lore)}</p>
       `;
 

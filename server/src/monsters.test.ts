@@ -1,4 +1,4 @@
-import { MAX_PARTY_SIZE, getMonsterMoves, getPartyMonsters } from "@institute/shared";
+import { MAX_PARTY_SIZE, battleXpReward, getMonsterMoves, getPartyMonsters } from "@institute/shared";
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import {
@@ -1221,5 +1221,73 @@ describe("server monsters persistence & multi-kid profiles", () => {
     const lateRestore = restoreMonsterProfile(db, doomed.profile.profileId);
     expect(lateRestore.ok).toBe(false);
     if (!lateRestore.ok) expect(lateRestore.status).toBe(404);
+  });
+
+  test("catching a Wildling awards the same full wild defeat XP split as knocking it out", () => {
+    const db = makeTestDb();
+    const { profile } = createMonsterProfile(db, {
+      name: "CatchXp",
+      cloakColor: "sage",
+      gradeBand: "g23",
+    });
+
+    const picked = applyMonsterAction(db, {
+      type: "pick_starter",
+      profileId: profile.profileId,
+      speciesId: "emberfox",
+    });
+    const lead = picked.state.monsters[0]!;
+    const expectedSoloXp = battleXpReward({ speciesId: "twigkin", level: 5 }, false, lead.level);
+
+    // 1) Overworld catch (no participantIds): slot-0 lead gets 100% of wild defeat XP; caught Wildling starts at 0 XP
+    const soloCatch = applyMonsterAction(db, {
+      type: "catch",
+      profileId: profile.profileId,
+      speciesId: "twigkin",
+      level: 5,
+      usedOrb: true,
+    });
+    expect(soloCatch.meta?.perMonsterXp).toBe(expectedSoloXp);
+    const soloAwards = soloCatch.meta?.xpAwards as BattleXpAwardEntry[];
+    expect(soloAwards).toHaveLength(1);
+    expect(soloAwards[0]).toMatchObject({ monsterId: lead.id, xpGain: expectedSoloXp });
+    const caughtAlly = soloCatch.state.monsters[1]!;
+    expect(caughtAlly.speciesId).toBe("twigkin");
+    expect(caughtAlly.xp).toBe(0);
+
+    // 2) In-battle catch with 2 conscious participants + partyHp: splits full wild defeat XP identically to battle_victory
+    const leadNow = soloCatch.state.monsters[0]!;
+    const allyNow = soloCatch.state.monsters[1]!;
+    const expectedLeadSplit = Math.ceil(
+      battleXpReward({ speciesId: "puffowl", level: 7 }, false, leadNow.level) / 2,
+    );
+    const expectedAllySplit = Math.ceil(
+      battleXpReward({ speciesId: "puffowl", level: 7 }, false, allyNow.level) / 2,
+    );
+
+    const battleCatch = applyMonsterAction(
+      db,
+      ActionSchema.parse({
+        type: "catch",
+        profileId: profile.profileId,
+        speciesId: "puffowl",
+        level: 7,
+        usedOrb: true,
+        leadMonsterId: allyNow.id,
+        participantIds: [leadNow.id, allyNow.id],
+        partyHp: { [leadNow.id]: 11, [allyNow.id]: 14 },
+      }),
+    );
+
+    const battleAwards = battleCatch.meta?.xpAwards as BattleXpAwardEntry[];
+    expect(battleAwards.map((a) => ({ id: a.monsterId, xp: a.xpGain }))).toEqual([
+      { id: leadNow.id, xp: expectedLeadSplit },
+      { id: allyNow.id, xp: expectedAllySplit },
+    ]);
+    expect(battleCatch.meta?.perMonsterXp).toBe(expectedAllySplit);
+    expect(battleCatch.state.monsters.find((m) => m.id === leadNow.id)!.hp).toBeGreaterThanOrEqual(11);
+    expect(battleCatch.state.monsters.find((m) => m.id === allyNow.id)!.hp).toBeGreaterThanOrEqual(14);
+    expect(battleCatch.state.monsters[2]!.xp).toBe(0);
+    db.close();
   });
 });

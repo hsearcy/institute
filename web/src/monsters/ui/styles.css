@@ -3686,6 +3686,13 @@ body,
   color: #8c4a08;
 }
 
+.iw-catch-status-pill.is-xp {
+  background: #e6f4ff;
+  border: 1.8px solid #2b82c9;
+  color: #154e7d;
+  margin-top: 2px;
+}
+
 .iw-catch-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

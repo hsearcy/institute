@@ -43,17 +43,22 @@ codex exec -m gpt-6.3-astra -s workspace-write \
    - Strip auto-generated Ink Studio cell bones; assert exact joint count and **zero negative weights**.
 4. **Meshing & cleanliness:**
    - Use tetrahedral meshing (`method: 'tetrahedra'`) + `connectedSurface` filtering so every silhouette feature (horns, crystals, ears, tails, claws, wings, accessories) is crisp and forms **1 connected closed manifold surface**.
-5. **Triangle & texture budget:**
+5. **Surface craft, smooth SDF normal baking & eyes (NON-NEGOTIABLE — match `voltkit.js` / `emberfox.js` / `nebuleap.js` polish):**
+   - **Pre-decimation smooth SDF normals + dual-radius AO:** Always finish meshes through `starter-finish.js`'s `finish(mesh, field, sample, depth)` (or an equivalent smooth-field normal gradient `d(x±h)` + dual-radius AO `blocked(0.042)` + `blocked(0.127)`). Never ship raw faceted post-decimation normals or single-probe AO.
+   - **Feathered painterly brushwork (NO hard pixel cutoffs):** Never paint fur stripes, armor edges, or markings with raw un-feathered `if (d < k) c = dark` cutoffs. Always blend through smooth `fade(...)` ramps layered with directional `strokes(...)` / multi-octave painterly fur wash so surfaces read like hand-painted Nintendo clay/velvet miniatures.
+   - **Sculpted recessed glossy eyes:** Never paint flat 2D sticker eyes onto a smooth face. Use `starter-finish.js` `portrait(...)` (or equivalent orbital socket recess + convex cornea bulge + warm orbital brow shadow + layered glossy iris + dual specular catchlights, `roughness: 0.22–0.36`).
+   - **Organic creature silhouettes:** Keep bipedal evolutions reading as stylized Nintendo creatures (chunky expressive proportions, warm neck-to-chest flow, balanced paws/claws) — avoid stiff humanoid action-figure proportions, thin noodle limbs, or literal human 6-pack abs.
+6. **Triangle & texture budget:**
    - **Stage 1 (unevolved):** `--tex 1024 --tris 14000`
    - **Stage 2 evolutions:** `--tex 1024 --tris 14500`
    - **Stage 3 / Apex evolutions:** `--tex 1024 --tris 15000`
-6. **Mandatory visual self-critique loop (at least 2–3 passes):**
+7. **Mandatory visual self-critique loop (at least 2–3 passes):**
    ```bash
    node poc/inkwell-target/build-creature.mjs <id> --tex 1024 --tris <budget>
    node poc/inkwell-target/render-critic-sheet.mjs <id>
    ```
-   Astra must visually inspect `poc/inkwell-target/renders/<id>-critic.png` (and `<id>-studio.png`) side-by-side against the attached 4-view character sheet and iterate until silhouette, proportions, expression, palette, markings, grounding, and `Idle` loop all match cleanly.
-7. **Coordinator visual review:** After Astra finishes each creature, **visually inspect `poc/inkwell-target/renders/<id>-critic.png`** yourself against `<id>-character-sheet.png`. If any defect slips through, run a focused Astra polish pass before packing.
+   Astra must visually inspect `poc/inkwell-target/renders/<id>-critic.png` (and `<id>-studio.png`) side-by-side against the attached 4-view character sheet and iterate until silhouette, proportions, expression, palette, markings, grounding, smooth SDF shading, recessed glossy eyes, and `Idle` loop all match cleanly.
+8. **Coordinator visual review:** After Astra finishes each creature, **visually inspect `poc/inkwell-target/renders/<id>-critic.png`** yourself against `<id>-character-sheet.png`. If any defect slips through, run a focused Astra polish pass before packing.
 
 ---
 

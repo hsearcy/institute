@@ -89,11 +89,27 @@ describe("monsters catalog & combat math", () => {
     expect(calculateMoveDamage({ ...hit, streak: 2 }).isCrit).toBe(true);
   });
 
-  test("all 90 Wildling species exist with full Lv 1..54 learnsets and exclude Sporecap", () => {
-    expect(MONSTER_SPECIES_IDS.length).toBe(90);
+  test("all 106 Wildling species exist with full Lv 1..54 learnsets and exclude Sporecap", () => {
+    expect(MONSTER_SPECIES_IDS.length).toBe(106);
     expect(MONSTER_SPECIES.voltkit.evolvesTo).toEqual({ speciesId: "joltstride", level: 18 });
     expect(MONSTER_SPECIES.joltstride.evolvesTo).toEqual({ speciesId: "stormreign", level: 36 });
     expect(MONSTER_SPECIES.stormreign.secondaryElement).toBe("fighting");
+    expect(MONSTER_SPECIES.pebblit.evolvesTo).toEqual({ speciesId: "geocrag", level: 18 });
+    expect(MONSTER_SPECIES.geocrag.evolvesTo).toEqual({ speciesId: "amethytan", level: 36 });
+    expect(MONSTER_SPECIES.kelpup.evolvesTo).toEqual({ speciesId: "kelpstream", level: 18 });
+    expect(MONSTER_SPECIES.kelpstream.evolvesTo).toEqual({ speciesId: "tidewarden", level: 36 });
+    expect(MONSTER_SPECIES.wicklet.evolvesTo).toEqual({ speciesId: "lanternox", level: 18 });
+    expect(MONSTER_SPECIES.lanternox.evolvesTo).toEqual({ speciesId: "pharosoul", level: 36 });
+    expect(MONSTER_SPECIES.inklet.evolvesTo).toEqual({ speciesId: "inkvail", level: 18 });
+    expect(MONSTER_SPECIES.inkvail.evolvesTo).toEqual({ speciesId: "krakenveil", level: 36 });
+    expect(MONSTER_SPECIES.dunecko.evolvesTo).toEqual({ speciesId: "glassback", level: 18 });
+    expect(MONSTER_SPECIES.glassback.evolvesTo).toEqual({ speciesId: "miragedon", level: 36 });
+    expect(MONSTER_SPECIES.scuttlet.evolvesTo).toEqual({ speciesId: "shellguard", level: 24 });
+    expect(MONSTER_SPECIES.glimstar.evolvesTo).toEqual({ speciesId: "corallume", level: 26 });
+    expect(MONSTER_SPECIES.gullpip.evolvesTo).toEqual({ speciesId: "albacrest", level: 24 });
+    expect(MONSTER_SPECIES.tuskip.evolvesTo).toEqual({ speciesId: "anchortusk", level: 28 });
+    expect(MONSTER_SPECIES.loomcap.evolvesTo).toEqual({ speciesId: "mycelume", level: 24 });
+    expect(MONSTER_SPECIES.gliderin.evolvesTo).toEqual({ speciesId: "sparksoar", level: 26 });
     expect(MONSTER_ELEMENTS).toContain("ice");
     expect(ELEMENT_LABELS.ice).toBe("Ice");
     expect(ELEMENT_COLORS.ice).toBe("#5ec2f2");
@@ -228,6 +244,24 @@ describe("monsters catalog & combat math", () => {
       "aetherion",
       "chronobell",
       "lunaplume",
+      "joltstride",
+      "stormreign",
+      "geocrag",
+      "amethytan",
+      "kelpstream",
+      "tidewarden",
+      "lanternox",
+      "pharosoul",
+      "inkvail",
+      "krakenveil",
+      "glassback",
+      "miragedon",
+      "shellguard",
+      "corallume",
+      "albacrest",
+      "anchortusk",
+      "mycelume",
+      "sparksoar",
     ] as const;
     for (const id of newIds) {
       const sp = MONSTER_SPECIES[id];
@@ -381,6 +415,22 @@ describe("monsters catalog & combat math", () => {
     expect(getSpeciesElements("aetherion")).toEqual(["dragon", "psychic"]);
     expect(getSpeciesElements("chronobell")).toEqual(["steel", "psychic"]);
     expect(getSpeciesElements("lunaplume")).toEqual(["psychic", "fairy"]);
+    expect(getSpeciesElements("geocrag")).toEqual(["rock"]);
+    expect(getSpeciesElements("amethytan")).toEqual(["rock", "psychic"]);
+    expect(getSpeciesElements("kelpstream")).toEqual(["water"]);
+    expect(getSpeciesElements("tidewarden")).toEqual(["water", "grass"]);
+    expect(getSpeciesElements("lanternox")).toEqual(["fire"]);
+    expect(getSpeciesElements("pharosoul")).toEqual(["fire", "ghost"]);
+    expect(getSpeciesElements("inkvail")).toEqual(["dark", "water"]);
+    expect(getSpeciesElements("krakenveil")).toEqual(["dark", "water"]);
+    expect(getSpeciesElements("glassback")).toEqual(["ground", "rock"]);
+    expect(getSpeciesElements("miragedon")).toEqual(["ground", "rock"]);
+    expect(getSpeciesElements("shellguard")).toEqual(["water", "rock"]);
+    expect(getSpeciesElements("corallume")).toEqual(["water", "fairy"]);
+    expect(getSpeciesElements("albacrest")).toEqual(["water", "flying"]);
+    expect(getSpeciesElements("anchortusk")).toEqual(["steel", "water"]);
+    expect(getSpeciesElements("mycelume")).toEqual(["grass", "fairy"]);
+    expect(getSpeciesElements("sparksoar")).toEqual(["flying", "electric"]);
   });
 
   test("evolution chains, level thresholds, stat boosts, and move continuity work", () => {
@@ -459,6 +509,55 @@ describe("monsters catalog & combat math", () => {
       { speciesId: "astravern", evolvesAtLevel: 36 },
       { speciesId: "aetherion", evolvesAtLevel: 54 },
     ]);
+    expect(getEvolutionChain("pebblit")).toEqual([
+      { speciesId: "pebblit", evolvesAtLevel: undefined },
+      { speciesId: "geocrag", evolvesAtLevel: 18 },
+      { speciesId: "amethytan", evolvesAtLevel: 36 },
+    ]);
+    expect(getEvolutionChain("kelpup")).toEqual([
+      { speciesId: "kelpup", evolvesAtLevel: undefined },
+      { speciesId: "kelpstream", evolvesAtLevel: 18 },
+      { speciesId: "tidewarden", evolvesAtLevel: 36 },
+    ]);
+    expect(getEvolutionChain("wicklet")).toEqual([
+      { speciesId: "wicklet", evolvesAtLevel: undefined },
+      { speciesId: "lanternox", evolvesAtLevel: 18 },
+      { speciesId: "pharosoul", evolvesAtLevel: 36 },
+    ]);
+    expect(getEvolutionChain("inklet")).toEqual([
+      { speciesId: "inklet", evolvesAtLevel: undefined },
+      { speciesId: "inkvail", evolvesAtLevel: 18 },
+      { speciesId: "krakenveil", evolvesAtLevel: 36 },
+    ]);
+    expect(getEvolutionChain("dunecko")).toEqual([
+      { speciesId: "dunecko", evolvesAtLevel: undefined },
+      { speciesId: "glassback", evolvesAtLevel: 18 },
+      { speciesId: "miragedon", evolvesAtLevel: 36 },
+    ]);
+    expect(getEvolutionChain("scuttlet")).toEqual([
+      { speciesId: "scuttlet", evolvesAtLevel: undefined },
+      { speciesId: "shellguard", evolvesAtLevel: 24 },
+    ]);
+    expect(getEvolutionChain("glimstar")).toEqual([
+      { speciesId: "glimstar", evolvesAtLevel: undefined },
+      { speciesId: "corallume", evolvesAtLevel: 26 },
+    ]);
+    expect(getEvolutionChain("gullpip")).toEqual([
+      { speciesId: "gullpip", evolvesAtLevel: undefined },
+      { speciesId: "albacrest", evolvesAtLevel: 24 },
+    ]);
+    expect(getEvolutionChain("tuskip")).toEqual([
+      { speciesId: "tuskip", evolvesAtLevel: undefined },
+      { speciesId: "anchortusk", evolvesAtLevel: 28 },
+    ]);
+    expect(getEvolutionChain("loomcap")).toEqual([
+      { speciesId: "loomcap", evolvesAtLevel: undefined },
+      { speciesId: "mycelume", evolvesAtLevel: 24 },
+    ]);
+    expect(getEvolutionChain("gliderin")).toEqual([
+      { speciesId: "gliderin", evolvesAtLevel: undefined },
+      { speciesId: "sparksoar", evolvesAtLevel: 26 },
+    ]);
 
     for (const [baseId, evoId, evoLevel, sigMoveId] of [
       ["barkit", "barklynx", 34, "bough_stalker"],
@@ -482,6 +581,22 @@ describe("monsters catalog & combat math", () => {
       ["solcub", "heliogrif", 34, "helios_dive"],
       ["heliogrif", "solarex", 52, "solar_dragon_flare"],
       ["cosmip", "astravern", 36, "nebula_wyrm_rush"],
+      ["pebblit", "geocrag", 18, "geode_knuckle"],
+      ["geocrag", "amethytan", 36, "prism_mind_crush"],
+      ["kelpup", "kelpstream", 18, "stream_surge"],
+      ["kelpstream", "tidewarden", 36, "kelp_tide_lash"],
+      ["wicklet", "lanternox", 18, "harbor_ember_rush"],
+      ["lanternox", "pharosoul", 36, "phantom_beacon"],
+      ["inklet", "inkvail", 18, "veil_lash"],
+      ["inkvail", "krakenveil", 36, "abyssal_cloak"],
+      ["dunecko", "glassback", 18, "prism_ridge_ram"],
+      ["glassback", "miragedon", 36, "mirage_tectonic"],
+      ["scuttlet", "shellguard", 24, "citadel_pincer"],
+      ["glimstar", "corallume", 26, "coral_radiance"],
+      ["gullpip", "albacrest", 24, "admiral_swoop"],
+      ["tuskip", "anchortusk", 28, "anchor_breaker"],
+      ["loomcap", "mycelume", 24, "lotus_spore_bloom"],
+      ["gliderin", "sparksoar", 26, "volt_wing_flash"],
     ] as const) {
       const baseMon = createOwnedMonster(baseId, evoLevel, `m_${baseId}`);
       const res = evolveMonster(baseMon);

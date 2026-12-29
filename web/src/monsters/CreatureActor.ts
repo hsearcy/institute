@@ -117,6 +117,8 @@ export function massForSpecies(speciesId: string): number {
       return 1.98;
     case "rendmane":
       return 1.95;
+    case "stormreign":
+      return 1.92;
     case "brimhorn":
       return 1.85;
     case "wildhowl":
@@ -163,6 +165,7 @@ export function massForSpecies(speciesId: string): number {
     case "ashwing":
       return 1.34;
     case "flarefang":
+    case "joltstride":
       return 1.32;
     case "thornkin":
       return 1.3;

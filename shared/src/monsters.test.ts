@@ -89,8 +89,11 @@ describe("monsters catalog & combat math", () => {
     expect(calculateMoveDamage({ ...hit, streak: 2 }).isCrit).toBe(true);
   });
 
-  test("all 88 Wildling species exist with full Lv 1..54 learnsets and exclude Sporecap", () => {
-    expect(MONSTER_SPECIES_IDS.length).toBe(88);
+  test("all 90 Wildling species exist with full Lv 1..54 learnsets and exclude Sporecap", () => {
+    expect(MONSTER_SPECIES_IDS.length).toBe(90);
+    expect(MONSTER_SPECIES.voltkit.evolvesTo).toEqual({ speciesId: "joltstride", level: 18 });
+    expect(MONSTER_SPECIES.joltstride.evolvesTo).toEqual({ speciesId: "stormreign", level: 36 });
+    expect(MONSTER_SPECIES.stormreign.secondaryElement).toBe("fighting");
     expect(MONSTER_ELEMENTS).toContain("ice");
     expect(ELEMENT_LABELS.ice).toBe("Ice");
     expect(ELEMENT_COLORS.ice).toBe("#5ec2f2");

@@ -802,12 +802,14 @@ export async function startVfxLab(canvas: HTMLCanvasElement): Promise<VfxLabHand
         ) {
           vfx.spawnDashTrail(lastStepPos, pos, trailColor);
         }
+        const stepDistSq = moveDir.lengthSq();
         if (
           (kind === "quick_dash" ||
             kind === "horn_ram" ||
-            kind === "pounce" ||
             kind === "tail_whip") &&
-          moveDir.lengthSq() > 0.16
+          stepKind !== "skid" &&
+          stepDistSq > 0.16 &&
+          stepDistSq <= 0.9025
         ) {
           const liftVec = new THREE.Vector3(0, 0.42, 0);
           vfx.spawnMotionSmear?.(

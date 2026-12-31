@@ -413,15 +413,17 @@ const PainterlyGradeShader = {
         }
       }
 
-      // 0.5. GPU-cheap 5-tap directional + radial velocity motion blur.
+      // 0.5. GPU-cheap 7-tap focal-protected directional + radial velocity motion blur.
       // Completely bypassed when uMotionBlur < 0.001 so idle/explore pays 0 extra texture fetches.
+      // Protects the central combat focal region so creature silhouettes stay razor-sharp while
+      // peripheral speed-streaks frame high-velocity dashes, dives, and impacts without tap ghosting.
       if (uMotionBlur > 0.001) {
         float mbStrength = clamp(uMotionBlur, 0.0, 1.0);
         float mbRadial = clamp(uMotionRadial, 0.0, 1.0);
         vec2 mbCentered = vUv - 0.5;
         float mbDist = length(mbCentered * vec2(1.18, 1.0));
-        // Keep center focal sharpness intact when radial > 0 while smearing edges outward.
-        float focalMask = mix(1.0, smoothstep(0.10, 0.62, mbDist), mbRadial);
+        float edgeMask = smoothstep(0.24, 0.74, mbDist);
+        float focalMask = mix(0.06, 1.0, edgeMask);
         float dirLen = length(uMotionDir);
         vec2 unitDir = dirLen > 0.0001 ? uMotionDir / dirLen : vec2(0.0);
         float radLen = length(mbCentered);
@@ -431,13 +433,15 @@ const PainterlyGradeShader = {
           : unitRad;
         float rawLen = length(rawVec);
         vec2 blurDir = rawLen > 0.0001 ? rawVec / rawLen : vec2(0.0);
-        vec2 stepUv = blurDir * (mbStrength * focalMask * 0.018);
+        vec2 stepUv = blurDir * (mbStrength * focalMask * 0.0072);
         if (dot(stepUv, stepUv) > 1e-8) {
-          vec3 sNeg2 = safeSample(clamp(vUv - stepUv, vec2(0.001), vec2(0.999)));
-          vec3 sNeg1 = safeSample(clamp(vUv - stepUv * 0.5, vec2(0.001), vec2(0.999)));
-          vec3 sPos1 = safeSample(clamp(vUv + stepUv * 0.5, vec2(0.001), vec2(0.999)));
-          vec3 sPos2 = safeSample(clamp(vUv + stepUv, vec2(0.001), vec2(0.999)));
-          col = col * 0.36 + (sNeg1 + sPos1) * 0.21 + (sNeg2 + sPos2) * 0.11;
+          vec3 sNeg3 = safeSample(clamp(vUv - stepUv, vec2(0.001), vec2(0.999)));
+          vec3 sNeg2 = safeSample(clamp(vUv - stepUv * 0.6667, vec2(0.001), vec2(0.999)));
+          vec3 sNeg1 = safeSample(clamp(vUv - stepUv * 0.3333, vec2(0.001), vec2(0.999)));
+          vec3 sPos1 = safeSample(clamp(vUv + stepUv * 0.3333, vec2(0.001), vec2(0.999)));
+          vec3 sPos2 = safeSample(clamp(vUv + stepUv * 0.6667, vec2(0.001), vec2(0.999)));
+          vec3 sPos3 = safeSample(clamp(vUv + stepUv, vec2(0.001), vec2(0.999)));
+          col = col * 0.28 + (sNeg1 + sPos1) * 0.19 + (sNeg2 + sPos2) * 0.11 + (sNeg3 + sPos3) * 0.06;
         }
       }
 

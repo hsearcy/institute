@@ -5376,12 +5376,14 @@ export class MonsterGame {
           ) {
             this.vfx.spawnDashTrail(lastStepPos, pos, trailColor);
           }
+          const stepDistSq = moveDir.lengthSq();
           if (
             (meleeKind === "quick_dash" ||
               meleeKind === "horn_ram" ||
-              meleeKind === "pounce" ||
               meleeKind === "tail_whip") &&
-            moveDir.lengthSq() > 0.16
+            stepKind !== "skid" &&
+            stepDistSq > 0.16 &&
+            stepDistSq <= 0.9025
           ) {
             const liftVec = new THREE.Vector3(0, 0.42, 0);
             this.vfx.spawnMotionSmear?.(
@@ -6572,12 +6574,14 @@ export class MonsterGame {
           ) {
             this.vfx.spawnDashTrail(lastStepPos, pos, trailColor);
           }
+          const stepDistSq = moveDir.lengthSq();
           if (
             (meleeKind === "quick_dash" ||
               meleeKind === "horn_ram" ||
-              meleeKind === "pounce" ||
               meleeKind === "tail_whip") &&
-            moveDir.lengthSq() > 0.16
+            stepKind !== "skid" &&
+            stepDistSq > 0.16 &&
+            stepDistSq <= 0.9025
           ) {
             const liftVec = new THREE.Vector3(0, 0.42, 0);
             this.vfx.spawnMotionSmear?.(
@@ -7050,12 +7054,14 @@ export class MonsterGame {
             ) {
               this.vfx.spawnDashTrail(lastStepPos, pos, trailColor);
             }
+            const stepDistSq = moveDir.lengthSq();
             if (
               (meleeKind === "quick_dash" ||
                 meleeKind === "horn_ram" ||
-                meleeKind === "pounce" ||
                 meleeKind === "tail_whip") &&
-              moveDir.lengthSq() > 0.16
+              stepKind !== "skid" &&
+              stepDistSq > 0.16 &&
+              stepDistSq <= 0.9025
             ) {
               const liftVec = new THREE.Vector3(0, 0.42, 0);
               this.vfx.spawnMotionSmear?.(

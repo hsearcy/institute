@@ -10,8 +10,10 @@ import {
   massForSpecies,
   type CreatureActor,
 } from "./CreatureActor";
-import { createElementalVfx, type ElementalVfxSystem } from "./ElementalVfx";
+import { createElementalVfx, rangedSpellLightSpec, type ElementalVfxSystem } from "./ElementalVfx";
 import { paletteForElement, type MeleeKind } from "./MoveChoreography";
+import { isRangedSpellKind } from "./RangedStrike";
+import { createRangedStrike } from "./RangedRegistry";
 import { TACKLE_HIT, TackleRecovery } from "./Tackle";
 import { BODY_SLAM_CUES, BODY_SLAM_END, BODY_SLAM_HIT, BodySlamRecovery } from "./BodySlam";
 import { HORN_RAM_CUES, HORN_RAM_END, HORN_RAM_HIT, HornRamRecovery } from "./HornRam";
@@ -511,6 +513,8 @@ export async function startVfxLab(canvas: HTMLCanvasElement): Promise<VfxLabHand
   }
 
   async function prepareSpell(vfxName: MonsterMove["vfx"]) {
+    activeCaster?.cancelMelee();
+    activeTarget?.cancelMelee();
     // Flush previous VFX cleanly
     stepFixed(3.0);
     world.clearDecals();
@@ -520,6 +524,11 @@ export async function startVfxLab(canvas: HTMLCanvasElement): Promise<VfxLabHand
     lookAt.set(0, 1.05, -1.5);
     applyMood("inkwellDusk");
     impactPulse = 0;
+    impactTintHex = undefined;
+    motionBlurStrength = 0;
+    motionBlurRadial = 0;
+    motionBlurDriven = false;
+    post.setMotionBlur(0, 0, 0, 0);
 
     const pair = VFX_CASTERS[vfxName];
     activeCaster = await getActor(pair.caster);
@@ -547,7 +556,6 @@ export async function startVfxLab(canvas: HTMLCanvasElement): Promise<VfxLabHand
     simTime = 0;
     const caster = activeCaster!;
     const target = activeTarget!;
-    const from = caster.getCastOrigin();
     const to = target.getWorldCenter();
     if (vfxName === "tackle" || vfxName === "scratch" || vfxName === "quick_dash") {
       // Matches CreatureActor right = (fwdZ, 0, -fwdX); for left->right with camera at +Z, -1 sweeps camera-near.
@@ -606,24 +614,70 @@ export async function startVfxLab(canvas: HTMLCanvasElement): Promise<VfxLabHand
       stepFixed(targetSec);
       return;
     }
+    const rangedStrike = isRangedSpellKind(vfxName)
+      ? createRangedStrike(vfxName)
+      : undefined;
+    const tintHex = isRangedSpellKind(vfxName)
+      ? rangedSpellLightSpec(vfxName).tintHex
+      : undefined;
+    motionBlurStrength = 0;
+    motionBlurRadial = 0;
+    motionBlurDriven = false;
+    impactTintHex = undefined;
     vfx.spawnChargeAura(vfxName, caster.anchor.position, to);
     caster.playAction("cast", {
+      rangedStrike,
       dur: 1.05,
       triggerAt: 0.26 / 1.05, // CreatureActor uses a fraction of the cast duration.
       castStyle: castStyleForVfx(vfxName),
+      onMotionBlur: rangedStrike
+        ? (strength, dirX, dirY, radial) => {
+            applyShowcaseMotionBlur(strength, dirX, dirY, radial);
+          }
+        : undefined,
+      onRangedStep: rangedStrike
+        ? (stepTarget, intensity, stepKind) => {
+            const pos = stepTarget === "caster" ? leftPos : rightPos;
+            const stepDir =
+              stepTarget === "caster"
+                ? rightPos.clone().sub(leftPos)
+                : leftPos.clone().sub(rightPos);
+            vfx.spawnStepDust(pos, stepDir, intensity, stepKind);
+          }
+        : undefined,
+      onRangedSubBeat: rangedStrike
+        ? () => {
+            target.playAction("hit", {
+              rangedStrike,
+              heavy: false,
+              hitStyle: hitStyleForVfx(vfxName),
+              flashHex: tintHex,
+            });
+            shakeAmt = Math.max(shakeAmt, 0.06);
+          }
+        : undefined,
       onTrigger: () => {
-        const dir = to.clone().sub(from);
-        vfx.spawnMoveVfx(vfxName, from, to, () => {
+        const castFrom = caster.getCastOrigin();
+        const castTo = target.getWorldCenter();
+        const dir = castTo.clone().sub(castFrom);
+        vfx.spawnMoveVfx(vfxName, castFrom, castTo, () => {
           impactPulse = 0.72;
+          impactTintHex = tintHex;
           target.playAction("hit", {
+            rangedStrike,
             heavy: true,
             hitStyle: hitStyleForVfx(vfxName),
+            flashHex: tintHex,
           });
           vfx.spawnDustPuff(target.anchor.position);
           world.triggerGrassBlast(target.anchor.position, 1.75, {
             dirX: dir.x,
             dirZ: dir.z,
-            radial: vfxName === "fireball" || vfxName === "fireburst",
+            radial:
+              vfxName === "fireball" ||
+              vfxName === "fireburst" ||
+              vfxName === "cometburst" ||
+              vfxName === "iceburst",
           });
         });
       },

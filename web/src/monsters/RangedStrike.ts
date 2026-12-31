@@ -201,6 +201,18 @@ export class RangedStrike extends StrikeRecovery {
     super();
   }
 
+  get isActive(): boolean {
+    return this.state === "active";
+  }
+
+  get isFinished(): boolean {
+    return this.state === "finished";
+  }
+
+  get isCancelled(): boolean {
+    return this.state === "cancelled";
+  }
+
   sample(nextAge: number) {
     if (this.state !== "active") return;
     this.age = Math.max(this.age, nextAge);

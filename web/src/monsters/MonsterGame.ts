@@ -4,6 +4,8 @@ import { TackleRecovery } from "./Tackle";
 import { BodySlamRecovery } from "./BodySlam";
 import { HornRamRecovery } from "./HornRam";
 import { closeStrikeFor, type CloseStrike } from "./CloseStrike";
+import { isRangedSpellKind } from "./RangedStrike";
+import { createRangedStrike } from "./RangedRegistry";
 import type { StrikeRecovery } from "./StrikeRecovery";
 import { Graphics, graphicsKey, graphicsLabels, initialGraphics, renderScale, type GraphicsMode } from "./Graphics";
 import { HABITATS, SCRIPTED, isInSafeSettlement, rollWild, type HabitatSite, type WildSpawnSpec } from "./WildHabitats";
@@ -2694,6 +2696,7 @@ export class MonsterGame {
     }
     this.partner?.cancelMelee();
     this.battle?.wild.actor.cancelMelee();
+    this.ambushRecovery?.cancel();
     this.ambushRecovery = undefined;
     this.ambushTarget = null;
     this.battle = null;
@@ -5207,7 +5210,15 @@ export class MonsterGame {
     const hornRam = this.partner && ambushMeleeKind === "horn_ram"
       ? this.prepareHornRam(this.partnerPos, target.pos, target.actor) : undefined;
     const closeStrike = this.partner ? closeStrikeFor(ambushMeleeKind, ambushFlankSign) : undefined;
-    const recovery = tackle ?? bodySlam ?? hornRam ?? closeStrike;
+    const rangedStrike =
+      !ambushMeleeKind &&
+      this.partner &&
+      isRangedSpellKind(move.vfx) &&
+      (move.category ?? "damage") === "damage" &&
+      move.power > 0
+        ? createRangedStrike(move.vfx)
+        : undefined;
+    const recovery = tackle ?? bodySlam ?? hornRam ?? closeStrike ?? rangedStrike;
     this.ambushRecovery = recovery;
     const wildStats = monsterStatsForLevel(target.spec.speciesId, target.spec.level, {
       isWild: true,
@@ -5265,17 +5276,26 @@ export class MonsterGame {
         this.ambushTarget = null;
         return;
       }
-      this.sound.playSpellImpact(move.vfx, {
-        heavy: isSurprise,
-        effectiveness: calc.effectiveness,
-        isCrit: isSurprise,
-        meleeKind: ambushMeleeKind,
-      });
+      if (rangedStrike) {
+        this.sound.playRangedCue(rangedStrike.kind, "impact", {
+          heavy: isSurprise,
+          effectiveness: calc.effectiveness,
+          isCrit: isSurprise,
+        });
+      } else {
+        this.sound.playSpellImpact(move.vfx, {
+          heavy: isSurprise,
+          effectiveness: calc.effectiveness,
+          isCrit: isSurprise,
+          meleeKind: ambushMeleeKind,
+        });
+      }
       target.actor.playAction("hit", {
         closeStrike,
         tackle,
         bodySlam,
         hornRam,
+        rangedStrike,
         heavy: isSurprise,
         hitStyle: choreo.hitStyleOverride ?? hitStyleForVfx(move.vfx),
         flashHex: isSurprise ? 0xffe066 : choreo.palette.core,
@@ -5337,7 +5357,9 @@ export class MonsterGame {
       this.vfx.spawnMoveVfx(move.vfx, from, to, applyAmbushHit, rangedPal);
     };
 
-    this.sound.playSpellCharge(move.vfx, ambushMeleeKind);
+    if (!rangedStrike) {
+      this.sound.playSpellCharge(move.vfx, ambushMeleeKind);
+    }
     if (this.partner && ambushMeleeKind) {
       const meleeKind = ambushMeleeKind;
       const flankSign = ambushFlankSign;
@@ -5443,6 +5465,8 @@ export class MonsterGame {
         },
       });
     } else if (this.partner) {
+      const ambushHome = this.partnerPos.clone();
+      const ambushDest = target.pos.clone();
       this.vfx.spawnChargeAura(
         move.vfx,
         this.partner.anchor.position,
@@ -5450,9 +5474,50 @@ export class MonsterGame {
         rangedPal,
       );
       this.partner.playAction("cast", {
+        rangedStrike,
         castStyle: castStyleForVfx(move.vfx),
         dur: 0.76,
         triggerAt: 0.28,
+        onRangedFoley: rangedStrike
+          ? (phase, beat, intensity) => {
+              if (phase === "impact") return;
+              this.sound.playRangedCue(rangedStrike.kind, phase, {
+                beat,
+                intensity,
+                heavy: isSurprise,
+                effectiveness: calc.effectiveness,
+                isCrit: isSurprise,
+              });
+            }
+          : undefined,
+        onRangedStep: rangedStrike
+          ? (stepTarget, intensity, stepKind) => {
+              const pos = stepTarget === "caster" ? ambushHome : ambushDest;
+              const dir =
+                stepTarget === "caster"
+                  ? ambushDest.clone().sub(ambushHome)
+                  : ambushHome.clone().sub(ambushDest);
+              this.vfx.spawnStepDust(pos, dir, intensity, stepKind);
+            }
+          : undefined,
+        onRangedSubBeat: rangedStrike
+          ? (beatIndex) => {
+              if (this.mode !== "explore" || !target.active) return;
+              target.actor.playAction("hit", {
+                rangedStrike,
+                heavy: false,
+                hitStyle: choreo.hitStyleOverride ?? hitStyleForVfx(move.vfx),
+                flashHex: choreo.palette.core,
+              });
+              this.shakeTimer = Math.max(this.shakeTimer, 0.05);
+              this.shakeMag = Math.max(this.shakeMag, 0.055 + beatIndex * 0.015);
+            }
+          : undefined,
+        onMotionBlur: rangedStrike
+          ? (strength, dirX, dirY, radial) => {
+              this.applyStrikeMotionBlur(ambushHome, ambushDest, strength, dirX, dirY, radial);
+            }
+          : undefined,
         onTrigger: fireSpell,
       });
     } else {
@@ -5482,6 +5547,7 @@ export class MonsterGame {
       return;
     }
     this.ambushMeleeActive = false;
+    this.ambushRecovery?.cancel();
     this.ambushRecovery = undefined;
     this.ui.setWorldAlertBubble(null);
     for (const w of this.wilds) {
@@ -6444,15 +6510,31 @@ export class MonsterGame {
     const hornRam = this.partner && playerMeleeKind === "horn_ram"
       ? this.prepareHornRam(this.partnerPos, wild.pos, wild.actor) : undefined;
     const closeStrike = this.partner ? closeStrikeFor(playerMeleeKind, playerFlankSign) : undefined;
-    const recovery = tackle ?? bodySlam ?? hornRam ?? closeStrike;
+    const rangedStrike =
+      !playerMeleeKind &&
+      this.partner &&
+      isRangedSpellKind(move.vfx) &&
+      (move.category ?? "damage") === "damage" &&
+      move.power > 0
+        ? createRangedStrike(move.vfx)
+        : undefined;
+    const recovery = tackle ?? bodySlam ?? hornRam ?? closeStrike ?? rangedStrike;
 
     const applyHit = () => {
-      this.sound.playSpellImpact(move.vfx, {
-        heavy,
-        effectiveness: calc.effectiveness,
-        isCrit: calc.isCrit,
-        meleeKind: playerMeleeKind,
-      });
+      if (rangedStrike) {
+        this.sound.playRangedCue(rangedStrike.kind, "impact", {
+          heavy,
+          effectiveness: calc.effectiveness,
+          isCrit: calc.isCrit,
+        });
+      } else {
+        this.sound.playSpellImpact(move.vfx, {
+          heavy,
+          effectiveness: calc.effectiveness,
+          isCrit: calc.isCrit,
+          meleeKind: playerMeleeKind,
+        });
+      }
       if (this.battle !== activeBattle || !this.state) return;
       const isSuperHit = heavy || calc.isCrit || calc.effectiveness === "super";
       wild.actor.playAction("hit", {
@@ -6460,6 +6542,7 @@ export class MonsterGame {
         tackle,
         bodySlam,
         hornRam,
+        rangedStrike,
         heavy: isSuperHit,
         hitStyle: choreo.hitStyleOverride ?? hitStyleForVfx(move.vfx),
         flashHex: calc.isCrit
@@ -6649,7 +6732,11 @@ export class MonsterGame {
     };
 
     if (this.partner) {
-      this.sound.playSpellCharge(move.vfx);
+      const strikeHome = this.partnerPos.clone();
+      const strikeDest = wild.pos.clone();
+      if (!rangedStrike) {
+        this.sound.playSpellCharge(move.vfx);
+      }
       this.vfx.spawnChargeAura(
         move.vfx,
         this.partner.anchor.position,
@@ -6657,8 +6744,52 @@ export class MonsterGame {
         rangedPal,
       );
       this.partner.playAction("cast", {
+        rangedStrike,
         castStyle: castStyleForVfx(move.vfx),
         dur: heavy ? 1.12 : 0.96,
+        onRangedFoley: rangedStrike
+          ? (phase, beat, intensity) => {
+              if (phase === "impact") return;
+              this.sound.playRangedCue(rangedStrike.kind, phase, {
+                beat,
+                intensity,
+                heavy,
+                effectiveness: calc.effectiveness,
+                isCrit: calc.isCrit,
+              });
+            }
+          : undefined,
+        onRangedStep: rangedStrike
+          ? (stepTarget, intensity, stepKind) => {
+              const pos = stepTarget === "caster" ? strikeHome : strikeDest;
+              const dir =
+                stepTarget === "caster"
+                  ? strikeDest.clone().sub(strikeHome)
+                  : strikeHome.clone().sub(strikeDest);
+              this.vfx.spawnStepDust(pos, dir, intensity, stepKind);
+            }
+          : undefined,
+        onRangedSubBeat: rangedStrike
+          ? (beatIndex) => {
+              if (this.battle !== activeBattle || !this.state) return;
+              wild.actor.playAction("hit", {
+                rangedStrike,
+                heavy: false,
+                hitStyle: choreo.hitStyleOverride ?? hitStyleForVfx(move.vfx),
+                flashHex: choreo.palette.core,
+              });
+              this.shakeTimer = Math.max(this.shakeTimer, 0.05);
+              this.shakeMag = Math.max(this.shakeMag, 0.055 + beatIndex * 0.015);
+              this.battleCamBiasPos.copy(wild.actor.getWorldCenter());
+              this.battleCamBiasWeight = Math.max(this.battleCamBiasWeight, 0.12);
+              this.battleCamBiasHold = Math.max(this.battleCamBiasHold, 0.22);
+            }
+          : undefined,
+        onMotionBlur: rangedStrike
+          ? (strength, dirX, dirY, radial) => {
+              this.applyStrikeMotionBlur(strikeHome, strikeDest, strength, dirX, dirY, radial);
+            }
+          : undefined,
         onTrigger: fireVfx,
       });
     } else {
@@ -6897,19 +7028,34 @@ export class MonsterGame {
     const wildChoreo = resolveMoveChoreography(wildMove);
     const wildRangedPal = rangedPaletteOverride(wildMove, wildChoreo.palette);
     const wildMeleeKind = wildChoreo.mode === "melee" ? wildChoreo.meleeKind : undefined;
+    const rangedStrike =
+      !wildMeleeKind &&
+      isRangedSpellKind(wildMove.vfx) &&
+      (wildMove.category ?? "damage") === "damage" &&
+      wildMove.power > 0
+        ? createRangedStrike(wildMove.vfx)
+        : undefined;
     let tackle: TackleRecovery | undefined;
     let bodySlam: BodySlamRecovery | undefined;
     let hornRam: HornRamRecovery | undefined;
     let closeStrike: CloseStrike | undefined;
 
     const applyWildHit = () => {
-      const recovery = tackle ?? bodySlam ?? hornRam ?? closeStrike;
-      this.sound.playSpellImpact(wildMove.vfx, {
-        heavy,
-        effectiveness: calc.effectiveness,
-        isCrit: calc.isCrit,
-        meleeKind: wildMeleeKind,
-      });
+      const recovery = tackle ?? bodySlam ?? hornRam ?? closeStrike ?? rangedStrike;
+      if (rangedStrike) {
+        this.sound.playRangedCue(rangedStrike.kind, "impact", {
+          heavy,
+          effectiveness: calc.effectiveness,
+          isCrit: calc.isCrit,
+        });
+      } else {
+        this.sound.playSpellImpact(wildMove.vfx, {
+          heavy,
+          effectiveness: calc.effectiveness,
+          isCrit: calc.isCrit,
+          meleeKind: wildMeleeKind,
+        });
+      }
       if (this.battle !== activeBattle || !this.state) return;
       const isSuperHit = heavy || calc.isCrit || calc.effectiveness === "super";
       this.partner?.playAction("hit", {
@@ -6917,6 +7063,7 @@ export class MonsterGame {
         tackle,
         bodySlam,
         hornRam,
+        rangedStrike,
         heavy: isSuperHit,
         hitStyle: wildChoreo.hitStyleOverride ?? hitStyleForVfx(wildMove.vfx),
         flashHex: wildChoreo.palette.core,
@@ -6936,7 +7083,11 @@ export class MonsterGame {
         effectiveness: calc.effectiveness,
         damage: guardedDamage,
         side: "player",
-        tintHex: calc.isCrit ? 0xffe680 : wildChoreo.palette.primary,
+        tintHex: calc.isCrit
+          ? 0xffe680
+          : calc.effectiveness === "super"
+            ? 0x9ef8ee
+            : wildChoreo.palette.primary,
       });
       const nextHp = Math.max(0, player.hp - guardedDamage);
       this.state = {
@@ -6987,7 +7138,7 @@ export class MonsterGame {
         ...extraNotes,
       ].join(" ");
 
-      const wildRecovery = tackle ?? bodySlam ?? hornRam ?? closeStrike;
+      const wildRecovery = tackle ?? bodySlam ?? hornRam ?? closeStrike ?? rangedStrike;
       if (nextHp <= 0) {
         activeBattle.statusText = hitSummary;
         this.renderBattleHud();
@@ -7127,7 +7278,11 @@ export class MonsterGame {
       return;
     }
 
-    this.sound.playSpellCharge(wildMove.vfx);
+    const wildHome = wild.pos.clone();
+    const wildDest = this.partnerPos.clone();
+    if (!rangedStrike) {
+      this.sound.playSpellCharge(wildMove.vfx);
+    }
     this.vfx.spawnChargeAura(
       wildMove.vfx,
       wild.actor.anchor.position,
@@ -7135,8 +7290,55 @@ export class MonsterGame {
       wildRangedPal,
     );
     wild.actor.playAction("cast", {
+      rangedStrike,
       castStyle: castStyleForVfx(wildMove.vfx),
       dur: heavy ? 1.12 : 0.96,
+      onRangedFoley: rangedStrike
+        ? (phase, beat, intensity) => {
+            if (phase === "impact") return;
+            this.sound.playRangedCue(rangedStrike.kind, phase, {
+              beat,
+              intensity,
+              heavy,
+              effectiveness: calc.effectiveness,
+              isCrit: calc.isCrit,
+            });
+          }
+        : undefined,
+      onRangedStep: rangedStrike
+        ? (stepTarget, intensity, stepKind) => {
+            const pos = stepTarget === "caster" ? wildHome : wildDest;
+            const dir =
+              stepTarget === "caster"
+                ? wildDest.clone().sub(wildHome)
+                : wildHome.clone().sub(wildDest);
+            this.vfx.spawnStepDust(pos, dir, intensity, stepKind);
+          }
+        : undefined,
+      onRangedSubBeat: rangedStrike
+        ? (beatIndex) => {
+            if (this.battle !== activeBattle || !this.state) return;
+            this.partner?.playAction("hit", {
+              rangedStrike,
+              heavy: false,
+              hitStyle: wildChoreo.hitStyleOverride ?? hitStyleForVfx(wildMove.vfx),
+              flashHex: wildChoreo.palette.core,
+            });
+            this.shakeTimer = Math.max(this.shakeTimer, 0.05);
+            this.shakeMag = Math.max(this.shakeMag, 0.055 + beatIndex * 0.015);
+            const defCenter = this.partner
+              ? this.partner.getWorldCenter()
+              : this.partnerPos.clone().add(new THREE.Vector3(0, 1, 0));
+            this.battleCamBiasPos.copy(defCenter);
+            this.battleCamBiasWeight = Math.max(this.battleCamBiasWeight, 0.12);
+            this.battleCamBiasHold = Math.max(this.battleCamBiasHold, 0.22);
+          }
+        : undefined,
+      onMotionBlur: rangedStrike
+        ? (strength, dirX, dirY, radial) => {
+            this.applyStrikeMotionBlur(wildHome, wildDest, strength, dirX, dirY, radial);
+          }
+        : undefined,
       onTrigger: () => {
         const from = wild.actor.getCastOrigin();
         const to = this.partner

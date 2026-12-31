@@ -86,6 +86,12 @@ import {
   uppercutPose,
 } from "./Uppercut";
 import type { CloseStrike } from "./CloseStrike";
+import { rangedSpellProfile } from "./RangedRegistry";
+import type {
+  RangedAudioPhase,
+  RangedSpellProfile,
+  RangedStrike,
+} from "./RangedStrike";
 import type { MeleeAudioPhase } from "./SoundEngine";
 
 export type { MeleeKind };
@@ -346,6 +352,24 @@ export interface ActorActionOptions {
   bodySlam?: BodySlamRecovery;
   hornRam?: HornRamRecovery;
   closeStrike?: CloseStrike;
+  rangedStrike?: RangedStrike;
+  onRangedFoley?: (
+    phase: RangedAudioPhase,
+    beat?: 1 | 2 | 3,
+    intensity?: number,
+  ) => void;
+  onRangedStep?: (
+    target: "caster" | "defender",
+    intensity: number,
+    stepKind: MeleeStepKind,
+  ) => void;
+  onRangedSubBeat?: (beatIndex: number) => void;
+  onMotionBlur?: (
+    strength: number,
+    dirX: number,
+    dirY: number,
+    radial: number,
+  ) => void;
   dur?: number;
   triggerAt?: number;
   castStyle?: CastStyle;
@@ -1481,6 +1505,29 @@ export async function createCreatureActor(
     bodySlam?: BodySlamRecovery;
     hornRam?: HornRamRecovery;
     closeStrike?: CloseStrike;
+    rangedStrike?: RangedStrike;
+    rangedProfile?: RangedSpellProfile;
+    rangedStartAge: number;
+    rangedFoleyFlags: number;
+    rangedStepFlags: number;
+    rangedSubBeatFlags: number;
+    onRangedFoley?: (
+      phase: RangedAudioPhase,
+      beat?: 1 | 2 | 3,
+      intensity?: number,
+    ) => void;
+    onRangedStep?: (
+      target: "caster" | "defender",
+      intensity: number,
+      stepKind: MeleeStepKind,
+    ) => void;
+    onRangedSubBeat?: (beatIndex: number) => void;
+    onMotionBlur?: (
+      strength: number,
+      dirX: number,
+      dirY: number,
+      radial: number,
+    ) => void;
     heavy: boolean;
     onTrigger?: () => void;
   } | null = null;
@@ -1594,7 +1641,8 @@ export async function createCreatureActor(
       action?.tackle ||
       action?.bodySlam ||
       action?.hornRam ||
-      action?.closeStrike
+      action?.closeStrike ||
+      action?.rangedStrike
     ) {
       cancelMelee();
     }
@@ -1647,12 +1695,21 @@ export async function createCreatureActor(
 
   function cancelMelee() {
     chargedStrikes.delete(anchor.position);
-    if (action?.tackle || action?.bodySlam || action?.hornRam || action?.closeStrike) {
+    if (
+      action?.tackle ||
+      action?.bodySlam ||
+      action?.hornRam ||
+      action?.closeStrike ||
+      action?.rangedStrike
+    ) {
+      action.onMotionBlur?.(0, 0, 0, 0);
       action.tackle?.cancel();
       action.bodySlam?.cancel();
       action.hornRam?.cancel();
       action.closeStrike?.cancel();
+      action.rangedStrike?.cancel();
       action = null;
+      resetMeleePoseState();
     }
     if (melee) {
       melee.onMotionBlur?.(0, 0, 0, 0);
@@ -2664,6 +2721,10 @@ export async function createCreatureActor(
         return;
       }
     }
+    if (action?.rangedStrike && action.rangedStrike !== actionOpts.rangedStrike) {
+      action.onMotionBlur?.(0, 0, 0, 0);
+      action.rangedStrike.cancel();
+    }
     const defaultDur: Record<ActorActionType, [number, number]> = {
       cast: [1.05, 0.38],
       throw: [0.82, 0.34],
@@ -2671,6 +2732,9 @@ export async function createCreatureActor(
       cheer: [0.92, 0.35],
     };
     const [d, trig] = defaultDur[type];
+    const rangedStrike = actionOpts.rangedStrike;
+    const rangedProfile = rangedStrike ? rangedSpellProfile(rangedStrike.kind) : undefined;
+    const rangedStartAge = rangedStrike ? rangedStrike.age : 0;
     action = {
       type,
       age: 0,
@@ -2680,14 +2744,31 @@ export async function createCreatureActor(
           ? BODY_SLAM_END - BODY_SLAM_HIT
           : actionOpts.hornRam
             ? HORN_RAM_END - HORN_RAM_HIT
-            : actionOpts.dur ?? d,
-      triggerAt: actionOpts.triggerAt ?? trig,
+            : type === "cast" && rangedProfile
+              ? rangedProfile.end
+              : type === "hit" && rangedStrike
+                ? Math.max(0.05, rangedStrike.end - rangedStartAge)
+                : actionOpts.dur ?? d,
+      triggerAt:
+        type === "cast" && rangedProfile
+          ? rangedProfile.releaseAt / rangedProfile.end
+          : actionOpts.triggerAt ?? trig,
       castStyle: actionOpts.castStyle ?? "lob",
       hitStyle: actionOpts.hitStyle ?? "push",
       tackle: actionOpts.tackle,
       bodySlam: actionOpts.bodySlam,
       hornRam: actionOpts.hornRam,
       closeStrike: actionOpts.closeStrike,
+      rangedStrike,
+      rangedProfile,
+      rangedStartAge,
+      rangedFoleyFlags: 0,
+      rangedStepFlags: 0,
+      rangedSubBeatFlags: 0,
+      onRangedFoley: actionOpts.onRangedFoley,
+      onRangedStep: actionOpts.onRangedStep,
+      onRangedSubBeat: actionOpts.onRangedSubBeat,
+      onMotionBlur: actionOpts.onMotionBlur,
       heavy: Boolean(actionOpts.heavy),
       onTrigger: actionOpts.onTrigger,
     };
@@ -2703,6 +2784,15 @@ export async function createCreatureActor(
         // Both actors sample one clock, including through hitstop and multi-beat combos.
         action.dur = action.closeStrike.end - action.closeStrike.start;
         flashStrength.value = 0.36;
+        return;
+      }
+      if (action.rangedStrike && action.rangedProfile) {
+        // Both actors share the ranged strike clock across sub-beats, hitstop, and recovery.
+        action.rangedStartAge = action.rangedStrike.age;
+        action.dur = Math.max(0.05, action.rangedStrike.end - action.rangedStartAge);
+        flashStrength.value = 0.85;
+        lastBlinkClosed = qaBlinkOverride ?? 0.88;
+        blinkUniform.value = lastBlinkClosed;
         return;
       }
       const isWorldShove = Boolean(action.tackle || action.bodySlam || action.hornRam);
@@ -2904,9 +2994,31 @@ export async function createCreatureActor(
       }
       return;
     }
+    if (action?.rangedStrike && action.rangedStrike.isCancelled) {
+      action.onMotionBlur?.(0, 0, 0, 0);
+      action = null;
+      resetMeleePoseState();
+    }
     const cur = action;
-    if (cur) cur.age = cur.closeStrike ? cur.closeStrike.age - cur.closeStrike.start : cur.age + dt;
-    const t = cur ? Math.min(1, cur.age / cur.dur) : 0;
+    if (cur) {
+      if (cur.closeStrike) {
+        cur.age = cur.closeStrike.age - cur.closeStrike.start;
+      } else if (cur.rangedStrike && cur.type === "hit") {
+        cur.age = Math.max(0, cur.rangedStrike.age - cur.rangedStartAge);
+      } else {
+        cur.age += dt;
+      }
+      if (cur.type === "cast" && cur.rangedStrike) {
+        cur.rangedStrike.sample(cur.age);
+      }
+    }
+    const t = cur
+      ? cur.type === "cast" && cur.rangedStrike
+        ? Math.min(1, cur.rangedStrike.age / cur.dur)
+        : cur.type === "hit" && cur.rangedStrike && !cur.rangedStrike.isActive
+          ? 1
+          : Math.min(1, cur.age / cur.dur)
+      : 0;
     const type = cur?.type;
 
     const {
@@ -3007,7 +3119,19 @@ export async function createCreatureActor(
     }
     wasIdle = isIdleNow;
     const loco = running + air;
-    const idle = (cur ? smoothstep(t, 0.78, 1) : 1) * (1 - loco);
+    const idle =
+      (cur
+        ? cur.type === "cast" && cur.rangedStrike && cur.rangedProfile
+          ? smoothstep(
+              cur.rangedStrike.age,
+              cur.rangedProfile.casterEnd,
+              Math.min(cur.rangedProfile.end, cur.rangedProfile.casterEnd + 0.25),
+            )
+          : cur.type === "hit" && cur.rangedStrike
+            ? 0
+            : smoothstep(t, 0.78, 1)
+        : 1) *
+      (1 - loco);
 
     // Organic living micro-motion: lively blink cadence, ear-twitches & curious head glances
     blinkTimer -= dt;
@@ -3148,80 +3272,105 @@ export async function createCreatureActor(
       throwBend = 0,
       actionWing = 0,
       actionFrontLeg = 0,
-      actionBackLeg = 0;
+      actionBackLeg = 0,
+      actionLandBounce = 0;
 
     if (type === "cast") {
-      const cue = clamp(cur!.triggerAt, 0.24, 0.5);
-      const style = cur!.castStyle;
-      const coil = pulse(t, 0, cue * 0.72, cue);
-      const surge = pulse(t, cue * 0.72, cue + 0.05, 0.72);
-      const settle = spring(t, 0.62, 26, 7);
-
-      if (style === "slam") {
-        // High athletic leap + forceful downward stomp compression (zero negative y ground-sink!)
-        const leap = pulse(t, 0.02, cue * 0.66, cue);
-        const stomp = pulse(t, cue * 0.84, cue + 0.04, 0.68);
-        y = Math.max(0, 0.56 * leap);
-        z = -0.14 * leap + 0.44 * stomp;
-        pitch += -0.28 * leap + 0.44 * stomp + 0.08 * settle;
-        sy += 0.18 * leap - 0.3 * stomp - 0.05 * settle;
-        sx += -0.09 * leap + 0.24 * stomp;
-        sz += -0.09 * leap + 0.24 * stomp;
-        headPitch += -0.24 * leap + 0.34 * stomp;
-        actionArmL = -1.35 * leap + 0.95 * stomp;
-        actionArmR = -1.35 * leap + 0.95 * stomp;
-        actionWing = 1.0 * leap - 1.05 * stomp;
-        actionFrontLeg = -0.45 * leap + 0.55 * stomp;
-        actionBackLeg = 0.42 * leap - 0.35 * stomp;
-      } else if (style === "channel") {
-        // Front legs brace heroically in place at cue while chest rears & drives sustained elemental force!
-        const charge = pulse(t, 0, cue * 0.66, cue);
-        const sustain = pulse(t, cue * 0.64, cue + 0.04, 0.82);
-        const jitter = sustain * 0.032 * sin(cur!.age * 64);
-        z = -0.32 * charge + 0.32 * sustain - 0.06 * sustain * sin(cur!.age * 26);
-        y = 0.15 * charge + 0.14 * sustain;
-        pitch += -0.34 * charge + 0.22 * sustain + jitter + 0.08 * settle;
-        sy += 0.14 * charge - 0.05 * sustain - 0.05 * settle;
-        sx += -0.06 * charge + 0.09 * sustain;
-        sz += -0.06 * charge + 0.1 * sustain;
-        headPitch += -0.32 * charge + 0.16 * sustain;
-        actionArmL = -1.35 * charge - 0.75 * sustain;
-        actionArmR = -1.35 * charge - 0.75 * sustain;
-        actionWing = 1.1 * charge - 1.15 * sustain;
-        actionFrontLeg = -0.46 * sustain;
-        actionBackLeg = 0.42 * sustain;
-      } else if (style === "lunge") {
-        // Deep grounded squash coil -> rear legs drive forward explosively, horns/head lower heroically!
-        const recoil = pulse(t, 0.56, 0.72, 0.94);
-        z = -0.38 * coil + 1.05 * surge - 0.14 * recoil;
-        y = Math.max(0, 0.16 * surge);
-        pitch += 0.28 * coil + 0.12 * surge + 0.1 * recoil + 0.06 * settle;
-        yaw += -0.26 * coil + 0.32 * surge;
-        sy += -0.24 * coil + 0.1 * surge - 0.08 * recoil - 0.05 * settle;
-        sx += 0.16 * coil - 0.07 * surge + 0.06 * recoil;
-        sz += 0.16 * coil + 0.22 * surge;
-        headPitch += -0.18 * coil + 0.38 * surge;
-        actionArmL = -0.45 * coil - 1.2 * surge;
-        actionArmR = 0.72 * coil - 1.35 * surge;
-        actionWing = 0.65 * coil - 1.1 * surge;
-        actionFrontLeg = 0.35 * coil - 0.6 * surge;
-        actionBackLeg = -0.45 * coil + 0.78 * surge;
+      if (cur!.rangedStrike && cur!.rangedProfile) {
+        const rp = cur!.rangedProfile.casterPose(cur!.rangedStrike.age);
+        const settledBreath =
+          cur!.rangedStrike.age >= cur!.rangedProfile.casterEnd ? breath : 0;
+        x = rp.x;
+        y = rp.y;
+        z = rp.z;
+        pitch += rp.pitch;
+        yaw += rp.yaw;
+        roll += rp.roll;
+        sx = rp.sx * (1 + 0.009 * settledBreath);
+        sy = rp.sy * (1 + 0.015 * settledBreath);
+        sz = rp.sz * (1 + 0.009 * settledBreath);
+        headPitch += rp.headPitch;
+        headYaw += rp.headYaw;
+        headRoll += rp.headRoll;
+        actionArmL = rp.armL;
+        actionArmR = rp.armR;
+        actionWing = rp.wing;
+        actionFrontLeg = rp.frontLeg;
+        actionBackLeg = rp.backLeg;
+        actionLandBounce = rp.landBounce;
       } else {
-        // Snappy athletic projectile heave + weighty recoil follow-through recovery step (grounded, zero sink!)
-        const followBack = pulse(t, 0.52, 0.68, 0.92);
-        z = -0.34 * coil + 0.72 * surge - 0.14 * followBack;
-        y = Math.max(0, 0.22 * surge);
-        pitch += 0.3 * coil - 0.3 * surge + 0.11 * followBack + 0.08 * settle;
-        yaw += -0.26 * coil + 0.34 * surge;
-        sy += -0.19 * coil + 0.14 * surge - 0.08 * followBack - 0.06 * settle;
-        sx += 0.13 * coil - 0.07 * surge + 0.05 * followBack;
-        sz += 0.13 * coil + 0.13 * surge;
-        headPitch += -0.24 * coil + 0.26 * surge;
-        actionArmL = -0.6 * coil - 1.0 * surge;
-        actionArmR = -0.85 * coil - 1.2 * surge;
-        actionWing = 0.8 * coil - 0.95 * surge;
-        actionFrontLeg = -0.42 * surge;
-        actionBackLeg = 0.45 * surge;
+        const cue = clamp(cur!.triggerAt, 0.24, 0.5);
+        const style = cur!.castStyle;
+        const coil = pulse(t, 0, cue * 0.72, cue);
+        const surge = pulse(t, cue * 0.72, cue + 0.05, 0.72);
+        const settle = spring(t, 0.62, 26, 7);
+
+        if (style === "slam") {
+          // High athletic leap + forceful downward stomp compression (zero negative y ground-sink!)
+          const leap = pulse(t, 0.02, cue * 0.66, cue);
+          const stomp = pulse(t, cue * 0.84, cue + 0.04, 0.68);
+          y = Math.max(0, 0.56 * leap);
+          z = -0.14 * leap + 0.44 * stomp;
+          pitch += -0.28 * leap + 0.44 * stomp + 0.08 * settle;
+          sy += 0.18 * leap - 0.3 * stomp - 0.05 * settle;
+          sx += -0.09 * leap + 0.24 * stomp;
+          sz += -0.09 * leap + 0.24 * stomp;
+          headPitch += -0.24 * leap + 0.34 * stomp;
+          actionArmL = -1.35 * leap + 0.95 * stomp;
+          actionArmR = -1.35 * leap + 0.95 * stomp;
+          actionWing = 1.0 * leap - 1.05 * stomp;
+          actionFrontLeg = -0.45 * leap + 0.55 * stomp;
+          actionBackLeg = 0.42 * leap - 0.35 * stomp;
+        } else if (style === "channel") {
+          // Front legs brace heroically in place at cue while chest rears & drives sustained elemental force!
+          const charge = pulse(t, 0, cue * 0.66, cue);
+          const sustain = pulse(t, cue * 0.64, cue + 0.04, 0.82);
+          const jitter = sustain * 0.032 * sin(cur!.age * 64);
+          z = -0.32 * charge + 0.32 * sustain - 0.06 * sustain * sin(cur!.age * 26);
+          y = 0.15 * charge + 0.14 * sustain;
+          pitch += -0.34 * charge + 0.22 * sustain + jitter + 0.08 * settle;
+          sy += 0.14 * charge - 0.05 * sustain - 0.05 * settle;
+          sx += -0.06 * charge + 0.09 * sustain;
+          sz += -0.06 * charge + 0.1 * sustain;
+          headPitch += -0.32 * charge + 0.16 * sustain;
+          actionArmL = -1.35 * charge - 0.75 * sustain;
+          actionArmR = -1.35 * charge - 0.75 * sustain;
+          actionWing = 1.1 * charge - 1.15 * sustain;
+          actionFrontLeg = -0.46 * sustain;
+          actionBackLeg = 0.42 * sustain;
+        } else if (style === "lunge") {
+          // Deep grounded squash coil -> rear legs drive forward explosively, horns/head lower heroically!
+          const recoil = pulse(t, 0.56, 0.72, 0.94);
+          z = -0.38 * coil + 1.05 * surge - 0.14 * recoil;
+          y = Math.max(0, 0.16 * surge);
+          pitch += 0.28 * coil + 0.12 * surge + 0.1 * recoil + 0.06 * settle;
+          yaw += -0.26 * coil + 0.32 * surge;
+          sy += -0.24 * coil + 0.1 * surge - 0.08 * recoil - 0.05 * settle;
+          sx += 0.16 * coil - 0.07 * surge + 0.06 * recoil;
+          sz += 0.16 * coil + 0.22 * surge;
+          headPitch += -0.18 * coil + 0.38 * surge;
+          actionArmL = -0.45 * coil - 1.2 * surge;
+          actionArmR = 0.72 * coil - 1.35 * surge;
+          actionWing = 0.65 * coil - 1.1 * surge;
+          actionFrontLeg = 0.35 * coil - 0.6 * surge;
+          actionBackLeg = -0.45 * coil + 0.78 * surge;
+        } else {
+          // Snappy athletic projectile heave + weighty recoil follow-through recovery step (grounded, zero sink!)
+          const followBack = pulse(t, 0.52, 0.68, 0.92);
+          z = -0.34 * coil + 0.72 * surge - 0.14 * followBack;
+          y = Math.max(0, 0.22 * surge);
+          pitch += 0.3 * coil - 0.3 * surge + 0.11 * followBack + 0.08 * settle;
+          yaw += -0.26 * coil + 0.34 * surge;
+          sy += -0.19 * coil + 0.14 * surge - 0.08 * followBack - 0.06 * settle;
+          sx += 0.13 * coil - 0.07 * surge + 0.05 * followBack;
+          sz += 0.13 * coil + 0.13 * surge;
+          headPitch += -0.24 * coil + 0.26 * surge;
+          actionArmL = -0.6 * coil - 1.0 * surge;
+          actionArmR = -0.85 * coil - 1.2 * surge;
+          actionWing = 0.8 * coil - 0.95 * surge;
+          actionFrontLeg = -0.42 * surge;
+          actionBackLeg = 0.45 * surge;
+        }
       }
     } else if (type === "throw") {
       const cue = clamp(cur!.triggerAt, 0.24, 0.46);
@@ -3246,7 +3395,28 @@ export async function createCreatureActor(
       const wob = spring(t, 0.44, 26, 6.2);
 
       let usesExactChoreoScale = false;
-      if (cur!.closeStrike?.kind === "bite") {
+      if (cur!.rangedStrike && cur!.rangedProfile) {
+        usesExactChoreoScale = true;
+        const d = cur!.rangedProfile.defenderPose(cur!.rangedStrike.age);
+        x = d.x;
+        y = d.y;
+        z = d.z;
+        pitch += d.pitch;
+        yaw += d.yaw;
+        roll += d.roll;
+        sx = d.sx;
+        sy = d.sy;
+        sz = d.sz;
+        headPitch += d.headPitch;
+        headYaw += d.headYaw;
+        headRoll += d.headRoll;
+        actionArmL = d.armL;
+        actionArmR = d.armR;
+        actionFrontLeg = d.frontLeg;
+        actionBackLeg = d.backLeg;
+        actionWing = d.wing;
+        actionLandBounce = d.landBounce;
+      } else if (cur!.closeStrike?.kind === "bite") {
         const q = cur!.closeStrike.age;
         const pull = pulse(q, 0.522, 0.675, 0.847);
         const catchStep = pulse(q, 0.656, 0.783, 0.99);
@@ -3589,9 +3759,10 @@ export async function createCreatureActor(
       y = Math.max(slopeSeatY, y);
     }
 
-    // Smooth pose cross-fading (fast 65 lambda for early hit reaction so recoil never lags!)
+    // Smooth pose cross-fading (fast 58 lambda for ranged & early hit reactions so recoil never lags!)
     const poseLambda =
-      type === "hit" && (cur!.age < 0.14 || cur!.closeStrike || cur!.bodySlam || cur!.hornRam)
+      cur?.rangedStrike ||
+      (type === "hit" && (cur!.age < 0.14 || cur!.closeStrike || cur!.bodySlam || cur!.hornRam))
         ? 58
         : cur
           ? 28
@@ -3609,9 +3780,14 @@ export async function createCreatureActor(
     poseHeadYaw = damp(poseHeadYaw, headYaw, poseLambda, dt);
     poseHeadRoll = damp(poseHeadRoll, headRoll, poseLambda, dt);
 
-    if (cur?.closeStrike && t >= 1) poseX = poseY = poseZ = 0;
+    if ((cur?.closeStrike || cur?.rangedStrike) && t >= 1) {
+      poseX = poseY = poseZ = 0;
+      posePitch = poseYaw = poseRoll = 0;
+      poseSx = poseSy = poseSz = 1;
+      poseHeadPitch = poseHeadYaw = poseHeadRoll = 0;
+    }
     motionRoot.position.set(poseX, poseY, poseZ);
-    if (type === "hit" && !cur!.closeStrike && rawDt > dt * 2) {
+    if (type === "hit" && !cur!.closeStrike && !cur!.rangedStrike && rawDt > dt * 2) {
       hitstopTremorAge += rawDt;
       motionRoot.position.x =
         poseX + sin(hitstopTremorAge * 170) * 0.038 * (cur!.heavy ? 1.3 : 0.9);
@@ -3894,7 +4070,7 @@ export async function createCreatureActor(
         ? -0.72 * pulse(cur.closeStrike.age, 0.62, 0.757, 0.912) + 0.43 * pulse(cur.closeStrike.age, 0.857, 0.958, 1.076)
         : cur?.closeStrike?.kind === "scratch"
           ? 0.54 * pulse(cur.closeStrike.age, 0.69, 0.81, 1.03)
-          : cur?.closeStrike || cur?.bodySlam || cur?.hornRam
+          : cur?.closeStrike || cur?.bodySlam || cur?.hornRam || cur?.rangedStrike
             ? actionFrontLeg * 0.65
             : cur?.tackle
               ? 0.84 * pulse(cur.age, 0.005, 0.091, 0.21) - 0.66 * pulse(cur.age, 0.13, 0.237, 0.37)
@@ -3904,19 +4080,85 @@ export async function createCreatureActor(
       turn("legR", idleStaggerR + battleStaggerR - beat * swing * legCycle + air * -0.22 + slopeLeg - stagger, 0, -sideRoll - 0.12 * Math.abs(stagger));
     }
 
-    // Fire action trigger callback at peak frame
+    // Fire action trigger callback, ranged cues, blur, and shared-clock completion
     if (cur) {
-      if (cur.onTrigger && t >= cur.triggerAt) {
-        const cb = cur.onTrigger;
-        cur.onTrigger = undefined;
-        cb();
-      }
-      if (t >= 1) {
-        action = null;
+      if (cur.type === "cast" && cur.rangedStrike && cur.rangedProfile) {
+        const rStrike = cur.rangedStrike;
+        const rProf = cur.rangedProfile;
+        const rAge = rStrike.age;
+
+        for (let i = 0; i < rProf.foleyCues.length; i++) {
+          const bit = 1 << i;
+          if ((cur.rangedFoleyFlags & bit) === 0 && rAge >= rProf.foleyCues[i].time) {
+            cur.rangedFoleyFlags |= bit;
+            const cue = rProf.foleyCues[i];
+            cur.onRangedFoley?.(cue.phase, cue.beat, cue.intensity);
+          }
+        }
+
+        for (let i = 0; i < rProf.stepCues.length; i++) {
+          const bit = 1 << i;
+          if ((cur.rangedStepFlags & bit) === 0 && rAge >= rProf.stepCues[i].time) {
+            cur.rangedStepFlags |= bit;
+            const cue = rProf.stepCues[i];
+            cur.onRangedStep?.(cue.target, cue.intensity, cue.kind);
+          }
+        }
+
+        if (!rStrike.releaseFired && rAge >= rProf.releaseAt) {
+          rStrike.releaseFired = true;
+          if (cur.onTrigger) {
+            const cb = cur.onTrigger;
+            cur.onTrigger = undefined;
+            cb();
+          }
+        }
+
+        if (rProf.subBeats) {
+          for (let i = 0; i < rProf.subBeats.length; i++) {
+            const bit = 1 << i;
+            if ((cur.rangedSubBeatFlags & bit) === 0 && rAge >= rProf.subBeats[i]) {
+              cur.rangedSubBeatFlags |= bit;
+              cur.onRangedSubBeat?.(i);
+            }
+          }
+        }
+
+        if (!rStrike.impactFired && rAge >= rProf.impactAt) {
+          rStrike.impactFired = true;
+        }
+
+        if (action === cur) {
+          const blur = rProf.blur(rAge);
+          cur.onMotionBlur?.(blur.strength, blur.dirX, blur.dirY, blur.radial);
+        }
+
+        if (t >= 1 && action === cur) {
+          cur.onMotionBlur?.(0, 0, 0, 0);
+          action = null;
+          rStrike.finish();
+        }
+      } else {
+        if (cur.onTrigger && t >= cur.triggerAt) {
+          const cb = cur.onTrigger;
+          cur.onTrigger = undefined;
+          cb();
+        }
+        if (t >= 1 && action === cur) {
+          action = null;
+        }
       }
     }
 
-    updateAppearance(dt, elapsed, jumpHeight, airborne, legCycle, landBounce, settleLean);
+    updateAppearance(
+      dt,
+      elapsed,
+      jumpHeight,
+      airborne,
+      legCycle,
+      Math.max(landBounce, actionLandBounce),
+      settleLean,
+    );
   }
 
   function updateAppearance(

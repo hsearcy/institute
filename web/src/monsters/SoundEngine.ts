@@ -8,9 +8,10 @@ import {
   type ReverbZoneProfile,
 } from "./AudioReverb";
 import type { MeleeKind } from "./MoveChoreography";
+import type { RangedAudioPhase, RangedSpellKind } from "./RangedStrike";
 import { ZoneMusicSynth, type MusicZone } from "./ZoneMusicSynth";
 
-export type { MusicZone, ReverbZone, ReverbZoneProfile };
+export type { MusicZone, RangedAudioPhase, RangedSpellKind, ReverbZone, ReverbZoneProfile };
 export { REVERB_ZONES, REVERB_ZONE_PROFILES, createReverbImpulseBuffer, resolveReverbZone };
 
 export type MeleeAudioPhase =
@@ -112,6 +113,172 @@ export interface ShowcaseAudioRenderOptions {
   reverbZone?: ReverbZone;
   legacyDry?: boolean;
   sampleRate?: number;
+}
+
+export interface RangedCueOptions {
+  beat?: 1 | 2 | 3;
+  heavy?: boolean;
+  effectiveness?: "super" | "normal" | "resist";
+  isCrit?: boolean;
+  intensity?: number;
+}
+
+export interface RangedPhaseSampleSpec {
+  sample: string;
+  vol: number;
+  rate: number;
+  filterFreq?: number;
+  secondarySample?: string;
+  secondaryVol?: number;
+  secondaryRate?: number;
+  secondaryDelaySec?: number;
+}
+
+export interface RangedChargeSynthSpec {
+  toneWaveform: OscillatorType;
+  toneStartHz: number;
+  toneEndHz: number;
+  toneDurSec: number;
+  toneGain: number;
+  harmonicRatio?: number;
+  harmonicGain?: number;
+  noiseStartHz: number;
+  noiseEndHz: number;
+  noiseQ: number;
+  noiseDurSec: number;
+  noiseGain: number;
+  noiseFilterType?: BiquadFilterType;
+}
+
+export interface RangedReleaseSynthSpec {
+  whooshStartHz: number;
+  whooshPeakHz: number;
+  whooshEndHz: number;
+  whooshQ: number;
+  whooshDurSec: number;
+  whooshGain: number;
+  launchTone?: {
+    waveform: OscillatorType;
+    startHz: number;
+    midHz?: number;
+    endHz: number;
+    durSec: number;
+    gain: number;
+  };
+  subThump?: {
+    startHz: number;
+    endHz: number;
+    durSec: number;
+    gain: number;
+  };
+}
+
+export interface RangedVolleySynthSpec {
+  beatPitchStep: number;
+  toneWaveform: OscillatorType;
+  startHz: number;
+  endHz: number;
+  durSec: number;
+  gain: number;
+  harmonicRatio?: number;
+  harmonicGain?: number;
+  burstFreqHz: number;
+  burstQ: number;
+  burstDurSec: number;
+  burstGain: number;
+}
+
+export interface RangedSustainSynthSpec {
+  noiseStartHz: number;
+  noisePeakHz: number;
+  noiseEndHz: number;
+  noiseQ: number;
+  noiseDurSec: number;
+  noiseGain: number;
+  droneWaveform: OscillatorType;
+  droneStartHz: number;
+  droneEndHz: number;
+  droneDurSec: number;
+  droneGain: number;
+  overtoneRatio?: number;
+  overtoneGain?: number;
+}
+
+export interface RangedImpactSynthSpec {
+  subStartHz: number;
+  subEndHz: number;
+  subDurSec: number;
+  subGain: number;
+  crackFreqHz: number;
+  crackQ: number;
+  crackDurSec: number;
+  crackGain: number;
+  signatureTone?: {
+    waveform: OscillatorType;
+    startHz: number;
+    midHz?: number;
+    endHz: number;
+    durSec: number;
+    gain: number;
+  };
+  bellHarmonicsHz?: readonly number[];
+  bellGain?: number;
+  bellDurSec?: number;
+  scatterDelaysSec?: readonly number[];
+  scatterFreqHz?: number;
+  scatterGain?: number;
+  beatPitchStep: number;
+}
+
+export interface RangedAftermathSynthSpec {
+  tailNoiseStartHz: number;
+  tailNoiseEndHz: number;
+  tailNoiseQ: number;
+  tailNoiseDurSec: number;
+  tailNoiseGain: number;
+  tailTone?: {
+    waveform: OscillatorType;
+    startHz: number;
+    endHz: number;
+    durSec: number;
+    gain: number;
+  };
+}
+
+export type RangedElementFamily =
+  | "fire"
+  | "nature"
+  | "water"
+  | "electric"
+  | "crystal"
+  | "ice"
+  | "wind"
+  | "starlight"
+  | "dragon"
+  | "cosmic";
+
+export interface RangedAudioProfile {
+  kind: RangedSpellKind;
+  element: RangedElementFamily;
+  charge: RangedPhaseSampleSpec;
+  chargeSynth: RangedChargeSynthSpec;
+  release: RangedPhaseSampleSpec;
+  releaseSynth: RangedReleaseSynthSpec;
+  volley: RangedPhaseSampleSpec;
+  volleySynth: RangedVolleySynthSpec;
+  sustain: RangedPhaseSampleSpec;
+  sustainSynth: RangedSustainSynthSpec;
+  impact: RangedPhaseSampleSpec;
+  impactSynth: RangedImpactSynthSpec;
+  aftermath: RangedPhaseSampleSpec;
+  aftermathSynth: RangedAftermathSynthSpec;
+}
+
+export interface RangedShowcaseAudioEvent {
+  time: number;
+  kind: RangedSpellKind;
+  phase: RangedAudioPhase;
+  opts?: RangedCueOptions;
 }
 
 type AudioGroup = "sfx" | "ui" | "ambience";
@@ -765,6 +932,2235 @@ export const MELEE_AUDIO_PROFILES: Record<MeleeKind, MeleeAudioProfile> = {
   },
 };
 
+/**
+ * Bespoke multi-phase acoustic signatures for all 18 ranged/elemental spells.
+ * Combines manifest sample playback with procedural charge, whoosh/Doppler, volley,
+ * sustain, sub-bass/crack/bell impact, and biome-reverb aftermath synthesis.
+ */
+export const RANGED_AUDIO_PROFILES: Record<RangedSpellKind, RangedAudioProfile> = {
+  fireball: {
+    kind: "fireball",
+    element: "fire",
+    charge: { sample: "status-burn", vol: 0.44, rate: 1.12, filterFreq: 3800 },
+    chargeSynth: {
+      toneWaveform: "triangle",
+      toneStartHz: 140,
+      toneEndHz: 265,
+      toneDurSec: 0.16,
+      toneGain: 0.14,
+      noiseStartHz: 1400,
+      noiseEndHz: 3400,
+      noiseQ: 2.0,
+      noiseDurSec: 0.16,
+      noiseGain: 0.16,
+    },
+    release: { sample: "fire-cast", vol: 0.80, rate: 1.04, filterFreq: 6200 },
+    releaseSynth: {
+      whooshStartHz: 360,
+      whooshPeakHz: 1650,
+      whooshEndHz: 540,
+      whooshQ: 1.4,
+      whooshDurSec: 0.22,
+      whooshGain: 0.24,
+      launchTone: {
+        waveform: "sawtooth",
+        startHz: 340,
+        endHz: 185,
+        durSec: 0.13,
+        gain: 0.12,
+      },
+    },
+    volley: { sample: "fire-cast", vol: 0.62, rate: 1.16, filterFreq: 6600 },
+    volleySynth: {
+      beatPitchStep: 0.08,
+      toneWaveform: "triangle",
+      startHz: 360,
+      endHz: 210,
+      durSec: 0.09,
+      gain: 0.18,
+      burstFreqHz: 2200,
+      burstQ: 1.8,
+      burstDurSec: 0.055,
+      burstGain: 0.20,
+    },
+    sustain: { sample: "fire-cast", vol: 0.56, rate: 0.94, filterFreq: 5200 },
+    sustainSynth: {
+      noiseStartHz: 480,
+      noisePeakHz: 1420,
+      noiseEndHz: 620,
+      noiseQ: 1.3,
+      noiseDurSec: 0.26,
+      noiseGain: 0.20,
+      droneWaveform: "sawtooth",
+      droneStartHz: 168,
+      droneEndHz: 132,
+      droneDurSec: 0.24,
+      droneGain: 0.12,
+    },
+    impact: { sample: "fireball-impact", vol: 0.94, rate: 1.0 },
+    impactSynth: {
+      subStartHz: 112,
+      subEndHz: 38,
+      subDurSec: 0.22,
+      subGain: 0.54,
+      crackFreqHz: 2100,
+      crackQ: 1.4,
+      crackDurSec: 0.045,
+      crackGain: 0.36,
+      signatureTone: {
+        waveform: "triangle",
+        startHz: 360,
+        endHz: 112,
+        durSec: 0.085,
+        gain: 0.20,
+      },
+      scatterDelaysSec: [0.018, 0.048, 0.092],
+      scatterFreqHz: 2800,
+      scatterGain: 0.18,
+      beatPitchStep: 0.06,
+    },
+    aftermath: { sample: "status-burn", vol: 0.42, rate: 0.88, filterFreq: 2800 },
+    aftermathSynth: {
+      tailNoiseStartHz: 1900,
+      tailNoiseEndHz: 520,
+      tailNoiseQ: 1.4,
+      tailNoiseDurSec: 0.32,
+      tailNoiseGain: 0.16,
+    },
+  },
+
+  fireburst: {
+    kind: "fireburst",
+    element: "fire",
+    charge: {
+      sample: "fire-cast",
+      vol: 0.56,
+      rate: 0.72,
+      filterFreq: 2200,
+      secondarySample: "status-burn",
+      secondaryVol: 0.38,
+      secondaryRate: 0.82,
+      secondaryDelaySec: 0.03,
+    },
+    chargeSynth: {
+      toneWaveform: "sawtooth",
+      toneStartHz: 96,
+      toneEndHz: 195,
+      toneDurSec: 0.24,
+      toneGain: 0.20,
+      noiseStartHz: 280,
+      noiseEndHz: 1250,
+      noiseQ: 1.1,
+      noiseDurSec: 0.24,
+      noiseGain: 0.22,
+    },
+    release: {
+      sample: "fire-cast",
+      vol: 0.88,
+      rate: 0.82,
+      filterFreq: 5200,
+      secondarySample: "tackle-cast",
+      secondaryVol: 0.42,
+      secondaryRate: 0.74,
+      secondaryDelaySec: 0.012,
+    },
+    releaseSynth: {
+      whooshStartHz: 300,
+      whooshPeakHz: 1950,
+      whooshEndHz: 780,
+      whooshQ: 1.2,
+      whooshDurSec: 0.26,
+      whooshGain: 0.28,
+      launchTone: {
+        waveform: "sawtooth",
+        startHz: 240,
+        midHz: 360,
+        endHz: 130,
+        durSec: 0.18,
+        gain: 0.16,
+      },
+      subThump: {
+        startHz: 104,
+        endHz: 44,
+        durSec: 0.16,
+        gain: 0.36,
+      },
+    },
+    volley: { sample: "fire-cast", vol: 0.68, rate: 0.92, filterFreq: 5400 },
+    volleySynth: {
+      beatPitchStep: 0.07,
+      toneWaveform: "sawtooth",
+      startHz: 260,
+      endHz: 148,
+      durSec: 0.11,
+      gain: 0.18,
+      burstFreqHz: 1850,
+      burstQ: 1.4,
+      burstDurSec: 0.068,
+      burstGain: 0.24,
+    },
+    sustain: {
+      sample: "fire-cast",
+      vol: 0.78,
+      rate: 0.76,
+      filterFreq: 4600,
+      secondarySample: "status-burn",
+      secondaryVol: 0.46,
+      secondaryRate: 0.90,
+      secondaryDelaySec: 0.02,
+    },
+    sustainSynth: {
+      noiseStartHz: 380,
+      noisePeakHz: 1750,
+      noiseEndHz: 920,
+      noiseQ: 1.1,
+      noiseDurSec: 0.38,
+      noiseGain: 0.28,
+      droneWaveform: "sawtooth",
+      droneStartHz: 118,
+      droneEndHz: 94,
+      droneDurSec: 0.36,
+      droneGain: 0.18,
+      overtoneRatio: 2.0,
+      overtoneGain: 0.09,
+    },
+    impact: {
+      sample: "fireburst-impact",
+      vol: 0.98,
+      rate: 0.94,
+      secondarySample: "fireball-impact",
+      secondaryVol: 0.54,
+      secondaryRate: 0.84,
+      secondaryDelaySec: 0.015,
+    },
+    impactSynth: {
+      subStartHz: 92,
+      subEndHz: 32,
+      subDurSec: 0.30,
+      subGain: 0.66,
+      crackFreqHz: 1750,
+      crackQ: 1.2,
+      crackDurSec: 0.060,
+      crackGain: 0.44,
+      signatureTone: {
+        waveform: "sawtooth",
+        startHz: 420,
+        endHz: 120,
+        durSec: 0.11,
+        gain: 0.22,
+      },
+      scatterDelaysSec: [0.016, 0.044, 0.088, 0.14],
+      scatterFreqHz: 2400,
+      scatterGain: 0.22,
+      beatPitchStep: 0.05,
+    },
+    aftermath: { sample: "status-burn", vol: 0.48, rate: 0.78, filterFreq: 2400 },
+    aftermathSynth: {
+      tailNoiseStartHz: 1450,
+      tailNoiseEndHz: 380,
+      tailNoiseQ: 1.1,
+      tailNoiseDurSec: 0.42,
+      tailNoiseGain: 0.20,
+      tailTone: {
+        waveform: "sine",
+        startHz: 86,
+        endHz: 38,
+        durSec: 0.40,
+        gain: 0.24,
+      },
+    },
+  },
+
+  vines: {
+    kind: "vines",
+    element: "nature",
+    charge: {
+      sample: "grass-rustle",
+      vol: 0.50,
+      rate: 0.86,
+      filterFreq: 2800,
+      secondarySample: "footstep-dirt-1",
+      secondaryVol: 0.36,
+      secondaryRate: 0.78,
+      secondaryDelaySec: 0.015,
+    },
+    chargeSynth: {
+      toneWaveform: "triangle",
+      toneStartHz: 130,
+      toneEndHz: 210,
+      toneDurSec: 0.15,
+      toneGain: 0.15,
+      noiseStartHz: 620,
+      noiseEndHz: 1750,
+      noiseQ: 1.6,
+      noiseDurSec: 0.16,
+      noiseGain: 0.18,
+    },
+    release: { sample: "vines-cast", vol: 0.84, rate: 1.06, filterFreq: 6600 },
+    releaseSynth: {
+      whooshStartHz: 520,
+      whooshPeakHz: 3100,
+      whooshEndHz: 1150,
+      whooshQ: 2.3,
+      whooshDurSec: 0.16,
+      whooshGain: 0.26,
+      launchTone: {
+        waveform: "triangle",
+        startHz: 1950,
+        endHz: 640,
+        durSec: 0.065,
+        gain: 0.22,
+      },
+    },
+    volley: { sample: "vines-cast", vol: 0.66, rate: 1.18, filterFreq: 7000 },
+    volleySynth: {
+      beatPitchStep: 0.095,
+      toneWaveform: "triangle",
+      startHz: 1650,
+      endHz: 720,
+      durSec: 0.055,
+      gain: 0.22,
+      burstFreqHz: 3200,
+      burstQ: 2.3,
+      burstDurSec: 0.032,
+      burstGain: 0.26,
+    },
+    sustain: { sample: "grass-rustle", vol: 0.54, rate: 1.08, filterFreq: 4200 },
+    sustainSynth: {
+      noiseStartHz: 880,
+      noisePeakHz: 1950,
+      noiseEndHz: 960,
+      noiseQ: 1.8,
+      noiseDurSec: 0.24,
+      noiseGain: 0.18,
+      droneWaveform: "triangle",
+      droneStartHz: 220,
+      droneEndHz: 290,
+      droneDurSec: 0.22,
+      droneGain: 0.11,
+    },
+    impact: {
+      sample: "vines-impact",
+      vol: 0.92,
+      rate: 1.04,
+      secondarySample: "scratch-impact",
+      secondaryVol: 0.40,
+      secondaryRate: 1.18,
+      secondaryDelaySec: 0.02,
+    },
+    impactSynth: {
+      subStartHz: 148,
+      subEndHz: 54,
+      subDurSec: 0.12,
+      subGain: 0.38,
+      crackFreqHz: 3650,
+      crackQ: 2.4,
+      crackDurSec: 0.026,
+      crackGain: 0.52,
+      signatureTone: {
+        waveform: "triangle",
+        startHz: 2750,
+        endHz: 740,
+        durSec: 0.032,
+        gain: 0.28,
+      },
+      scatterDelaysSec: [0.022, 0.058],
+      scatterFreqHz: 2200,
+      scatterGain: 0.16,
+      beatPitchStep: 0.08,
+    },
+    aftermath: { sample: "grass-rustle", vol: 0.36, rate: 0.92, filterFreq: 2600 },
+    aftermathSynth: {
+      tailNoiseStartHz: 1600,
+      tailNoiseEndHz: 620,
+      tailNoiseQ: 1.6,
+      tailNoiseDurSec: 0.24,
+      tailNoiseGain: 0.14,
+    },
+  },
+
+  leafstorm: {
+    kind: "leafstorm",
+    element: "nature",
+    charge: {
+      sample: "grass-rustle",
+      vol: 0.48,
+      rate: 1.24,
+      filterFreq: 4800,
+      secondarySample: "wind-cast",
+      secondaryVol: 0.38,
+      secondaryRate: 1.12,
+      secondaryDelaySec: 0.02,
+    },
+    chargeSynth: {
+      toneWaveform: "triangle",
+      toneStartHz: 290,
+      toneEndHz: 580,
+      toneDurSec: 0.20,
+      toneGain: 0.13,
+      harmonicRatio: 1.5,
+      harmonicGain: 0.08,
+      noiseStartHz: 1200,
+      noiseEndHz: 3600,
+      noiseQ: 2.2,
+      noiseDurSec: 0.20,
+      noiseGain: 0.19,
+    },
+    release: { sample: "leafstorm-cast", vol: 0.84, rate: 1.06, filterFreq: 7600 },
+    releaseSynth: {
+      whooshStartHz: 950,
+      whooshPeakHz: 3800,
+      whooshEndHz: 1450,
+      whooshQ: 2.1,
+      whooshDurSec: 0.20,
+      whooshGain: 0.25,
+      launchTone: {
+        waveform: "sawtooth",
+        startHz: 2400,
+        endHz: 1100,
+        durSec: 0.085,
+        gain: 0.14,
+      },
+    },
+    volley: { sample: "leafstorm-cast", vol: 0.68, rate: 1.22, filterFreq: 8000 },
+    volleySynth: {
+      beatPitchStep: 0.11,
+      toneWaveform: "sawtooth",
+      startHz: 2100,
+      endHz: 1150,
+      durSec: 0.055,
+      gain: 0.16,
+      burstFreqHz: 4100,
+      burstQ: 2.5,
+      burstDurSec: 0.036,
+      burstGain: 0.24,
+    },
+    sustain: {
+      sample: "leafstorm-cast",
+      vol: 0.72,
+      rate: 1.0,
+      filterFreq: 7400,
+      secondarySample: "wind-cast",
+      secondaryVol: 0.48,
+      secondaryRate: 1.18,
+      secondaryDelaySec: 0.02,
+    },
+    sustainSynth: {
+      noiseStartHz: 1100,
+      noisePeakHz: 4200,
+      noiseEndHz: 1650,
+      noiseQ: 2.5,
+      noiseDurSec: 0.36,
+      noiseGain: 0.28,
+      droneWaveform: "triangle",
+      droneStartHz: 460,
+      droneEndHz: 640,
+      droneDurSec: 0.34,
+      droneGain: 0.14,
+      overtoneRatio: 2.0,
+      overtoneGain: 0.08,
+    },
+    impact: {
+      sample: "leafstorm-impact",
+      vol: 0.92,
+      rate: 1.04,
+      secondarySample: "scratch-impact",
+      secondaryVol: 0.48,
+      secondaryRate: 1.26,
+      secondaryDelaySec: 0.012,
+    },
+    impactSynth: {
+      subStartHz: 162,
+      subEndHz: 60,
+      subDurSec: 0.11,
+      subGain: 0.34,
+      crackFreqHz: 4350,
+      crackQ: 2.3,
+      crackDurSec: 0.036,
+      crackGain: 0.46,
+      signatureTone: {
+        waveform: "sawtooth",
+        startHz: 3200,
+        endHz: 1320,
+        durSec: 0.044,
+        gain: 0.16,
+      },
+      scatterDelaysSec: [0.015, 0.038, 0.070],
+      scatterFreqHz: 3900,
+      scatterGain: 0.20,
+      beatPitchStep: 0.085,
+    },
+    aftermath: { sample: "grass-rustle", vol: 0.38, rate: 1.16, filterFreq: 4200 },
+    aftermathSynth: {
+      tailNoiseStartHz: 2600,
+      tailNoiseEndHz: 980,
+      tailNoiseQ: 2.0,
+      tailNoiseDurSec: 0.28,
+      tailNoiseGain: 0.15,
+    },
+  },
+
+  bubble: {
+    kind: "bubble",
+    element: "water",
+    charge: { sample: "bubble-cast", vol: 0.48, rate: 0.84, filterFreq: 3400 },
+    chargeSynth: {
+      toneWaveform: "sine",
+      toneStartHz: 210,
+      toneEndHz: 490,
+      toneDurSec: 0.16,
+      toneGain: 0.18,
+      harmonicRatio: 1.5,
+      harmonicGain: 0.08,
+      noiseStartHz: 680,
+      noiseEndHz: 2100,
+      noiseQ: 2.4,
+      noiseDurSec: 0.15,
+      noiseGain: 0.13,
+    },
+    release: { sample: "bubble-cast", vol: 0.78, rate: 1.04, filterFreq: 6200 },
+    releaseSynth: {
+      whooshStartHz: 640,
+      whooshPeakHz: 2200,
+      whooshEndHz: 1050,
+      whooshQ: 2.2,
+      whooshDurSec: 0.14,
+      whooshGain: 0.18,
+      launchTone: {
+        waveform: "sine",
+        startHz: 420,
+        endHz: 920,
+        durSec: 0.08,
+        gain: 0.24,
+      },
+    },
+    volley: { sample: "bubble-cast", vol: 0.72, rate: 1.06, filterFreq: 6800 },
+    volleySynth: {
+      beatPitchStep: 0.16,
+      toneWaveform: "sine",
+      startHz: 340,
+      endHz: 880,
+      durSec: 0.065,
+      gain: 0.34,
+      harmonicRatio: 1.5,
+      harmonicGain: 0.12,
+      burstFreqHz: 2800,
+      burstQ: 3.0,
+      burstDurSec: 0.028,
+      burstGain: 0.26,
+    },
+    sustain: { sample: "bubble-cast", vol: 0.56, rate: 1.14, filterFreq: 6400 },
+    sustainSynth: {
+      noiseStartHz: 900,
+      noisePeakHz: 2400,
+      noiseEndHz: 1200,
+      noiseQ: 2.6,
+      noiseDurSec: 0.24,
+      noiseGain: 0.18,
+      droneWaveform: "sine",
+      droneStartHz: 480,
+      droneEndHz: 720,
+      droneDurSec: 0.22,
+      droneGain: 0.14,
+    },
+    impact: {
+      sample: "bubble-impact",
+      vol: 0.90,
+      rate: 1.04,
+      secondarySample: "water-splash",
+      secondaryVol: 0.58,
+      secondaryRate: 1.16,
+      secondaryDelaySec: 0.01,
+    },
+    impactSynth: {
+      subStartHz: 155,
+      subEndHz: 58,
+      subDurSec: 0.115,
+      subGain: 0.36,
+      crackFreqHz: 3100,
+      crackQ: 1.8,
+      crackDurSec: 0.045,
+      crackGain: 0.40,
+      signatureTone: {
+        waveform: "sine",
+        startHz: 560,
+        midHz: 1240,
+        endHz: 480,
+        durSec: 0.072,
+        gain: 0.26,
+      },
+      scatterDelaysSec: [0.018, 0.046, 0.082],
+      scatterFreqHz: 3400,
+      scatterGain: 0.18,
+      beatPitchStep: 0.12,
+    },
+    aftermath: { sample: "water-splash", vol: 0.36, rate: 1.24, filterFreq: 4600 },
+    aftermathSynth: {
+      tailNoiseStartHz: 2800,
+      tailNoiseEndHz: 1150,
+      tailNoiseQ: 1.9,
+      tailNoiseDurSec: 0.24,
+      tailNoiseGain: 0.14,
+    },
+  },
+
+  wave: {
+    kind: "wave",
+    element: "water",
+    charge: { sample: "wave-cast", vol: 0.54, rate: 0.78, filterFreq: 2600 },
+    chargeSynth: {
+      toneWaveform: "sine",
+      toneStartHz: 98,
+      toneEndHz: 185,
+      toneDurSec: 0.24,
+      toneGain: 0.22,
+      noiseStartHz: 260,
+      noiseEndHz: 1150,
+      noiseQ: 0.9,
+      noiseDurSec: 0.24,
+      noiseGain: 0.22,
+    },
+    release: {
+      sample: "wave-cast",
+      vol: 0.88,
+      rate: 0.96,
+      filterFreq: 5600,
+      secondarySample: "water-splash",
+      secondaryVol: 0.52,
+      secondaryRate: 0.82,
+      secondaryDelaySec: 0.02,
+    },
+    releaseSynth: {
+      whooshStartHz: 340,
+      whooshPeakHz: 2100,
+      whooshEndHz: 680,
+      whooshQ: 1.1,
+      whooshDurSec: 0.26,
+      whooshGain: 0.28,
+      launchTone: {
+        waveform: "triangle",
+        startHz: 210,
+        endHz: 92,
+        durSec: 0.16,
+        gain: 0.18,
+      },
+      subThump: {
+        startHz: 108,
+        endHz: 44,
+        durSec: 0.18,
+        gain: 0.36,
+      },
+    },
+    volley: { sample: "water-splash", vol: 0.68, rate: 0.94, filterFreq: 4800 },
+    volleySynth: {
+      beatPitchStep: 0.08,
+      toneWaveform: "sine",
+      startHz: 240,
+      endHz: 120,
+      durSec: 0.10,
+      gain: 0.18,
+      burstFreqHz: 1950,
+      burstQ: 1.1,
+      burstDurSec: 0.075,
+      burstGain: 0.24,
+    },
+    sustain: { sample: "wave-cast", vol: 0.74, rate: 0.88, filterFreq: 4400 },
+    sustainSynth: {
+      noiseStartHz: 320,
+      noisePeakHz: 1450,
+      noiseEndHz: 580,
+      noiseQ: 1.0,
+      noiseDurSec: 0.36,
+      noiseGain: 0.28,
+      droneWaveform: "sine",
+      droneStartHz: 105,
+      droneEndHz: 78,
+      droneDurSec: 0.34,
+      droneGain: 0.18,
+      overtoneRatio: 1.5,
+      overtoneGain: 0.09,
+    },
+    impact: {
+      sample: "wave-impact",
+      vol: 0.96,
+      rate: 0.96,
+      secondarySample: "water-splash",
+      secondaryVol: 0.66,
+      secondaryRate: 0.86,
+      secondaryDelaySec: 0.015,
+    },
+    impactSynth: {
+      subStartHz: 102,
+      subEndHz: 36,
+      subDurSec: 0.25,
+      subGain: 0.60,
+      crackFreqHz: 2450,
+      crackQ: 0.9,
+      crackDurSec: 0.085,
+      crackGain: 0.44,
+      signatureTone: {
+        waveform: "triangle",
+        startHz: 260,
+        endHz: 78,
+        durSec: 0.12,
+        gain: 0.22,
+      },
+      scatterDelaysSec: [0.024, 0.064, 0.115],
+      scatterFreqHz: 2650,
+      scatterGain: 0.22,
+      beatPitchStep: 0.055,
+    },
+    aftermath: { sample: "water-splash", vol: 0.46, rate: 0.82, filterFreq: 3200 },
+    aftermathSynth: {
+      tailNoiseStartHz: 1850,
+      tailNoiseEndHz: 440,
+      tailNoiseQ: 0.9,
+      tailNoiseDurSec: 0.42,
+      tailNoiseGain: 0.22,
+    },
+  },
+
+  sparkburst: {
+    kind: "sparkburst",
+    element: "electric",
+    charge: { sample: "status-para", vol: 0.46, rate: 1.24, filterFreq: 6400 },
+    chargeSynth: {
+      toneWaveform: "sawtooth",
+      toneStartHz: 680,
+      toneEndHz: 1480,
+      toneDurSec: 0.14,
+      toneGain: 0.14,
+      harmonicRatio: 1.5,
+      harmonicGain: 0.08,
+      noiseStartHz: 3400,
+      noiseEndHz: 6800,
+      noiseQ: 3.0,
+      noiseDurSec: 0.14,
+      noiseGain: 0.20,
+    },
+    release: { sample: "electric-cast", vol: 0.82, rate: 1.16, filterFreq: 8600 },
+    releaseSynth: {
+      whooshStartHz: 2200,
+      whooshPeakHz: 5800,
+      whooshEndHz: 2600,
+      whooshQ: 3.2,
+      whooshDurSec: 0.12,
+      whooshGain: 0.22,
+      launchTone: {
+        waveform: "sawtooth",
+        startHz: 2850,
+        endHz: 960,
+        durSec: 0.055,
+        gain: 0.22,
+      },
+    },
+    volley: { sample: "electric-cast", vol: 0.68, rate: 1.28, filterFreq: 9000 },
+    volleySynth: {
+      beatPitchStep: 0.12,
+      toneWaveform: "square",
+      startHz: 2200,
+      endHz: 1100,
+      durSec: 0.045,
+      gain: 0.18,
+      burstFreqHz: 5200,
+      burstQ: 3.2,
+      burstDurSec: 0.028,
+      burstGain: 0.28,
+    },
+    sustain: { sample: "status-para", vol: 0.60, rate: 1.18, filterFreq: 7600 },
+    sustainSynth: {
+      noiseStartHz: 2800,
+      noisePeakHz: 5400,
+      noiseEndHz: 3200,
+      noiseQ: 3.4,
+      noiseDurSec: 0.24,
+      noiseGain: 0.20,
+      droneWaveform: "sawtooth",
+      droneStartHz: 320,
+      droneEndHz: 390,
+      droneDurSec: 0.22,
+      droneGain: 0.12,
+      overtoneRatio: 2.0,
+      overtoneGain: 0.08,
+    },
+    impact: {
+      sample: "sparkburst-impact",
+      vol: 0.92,
+      rate: 1.08,
+      secondarySample: "status-para",
+      secondaryVol: 0.42,
+      secondaryRate: 1.32,
+      secondaryDelaySec: 0.01,
+    },
+    impactSynth: {
+      subStartHz: 172,
+      subEndHz: 64,
+      subDurSec: 0.105,
+      subGain: 0.36,
+      crackFreqHz: 5200,
+      crackQ: 2.8,
+      crackDurSec: 0.030,
+      crackGain: 0.50,
+      signatureTone: {
+        waveform: "square",
+        startHz: 3400,
+        midHz: 1650,
+        endHz: 620,
+        durSec: 0.042,
+        gain: 0.24,
+      },
+      scatterDelaysSec: [0.014, 0.036],
+      scatterFreqHz: 5600,
+      scatterGain: 0.20,
+      beatPitchStep: 0.09,
+    },
+    aftermath: { sample: "status-para", vol: 0.36, rate: 1.08, filterFreq: 5800 },
+    aftermathSynth: {
+      tailNoiseStartHz: 4800,
+      tailNoiseEndHz: 1800,
+      tailNoiseQ: 2.8,
+      tailNoiseDurSec: 0.22,
+      tailNoiseGain: 0.14,
+    },
+  },
+
+  lightning: {
+    kind: "lightning",
+    element: "electric",
+    charge: {
+      sample: "electric-cast",
+      vol: 0.56,
+      rate: 0.86,
+      filterFreq: 5400,
+      secondarySample: "status-para",
+      secondaryVol: 0.42,
+      secondaryRate: 1.12,
+      secondaryDelaySec: 0.03,
+    },
+    chargeSynth: {
+      toneWaveform: "sawtooth",
+      toneStartHz: 540,
+      toneEndHz: 2480,
+      toneDurSec: 0.24,
+      toneGain: 0.16,
+      harmonicRatio: 1.5,
+      harmonicGain: 0.12,
+      noiseStartHz: 2400,
+      noiseEndHz: 7200,
+      noiseQ: 2.8,
+      noiseDurSec: 0.24,
+      noiseGain: 0.22,
+    },
+    release: { sample: "electric-cast", vol: 0.90, rate: 0.94, filterFreq: 9600 },
+    releaseSynth: {
+      whooshStartHz: 3200,
+      whooshPeakHz: 8200,
+      whooshEndHz: 1800,
+      whooshQ: 2.4,
+      whooshDurSec: 0.16,
+      whooshGain: 0.34,
+      launchTone: {
+        waveform: "sawtooth",
+        startHz: 4200,
+        midHz: 1400,
+        endHz: 320,
+        durSec: 0.11,
+        gain: 0.28,
+      },
+      subThump: {
+        startHz: 118,
+        endHz: 40,
+        durSec: 0.18,
+        gain: 0.44,
+      },
+    },
+    volley: { sample: "electric-cast", vol: 0.74, rate: 1.08, filterFreq: 9200 },
+    volleySynth: {
+      beatPitchStep: 0.11,
+      toneWaveform: "sawtooth",
+      startHz: 3200,
+      endHz: 880,
+      durSec: 0.06,
+      gain: 0.22,
+      burstFreqHz: 6000,
+      burstQ: 2.6,
+      burstDurSec: 0.036,
+      burstGain: 0.32,
+    },
+    sustain: { sample: "electric-cast", vol: 0.68, rate: 0.84, filterFreq: 6400 },
+    sustainSynth: {
+      noiseStartHz: 1800,
+      noisePeakHz: 4800,
+      noiseEndHz: 1200,
+      noiseQ: 2.2,
+      noiseDurSec: 0.32,
+      noiseGain: 0.26,
+      droneWaveform: "sawtooth",
+      droneStartHz: 180,
+      droneEndHz: 130,
+      droneDurSec: 0.30,
+      droneGain: 0.16,
+      overtoneRatio: 3.0,
+      overtoneGain: 0.08,
+    },
+    impact: {
+      sample: "lightning-impact",
+      vol: 1.0,
+      rate: 0.98,
+      secondarySample: "crit-layer",
+      secondaryVol: 0.58,
+      secondaryRate: 0.92,
+      secondaryDelaySec: 0.006,
+    },
+    impactSynth: {
+      subStartHz: 98,
+      subEndHz: 30,
+      subDurSec: 0.34,
+      subGain: 0.68,
+      crackFreqHz: 5600,
+      crackQ: 2.2,
+      crackDurSec: 0.055,
+      crackGain: 0.58,
+      signatureTone: {
+        waveform: "sawtooth",
+        startHz: 3800,
+        midHz: 1250,
+        endHz: 260,
+        durSec: 0.085,
+        gain: 0.28,
+      },
+      scatterDelaysSec: [0.018, 0.052, 0.108, 0.175],
+      scatterFreqHz: 3400,
+      scatterGain: 0.26,
+      beatPitchStep: 0.07,
+    },
+    aftermath: { sample: "lightning-impact", vol: 0.48, rate: 0.68, filterFreq: 1800 },
+    aftermathSynth: {
+      tailNoiseStartHz: 950,
+      tailNoiseEndHz: 240,
+      tailNoiseQ: 0.8,
+      tailNoiseDurSec: 0.58,
+      tailNoiseGain: 0.24,
+      tailTone: {
+        waveform: "sine",
+        startHz: 74,
+        endHz: 32,
+        durSec: 0.55,
+        gain: 0.34,
+      },
+    },
+  },
+
+  shards: {
+    kind: "shards",
+    element: "crystal",
+    charge: { sample: "crystal-cast", vol: 0.48, rate: 1.14, filterFreq: 6800 },
+    chargeSynth: {
+      toneWaveform: "sine",
+      toneStartHz: 740,
+      toneEndHz: 1180,
+      toneDurSec: 0.16,
+      toneGain: 0.16,
+      harmonicRatio: 1.5,
+      harmonicGain: 0.12,
+      noiseStartHz: 3200,
+      noiseEndHz: 6200,
+      noiseQ: 3.2,
+      noiseDurSec: 0.16,
+      noiseGain: 0.14,
+    },
+    release: { sample: "crystal-cast", vol: 0.80, rate: 1.18, filterFreq: 8800 },
+    releaseSynth: {
+      whooshStartHz: 2400,
+      whooshPeakHz: 6200,
+      whooshEndHz: 3100,
+      whooshQ: 2.8,
+      whooshDurSec: 0.12,
+      whooshGain: 0.18,
+      launchTone: {
+        waveform: "triangle",
+        startHz: 1760,
+        midHz: 2340,
+        endHz: 1480,
+        durSec: 0.08,
+        gain: 0.24,
+      },
+    },
+    volley: { sample: "crystal-cast", vol: 0.72, rate: 1.12, filterFreq: 9200 },
+    volleySynth: {
+      beatPitchStep: 0.15,
+      toneWaveform: "triangle",
+      startHz: 1180,
+      endHz: 1580,
+      durSec: 0.09,
+      gain: 0.30,
+      harmonicRatio: 2.0,
+      harmonicGain: 0.16,
+      burstFreqHz: 5400,
+      burstQ: 3.6,
+      burstDurSec: 0.026,
+      burstGain: 0.34,
+    },
+    sustain: { sample: "crystal-cast", vol: 0.56, rate: 1.06, filterFreq: 8200 },
+    sustainSynth: {
+      noiseStartHz: 2800,
+      noisePeakHz: 5800,
+      noiseEndHz: 3600,
+      noiseQ: 3.2,
+      noiseDurSec: 0.24,
+      noiseGain: 0.16,
+      droneWaveform: "sine",
+      droneStartHz: 1046,
+      droneEndHz: 1318,
+      droneDurSec: 0.24,
+      droneGain: 0.14,
+      overtoneRatio: 1.5,
+      overtoneGain: 0.09,
+    },
+    impact: { sample: "shards-impact", vol: 0.94, rate: 1.06 },
+    impactSynth: {
+      subStartHz: 168,
+      subEndHz: 66,
+      subDurSec: 0.10,
+      subGain: 0.32,
+      crackFreqHz: 6100,
+      crackQ: 2.6,
+      crackDurSec: 0.044,
+      crackGain: 0.50,
+      signatureTone: {
+        waveform: "triangle",
+        startHz: 2480,
+        midHz: 1760,
+        endHz: 1180,
+        durSec: 0.068,
+        gain: 0.24,
+      },
+      bellHarmonicsHz: [1568, 2349, 3136],
+      bellGain: 0.14,
+      bellDurSec: 0.22,
+      scatterDelaysSec: [0.014, 0.036, 0.068],
+      scatterFreqHz: 6200,
+      scatterGain: 0.22,
+      beatPitchStep: 0.11,
+    },
+    aftermath: { sample: "shards-impact", vol: 0.34, rate: 1.32, filterFreq: 7600 },
+    aftermathSynth: {
+      tailNoiseStartHz: 5600,
+      tailNoiseEndHz: 2400,
+      tailNoiseQ: 2.6,
+      tailNoiseDurSec: 0.28,
+      tailNoiseGain: 0.14,
+      tailTone: {
+        waveform: "sine",
+        startHz: 1975,
+        endHz: 1760,
+        durSec: 0.30,
+        gain: 0.12,
+      },
+    },
+  },
+
+  crystalburst: {
+    kind: "crystalburst",
+    element: "crystal",
+    charge: {
+      sample: "footstep-dirt-2",
+      vol: 0.56,
+      rate: 0.68,
+      filterFreq: 1600,
+      secondarySample: "crystal-cast",
+      secondaryVol: 0.40,
+      secondaryRate: 0.78,
+      secondaryDelaySec: 0.03,
+    },
+    chargeSynth: {
+      toneWaveform: "triangle",
+      toneStartHz: 88,
+      toneEndHz: 132,
+      toneDurSec: 0.22,
+      toneGain: 0.24,
+      noiseStartHz: 260,
+      noiseEndHz: 940,
+      noiseQ: 1.2,
+      noiseDurSec: 0.22,
+      noiseGain: 0.20,
+    },
+    release: {
+      sample: "land",
+      vol: 0.86,
+      rate: 0.72,
+      filterFreq: 2800,
+      secondarySample: "crystal-cast",
+      secondaryVol: 0.66,
+      secondaryRate: 0.86,
+      secondaryDelaySec: 0.018,
+    },
+    releaseSynth: {
+      whooshStartHz: 380,
+      whooshPeakHz: 1650,
+      whooshEndHz: 560,
+      whooshQ: 1.4,
+      whooshDurSec: 0.20,
+      whooshGain: 0.24,
+      launchTone: {
+        waveform: "triangle",
+        startHz: 320,
+        endHz: 780,
+        durSec: 0.14,
+        gain: 0.20,
+      },
+      subThump: {
+        startHz: 102,
+        endHz: 38,
+        durSec: 0.20,
+        gain: 0.50,
+      },
+    },
+    volley: { sample: "crystal-cast", vol: 0.70, rate: 0.90, filterFreq: 6800 },
+    volleySynth: {
+      beatPitchStep: 0.11,
+      toneWaveform: "triangle",
+      startHz: 520,
+      endHz: 880,
+      durSec: 0.10,
+      gain: 0.24,
+      harmonicRatio: 1.5,
+      harmonicGain: 0.12,
+      burstFreqHz: 3400,
+      burstQ: 2.2,
+      burstDurSec: 0.045,
+      burstGain: 0.26,
+    },
+    sustain: { sample: "crystal-cast", vol: 0.64, rate: 0.80, filterFreq: 5400 },
+    sustainSynth: {
+      noiseStartHz: 900,
+      noisePeakHz: 2800,
+      noiseEndHz: 1400,
+      noiseQ: 2.2,
+      noiseDurSec: 0.30,
+      noiseGain: 0.18,
+      droneWaveform: "triangle",
+      droneStartHz: 220,
+      droneEndHz: 330,
+      droneDurSec: 0.32,
+      droneGain: 0.18,
+      overtoneRatio: 2.0,
+      overtoneGain: 0.12,
+    },
+    impact: {
+      sample: "crystalburst-impact",
+      vol: 0.98,
+      rate: 0.96,
+      secondarySample: "tackle-impact",
+      secondaryVol: 0.56,
+      secondaryRate: 0.76,
+      secondaryDelaySec: 0.01,
+    },
+    impactSynth: {
+      subStartHz: 94,
+      subEndHz: 34,
+      subDurSec: 0.28,
+      subGain: 0.62,
+      crackFreqHz: 3600,
+      crackQ: 2.0,
+      crackDurSec: 0.052,
+      crackGain: 0.46,
+      signatureTone: {
+        waveform: "triangle",
+        startHz: 880,
+        midHz: 1320,
+        endHz: 587,
+        durSec: 0.12,
+        gain: 0.24,
+      },
+      bellHarmonicsHz: [587.3, 880, 1318.5, 1760],
+      bellGain: 0.16,
+      bellDurSec: 0.34,
+      scatterDelaysSec: [0.018, 0.048, 0.090, 0.14],
+      scatterFreqHz: 3800,
+      scatterGain: 0.22,
+      beatPitchStep: 0.07,
+    },
+    aftermath: { sample: "crystalburst-impact", vol: 0.40, rate: 0.82, filterFreq: 4200 },
+    aftermathSynth: {
+      tailNoiseStartHz: 1800,
+      tailNoiseEndHz: 640,
+      tailNoiseQ: 1.8,
+      tailNoiseDurSec: 0.40,
+      tailNoiseGain: 0.16,
+      tailTone: {
+        waveform: "sine",
+        startHz: 587.3,
+        endHz: 554.4,
+        durSec: 0.44,
+        gain: 0.16,
+      },
+    },
+  },
+
+  frost: {
+    kind: "frost",
+    element: "ice",
+    charge: { sample: "crystal-cast", vol: 0.44, rate: 1.38, filterFreq: 8200 },
+    chargeSynth: {
+      toneWaveform: "sine",
+      toneStartHz: 980,
+      toneEndHz: 1680,
+      toneDurSec: 0.16,
+      toneGain: 0.15,
+      harmonicRatio: 1.5,
+      harmonicGain: 0.12,
+      noiseStartHz: 3800,
+      noiseEndHz: 7600,
+      noiseQ: 2.8,
+      noiseDurSec: 0.16,
+      noiseGain: 0.16,
+    },
+    release: {
+      sample: "wind-cast",
+      vol: 0.74,
+      rate: 1.36,
+      filterFreq: 9200,
+      secondarySample: "crystal-cast",
+      secondaryVol: 0.56,
+      secondaryRate: 1.42,
+      secondaryDelaySec: 0.01,
+    },
+    releaseSynth: {
+      whooshStartHz: 2600,
+      whooshPeakHz: 6800,
+      whooshEndHz: 3400,
+      whooshQ: 3.0,
+      whooshDurSec: 0.13,
+      whooshGain: 0.22,
+      launchTone: {
+        waveform: "triangle",
+        startHz: 2640,
+        endHz: 1420,
+        durSec: 0.075,
+        gain: 0.22,
+      },
+    },
+    volley: { sample: "crystal-cast", vol: 0.66, rate: 1.44, filterFreq: 9600 },
+    volleySynth: {
+      beatPitchStep: 0.13,
+      toneWaveform: "sine",
+      startHz: 1880,
+      endHz: 2480,
+      durSec: 0.07,
+      gain: 0.22,
+      harmonicRatio: 1.5,
+      harmonicGain: 0.12,
+      burstFreqHz: 6400,
+      burstQ: 3.4,
+      burstDurSec: 0.024,
+      burstGain: 0.28,
+    },
+    sustain: { sample: "wind-cast", vol: 0.56, rate: 1.28, filterFreq: 8400 },
+    sustainSynth: {
+      noiseStartHz: 3200,
+      noisePeakHz: 6400,
+      noiseEndHz: 3800,
+      noiseQ: 2.6,
+      noiseDurSec: 0.26,
+      noiseGain: 0.18,
+      droneWaveform: "sine",
+      droneStartHz: 1318,
+      droneEndHz: 1568,
+      droneDurSec: 0.24,
+      droneGain: 0.12,
+      overtoneRatio: 1.5,
+      overtoneGain: 0.08,
+    },
+    impact: {
+      sample: "shards-impact",
+      vol: 0.90,
+      rate: 1.30,
+      secondarySample: "scratch-impact",
+      secondaryVol: 0.44,
+      secondaryRate: 1.34,
+      secondaryDelaySec: 0.012,
+    },
+    impactSynth: {
+      subStartHz: 176,
+      subEndHz: 68,
+      subDurSec: 0.095,
+      subGain: 0.30,
+      crackFreqHz: 6600,
+      crackQ: 3.0,
+      crackDurSec: 0.042,
+      crackGain: 0.52,
+      signatureTone: {
+        waveform: "triangle",
+        startHz: 3520,
+        midHz: 2093,
+        endHz: 1175,
+        durSec: 0.065,
+        gain: 0.22,
+      },
+      bellHarmonicsHz: [2093, 3136],
+      bellGain: 0.14,
+      bellDurSec: 0.20,
+      scatterDelaysSec: [0.014, 0.038, 0.072],
+      scatterFreqHz: 6800,
+      scatterGain: 0.20,
+      beatPitchStep: 0.10,
+    },
+    aftermath: { sample: "shards-impact", vol: 0.32, rate: 1.48, filterFreq: 8800 },
+    aftermathSynth: {
+      tailNoiseStartHz: 6200,
+      tailNoiseEndHz: 2900,
+      tailNoiseQ: 2.8,
+      tailNoiseDurSec: 0.28,
+      tailNoiseGain: 0.14,
+      tailTone: {
+        waveform: "sine",
+        startHz: 2093,
+        endHz: 1975,
+        durSec: 0.28,
+        gain: 0.11,
+      },
+    },
+  },
+
+  iceburst: {
+    kind: "iceburst",
+    element: "ice",
+    charge: {
+      sample: "wind-cast",
+      vol: 0.56,
+      rate: 0.80,
+      filterFreq: 4600,
+      secondarySample: "crystal-cast",
+      secondaryVol: 0.44,
+      secondaryRate: 0.96,
+      secondaryDelaySec: 0.03,
+    },
+    chargeSynth: {
+      toneWaveform: "triangle",
+      toneStartHz: 180,
+      toneEndHz: 520,
+      toneDurSec: 0.24,
+      toneGain: 0.18,
+      harmonicRatio: 2.0,
+      harmonicGain: 0.10,
+      noiseStartHz: 620,
+      noiseEndHz: 3800,
+      noiseQ: 1.8,
+      noiseDurSec: 0.24,
+      noiseGain: 0.24,
+    },
+    release: {
+      sample: "crystal-cast",
+      vol: 0.84,
+      rate: 0.88,
+      filterFreq: 7200,
+      secondarySample: "land",
+      secondaryVol: 0.62,
+      secondaryRate: 0.78,
+      secondaryDelaySec: 0.015,
+    },
+    releaseSynth: {
+      whooshStartHz: 1800,
+      whooshPeakHz: 4600,
+      whooshEndHz: 960,
+      whooshQ: 1.9,
+      whooshDurSec: 0.22,
+      whooshGain: 0.28,
+      launchTone: {
+        waveform: "triangle",
+        startHz: 1240,
+        endHz: 340,
+        durSec: 0.14,
+        gain: 0.22,
+      },
+      subThump: {
+        startHz: 106,
+        endHz: 38,
+        durSec: 0.20,
+        gain: 0.48,
+      },
+    },
+    volley: { sample: "crystal-cast", vol: 0.72, rate: 1.02, filterFreq: 7800 },
+    volleySynth: {
+      beatPitchStep: 0.11,
+      toneWaveform: "triangle",
+      startHz: 1280,
+      endHz: 760,
+      durSec: 0.08,
+      gain: 0.22,
+      harmonicRatio: 2.0,
+      harmonicGain: 0.11,
+      burstFreqHz: 5200,
+      burstQ: 2.6,
+      burstDurSec: 0.042,
+      burstGain: 0.28,
+    },
+    sustain: {
+      sample: "wind-cast",
+      vol: 0.70,
+      rate: 0.90,
+      filterFreq: 6200,
+      secondarySample: "crystal-cast",
+      secondaryVol: 0.44,
+      secondaryRate: 1.12,
+      secondaryDelaySec: 0.02,
+    },
+    sustainSynth: {
+      noiseStartHz: 1200,
+      noisePeakHz: 4800,
+      noiseEndHz: 2100,
+      noiseQ: 2.0,
+      noiseDurSec: 0.34,
+      noiseGain: 0.24,
+      droneWaveform: "triangle",
+      droneStartHz: 262,
+      droneEndHz: 392,
+      droneDurSec: 0.32,
+      droneGain: 0.15,
+      overtoneRatio: 2.0,
+      overtoneGain: 0.10,
+    },
+    impact: {
+      sample: "crystalburst-impact",
+      vol: 0.96,
+      rate: 1.14,
+      secondarySample: "shards-impact",
+      secondaryVol: 0.66,
+      secondaryRate: 1.24,
+      secondaryDelaySec: 0.014,
+    },
+    impactSynth: {
+      subStartHz: 98,
+      subEndHz: 34,
+      subDurSec: 0.26,
+      subGain: 0.60,
+      crackFreqHz: 5800,
+      crackQ: 2.4,
+      crackDurSec: 0.058,
+      crackGain: 0.54,
+      signatureTone: {
+        waveform: "triangle",
+        startHz: 2637,
+        midHz: 1568,
+        endHz: 523,
+        durSec: 0.10,
+        gain: 0.26,
+      },
+      bellHarmonicsHz: [1046.5, 1568, 2349, 3520],
+      bellGain: 0.15,
+      bellDurSec: 0.32,
+      scatterDelaysSec: [0.015, 0.042, 0.082, 0.132],
+      scatterFreqHz: 5900,
+      scatterGain: 0.24,
+      beatPitchStep: 0.08,
+    },
+    aftermath: { sample: "shards-impact", vol: 0.42, rate: 1.18, filterFreq: 7200 },
+    aftermathSynth: {
+      tailNoiseStartHz: 4800,
+      tailNoiseEndHz: 1850,
+      tailNoiseQ: 2.2,
+      tailNoiseDurSec: 0.38,
+      tailNoiseGain: 0.18,
+      tailTone: {
+        waveform: "sine",
+        startHz: 1568,
+        endHz: 1318,
+        durSec: 0.40,
+        gain: 0.14,
+      },
+    },
+  },
+
+  gust: {
+    kind: "gust",
+    element: "wind",
+    charge: { sample: "wind-cast", vol: 0.44, rate: 0.96, filterFreq: 3800 },
+    chargeSynth: {
+      toneWaveform: "sine",
+      toneStartHz: 220,
+      toneEndHz: 420,
+      toneDurSec: 0.14,
+      toneGain: 0.13,
+      noiseStartHz: 420,
+      noiseEndHz: 1950,
+      noiseQ: 1.6,
+      noiseDurSec: 0.14,
+      noiseGain: 0.18,
+    },
+    release: {
+      sample: "wind-cast",
+      vol: 0.86,
+      rate: 1.12,
+      filterFreq: 7400,
+      secondarySample: "quick-dash-cast",
+      secondaryVol: 0.42,
+      secondaryRate: 1.06,
+      secondaryDelaySec: 0.01,
+    },
+    releaseSynth: {
+      whooshStartHz: 520,
+      whooshPeakHz: 3400,
+      whooshEndHz: 820,
+      whooshQ: 1.9,
+      whooshDurSec: 0.20,
+      whooshGain: 0.30,
+      launchTone: {
+        waveform: "triangle",
+        startHz: 1450,
+        endHz: 620,
+        durSec: 0.09,
+        gain: 0.16,
+      },
+    },
+    volley: { sample: "wind-cast", vol: 0.66, rate: 1.24, filterFreq: 7800 },
+    volleySynth: {
+      beatPitchStep: 0.10,
+      toneWaveform: "triangle",
+      startHz: 1280,
+      endHz: 720,
+      durSec: 0.06,
+      gain: 0.16,
+      burstFreqHz: 3100,
+      burstQ: 2.0,
+      burstDurSec: 0.045,
+      burstGain: 0.24,
+    },
+    sustain: { sample: "wind-cast", vol: 0.62, rate: 1.08, filterFreq: 6200 },
+    sustainSynth: {
+      noiseStartHz: 720,
+      noisePeakHz: 2600,
+      noiseEndHz: 1050,
+      noiseQ: 1.8,
+      noiseDurSec: 0.26,
+      noiseGain: 0.22,
+      droneWaveform: "sine",
+      droneStartHz: 580,
+      droneEndHz: 740,
+      droneDurSec: 0.24,
+      droneGain: 0.11,
+    },
+    impact: { sample: "gust-impact", vol: 0.92, rate: 1.04 },
+    impactSynth: {
+      subStartHz: 144,
+      subEndHz: 56,
+      subDurSec: 0.12,
+      subGain: 0.38,
+      crackFreqHz: 3350,
+      crackQ: 2.0,
+      crackDurSec: 0.036,
+      crackGain: 0.42,
+      signatureTone: {
+        waveform: "triangle",
+        startHz: 2200,
+        endHz: 780,
+        durSec: 0.045,
+        gain: 0.20,
+      },
+      scatterDelaysSec: [0.018, 0.048],
+      scatterFreqHz: 2800,
+      scatterGain: 0.18,
+      beatPitchStep: 0.075,
+    },
+    aftermath: { sample: "wind-cast", vol: 0.34, rate: 0.88, filterFreq: 3000 },
+    aftermathSynth: {
+      tailNoiseStartHz: 1850,
+      tailNoiseEndHz: 520,
+      tailNoiseQ: 1.5,
+      tailNoiseDurSec: 0.26,
+      tailNoiseGain: 0.15,
+    },
+  },
+
+  windburst: {
+    kind: "windburst",
+    element: "wind",
+    charge: { sample: "wind-cast", vol: 0.56, rate: 0.78, filterFreq: 4400 },
+    chargeSynth: {
+      toneWaveform: "sine",
+      toneStartHz: 210,
+      toneEndHz: 740,
+      toneDurSec: 0.24,
+      toneGain: 0.16,
+      harmonicRatio: 1.5,
+      harmonicGain: 0.12,
+      noiseStartHz: 380,
+      noiseEndHz: 2800,
+      noiseQ: 2.2,
+      noiseDurSec: 0.24,
+      noiseGain: 0.24,
+    },
+    release: {
+      sample: "wind-cast",
+      vol: 0.88,
+      rate: 0.92,
+      filterFreq: 7200,
+      secondarySample: "quick-dash-cast",
+      secondaryVol: 0.52,
+      secondaryRate: 0.86,
+      secondaryDelaySec: 0.015,
+    },
+    releaseSynth: {
+      whooshStartHz: 480,
+      whooshPeakHz: 3900,
+      whooshEndHz: 960,
+      whooshQ: 2.1,
+      whooshDurSec: 0.24,
+      whooshGain: 0.32,
+      launchTone: {
+        waveform: "triangle",
+        startHz: 920,
+        midHz: 1650,
+        endHz: 520,
+        durSec: 0.16,
+        gain: 0.18,
+      },
+      subThump: {
+        startHz: 112,
+        endHz: 46,
+        durSec: 0.15,
+        gain: 0.34,
+      },
+    },
+    volley: { sample: "wind-cast", vol: 0.72, rate: 1.12, filterFreq: 7400 },
+    volleySynth: {
+      beatPitchStep: 0.10,
+      toneWaveform: "sine",
+      startHz: 960,
+      endHz: 1480,
+      durSec: 0.085,
+      gain: 0.18,
+      burstFreqHz: 3500,
+      burstQ: 2.2,
+      burstDurSec: 0.055,
+      burstGain: 0.26,
+    },
+    sustain: {
+      sample: "windburst-impact",
+      vol: 0.64,
+      rate: 0.88,
+      filterFreq: 5200,
+      secondarySample: "wind-cast",
+      secondaryVol: 0.62,
+      secondaryRate: 1.02,
+      secondaryDelaySec: 0.02,
+    },
+    sustainSynth: {
+      noiseStartHz: 540,
+      noisePeakHz: 3600,
+      noiseEndHz: 1250,
+      noiseQ: 2.4,
+      noiseDurSec: 0.40,
+      noiseGain: 0.32,
+      droneWaveform: "triangle",
+      droneStartHz: 340,
+      droneEndHz: 590,
+      droneDurSec: 0.38,
+      droneGain: 0.16,
+      overtoneRatio: 1.5,
+      overtoneGain: 0.10,
+    },
+    impact: {
+      sample: "windburst-impact",
+      vol: 0.96,
+      rate: 0.98,
+      secondarySample: "gust-impact",
+      secondaryVol: 0.56,
+      secondaryRate: 0.90,
+      secondaryDelaySec: 0.018,
+    },
+    impactSynth: {
+      subStartHz: 106,
+      subEndHz: 38,
+      subDurSec: 0.22,
+      subGain: 0.54,
+      crackFreqHz: 2900,
+      crackQ: 1.5,
+      crackDurSec: 0.062,
+      crackGain: 0.46,
+      signatureTone: {
+        waveform: "triangle",
+        startHz: 1480,
+        endHz: 420,
+        durSec: 0.085,
+        gain: 0.24,
+      },
+      scatterDelaysSec: [0.020, 0.056, 0.104],
+      scatterFreqHz: 2500,
+      scatterGain: 0.22,
+      beatPitchStep: 0.065,
+    },
+    aftermath: { sample: "wind-cast", vol: 0.44, rate: 0.74, filterFreq: 3400 },
+    aftermathSynth: {
+      tailNoiseStartHz: 2100,
+      tailNoiseEndHz: 420,
+      tailNoiseQ: 1.8,
+      tailNoiseDurSec: 0.40,
+      tailNoiseGain: 0.22,
+      tailTone: {
+        waveform: "sine",
+        startHz: 620,
+        endHz: 280,
+        durSec: 0.38,
+        gain: 0.14,
+      },
+    },
+  },
+
+  starlight_horn: {
+    kind: "starlight_horn",
+    element: "starlight",
+    charge: {
+      sample: "starlight-cast",
+      vol: 0.52,
+      rate: 1.08,
+      filterFreq: 7600,
+      secondarySample: "buff-atk",
+      secondaryVol: 0.32,
+      secondaryRate: 1.12,
+      secondaryDelaySec: 0.02,
+    },
+    chargeSynth: {
+      toneWaveform: "sine",
+      toneStartHz: 523.25,
+      toneEndHz: 1046.5,
+      toneDurSec: 0.20,
+      toneGain: 0.20,
+      harmonicRatio: 1.5,
+      harmonicGain: 0.14,
+      noiseStartHz: 2800,
+      noiseEndHz: 6400,
+      noiseQ: 2.6,
+      noiseDurSec: 0.20,
+      noiseGain: 0.14,
+    },
+    release: { sample: "starlight-cast", vol: 0.86, rate: 1.14, filterFreq: 9400 },
+    releaseSynth: {
+      whooshStartHz: 1400,
+      whooshPeakHz: 5200,
+      whooshEndHz: 2200,
+      whooshQ: 2.4,
+      whooshDurSec: 0.22,
+      whooshGain: 0.22,
+      launchTone: {
+        waveform: "triangle",
+        startHz: 784,
+        midHz: 1568,
+        endHz: 1175,
+        durSec: 0.18,
+        gain: 0.26,
+      },
+    },
+    volley: { sample: "starlight-cast", vol: 0.68, rate: 1.24, filterFreq: 9600 },
+    volleySynth: {
+      beatPitchStep: 0.14,
+      toneWaveform: "sine",
+      startHz: 1046.5,
+      endHz: 1568,
+      durSec: 0.11,
+      gain: 0.26,
+      harmonicRatio: 1.5,
+      harmonicGain: 0.14,
+      burstFreqHz: 5200,
+      burstQ: 3.0,
+      burstDurSec: 0.030,
+      burstGain: 0.22,
+    },
+    sustain: { sample: "starlight-cast", vol: 0.72, rate: 1.02, filterFreq: 8800 },
+    sustainSynth: {
+      noiseStartHz: 1800,
+      noisePeakHz: 5400,
+      noiseEndHz: 2600,
+      noiseQ: 2.5,
+      noiseDurSec: 0.34,
+      noiseGain: 0.18,
+      droneWaveform: "sine",
+      droneStartHz: 659.25,
+      droneEndHz: 987.77,
+      droneDurSec: 0.34,
+      droneGain: 0.20,
+      overtoneRatio: 1.5,
+      overtoneGain: 0.16,
+    },
+    impact: { sample: "starlight-horn-impact", vol: 0.96, rate: 1.02 },
+    impactSynth: {
+      subStartHz: 136,
+      subEndHz: 48,
+      subDurSec: 0.18,
+      subGain: 0.44,
+      crackFreqHz: 4800,
+      crackQ: 2.6,
+      crackDurSec: 0.042,
+      crackGain: 0.42,
+      signatureTone: {
+        waveform: "sine",
+        startHz: 1318.5,
+        midHz: 1975.5,
+        endHz: 987.77,
+        durSec: 0.14,
+        gain: 0.26,
+      },
+      bellHarmonicsHz: [987.77, 1480, 1975.5, 2960],
+      bellGain: 0.18,
+      bellDurSec: 0.36,
+      scatterDelaysSec: [0.022, 0.062],
+      scatterFreqHz: 5200,
+      scatterGain: 0.18,
+      beatPitchStep: 0.09,
+    },
+    aftermath: { sample: "starlight-horn-impact", vol: 0.34, rate: 1.16, filterFreq: 7200 },
+    aftermathSynth: {
+      tailNoiseStartHz: 4200,
+      tailNoiseEndHz: 1800,
+      tailNoiseQ: 2.2,
+      tailNoiseDurSec: 0.38,
+      tailNoiseGain: 0.14,
+      tailTone: {
+        waveform: "sine",
+        startHz: 1318.5,
+        endHz: 1046.5,
+        durSec: 0.45,
+        gain: 0.18,
+      },
+    },
+  },
+
+  starlight: {
+    kind: "starlight",
+    element: "starlight",
+    charge: {
+      sample: "starlight-cast",
+      vol: 0.56,
+      rate: 0.94,
+      filterFreq: 7800,
+      secondarySample: "orb-absorb",
+      secondaryVol: 0.36,
+      secondaryRate: 1.18,
+      secondaryDelaySec: 0.03,
+    },
+    chargeSynth: {
+      toneWaveform: "sine",
+      toneStartHz: 440,
+      toneEndHz: 880,
+      toneDurSec: 0.22,
+      toneGain: 0.20,
+      harmonicRatio: 2.0,
+      harmonicGain: 0.16,
+      noiseStartHz: 2400,
+      noiseEndHz: 6800,
+      noiseQ: 2.8,
+      noiseDurSec: 0.22,
+      noiseGain: 0.16,
+    },
+    release: { sample: "starlight-cast", vol: 0.84, rate: 1.04, filterFreq: 9200 },
+    releaseSynth: {
+      whooshStartHz: 1600,
+      whooshPeakHz: 6000,
+      whooshEndHz: 2400,
+      whooshQ: 2.5,
+      whooshDurSec: 0.22,
+      whooshGain: 0.22,
+      launchTone: {
+        waveform: "sine",
+        startHz: 880,
+        midHz: 1760,
+        endHz: 1318.5,
+        durSec: 0.16,
+        gain: 0.24,
+      },
+    },
+    volley: { sample: "starlight-cast", vol: 0.72, rate: 1.18, filterFreq: 9600 },
+    volleySynth: {
+      beatPitchStep: 0.18,
+      toneWaveform: "sine",
+      startHz: 880,
+      endHz: 1318.5,
+      durSec: 0.14,
+      gain: 0.30,
+      harmonicRatio: 2.0,
+      harmonicGain: 0.18,
+      burstFreqHz: 5800,
+      burstQ: 3.4,
+      burstDurSec: 0.030,
+      burstGain: 0.26,
+    },
+    sustain: { sample: "starlight-cast", vol: 0.68, rate: 0.96, filterFreq: 8600 },
+    sustainSynth: {
+      noiseStartHz: 2200,
+      noisePeakHz: 6200,
+      noiseEndHz: 2900,
+      noiseQ: 2.8,
+      noiseDurSec: 0.34,
+      noiseGain: 0.18,
+      droneWaveform: "sine",
+      droneStartHz: 523.25,
+      droneEndHz: 783.99,
+      droneDurSec: 0.34,
+      droneGain: 0.18,
+      overtoneRatio: 1.5,
+      overtoneGain: 0.16,
+    },
+    impact: {
+      sample: "starlight-impact",
+      vol: 0.96,
+      rate: 1.02,
+      secondarySample: "starlight-horn-impact",
+      secondaryVol: 0.48,
+      secondaryRate: 1.14,
+      secondaryDelaySec: 0.02,
+    },
+    impactSynth: {
+      subStartHz: 124,
+      subEndHz: 42,
+      subDurSec: 0.22,
+      subGain: 0.50,
+      crackFreqHz: 5400,
+      crackQ: 2.4,
+      crackDurSec: 0.048,
+      crackGain: 0.44,
+      signatureTone: {
+        waveform: "sine",
+        startHz: 1046.5,
+        midHz: 1568,
+        endHz: 784,
+        durSec: 0.15,
+        gain: 0.26,
+      },
+      bellHarmonicsHz: [1046.5, 1318.5, 1568, 2093, 2637],
+      bellGain: 0.17,
+      bellDurSec: 0.40,
+      scatterDelaysSec: [0.018, 0.050, 0.095],
+      scatterFreqHz: 5800,
+      scatterGain: 0.20,
+      beatPitchStep: 0.10,
+    },
+    aftermath: { sample: "starlight-impact", vol: 0.36, rate: 1.12, filterFreq: 7600 },
+    aftermathSynth: {
+      tailNoiseStartHz: 5200,
+      tailNoiseEndHz: 2200,
+      tailNoiseQ: 2.4,
+      tailNoiseDurSec: 0.42,
+      tailNoiseGain: 0.16,
+      tailTone: {
+        waveform: "sine",
+        startHz: 1568,
+        endHz: 1318.5,
+        durSec: 0.48,
+        gain: 0.18,
+      },
+    },
+  },
+
+  dragonbreath: {
+    kind: "dragonbreath",
+    element: "dragon",
+    charge: {
+      sample: "tackle-cast",
+      vol: 0.56,
+      rate: 0.62,
+      filterFreq: 1800,
+      secondarySample: "starlight-cast",
+      secondaryVol: 0.46,
+      secondaryRate: 0.66,
+      secondaryDelaySec: 0.03,
+    },
+    chargeSynth: {
+      toneWaveform: "sawtooth",
+      toneStartHz: 78,
+      toneEndHz: 142,
+      toneDurSec: 0.26,
+      toneGain: 0.22,
+      harmonicRatio: 1.5,
+      harmonicGain: 0.14,
+      noiseStartHz: 220,
+      noiseEndHz: 1180,
+      noiseQ: 1.3,
+      noiseDurSec: 0.26,
+      noiseGain: 0.24,
+    },
+    release: {
+      sample: "fire-cast",
+      vol: 0.88,
+      rate: 0.72,
+      filterFreq: 4600,
+      secondarySample: "starlight-cast",
+      secondaryVol: 0.68,
+      secondaryRate: 0.70,
+      secondaryDelaySec: 0.015,
+    },
+    releaseSynth: {
+      whooshStartHz: 280,
+      whooshPeakHz: 2100,
+      whooshEndHz: 680,
+      whooshQ: 1.4,
+      whooshDurSec: 0.28,
+      whooshGain: 0.30,
+      launchTone: {
+        waveform: "sawtooth",
+        startHz: 220,
+        midHz: 440,
+        endHz: 165,
+        durSec: 0.22,
+        gain: 0.24,
+      },
+      subThump: {
+        startHz: 92,
+        endHz: 34,
+        durSec: 0.24,
+        gain: 0.54,
+      },
+    },
+    volley: { sample: "fire-cast", vol: 0.74, rate: 0.82, filterFreq: 4800 },
+    volleySynth: {
+      beatPitchStep: 0.08,
+      toneWaveform: "sawtooth",
+      startHz: 280,
+      endHz: 160,
+      durSec: 0.12,
+      gain: 0.22,
+      harmonicRatio: 1.5,
+      harmonicGain: 0.12,
+      burstFreqHz: 2100,
+      burstQ: 1.6,
+      burstDurSec: 0.065,
+      burstGain: 0.26,
+    },
+    sustain: {
+      sample: "fire-cast",
+      vol: 0.78,
+      rate: 0.68,
+      filterFreq: 4200,
+      secondarySample: "starlight-cast",
+      secondaryVol: 0.60,
+      secondaryRate: 0.72,
+      secondaryDelaySec: 0.02,
+    },
+    sustainSynth: {
+      noiseStartHz: 320,
+      noisePeakHz: 1950,
+      noiseEndHz: 840,
+      noiseQ: 1.5,
+      noiseDurSec: 0.44,
+      noiseGain: 0.32,
+      droneWaveform: "sawtooth",
+      droneStartHz: 96,
+      droneEndHz: 74,
+      droneDurSec: 0.42,
+      droneGain: 0.24,
+      overtoneRatio: 1.5,
+      overtoneGain: 0.18,
+    },
+    impact: {
+      sample: "fireburst-impact",
+      vol: 0.94,
+      rate: 0.84,
+      secondarySample: "starlight-impact",
+      secondaryVol: 0.66,
+      secondaryRate: 0.76,
+      secondaryDelaySec: 0.012,
+    },
+    impactSynth: {
+      subStartHz: 88,
+      subEndHz: 30,
+      subDurSec: 0.32,
+      subGain: 0.66,
+      crackFreqHz: 2650,
+      crackQ: 1.6,
+      crackDurSec: 0.058,
+      crackGain: 0.48,
+      signatureTone: {
+        waveform: "sawtooth",
+        startHz: 540,
+        midHz: 290,
+        endHz: 110,
+        durSec: 0.14,
+        gain: 0.24,
+      },
+      bellHarmonicsHz: [440, 659.25, 987.77],
+      bellGain: 0.14,
+      bellDurSec: 0.32,
+      scatterDelaysSec: [0.020, 0.055, 0.105, 0.16],
+      scatterFreqHz: 2600,
+      scatterGain: 0.22,
+      beatPitchStep: 0.06,
+    },
+    aftermath: { sample: "starlight-impact", vol: 0.44, rate: 0.68, filterFreq: 2800 },
+    aftermathSynth: {
+      tailNoiseStartHz: 1350,
+      tailNoiseEndHz: 320,
+      tailNoiseQ: 1.2,
+      tailNoiseDurSec: 0.46,
+      tailNoiseGain: 0.24,
+      tailTone: {
+        waveform: "sawtooth",
+        startHz: 82,
+        endHz: 36,
+        durSec: 0.48,
+        gain: 0.22,
+      },
+    },
+  },
+
+  cometburst: {
+    kind: "cometburst",
+    element: "cosmic",
+    charge: {
+      sample: "starlight-cast",
+      vol: 0.56,
+      rate: 0.88,
+      filterFreq: 7200,
+      secondarySample: "fire-cast",
+      secondaryVol: 0.40,
+      secondaryRate: 0.78,
+      secondaryDelaySec: 0.04,
+    },
+    chargeSynth: {
+      toneWaveform: "sine",
+      toneStartHz: 330,
+      toneEndHz: 1320,
+      toneDurSec: 0.24,
+      toneGain: 0.20,
+      harmonicRatio: 1.5,
+      harmonicGain: 0.16,
+      noiseStartHz: 1800,
+      noiseEndHz: 5800,
+      noiseQ: 2.4,
+      noiseDurSec: 0.24,
+      noiseGain: 0.20,
+    },
+    release: {
+      sample: "wind-cast",
+      vol: 0.86,
+      rate: 0.84,
+      filterFreq: 7400,
+      secondarySample: "fire-cast",
+      secondaryVol: 0.62,
+      secondaryRate: 0.82,
+      secondaryDelaySec: 0.02,
+    },
+    releaseSynth: {
+      whooshStartHz: 4600,
+      whooshPeakHz: 2200,
+      whooshEndHz: 320,
+      whooshQ: 2.6,
+      whooshDurSec: 0.34,
+      whooshGain: 0.32,
+      launchTone: {
+        waveform: "sine",
+        startHz: 2850,
+        midHz: 1180,
+        endHz: 210,
+        durSec: 0.34,
+        gain: 0.30,
+      },
+      subThump: {
+        startHz: 110,
+        endHz: 42,
+        durSec: 0.18,
+        gain: 0.38,
+      },
+    },
+    volley: { sample: "fire-cast", vol: 0.72, rate: 1.04, filterFreq: 6800 },
+    volleySynth: {
+      beatPitchStep: 0.10,
+      toneWaveform: "sine",
+      startHz: 1950,
+      endHz: 380,
+      durSec: 0.14,
+      gain: 0.24,
+      harmonicRatio: 1.5,
+      harmonicGain: 0.12,
+      burstFreqHz: 3400,
+      burstQ: 2.2,
+      burstDurSec: 0.055,
+      burstGain: 0.26,
+    },
+    sustain: {
+      sample: "wind-cast",
+      vol: 0.72,
+      rate: 0.76,
+      filterFreq: 5200,
+      secondarySample: "fire-cast",
+      secondaryVol: 0.58,
+      secondaryRate: 0.84,
+      secondaryDelaySec: 0.02,
+    },
+    sustainSynth: {
+      noiseStartHz: 2400,
+      noisePeakHz: 1250,
+      noiseEndHz: 360,
+      noiseQ: 1.7,
+      noiseDurSec: 0.36,
+      noiseGain: 0.30,
+      droneWaveform: "triangle",
+      droneStartHz: 740,
+      droneEndHz: 190,
+      droneDurSec: 0.36,
+      droneGain: 0.20,
+      overtoneRatio: 2.0,
+      overtoneGain: 0.12,
+    },
+    impact: {
+      sample: "fireburst-impact",
+      vol: 1.0,
+      rate: 0.76,
+      secondarySample: "crystalburst-impact",
+      secondaryVol: 0.70,
+      secondaryRate: 0.78,
+      secondaryDelaySec: 0.01,
+    },
+    impactSynth: {
+      subStartHz: 86,
+      subEndHz: 26,
+      subDurSec: 0.38,
+      subGain: 0.72,
+      crackFreqHz: 2350,
+      crackQ: 1.4,
+      crackDurSec: 0.068,
+      crackGain: 0.54,
+      signatureTone: {
+        waveform: "sawtooth",
+        startHz: 640,
+        midHz: 210,
+        endHz: 68,
+        durSec: 0.16,
+        gain: 0.28,
+      },
+      bellHarmonicsHz: [523.25, 783.99, 1568],
+      bellGain: 0.16,
+      bellDurSec: 0.38,
+      scatterDelaysSec: [0.018, 0.048, 0.092, 0.15, 0.22],
+      scatterFreqHz: 2700,
+      scatterGain: 0.26,
+      beatPitchStep: 0.06,
+    },
+    aftermath: {
+      sample: "land",
+      vol: 0.54,
+      rate: 0.60,
+      filterFreq: 1600,
+      secondarySample: "status-burn",
+      secondaryVol: 0.40,
+      secondaryRate: 0.74,
+      secondaryDelaySec: 0.04,
+    },
+    aftermathSynth: {
+      tailNoiseStartHz: 980,
+      tailNoiseEndHz: 220,
+      tailNoiseQ: 0.9,
+      tailNoiseDurSec: 0.56,
+      tailNoiseGain: 0.26,
+      tailTone: {
+        waveform: "sine",
+        startHz: 68,
+        endHz: 28,
+        durSec: 0.56,
+        gain: 0.36,
+      },
+    },
+  },
+};
+
 /** Warm soft-clip waveshaper curve adding analog-style punch without digital clipping. */
 function createSoftClipCurve(drive = 1.38, samples = 1024): Float32Array<ArrayBuffer> {
   const curve = new Float32Array(samples);
@@ -1386,6 +3782,457 @@ export async function renderShowcaseAudioWav(
       }
     } else {
       scheduleMeleeCueOnGraph(offlineCtx, sfxBus, decoded, ev.kind, ev.phase, ev.time, ev.opts, true);
+    }
+  }
+
+  const rendered = await offlineCtx.startRendering();
+  return encodeAudioBufferToWav(rendered);
+}
+
+/**
+ * Shared ranged/elemental cue scheduler used identically by both live SoundEngine playback
+ * and deterministic OfflineAudioContext ranged showcase rendering.
+ */
+function scheduleRangedCueOnGraph(
+  ctx: BaseAudioContext,
+  dest: AudioNode,
+  buffers: Map<string, AudioBuffer>,
+  kind: RangedSpellKind,
+  phase: RangedAudioPhase,
+  startTime: number,
+  opts?: RangedCueOptions,
+  deterministic = false,
+) {
+  const profile = RANGED_AUDIO_PROFILES[kind] ?? RANGED_AUDIO_PROFILES.fireball;
+  const t0 = Number.isFinite(startTime) ? Math.max(0, startTime) : 0;
+  const beat: 1 | 2 | 3 = opts?.beat === 2 ? 2 : opts?.beat === 3 ? 3 : 1;
+  const rawIntensity = opts?.intensity ?? 1.0;
+  const intensity = Number.isFinite(rawIntensity) ? Math.max(0.35, Math.min(1.6, rawIntensity)) : 1.0;
+  const superHit = Boolean(opts?.isCrit || opts?.effectiveness === "super");
+  const heavy = Boolean(opts?.heavy || superHit);
+  const resist = opts?.effectiveness === "resist";
+  const effRate = resist ? 0.91 : superHit ? 1.03 : 1.0;
+  const jitter = deterministic ? 0 : (Math.random() * 2 - 1) * 0.022;
+
+  const playSpec = (spec: RangedPhaseSampleSpec, volMult = 1.0, rateMult = 1.0) => {
+    scheduleBufferOneShot(ctx, dest, buffers.get(spec.sample), t0, {
+      vol: spec.vol * volMult * intensity,
+      rate: spec.rate * rateMult + jitter,
+      filterFreq: spec.filterFreq,
+    });
+    if (spec.secondarySample) {
+      scheduleBufferOneShot(
+        ctx,
+        dest,
+        buffers.get(spec.secondarySample),
+        t0 + Math.max(0, spec.secondaryDelaySec ?? 0),
+        {
+          vol: (spec.secondaryVol ?? 0.5) * volMult * intensity,
+          rate: (spec.secondaryRate ?? 1.0) * rateMult + jitter * 0.5,
+          filterFreq: spec.filterFreq,
+        },
+      );
+    }
+  };
+
+  switch (phase) {
+    case "charge": {
+      playSpec(profile.charge, 1.0, 1.0);
+      const c = profile.chargeSynth;
+      schedulePitchDropOsc(ctx, dest, t0, {
+        waveform: c.toneWaveform,
+        startHz: c.toneStartHz,
+        endHz: c.toneEndHz,
+        durSec: c.toneDurSec,
+        gain: c.toneGain * intensity,
+        attackSec: Math.min(0.03, c.toneDurSec * 0.2),
+      });
+      if (c.harmonicRatio && c.harmonicGain) {
+        schedulePitchDropOsc(ctx, dest, t0 + 0.008, {
+          waveform: "sine",
+          startHz: c.toneStartHz * c.harmonicRatio,
+          endHz: c.toneEndHz * c.harmonicRatio,
+          durSec: c.toneDurSec * 0.95,
+          gain: c.harmonicGain * intensity,
+          attackSec: Math.min(0.03, c.toneDurSec * 0.22),
+        });
+      }
+      scheduleNoiseBurst(ctx, dest, t0, {
+        startHz: c.noiseStartHz,
+        endHz: c.noiseEndHz,
+        q: c.noiseQ,
+        durSec: c.noiseDurSec,
+        gain: c.noiseGain * intensity,
+        attackSec: Math.min(0.035, c.noiseDurSec * 0.25),
+        filterType: c.noiseFilterType ?? "bandpass",
+        offsetSec: 0.09,
+      });
+      break;
+    }
+
+    case "release": {
+      const releaseBeatScale = 1 + (beat - 1) * 0.06;
+      playSpec(profile.release, heavy ? 1.06 : 1.0, releaseBeatScale);
+      const r = profile.releaseSynth;
+      scheduleNoiseBurst(ctx, dest, t0, {
+        startHz: r.whooshStartHz * releaseBeatScale,
+        peakHz: r.whooshPeakHz * releaseBeatScale,
+        endHz: r.whooshEndHz * releaseBeatScale,
+        q: r.whooshQ,
+        durSec: r.whooshDurSec,
+        gain: r.whooshGain * intensity,
+        attackSec: Math.min(0.035, r.whooshDurSec * 0.18),
+        offsetSec: 0.23,
+      });
+      if (r.launchTone) {
+        const lt = r.launchTone;
+        schedulePitchDropOsc(ctx, dest, t0, {
+          waveform: lt.waveform,
+          startHz: lt.startHz * releaseBeatScale,
+          midHz: lt.midHz ? lt.midHz * releaseBeatScale : undefined,
+          endHz: lt.endHz * releaseBeatScale,
+          durSec: lt.durSec,
+          gain: lt.gain * intensity,
+          attackSec: 0.004,
+        });
+      }
+      if (r.subThump) {
+        const st = r.subThump;
+        schedulePitchDropOsc(ctx, dest, t0, {
+          waveform: "sine",
+          startHz: st.startHz,
+          endHz: st.endHz,
+          durSec: st.durSec,
+          gain: st.gain * (heavy ? 1.12 : 1.0) * intensity,
+          attackSec: 0.002,
+        });
+      }
+      break;
+    }
+
+    case "volley": {
+      const v = profile.volleySynth;
+      const volleyPitch = 1 + (beat - 1) * v.beatPitchStep;
+      const volScale = resist ? 0.84 : 0.94 + (beat - 1) * 0.08;
+      playSpec(profile.volley, volScale, volleyPitch * effRate);
+      schedulePitchDropOsc(ctx, dest, t0, {
+        waveform: v.toneWaveform,
+        startHz: v.startHz * volleyPitch * effRate,
+        endHz: v.endHz * volleyPitch * effRate,
+        durSec: v.durSec,
+        gain: v.gain * volScale * intensity,
+        attackSec: 0.003,
+      });
+      if (v.harmonicRatio && v.harmonicGain) {
+        schedulePitchDropOsc(ctx, dest, t0 + 0.004, {
+          waveform: "sine",
+          startHz: v.startHz * v.harmonicRatio * volleyPitch * effRate,
+          endHz: v.endHz * v.harmonicRatio * volleyPitch * effRate,
+          durSec: v.durSec * 1.05,
+          gain: v.harmonicGain * volScale * intensity,
+          attackSec: 0.004,
+        });
+      }
+      scheduleNoiseBurst(ctx, dest, t0, {
+        startHz: v.burstFreqHz * volleyPitch,
+        endHz: v.burstFreqHz * 0.52 * volleyPitch,
+        q: v.burstQ,
+        durSec: v.burstDurSec,
+        gain: v.burstGain * volScale * intensity,
+        attackSec: 0.002,
+        offsetSec: 0.17 * beat,
+      });
+      break;
+    }
+
+    case "sustain": {
+      const s = profile.sustainSynth;
+      const beatShift = 1 + (beat - 1) * 0.04;
+      playSpec(profile.sustain, heavy ? 1.06 : 1.0, beatShift);
+      scheduleNoiseBurst(ctx, dest, t0, {
+        startHz: s.noiseStartHz * beatShift,
+        peakHz: s.noisePeakHz * beatShift,
+        endHz: s.noiseEndHz * beatShift,
+        q: s.noiseQ,
+        durSec: s.noiseDurSec,
+        gain: s.noiseGain * intensity,
+        attackSec: Math.min(0.05, s.noiseDurSec * 0.2),
+        offsetSec: 0.37,
+      });
+      schedulePitchDropOsc(ctx, dest, t0, {
+        waveform: s.droneWaveform,
+        startHz: s.droneStartHz * beatShift,
+        endHz: s.droneEndHz * beatShift,
+        durSec: s.droneDurSec,
+        gain: s.droneGain * intensity,
+        attackSec: Math.min(0.04, s.droneDurSec * 0.18),
+      });
+      if (s.overtoneRatio && s.overtoneGain) {
+        schedulePitchDropOsc(ctx, dest, t0 + 0.01, {
+          waveform: "sine",
+          startHz: s.droneStartHz * s.overtoneRatio * beatShift,
+          endHz: s.droneEndHz * s.overtoneRatio * beatShift,
+          durSec: s.droneDurSec * 0.95,
+          gain: s.overtoneGain * intensity,
+          attackSec: Math.min(0.045, s.droneDurSec * 0.2),
+        });
+      }
+      break;
+    }
+
+    case "impact": {
+      const imp = profile.impactSynth;
+      const impactVol = heavy ? 1.08 : resist ? 0.82 : 1.0;
+      const beatScale = 1 + (beat - 1) * imp.beatPitchStep;
+      const pitchMult = beatScale * effRate;
+      playSpec(profile.impact, impactVol, pitchMult);
+
+      // Tight sub-bass punch below the reverb send HPF
+      schedulePitchDropOsc(ctx, dest, t0, {
+        waveform: "sine",
+        startHz: imp.subStartHz * (resist ? 0.92 : 1.0),
+        endHz: imp.subEndHz * (heavy ? 0.92 : 1.0),
+        durSec: imp.subDurSec * (heavy ? 1.14 : 1.0),
+        gain: imp.subGain * (heavy ? 1.16 : resist ? 0.72 : 1.0) * intensity,
+        attackSec: 0.002,
+      });
+
+      // Crisp high-definition elemental crack/shatter/splash transient
+      scheduleNoiseBurst(ctx, dest, t0, {
+        startHz: imp.crackFreqHz * pitchMult,
+        endHz: imp.crackFreqHz * 0.46 * pitchMult,
+        q: imp.crackQ,
+        durSec: imp.crackDurSec,
+        gain: imp.crackGain * (superHit ? 1.18 : resist ? 0.72 : 1.0) * intensity,
+        attackSec: 0.0015,
+        offsetSec: 0.43,
+      });
+
+      // Signature resonant elemental voice
+      if (imp.signatureTone) {
+        const sig = imp.signatureTone;
+        schedulePitchDropOsc(ctx, dest, t0, {
+          waveform: sig.waveform,
+          startHz: sig.startHz * pitchMult,
+          midHz: sig.midHz ? sig.midHz * pitchMult : undefined,
+          endHz: sig.endHz * pitchMult,
+          durSec: sig.durSec,
+          gain: sig.gain * (superHit ? 1.16 : 1.0) * intensity,
+          attackSec: 0.002,
+        });
+      }
+
+      // Optional crystalline / celestial bell harmonic chord that blooms through biome reverb
+      if (imp.bellHarmonicsHz && imp.bellHarmonicsHz.length > 0) {
+        const bellGain = (imp.bellGain ?? 0.14) * (resist ? 0.75 : 1.0) * intensity;
+        const bellDur = imp.bellDurSec ?? 0.28;
+        for (let i = 0; i < imp.bellHarmonicsHz.length; i++) {
+          const freq = imp.bellHarmonicsHz[i] * pitchMult;
+          schedulePitchDropOsc(ctx, dest, t0 + i * 0.007, {
+            waveform: "sine",
+            startHz: freq,
+            endHz: freq * 0.992,
+            durSec: bellDur * (1 - i * 0.08),
+            gain: bellGain * Math.pow(0.84, i),
+            attackSec: 0.003,
+          });
+        }
+      }
+
+      // Optional staggered elemental scatter bursts (embers, shards, thunder claps, debris, foam)
+      if (imp.scatterDelaysSec && imp.scatterDelaysSec.length > 0) {
+        const baseFreq = imp.scatterFreqHz ?? imp.crackFreqHz * 0.85;
+        const baseGain = (imp.scatterGain ?? 0.20) * intensity;
+        for (let i = 0; i < imp.scatterDelaysSec.length; i++) {
+          const delay = imp.scatterDelaysSec[i];
+          scheduleNoiseBurst(ctx, dest, t0 + delay, {
+            startHz: Math.max(240, baseFreq * (1 - i * 0.12)),
+            endHz: Math.max(160, baseFreq * 0.35),
+            q: 1.5,
+            durSec: 0.055 + i * 0.016,
+            gain: baseGain * Math.pow(0.78, i),
+            attackSec: 0.002,
+            offsetSec: 0.59 + i * 0.11,
+          });
+        }
+      }
+
+      if (heavy) {
+        scheduleBufferOneShot(ctx, dest, buffers.get("crit-layer"), t0, {
+          vol: (superHit ? 0.72 : 0.44) * intensity,
+          rate: opts?.isCrit ? 1.05 : 0.96,
+        });
+      }
+      break;
+    }
+
+    case "aftermath": {
+      const af = profile.aftermathSynth;
+      const tailVol = heavy ? 1.12 : resist ? 0.80 : 1.0;
+      playSpec(profile.aftermath, tailVol, 1.0);
+      scheduleNoiseBurst(ctx, dest, t0, {
+        startHz: af.tailNoiseStartHz,
+        endHz: af.tailNoiseEndHz,
+        q: af.tailNoiseQ,
+        durSec: af.tailNoiseDurSec,
+        gain: af.tailNoiseGain * tailVol * intensity,
+        attackSec: Math.min(0.04, af.tailNoiseDurSec * 0.14),
+        offsetSec: 0.71,
+      });
+      if (af.tailTone) {
+        const tt = af.tailTone;
+        schedulePitchDropOsc(ctx, dest, t0, {
+          waveform: tt.waveform,
+          startHz: tt.startHz,
+          endHz: tt.endHz,
+          durSec: tt.durSec,
+          gain: tt.gain * tailVol * intensity,
+          attackSec: Math.min(0.03, tt.durSec * 0.12),
+        });
+      }
+      break;
+    }
+  }
+}
+
+/**
+ * Deterministic offline ranged showcase audio renderer using OfflineAudioContext.
+ * Renders sample-accurate BEFORE (`legacyDry: true`) and AFTER (biome reverb-zone + punchy layered)
+ * stereo 16-bit WAV buffers for all 18 ranged/elemental spells.
+ */
+export async function renderRangedShowcaseAudioWav(
+  events: RangedShowcaseAudioEvent[],
+  durationSec: number,
+  opts?: ShowcaseAudioRenderOptions,
+): Promise<ArrayBuffer> {
+  const OfflineCtx =
+    typeof window !== "undefined"
+      ? window.OfflineAudioContext ||
+        (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext })
+          .webkitOfflineAudioContext
+      : undefined;
+  const rawSampleRate = opts?.sampleRate ?? 44100;
+  const sampleRate = Math.max(
+    8000,
+    Math.min(96000, Math.round(Number.isFinite(rawSampleRate) ? rawSampleRate : 44100)),
+  );
+  const safeDuration = Number.isFinite(durationSec) ? Math.max(0.1, durationSec) : 1.0;
+  const totalFrames = Math.max(1, Math.ceil(safeDuration * sampleRate));
+
+  if (!OfflineCtx) {
+    return encodePcmToWav(new Float32Array(totalFrames), new Float32Array(totalFrames), sampleRate);
+  }
+
+  const offlineCtx = new OfflineCtx(2, totalFrames, sampleRate);
+  const legacyDry = Boolean(opts?.legacyDry);
+  const reverbZone: ReverbZone =
+    opts?.reverbZone && opts.reverbZone in REVERB_ZONE_PROFILES ? opts.reverbZone : "meadow";
+
+  const neededKeys = new Set<string>();
+  for (const ev of events) {
+    const profile = RANGED_AUDIO_PROFILES[ev.kind] ?? RANGED_AUDIO_PROFILES.fireball;
+    if (legacyDry) {
+      neededKeys.add(SPELL_CAST_KEY[profile.kind]);
+      neededKeys.add(SPELL_IMPACT_KEY[profile.kind]);
+      neededKeys.add("crit-layer");
+    } else {
+      const phaseSpec = profile[ev.phase];
+      if (phaseSpec) {
+        neededKeys.add(phaseSpec.sample);
+        if (phaseSpec.secondarySample) neededKeys.add(phaseSpec.secondarySample);
+      }
+      if (ev.phase === "impact") neededKeys.add("crit-layer");
+    }
+  }
+
+  const decoded = new Map<string, AudioBuffer>();
+  if (typeof fetch === "function") {
+    await Promise.all(
+      [...neededKeys].map(async (key) => {
+        const url = AUDIO_MANIFEST[key];
+        if (!url) return;
+        try {
+          const res = await fetch(url);
+          if (!res.ok) return;
+          const arr = await res.arrayBuffer();
+          const buf = await offlineCtx.decodeAudioData(arr);
+          decoded.set(key, buf);
+        } catch {
+          // Graceful fallback: procedural synthesis layers still render cleanly
+        }
+      }),
+    );
+  }
+
+  const sfxBus = offlineCtx.createGain();
+  sfxBus.gain.value = 0.88;
+
+  const compressor = offlineCtx.createDynamicsCompressor();
+  const master = offlineCtx.createGain();
+  master.gain.value = 0.88;
+
+  if (legacyDry) {
+    compressor.threshold.value = -12;
+    compressor.knee.value = 16;
+    compressor.ratio.value = 4.5;
+    compressor.attack.value = 0.004;
+    compressor.release.value = 0.14;
+    sfxBus.connect(compressor).connect(master).connect(offlineCtx.destination);
+  } else {
+    compressor.threshold.value = -10;
+    compressor.knee.value = 12;
+    compressor.ratio.value = 5.0;
+    compressor.attack.value = 0.006;
+    compressor.release.value = 0.11;
+
+    const punchShaper = offlineCtx.createWaveShaper();
+    punchShaper.curve = createSoftClipCurve(1.38);
+    punchShaper.oversample = "2x";
+    sfxBus.connect(punchShaper).connect(compressor);
+
+    const revProfile = REVERB_ZONE_PROFILES[reverbZone] ?? REVERB_ZONE_PROFILES.meadow;
+    const revHp = offlineCtx.createBiquadFilter();
+    revHp.type = "highpass";
+    revHp.frequency.value = revProfile.sendHighPassHz;
+    revHp.Q.value = 0.707;
+
+    const convolver = offlineCtx.createConvolver();
+    convolver.normalize = false;
+    convolver.buffer = createReverbImpulseBuffer(offlineCtx, reverbZone);
+
+    const revWet = offlineCtx.createGain();
+    revWet.gain.value = revProfile.wetGain;
+
+    sfxBus.connect(revHp).connect(convolver).connect(revWet).connect(compressor);
+    compressor.connect(master).connect(offlineCtx.destination);
+  }
+
+  for (const ev of events) {
+    if (!Number.isFinite(ev.time) || ev.time < 0 || ev.time >= safeDuration) continue;
+    if (legacyDry) {
+      const profile = RANGED_AUDIO_PROFILES[ev.kind] ?? RANGED_AUDIO_PROFILES.fireball;
+      if (ev.phase === "release") {
+        scheduleBufferOneShot(offlineCtx, sfxBus, decoded.get(SPELL_CAST_KEY[profile.kind]), ev.time, {
+          vol: 0.76,
+          rate: 1.0,
+          filterFreq: 7200,
+        });
+      } else if (ev.phase === "impact") {
+        const superHit = Boolean(ev.opts?.isCrit || ev.opts?.effectiveness === "super");
+        const heavy = Boolean(ev.opts?.heavy || superHit);
+        scheduleBufferOneShot(offlineCtx, sfxBus, decoded.get(SPELL_IMPACT_KEY[profile.kind]), ev.time, {
+          vol: heavy ? 1.0 : 0.86,
+          rate: ev.opts?.effectiveness === "resist" ? 0.92 : 1.0,
+        });
+        if (heavy) {
+          scheduleBufferOneShot(offlineCtx, sfxBus, decoded.get("crit-layer"), ev.time, {
+            vol: superHit ? 0.76 : 0.46,
+            rate: ev.opts?.isCrit ? 1.05 : 0.96,
+          });
+        }
+      }
+    } else {
+      scheduleRangedCueOnGraph(offlineCtx, sfxBus, decoded, ev.kind, ev.phase, ev.time, ev.opts, true);
     }
   }
 
@@ -2246,6 +5093,72 @@ export class SoundEngine {
     opts?: ShowcaseAudioRenderOptions,
   ): Promise<ArrayBuffer> {
     return renderShowcaseAudioWav(events, durationSec, opts);
+  }
+
+  // ---- Multi-Phase Ranged / Elemental Combat Audio & Biome Reverb Layering ----
+
+  playRangedCue(kind: RangedSpellKind, phase: RangedAudioPhase, opts?: RangedCueOptions) {
+    if (this.muted || this.disposed) return;
+    const ctx = this.ensureContext();
+    const out = this.groups.sfx ?? this.master;
+    if (!ctx || !out) return;
+
+    if (ctx.state !== "running" && typeof document !== "undefined" && !document.hidden) {
+      void ctx.resume();
+    }
+
+    const profile = RANGED_AUDIO_PROFILES[kind] ?? RANGED_AUDIO_PROFILES.fireball;
+    const superHit = Boolean(opts?.isCrit || opts?.effectiveness === "super");
+    const heavy = Boolean(opts?.heavy || superHit);
+
+    if (phase === "impact") {
+      this.duckAmbience(0.85, heavy ? 0.22 : 0.36, 0.80);
+    } else if (phase === "release" || phase === "sustain") {
+      this.duckAmbience(0.50, 0.48, 0.58);
+    } else if (phase === "volley") {
+      this.duckAmbience(0.35, 0.48, 0.42);
+    } else if (phase === "charge") {
+      this.duckAmbience(0.30, 0.56, 0.40);
+    }
+
+    // Opportunistically warm any uncached sample keys for subsequent beats
+    const spec = profile[phase];
+    if (spec) {
+      if (!this.buffers.has(spec.sample)) {
+        void this.loadBuffer(spec.sample);
+      }
+      if (spec.secondarySample && !this.buffers.has(spec.secondarySample)) {
+        void this.loadBuffer(spec.secondarySample);
+      }
+    }
+    if (phase === "impact" && heavy && !this.buffers.has("crit-layer")) {
+      void this.loadBuffer("crit-layer");
+    }
+
+    scheduleRangedCueOnGraph(ctx, out, this.buffers, kind, phase, ctx.currentTime, opts, false);
+  }
+
+  /**
+   * Renders a deterministic, sample-accurate WAV track for offline ranged showcase capture.
+   */
+  renderRangedShowcaseAudioWav(
+    events: RangedShowcaseAudioEvent[],
+    durationSec: number,
+    opts?: ShowcaseAudioRenderOptions,
+  ): Promise<ArrayBuffer> {
+    return renderRangedShowcaseAudioWav(events, durationSec, {
+      reverbZone: opts?.reverbZone ?? this.reverbZone,
+      legacyDry: opts?.legacyDry,
+      sampleRate: opts?.sampleRate,
+    });
+  }
+
+  static renderRangedShowcaseAudioWav(
+    events: RangedShowcaseAudioEvent[],
+    durationSec: number,
+    opts?: ShowcaseAudioRenderOptions,
+  ): Promise<ArrayBuffer> {
+    return renderRangedShowcaseAudioWav(events, durationSec, opts);
   }
 
   // ---- Bespoke ElevenLabs Elemental Spells (All 14 Moves!) ----

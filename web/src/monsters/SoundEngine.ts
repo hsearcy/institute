@@ -4489,7 +4489,7 @@ export async function renderShowcaseAudioWav(
     compressor.release.value = 0.11;
 
     const punchShaper = offlineCtx.createWaveShaper();
-    punchShaper.curve = createSoftClipCurve(1.38);
+    punchShaper.curve = createSoftClipCurve(1.08);
     punchShaper.oversample = "2x";
     sfxBus.connect(punchShaper).connect(compressor);
 
@@ -4940,7 +4940,7 @@ export async function renderRangedShowcaseAudioWav(
     compressor.release.value = 0.11;
 
     const punchShaper = offlineCtx.createWaveShaper();
-    punchShaper.curve = createSoftClipCurve(1.38);
+    punchShaper.curve = createSoftClipCurve(1.08);
     punchShaper.oversample = "2x";
     sfxBus.connect(punchShaper).connect(compressor);
 
@@ -5088,11 +5088,11 @@ export class SoundEngine {
       }
 
       this.compressor = this.ctx.createDynamicsCompressor();
-      this.compressor.threshold.value = -10;
-      this.compressor.knee.value = 12;
-      this.compressor.ratio.value = 5.0;
-      this.compressor.attack.value = 0.006;
-      this.compressor.release.value = 0.11;
+      this.compressor.threshold.value = -12;
+      this.compressor.knee.value = 16;
+      this.compressor.ratio.value = 4.5;
+      this.compressor.attack.value = 0.004;
+      this.compressor.release.value = 0.14;
 
       this.master = this.ctx.createGain();
       this.master.gain.value = this.muted ? 0 : 0.85;
@@ -5108,9 +5108,9 @@ export class SoundEngine {
       this.ambienceDuckGain = this.ctx.createGain();
       this.ambienceDuckGain.gain.value = this.duckTarget;
 
-      // Subtle warm soft-clip punchiness stage on the dry SFX path so heavy impacts snap without clipping
+      // Subtle transparent peak-rounding stage on the dry SFX path (linear at normal levels, rounds >0.85 peaks)
       this.sfxPunchShaper = this.ctx.createWaveShaper();
-      this.sfxPunchShaper.curve = createSoftClipCurve(1.38);
+      this.sfxPunchShaper.curve = createSoftClipCurve(1.08);
       this.sfxPunchShaper.oversample = "2x";
 
       // Dedicated parallel acoustic reverb send bus off SFX with high-pass filter to keep sub-bass tight

@@ -60,141 +60,138 @@ export const REVERB_ZONE_PROFILES: Record<ReverbZone, ReverbZoneProfile> = {
   meadow: {
     id: "meadow",
     label: "Sunmeadow Valley",
-    preDelaySec: 0.012,
-    decaySec: 0.55,
-    wetGain: 0.14,
-    sendHighPassHz: 215,
-    dampingHz: 5200,
-    brightness: 0.24,
-    stereoWidth: 0.74,
-    decayCurve: 2.8,
+    preDelaySec: 0.014,
+    decaySec: 0.26,
+    wetGain: 0.06,
+    sendHighPassHz: 320,
+    dampingHz: 3600,
+    brightness: 0.14,
+    stereoWidth: 0.68,
+    decayCurve: 3.4,
     seed: 0x51a7e001,
     earlyReflections: [
-      { delaySec: 0.011, gainL: 0.28, gainR: 0.24 },
-      { delaySec: 0.025, gainL: -0.17, gainR: 0.21 },
-      { delaySec: 0.044, gainL: 0.14, gainR: -0.13 },
+      { delaySec: 0.012, gainL: 0.24, gainR: 0.20 },
+      { delaySec: 0.026, gainL: -0.13, gainR: 0.16 },
+      { delaySec: 0.044, gainL: 0.09, gainR: -0.09 },
     ],
   },
   coast: {
     id: "coast",
     label: "Driftglass Coast",
-    preDelaySec: 0.016,
-    decaySec: 0.72,
-    wetGain: 0.18,
-    sendHighPassHz: 205,
-    dampingHz: 7600,
-    brightness: 0.56,
-    stereoWidth: 0.94,
-    decayCurve: 2.4,
+    preDelaySec: 0.018,
+    decaySec: 0.36,
+    wetGain: 0.08,
+    sendHighPassHz: 300,
+    dampingHz: 4800,
+    brightness: 0.34,
+    stereoWidth: 0.88,
+    decayCurve: 2.9,
     seed: 0x51a7e002,
     earlyReflections: [
-      { delaySec: 0.014, gainL: 0.30, gainR: 0.22 },
-      { delaySec: 0.031, gainL: -0.18, gainR: 0.28 },
-      { delaySec: 0.053, gainL: 0.20, gainR: -0.16 },
-      { delaySec: 0.079, gainL: -0.12, gainR: 0.15 },
+      { delaySec: 0.015, gainL: 0.26, gainR: 0.19 },
+      { delaySec: 0.032, gainL: -0.15, gainR: 0.23 },
+      { delaySec: 0.054, gainL: 0.15, gainR: -0.12 },
+      { delaySec: 0.079, gainL: -0.09, gainR: 0.11 },
     ],
   },
   canopy: {
     id: "canopy",
     label: "Whispering Canopy",
-    preDelaySec: 0.014,
-    decaySec: 0.85,
-    wetGain: 0.22,
-    sendHighPassHz: 195,
-    dampingHz: 3600,
-    brightness: 0.14,
-    stereoWidth: 0.85,
-    decayCurve: 2.35,
+    preDelaySec: 0.015,
+    decaySec: 0.44,
+    wetGain: 0.095,
+    sendHighPassHz: 280,
+    dampingHz: 2900,
+    brightness: 0.10,
+    stereoWidth: 0.80,
+    decayCurve: 2.75,
     seed: 0x51a7e003,
     earlyReflections: [
-      { delaySec: 0.010, gainL: 0.26, gainR: 0.24 },
-      { delaySec: 0.021, gainL: -0.22, gainR: 0.19 },
-      { delaySec: 0.034, gainL: 0.18, gainR: -0.21 },
-      { delaySec: 0.050, gainL: -0.15, gainR: 0.16 },
-      { delaySec: 0.068, gainL: 0.12, gainR: -0.12 },
-      { delaySec: 0.089, gainL: -0.09, gainR: 0.10 },
+      { delaySec: 0.010, gainL: 0.24, gainR: 0.22 },
+      { delaySec: 0.022, gainL: -0.18, gainR: 0.16 },
+      { delaySec: 0.036, gainL: 0.14, gainR: -0.16 },
+      { delaySec: 0.052, gainL: -0.11, gainR: 0.12 },
+      { delaySec: 0.070, gainL: 0.08, gainR: -0.08 },
     ],
   },
   canyon: {
     id: "canyon",
     label: "Cindersteppe Canyon",
-    preDelaySec: 0.038,
-    decaySec: 1.25,
-    wetGain: 0.28,
-    sendHighPassHz: 185,
-    dampingHz: 4800,
-    brightness: 0.34,
-    stereoWidth: 0.90,
-    decayCurve: 2.15,
+    preDelaySec: 0.036,
+    decaySec: 0.70,
+    wetGain: 0.14,
+    sendHighPassHz: 260,
+    dampingHz: 3900,
+    brightness: 0.24,
+    stereoWidth: 0.88,
+    decayCurve: 2.4,
     seed: 0x51a7e004,
     earlyReflections: [
-      { delaySec: 0.036, gainL: 0.42, gainR: 0.14 },
-      { delaySec: 0.074, gainL: 0.16, gainR: -0.38 },
-      { delaySec: 0.118, gainL: -0.28, gainR: 0.18 },
-      { delaySec: 0.168, gainL: 0.14, gainR: 0.24 },
-      { delaySec: 0.224, gainL: -0.17, gainR: -0.13 },
+      { delaySec: 0.036, gainL: 0.36, gainR: 0.12 },
+      { delaySec: 0.074, gainL: 0.14, gainR: -0.32 },
+      { delaySec: 0.118, gainL: -0.22, gainR: 0.14 },
+      { delaySec: 0.168, gainL: 0.11, gainR: 0.18 },
+      { delaySec: 0.224, gainL: -0.12, gainR: -0.10 },
     ],
   },
   frost_cavern: {
     id: "frost_cavern",
     label: "Frostspire Cavern",
     preDelaySec: 0.024,
-    decaySec: 1.45,
-    wetGain: 0.30,
-    sendHighPassHz: 240,
-    dampingHz: 10400,
-    brightness: 0.86,
-    stereoWidth: 0.96,
-    decayCurve: 1.95,
+    decaySec: 0.82,
+    wetGain: 0.16,
+    sendHighPassHz: 290,
+    dampingHz: 6800,
+    brightness: 0.62,
+    stereoWidth: 0.94,
+    decayCurve: 2.2,
     seed: 0x51a7e005,
     earlyReflections: [
-      { delaySec: 0.018, gainL: 0.34, gainR: -0.24 },
-      { delaySec: 0.030, gainL: -0.24, gainR: 0.34 },
-      { delaySec: 0.045, gainL: 0.25, gainR: 0.18 },
-      { delaySec: 0.064, gainL: -0.19, gainR: -0.23 },
-      { delaySec: 0.091, gainL: 0.18, gainR: -0.16 },
-      { delaySec: 0.128, gainL: -0.14, gainR: 0.17 },
+      { delaySec: 0.018, gainL: 0.30, gainR: -0.21 },
+      { delaySec: 0.030, gainL: -0.21, gainR: 0.30 },
+      { delaySec: 0.045, gainL: 0.20, gainR: 0.15 },
+      { delaySec: 0.064, gainL: -0.15, gainR: -0.18 },
+      { delaySec: 0.091, gainL: 0.14, gainR: -0.12 },
     ],
   },
   citadel_hall: {
     id: "citadel_hall",
     label: "Starfall Citadel Hall",
-    preDelaySec: 0.032,
-    decaySec: 1.65,
-    wetGain: 0.32,
-    sendHighPassHz: 180,
-    dampingHz: 7200,
-    brightness: 0.62,
-    stereoWidth: 0.92,
-    decayCurve: 1.85,
+    preDelaySec: 0.028,
+    decaySec: 0.96,
+    wetGain: 0.18,
+    sendHighPassHz: 240,
+    dampingHz: 5400,
+    brightness: 0.44,
+    stereoWidth: 0.90,
+    decayCurve: 2.1,
     seed: 0x51a7e006,
     earlyReflections: [
-      { delaySec: 0.027, gainL: 0.34, gainR: 0.30 },
-      { delaySec: 0.051, gainL: -0.27, gainR: 0.29 },
-      { delaySec: 0.079, gainL: 0.24, gainR: -0.25 },
-      { delaySec: 0.114, gainL: -0.20, gainR: 0.21 },
-      { delaySec: 0.156, gainL: 0.16, gainR: -0.18 },
-      { delaySec: 0.206, gainL: -0.13, gainR: 0.14 },
+      { delaySec: 0.027, gainL: 0.30, gainR: 0.26 },
+      { delaySec: 0.051, gainL: -0.22, gainR: 0.24 },
+      { delaySec: 0.079, gainL: 0.19, gainR: -0.20 },
+      { delaySec: 0.114, gainL: -0.15, gainR: 0.16 },
+      { delaySec: 0.156, gainL: 0.12, gainR: -0.13 },
     ],
   },
   indoor_workshop: {
     id: "indoor_workshop",
     label: "Institute Workshop",
-    preDelaySec: 0.007,
-    decaySec: 0.42,
-    wetGain: 0.20,
-    sendHighPassHz: 225,
-    dampingHz: 4200,
-    brightness: 0.18,
-    stereoWidth: 0.62,
-    decayCurve: 3.1,
+    preDelaySec: 0.006,
+    decaySec: 0.22,
+    wetGain: 0.085,
+    sendHighPassHz: 280,
+    dampingHz: 3200,
+    brightness: 0.12,
+    stereoWidth: 0.58,
+    decayCurve: 3.5,
     seed: 0x51a7e007,
     earlyReflections: [
-      { delaySec: 0.006, gainL: 0.40, gainR: 0.34 },
-      { delaySec: 0.012, gainL: -0.29, gainR: 0.32 },
-      { delaySec: 0.019, gainL: 0.23, gainR: -0.24 },
-      { delaySec: 0.028, gainL: -0.17, gainR: 0.19 },
-      { delaySec: 0.039, gainL: 0.13, gainR: -0.14 },
+      { delaySec: 0.006, gainL: 0.34, gainR: 0.29 },
+      { delaySec: 0.012, gainL: -0.24, gainR: 0.26 },
+      { delaySec: 0.019, gainL: 0.18, gainR: -0.19 },
+      { delaySec: 0.028, gainL: -0.13, gainR: 0.14 },
+      { delaySec: 0.039, gainL: 0.09, gainR: -0.10 },
     ],
   },
 };
@@ -271,8 +268,8 @@ export function generateReverbImpulseSamples(
       const idx = center + k;
       if (idx >= 0 && idx < length) {
         const w = tapKernel[k + 1];
-        left[idx] += tap.gainL * w * 0.55;
-        right[idx] += tap.gainR * w * 0.55;
+        left[idx] += tap.gainL * w * 0.28;
+        right[idx] += tap.gainR * w * 0.28;
       }
     }
   }
@@ -330,11 +327,17 @@ export function generateReverbImpulseSamples(
     const fadeOut = i > fadeOutStart ? Math.max(0, 1 - (i - fadeOutStart) / Math.max(1, tailLength - fadeOutStart)) : 1;
     const env = fadeIn * fadeOut * Math.pow(Math.max(0, 1 - t), profile.decayCurve) * Math.exp(-2.8 * t);
 
-    left[idx] += hpL * env;
-    right[idx] += hpR * env;
+    const tailGain = 0.042;
+    left[idx] += hpL * env * tailGain;
+    right[idx] += hpR * env * tailGain;
   }
 
-  // 3. Peak + RMS calibration so every zone sits consistently under profile.wetGain
+  // 3. True total L2 convolution energy normalization!
+  // For unnormalized ConvolverNode (normalize = false), broadband output gain equals the
+  // per-channel L2 norm sqrt(sum(h[k]^2)) — NOT per-sample RMS! Calibrating channelL2 to 0.85
+  // keeps convolution strictly at unity headroom across every sample rate so profile.wetGain
+  // accurately controls the dry/wet spatial ratio (-25 dB in open meadow, -15 dB in stone halls)
+  // without ever washing SFX in an auditorium echo.
   let sumSq = 0;
   let peak = 0;
   for (let i = 0; i < length; i++) {
@@ -345,12 +348,11 @@ export function generateReverbImpulseSamples(
     if (absMax > peak) peak = absMax;
   }
 
-  // Target gentle RMS energy scaled modestly with decay length so ConvolverNode output stays predictable
-  const rms = Math.sqrt(sumSq / (2 * length));
-  const targetEnergy = 0.22 / Math.sqrt(Math.max(0.25, profile.decaySec));
-  let scale = rms > 1e-6 ? targetEnergy / rms : 1;
-  if (peak * scale > 0.92) {
-    scale = 0.92 / peak;
+  const channelL2 = Math.sqrt(sumSq / 2);
+  const targetL2 = 0.85;
+  let scale = channelL2 > 1e-6 ? targetL2 / channelL2 : 1;
+  if (peak * scale > 0.65) {
+    scale = 0.65 / peak;
   }
 
   for (let i = 0; i < length; i++) {

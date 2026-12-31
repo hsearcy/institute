@@ -74,17 +74,17 @@ describe("AudioReverb — Wildreach Reverb Zones & Deterministic IR Synthesis", 
       expect(p.id).toBe(zone);
       expect(p.label.length).toBeGreaterThan(3);
 
-      // Pre-delay, decay, wet gain, and high-pass send bounds
+      // Pre-delay, decay, wet gain, and high-pass send bounds (strictly controlled to prevent auditorium wash)
       expect(p.preDelaySec).toBeGreaterThanOrEqual(0.005);
       expect(p.preDelaySec).toBeLessThanOrEqual(0.05);
-      expect(p.decaySec).toBeGreaterThanOrEqual(0.35);
-      expect(p.decaySec).toBeLessThanOrEqual(1.85);
-      expect(p.wetGain).toBeGreaterThanOrEqual(0.1);
-      expect(p.wetGain).toBeLessThanOrEqual(0.38);
-      expect(p.sendHighPassHz).toBeGreaterThanOrEqual(160);
-      expect(p.sendHighPassHz).toBeLessThanOrEqual(260);
+      expect(p.decaySec).toBeGreaterThanOrEqual(0.2);
+      expect(p.decaySec).toBeLessThanOrEqual(1.1);
+      expect(p.wetGain).toBeGreaterThanOrEqual(0.04);
+      expect(p.wetGain).toBeLessThanOrEqual(0.22);
+      expect(p.sendHighPassHz).toBeGreaterThanOrEqual(220);
+      expect(p.sendHighPassHz).toBeLessThanOrEqual(360);
       expect(p.dampingHz).toBeGreaterThanOrEqual(2500);
-      expect(p.dampingHz).toBeLessThanOrEqual(12000);
+      expect(p.dampingHz).toBeLessThanOrEqual(8000);
       expect(p.stereoWidth).toBeGreaterThanOrEqual(0.5);
       expect(p.stereoWidth).toBeLessThanOrEqual(1.0);
       expect(p.earlyReflections.length).toBeGreaterThanOrEqual(3);
@@ -129,6 +129,7 @@ describe("AudioReverb — Wildreach Reverb Zones & Deterministic IR Synthesis", 
       expect(a.length).toBeGreaterThan(1000);
 
       let maxAbs = 0;
+      let totalSumSq = 0;
       let energyEarly = 0;
       let energyLate = 0;
       let stereoDiffSq = 0;
@@ -147,14 +148,23 @@ describe("AudioReverb — Wildreach Reverb Zones & Deterministic IR Synthesis", 
         if (absVal > maxAbs) maxAbs = absVal;
 
         const e = l * l + r * r;
+        totalSumSq += e;
         if (i < earlyEnd) energyEarly += e;
         if (i >= lateStart) energyLate += e;
         const diff = l - r;
         stereoDiffSq += diff * diff;
       }
 
+      // Guard against unnormalized ConvolverNode gain blow-up:
+      // per-channel L2 energy MUST stay <= 1.0 and effective wet convolution gain (L2 * wetGain) <= 0.20!
+      const channelL2 = Math.sqrt(totalSumSq / 2);
+      const effectiveWetGain = channelL2 * REVERB_ZONE_PROFILES[zone].wetGain;
+      expect(channelL2).toBeGreaterThan(0.5);
+      expect(channelL2).toBeLessThanOrEqual(1.0);
+      expect(effectiveWetGain).toBeLessThanOrEqual(0.20);
+
       expect(maxAbs).toBeGreaterThan(0.05);
-      expect(maxAbs).toBeLessThanOrEqual(1.0);
+      expect(maxAbs).toBeLessThanOrEqual(0.70);
       expect(stereoDiffSq).toBeGreaterThan(1e-3);
 
       const earlyRms = Math.sqrt(energyEarly / Math.max(1, earlyEnd * 2));
@@ -191,7 +201,7 @@ describe("AudioReverb — Wildreach Reverb Zones & Deterministic IR Synthesis", 
     expect(third).not.toBe(first);
     expect(createCalls).toBe(2);
     expect(first.numberOfChannels).toBe(2);
-    expect(first.length).toBeGreaterThan(20000);
+    expect(first.length).toBeGreaterThan(12000);
   });
 });
 

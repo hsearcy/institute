@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { MONSTER_SPECIES, type MonsterMove, type MonsterSpeciesId } from "@institute/shared";
+import { MONSTER_SPECIES, type MonsterElement, type MonsterMove, type MonsterSpeciesId } from "@institute/shared";
 import { createStylizedEnvMap } from "./PainterlyTextures";
 import { createPostProcess } from "./PostProcess";
 import { createValleyWorld, terrainHeight, type WorldMood } from "./ValleyWorld";
@@ -11,6 +11,105 @@ import {
   type CreatureActor,
 } from "./CreatureActor";
 import { createElementalVfx, type ElementalVfxSystem } from "./ElementalVfx";
+import { paletteForElement, type MeleeKind } from "./MoveChoreography";
+import { TackleRecovery } from "./Tackle";
+
+export type ShowcaseMeleeKind =
+  | "quick_dash"
+  | "peck"
+  | "tail_whip"
+  | "body_slam"
+  | "horn_ram"
+  | "pounce"
+  | "uppercut"
+  | "tackle";
+
+export interface ShowcaseMeleeSpec {
+  kind: ShowcaseMeleeKind;
+  label: string;
+  caster: MonsterSpeciesId;
+  target: MonsterSpeciesId;
+  element: MonsterElement;
+  hitStyle: "push" | "crush" | "snap" | "channel";
+}
+
+export const SHOWCASE_MELEE_SPECS: Record<ShowcaseMeleeKind, ShowcaseMeleeSpec> = {
+  quick_dash: {
+    kind: "quick_dash",
+    label: "Quick Dash",
+    caster: "voltkit",
+    target: "dewshell",
+    element: "electric",
+    hitStyle: "snap",
+  },
+  peck: {
+    kind: "peck",
+    label: "Peck",
+    caster: "puffowl",
+    target: "twigkin",
+    element: "flying",
+    hitStyle: "snap",
+  },
+  tail_whip: {
+    kind: "tail_whip",
+    label: "Tail Whip",
+    caster: "emberfox",
+    target: "twigkin",
+    element: "fire",
+    hitStyle: "snap",
+  },
+  body_slam: {
+    kind: "body_slam",
+    label: "Body Slam",
+    caster: "pebblit",
+    target: "twigkin",
+    element: "rock",
+    hitStyle: "crush",
+  },
+  horn_ram: {
+    kind: "horn_ram",
+    label: "Horn Ram",
+    caster: "briarstag",
+    target: "voltkit",
+    element: "grass",
+    hitStyle: "push",
+  },
+  pounce: {
+    kind: "pounce",
+    label: "Pounce",
+    caster: "emberfox",
+    target: "twigkin",
+    element: "fire",
+    hitStyle: "crush",
+  },
+  uppercut: {
+    kind: "uppercut",
+    label: "Uppercut",
+    caster: "gritclaw",
+    target: "pebblit",
+    element: "fighting",
+    hitStyle: "snap",
+  },
+  tackle: {
+    kind: "tackle",
+    label: "Tackle",
+    caster: "dewshell",
+    target: "twigkin",
+    element: "normal",
+    hitStyle: "push",
+  },
+};
+
+const SHOWCASE_MELEE_ORDER: ShowcaseMeleeKind[] = [
+  "quick_dash",
+  "peck",
+  "tail_whip",
+  "body_slam",
+  "horn_ram",
+  "pounce",
+  "uppercut",
+  "tackle",
+];
 
 const VFX_CASTERS: Record<MonsterMove["vfx"], { caster: MonsterSpeciesId; target: MonsterSpeciesId }> = {
   tackle: { caster: "twigkin", target: "voltkit" },
@@ -40,6 +139,11 @@ export interface VfxLabHandle {
   prepareSpell: (vfx: MonsterMove["vfx"]) => Promise<void>;
   triggerAndStepTo: (vfx: MonsterMove["vfx"], targetSec: number) => void;
   stepTo: (targetSec: number) => void;
+  stepBy: (dtSec: number) => void;
+  prepareMeleeShowcase: (kind: ShowcaseMeleeKind) => Promise<ShowcaseMeleeSpec>;
+  triggerMeleeShowcase: (kind: ShowcaseMeleeKind, targetSec?: number) => void;
+  isMeleeShowcaseActive: () => boolean;
+  listShowcaseMelees: () => ShowcaseMeleeSpec[];
   prepareTamerRun: () => Promise<void>;
   stepTamerRun: (dtSec: number, speed?: number, airborne?: boolean, jumpVel?: number) => void;
   listVfx: () => MonsterMove["vfx"][];
@@ -273,6 +377,180 @@ export async function startVfxLab(canvas: HTMLCanvasElement): Promise<VfxLabHand
     if (delta > 0) stepFixed(delta);
   }
 
+  function stepBy(dtSec: number) {
+    if (dtSec > 0) stepFixed(dtSec);
+  }
+
+  function computeShowcaseContactPoint(
+    kind: MeleeKind,
+    defCenter: THREE.Vector3,
+    atkCenter: THREE.Vector3,
+  ): THREE.Vector3 {
+    if (kind === "bite") {
+      const muzzle = defCenter.clone().lerp(atkCenter, 0.16);
+      muzzle.y += 0.14;
+      return muzzle;
+    }
+    if (kind === "tackle" || kind === "horn_ram" || kind === "uppercut") {
+      return defCenter.clone().lerp(atkCenter, 0.3);
+    }
+    if (kind === "pounce") {
+      return defCenter.clone().add(new THREE.Vector3(0, 0.14, 0));
+    }
+    if (kind === "body_slam") {
+      return defCenter.clone().add(new THREE.Vector3(0, -0.1, 0));
+    }
+    return defCenter.clone();
+  }
+
+  async function prepareMeleeShowcase(kind: ShowcaseMeleeKind): Promise<ShowcaseMeleeSpec> {
+    activeCaster?.cancelMelee();
+    activeTarget?.cancelMelee();
+    // Flush previous VFX and shake cleanly
+    stepFixed(3.0);
+    world.clearDecals();
+    for (const a of actorCache.values()) a.anchor.visible = false;
+    if (tamerActor) tamerActor.anchor.visible = false;
+
+    // Consistent wide framing across BEFORE and AFTER with clean headroom for aerial vaults & tall guardians
+    camPos.set(0.35, 2.85, 6.25);
+    lookAt.set(0, 1.12, -1.5);
+    applyMood("inkwellDusk");
+    shakeAmt = 0;
+    impactPulse = 0;
+
+    const spec = SHOWCASE_MELEE_SPECS[kind];
+    activeCaster = await getActor(spec.caster);
+    activeTarget = await getActor(spec.target);
+
+    activeCaster.cancelMelee();
+    activeCaster.anchor.position.copy(leftPos);
+    activeCaster.anchor.rotation.y = Math.PI / 2;
+    activeCaster.anchor.visible = true;
+    activeCaster.setLocomotion({ speed: 0 });
+
+    activeTarget.cancelMelee();
+    activeTarget.anchor.position.copy(rightPos);
+    activeTarget.anchor.rotation.y = -Math.PI / 2;
+    activeTarget.anchor.visible = true;
+    activeTarget.setLocomotion({ speed: 0 });
+
+    post.withRenderTarget(() => vfx.warmup(renderer, camera));
+    simTime = 0;
+    stepFixed(0.05);
+    simTime = 0;
+    post.render();
+    return spec;
+  }
+
+  function triggerMeleeShowcase(kind: ShowcaseMeleeKind, targetSec = 0) {
+    simTime = 0;
+    const caster = activeCaster!;
+    const target = activeTarget!;
+    const spec = SHOWCASE_MELEE_SPECS[kind];
+    const palette = paletteForElement(spec.element);
+
+    // Matches MonsterGame.computeCameraNearFlankSign for left->right with camera at +Z
+    const flankSign: 1 | -1 | undefined =
+      kind === "quick_dash" || kind === "tail_whip" ? -1 : undefined;
+    const trailColor =
+      kind === "quick_dash" && spec.element === "normal" ? 0x7ef2ff : palette.primary;
+    const tackle =
+      kind === "tackle"
+        ? new TackleRecovery(
+            leftPos,
+            rightPos,
+            target.anchor.position,
+            terrainHeight,
+            () => false,
+            (pos, dir, intensity, stepKind) => vfx.spawnStepDust(pos, dir, intensity, stepKind),
+          )
+        : undefined;
+
+    const lastStepPos = leftPos.clone();
+    caster.playMeleeStrike({
+      tackle,
+      homePos: leftPos,
+      targetPos: rightPos,
+      kind,
+      targetRadius: target.contactRadius,
+      flankSign,
+      onStep: (pos, intensity, stepKind) => {
+        const moveDir = pos.clone().sub(lastStepPos);
+        const moved = moveDir.lengthSq() > 0.0004;
+        vfx.spawnStepDust(pos, moved ? moveDir : undefined, intensity, stepKind);
+        if (
+          (kind === "quick_dash" && moveDir.lengthSq() > 0.09) ||
+          ((kind === "pounce" || kind === "horn_ram" || kind === "tail_whip") &&
+            stepKind === "stride" &&
+            moveDir.lengthSq() > 0.25)
+        ) {
+          vfx.spawnDashTrail(lastStepPos, pos, trailColor);
+        }
+        lastStepPos.copy(pos);
+      },
+      onSubHit: (beat) => {
+        const defCenter = target.getWorldCenter();
+        vfx.spawnMeleeImpact(kind, defCenter, caster.anchor.position, {
+          beat,
+          flankSign,
+          palette,
+        });
+        const isPeck = kind === "peck";
+        target.playAction("hit", {
+          heavy: false,
+          dur: isPeck ? 0.26 : 0.34,
+          hitStyle: "snap",
+          flashHex: palette.core,
+        });
+        shakeAmt = Math.max(shakeAmt, isPeck ? 0.055 : 0.07);
+      },
+      onImpact: () => {
+        const defCenter = target.getWorldCenter();
+        const atkCenter = caster.getWorldCenter();
+        const contactPoint = computeShowcaseContactPoint(kind, defCenter, atkCenter);
+        vfx.spawnMeleeImpact(kind, contactPoint, caster.anchor.position, {
+          beat: kind === "peck" ? 3 : undefined,
+          flankSign,
+          palette,
+        });
+        impactPulse = 0.72;
+        shakeAmt = Math.max(shakeAmt, 0.16);
+        target.playAction("hit", {
+          tackle,
+          heavy: true,
+          hitStyle: spec.hitStyle,
+          flashHex: palette.core,
+        });
+        if (!tackle) {
+          vfx.spawnDustPuff(target.anchor.position);
+        }
+        const dir = rightPos.clone().sub(leftPos);
+        world.triggerGrassBlast(target.anchor.position, 1.75, {
+          dirX: dir.x,
+          dirZ: dir.z,
+          radial: kind === "tackle" || kind === "body_slam",
+        });
+      },
+      onComplete: () => {
+        if (!tackle) {
+          vfx.spawnStepDust(leftPos, undefined, 0.65, "skid");
+        }
+      },
+    });
+    if (targetSec > 0) {
+      stepFixed(targetSec);
+    }
+  }
+
+  function isMeleeShowcaseActive(): boolean {
+    return Boolean(activeCaster?.isMeleeActive());
+  }
+
+  function listShowcaseMelees(): ShowcaseMeleeSpec[] {
+    return SHOWCASE_MELEE_ORDER.map((k) => SHOWCASE_MELEE_SPECS[k]);
+  }
+
   async function prepareTamerRun() {
     stepFixed(1.5);
     world.clearDecals();
@@ -312,6 +590,11 @@ export async function startVfxLab(canvas: HTMLCanvasElement): Promise<VfxLabHand
     prepareSpell,
     triggerAndStepTo,
     stepTo,
+    stepBy,
+    prepareMeleeShowcase,
+    triggerMeleeShowcase,
+    isMeleeShowcaseActive,
+    listShowcaseMelees,
     prepareTamerRun,
     stepTamerRun,
     listVfx: () => Object.keys(VFX_CASTERS) as MonsterMove["vfx"][],

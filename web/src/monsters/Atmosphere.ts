@@ -91,7 +91,10 @@ export function atmosphere(parent: THREE.Group, rng: () => number) {
     const ruins = !coast && focus.x > 142 && focus.z < -34;
     const cave = coast && focus.x >= 36 && focus.z >= 16;
     uniforms.tint.value.setHex(cave || ruins ? 0x8deaff : coast ? 0xbafffb : 0xffcb53);
-    uniforms.strength.value = cave ? 0 : (.043 + .104 * sunset) * (1 - night);
+    // Keep additive sun-haze veils subtle on bright coastal sand so beach silhouettes stay crisp
+    uniforms.strength.value = cave
+      ? 0
+      : (coast ? .017 + .044 * sunset : .043 + .104 * sunset) * (1 - night);
     specks.setDrawRange(0, { low: 72, balanced: 130, high: 220 }[level]);
     veils.count = { low: 16, balanced: 30, high: 44 }[level];
     veils.visible = uniforms.strength.value > .005;

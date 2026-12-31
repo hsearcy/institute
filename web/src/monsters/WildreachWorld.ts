@@ -1435,13 +1435,14 @@ function landscape(zoneId: PlayableZoneId, art: Art, parent: THREE.Group) {
   const colors = new Float32Array(pos.count * 3);
   const depths = new Float32Array(pos.count);
   const color = new THREE.Color(),
-    sand = new THREE.Color(0xffd08a),
+    sand = new THREE.Color(coast ? 0xc29866 : 0xffd08a),
+    wetSand = new THREE.Color(0x967048),
     path = new THREE.Color(
-      canopy ? 0x916742 : cinder ? 0xf0c282 : frost ? 0x5d5654 : citadel ? 0x53627a : 0xdfaa67,
+      canopy ? 0x916742 : cinder ? 0xf0c282 : frost ? 0x5d5654 : citadel ? 0x53627a : coast ? 0xb58a58 : 0xdfaa67,
     );
   const green = new THREE.Color(
       coast
-        ? 0x90d98a
+        ? 0x6cb46a
         : canopy
           ? 0x4f9749
           : cinder
@@ -1454,7 +1455,7 @@ function landscape(zoneId: PlayableZoneId, art: Art, parent: THREE.Group) {
     ),
     bluegrass = new THREE.Color(
       coast
-        ? 0x32847c
+        ? 0x2c7870
         : canopy
           ? 0x206141
           : cinder
@@ -1466,7 +1467,7 @@ function landscape(zoneId: PlayableZoneId, art: Art, parent: THREE.Group) {
                 : 0x288562,
     ),
     wheat = new THREE.Color(0xfac555), mossBed = new THREE.Color(0x3c9869);
-  const chalk = new THREE.Color(0xcabfa8),
+  const chalk = new THREE.Color(coast ? 0xb2a58c : 0xcabfa8),
     cliff = new THREE.Color(0xcf7949);
   const duff = new THREE.Color(0x6d472e),
     twilightMoss = new THREE.Color(0x28786d),
@@ -1501,8 +1502,11 @@ function landscape(zoneId: PlayableZoneId, art: Art, parent: THREE.Group) {
         color.lerp(sand, 0.42 + 0.16 * mottling);
         if (abs(z - 6) < 6.5 && x > -148) color.lerp(path, 0.55);
       } else if (x < -4) {
-        // Shellwind Beach & Coastal Dunes
-        color.lerp(sand, 1 - smoothstep(y + 0.16 * mottling, 1.05, 1.56));
+        // Shellwind Beach & Coastal Dunes: warm anti-glare honey-tan sand with damp shoreline & sculpted dune tone
+        const sandMask = 1 - smoothstep(y + 0.16 * mottling, 1.05, 1.56);
+        const shoreDamp = (1 - smoothstep(y, 0.08, 0.58)) * 0.55 + (1 - mottling) * 0.24;
+        color.lerp(sand, sandMask);
+        color.lerp(wetSand, sandMask * clamp(shoreDamp, 0, 0.65));
       } else {
         // Sea Stacks & Eastern Headland chalk cliffs rising to coastal grass
         color.lerp(chalk, 1 - smoothstep(y, 0.25, 1.28));
@@ -7396,7 +7400,8 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
   ];
 
   const morningMist = new THREE.Color(0x689ca4),
-    seaMist = new THREE.Color(0x70c1cc),
+    seaMist = new THREE.Color(0x5a9fb0),
+    coastGroundBounce = new THREE.Color(0x6e5c45),
     canopyMist = new THREE.Color(0x3a6f5e),
     cinderMist = new THREE.Color(0xc97b52),
     frostMist = new THREE.Color(0x2c4a6e),
@@ -7497,20 +7502,27 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
       // Light indigo-violet twilight horizon fog — midground architecture & Wildlings stay razor-sharp!
       fog.density = fog.density * 0.4 + 0.0019 + 0.0008 * curSunsetFactor;
       art.starAlpha.value = max(art.starAlpha.value, 0.55);
+    } else if (coast) {
+      // Crisp, anti-glare seaside air — keep Shellwind Beach sand & Wildlings vivid without milky washout!
+      fog.density = fog.density * 0.52 + 0.0022 + 0.0012 * curSunsetFactor;
     } else {
-      fog.density += (coast ? .0048 : canopy ? .0062 : cinder ? .0054 : .0068) + .0025 * curSunsetFactor;
+      fog.density += (canopy ? .0062 : cinder ? .0054 : .0068) + .0025 * curSunsetFactor;
     }
     sun.color.lerp(
       cinder ? cinderSun : frost ? frostSun : citadel ? citadelSun : sunlight,
-      day * (coast ? .24 : canopy ? .52 : cinder ? .56 : frost || citadel ? .56 : .46),
+      day * (coast ? .28 : canopy ? .52 : cinder ? .56 : frost || citadel ? .56 : .46),
     );
     sun.intensity *=
       frost
         ? 0.78 + day * (0.04 + 0.16 * curSunsetFactor)
         : citadel
           ? 0.8 + day * (0.05 + 0.14 * curSunsetFactor)
-          : 1 + day * (.12 + .37 * curSunsetFactor);
-    if (cinder) {
+          : coast
+            ? 0.84 + day * (0.04 + 0.14 * curSunsetFactor)
+            : 1 + day * (.12 + .37 * curSunsetFactor);
+    if (coast) {
+      hemi.groundColor.lerp(coastGroundBounce, day * 0.52);
+    } else if (cinder) {
       art.haze.value.lerp(cinderMist, day * 0.42);
       hemi.groundColor.lerp(cinderMist, day * 0.48);
     } else if (frost) {
@@ -7523,10 +7535,10 @@ export function createWildreachWorld(scene: THREE.Scene): WildreachWorldHandle {
       art.haze.value.lerp(citadelHaze, 0.64);
       hemi.groundColor.lerp(citadelGroundBounce, 0.66);
     }
-    hemi.color.lerp(skyBounce, day * (canopy ? .34 : cinder ? .24 : frost || citadel ? .32 : .56));
-    hemi.intensity *= frost ? 0.72 * (1 - .12 * day) : citadel ? 0.76 * (1 - .1 * day) : 1 - .16 * day;
-    ambient.intensity *= frost ? 0.65 * (1 - .42 * day) : citadel ? 0.72 * (1 - .38 * day) : 1 - .48 * day;
-    fill.intensity *= frost ? 0.72 * (1 - .24 * day) : citadel ? 0.74 * (1 - .22 * day) : 1 - .29 * day;
+    hemi.color.lerp(skyBounce, day * (canopy ? .34 : cinder ? .24 : frost || citadel ? .32 : coast ? .42 : .56));
+    hemi.intensity *= frost ? 0.72 * (1 - .12 * day) : citadel ? 0.76 * (1 - .1 * day) : coast ? 0.82 * (1 - .14 * day) : 1 - .16 * day;
+    ambient.intensity *= frost ? 0.65 * (1 - .42 * day) : citadel ? 0.72 * (1 - .38 * day) : coast ? 0.8 * (1 - .44 * day) : 1 - .48 * day;
+    fill.intensity *= frost ? 0.72 * (1 - .24 * day) : citadel ? 0.74 * (1 - .22 * day) : coast ? 0.82 * (1 - .26 * day) : 1 - .29 * day;
     scene.environmentIntensity = lerp(.8, 0.28, curNightFactor);
 
     updateShadowFocus(focus.x, focus.z);

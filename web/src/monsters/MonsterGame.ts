@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { FieldCheckpoint } from "./FieldCheckpoint";
 import { TackleRecovery } from "./Tackle";
+import { BodySlamRecovery } from "./BodySlam";
+import { HornRamRecovery } from "./HornRam";
 import { closeStrikeFor, type CloseStrike } from "./CloseStrike";
 import type { StrikeRecovery } from "./StrikeRecovery";
 import { Graphics, graphicsKey, graphicsLabels, initialGraphics, renderScale, type GraphicsMode } from "./Graphics";
@@ -131,7 +133,7 @@ import {
   type MonsterAction,
   type WorkshopYouDoResult,
 } from "./MathGateClient";
-import { SoundEngine } from "./SoundEngine";
+import { SoundEngine, resolveReverbZone } from "./SoundEngine";
 import { collectPendingNpcTurnIns, runSerialNpcTurnIns } from "./npcTurnInFlow";
 import { canManagePartyRoster, inBeaconTown } from "./partyLocation";
 import {
@@ -645,6 +647,15 @@ export class MonsterGame {
   private exposureBoost = 0;
   private exposureTarget = 1.06;
   private impactPulse = 0;
+  private impactTintHex: number | undefined;
+  private motionBlurStrength = 0;
+  private motionBlurDirX = 0;
+  private motionBlurDirY = 0;
+  private motionBlurRadial = 0;
+  private motionBlurDriven = false;
+  private readonly blurBaseTmp = new THREE.Vector3();
+  private readonly blurFwdTmp = new THREE.Vector3();
+  private readonly blurUpTmp = new THREE.Vector3();
 
   // Input state
   private keys = new Set<string>();
@@ -908,7 +919,19 @@ export class MonsterGame {
   // A trainer win spans both the battle HUD and dialogue back on the map.
   private victoryMusic = false;
 
+  private syncReverbZone(indoor = false) {
+    this.sound.setReverbZone(
+      resolveReverbZone(
+        this.activeZoneId ?? "r1_sunmeadow",
+        this.tamerPos.x,
+        this.tamerPos.z,
+        { indoor: indoor || this.mode === "workshop" },
+      ),
+    );
+  }
+
   private syncMusicZone() {
+    this.syncReverbZone();
     if (this.victoryMusic) {
       this.sound.setMusicZone("victory");
       return;
@@ -1027,6 +1050,7 @@ export class MonsterGame {
     const seq = ++this.zoneLoadSeq;
     this.compassActivating = null;
     this.activeZoneId = zoneId;
+    this.syncReverbZone();
     this.disposeZoneEntities();
     this.world.setZone(zoneId);
     this.syncWorldStory();
@@ -5003,6 +5027,126 @@ export class MonsterGame {
     );
   }
 
+  private prepareBodySlam(from: THREE.Vector3, mark: THREE.Vector3, target: CreatureActor) {
+    return new BodySlamRecovery(
+      from, mark, target.anchor.position, terrainHeight,
+      (probe) => this.resolveWorldPositionSafe(probe, 0.5).pushed,
+      (pos, dir, intensity, kind) => this.vfx.spawnStepDust(pos, dir, intensity, kind),
+    );
+  }
+
+  private prepareHornRam(from: THREE.Vector3, mark: THREE.Vector3, target: CreatureActor) {
+    return new HornRamRecovery(
+      from, mark, target.anchor.position, terrainHeight,
+      (probe) => this.resolveWorldPositionSafe(probe, 0.5).pushed,
+      (pos, dir, intensity, kind) => this.vfx.spawnStepDust(pos, dir, intensity, kind),
+    );
+  }
+
+  private applyStrikeMotionBlur(
+    fromPos: THREE.Vector3,
+    toPos: THREE.Vector3,
+    strength: number,
+    dirX: number,
+    dirY: number,
+    radial: number,
+  ) {
+    if (!Number.isFinite(strength) || strength <= 0.001) {
+      this.motionBlurStrength = 0;
+      this.motionBlurRadial = 0;
+      this.motionBlurDriven = false;
+      this.post.setMotionBlur(0, 0, 0, 0);
+      return;
+    }
+    this.blurBaseTmp.copy(fromPos);
+    this.blurBaseTmp.y += 0.6;
+    this.blurFwdTmp.copy(toPos).sub(fromPos).setY(0);
+    if (this.blurFwdTmp.lengthSq() > 1e-5) {
+      this.blurFwdTmp.normalize().add(this.blurBaseTmp);
+    } else {
+      this.blurFwdTmp.copy(this.blurBaseTmp).add(new THREE.Vector3(1, 0, 0));
+    }
+    this.blurUpTmp.copy(this.blurBaseTmp);
+    this.blurUpTmp.y += 1.0;
+
+    this.blurBaseTmp.project(this.camera);
+    this.blurFwdTmp.project(this.camera);
+    this.blurUpTmp.project(this.camera);
+
+    const fx = this.blurFwdTmp.x - this.blurBaseTmp.x;
+    const fy = this.blurFwdTmp.y - this.blurBaseTmp.y;
+    const fLen = Math.hypot(fx, fy) || 1;
+    const ux = this.blurUpTmp.x - this.blurBaseTmp.x;
+    const uy = this.blurUpTmp.y - this.blurBaseTmp.y;
+    const uLen = Math.hypot(ux, uy) || 1;
+
+    const sx = (fx / fLen) * dirX + (ux / uLen) * dirY;
+    const sy = (fy / fLen) * dirX + (uy / uLen) * dirY;
+    this.motionBlurStrength = strength;
+    this.motionBlurDirX = sx;
+    this.motionBlurDirY = sy;
+    this.motionBlurRadial = radial;
+    this.motionBlurDriven = true;
+    this.post.setMotionBlur(strength, sx, sy, radial);
+  }
+
+  private spawnMeleeImpactSmear(
+    kind: MeleeKind,
+    contactPoint: THREE.Vector3,
+    attackerPos: THREE.Vector3,
+    colorHex: number,
+    flankSign: 1 | -1 = 1,
+  ) {
+    if (!this.vfx.spawnMotionSmear) return;
+    const fwd = contactPoint.clone().sub(attackerPos).setY(0);
+    if (fwd.lengthSq() > 1e-4) fwd.normalize();
+    else fwd.set(1, 0, 0);
+    const right = new THREE.Vector3(fwd.z, 0, -fwd.x);
+    if (kind === "body_slam") {
+      this.vfx.spawnMotionSmear(
+        contactPoint.clone().add(new THREE.Vector3(0, 1.35, 0)),
+        contactPoint.clone().add(new THREE.Vector3(0, -0.08, 0)),
+        colorHex,
+        0.34,
+      );
+    } else if (kind === "uppercut") {
+      this.vfx.spawnMotionSmear(
+        contactPoint.clone().add(new THREE.Vector3(0, -0.28, 0)),
+        contactPoint.clone().add(new THREE.Vector3(0, 1.05, 0)),
+        colorHex,
+        0.28,
+      );
+    } else if (kind === "horn_ram") {
+      this.vfx.spawnMotionSmear(
+        contactPoint.clone().addScaledVector(fwd, -0.85).add(new THREE.Vector3(0, -0.1, 0)),
+        contactPoint.clone().addScaledVector(fwd, 0.35).add(new THREE.Vector3(0, 0.55, 0)),
+        colorHex,
+        0.3,
+      );
+    } else if (kind === "tail_whip") {
+      this.vfx.spawnMotionSmear(
+        contactPoint.clone().addScaledVector(right, -flankSign * 0.72),
+        contactPoint.clone().addScaledVector(right, flankSign * 0.78),
+        colorHex,
+        0.24,
+      );
+    } else if (kind === "quick_dash") {
+      this.vfx.spawnMotionSmear(
+        contactPoint.clone().addScaledVector(fwd, -0.95),
+        contactPoint.clone().addScaledVector(fwd, 0.85),
+        colorHex,
+        0.22,
+      );
+    } else if (kind === "pounce") {
+      this.vfx.spawnMotionSmear(
+        contactPoint.clone().addScaledVector(fwd, -0.75).add(new THREE.Vector3(0, 0.78, 0)),
+        contactPoint.clone().add(new THREE.Vector3(0, -0.04, 0)),
+        colorHex,
+        0.26,
+      );
+    }
+  }
+
   // Keep existing UI delays, but never let a wall timer outrun slowed combat.
   private afterImpact(recovery: StrikeRecovery | undefined, delay: number, next: () => void) {
     const ready = () => {
@@ -5051,10 +5195,20 @@ export class MonsterGame {
     const choreo = resolveMoveChoreography(move);
     const rangedPal = rangedPaletteOverride(move, choreo.palette);
     this.ambushMeleeActive = choreo.mode === "melee" && Boolean(choreo.meleeKind);
-    const tackle = this.partner && choreo.meleeKind === "tackle"
+    const ambushMeleeKind = choreo.mode === "melee" ? choreo.meleeKind : undefined;
+    const ambushFlankSign =
+      ambushMeleeKind === "quick_dash" || ambushMeleeKind === "tail_whip"
+        ? this.computeCameraNearFlankSign(this.partnerPos, target.pos)
+        : undefined;
+    const tackle = this.partner && ambushMeleeKind === "tackle"
       ? this.prepareTackle(this.partnerPos, target.pos, target.actor) : undefined;
-    const closeStrike = this.partner ? closeStrikeFor(choreo.meleeKind) : undefined;
-    this.ambushRecovery = tackle ?? closeStrike;
+    const bodySlam = this.partner && ambushMeleeKind === "body_slam"
+      ? this.prepareBodySlam(this.partnerPos, target.pos, target.actor) : undefined;
+    const hornRam = this.partner && ambushMeleeKind === "horn_ram"
+      ? this.prepareHornRam(this.partnerPos, target.pos, target.actor) : undefined;
+    const closeStrike = this.partner ? closeStrikeFor(ambushMeleeKind, ambushFlankSign) : undefined;
+    const recovery = tackle ?? bodySlam ?? hornRam ?? closeStrike;
+    this.ambushRecovery = recovery;
     const wildStats = monsterStatsForLevel(target.spec.speciesId, target.spec.level, {
       isWild: true,
     });
@@ -5115,10 +5269,13 @@ export class MonsterGame {
         heavy: isSurprise,
         effectiveness: calc.effectiveness,
         isCrit: isSurprise,
+        meleeKind: ambushMeleeKind,
       });
       target.actor.playAction("hit", {
         closeStrike,
         tackle,
+        bodySlam,
+        hornRam,
         heavy: isSurprise,
         hitStyle: choreo.hitStyleOverride ?? hitStyleForVfx(move.vfx),
         flashHex: isSurprise ? 0xffe066 : choreo.palette.core,
@@ -5135,7 +5292,8 @@ export class MonsterGame {
       this.shakeMag = Math.max(this.shakeMag, isSurprise ? 0.16 : 0.11);
       this.exposureBoost = isSurprise ? 0.18 : 0.12;
       this.impactPulse = isSurprise ? 0.72 : 0.45;
-      if (!tackle && !closeStrike) this.vfx.spawnDustPuff(target.pos);
+      this.impactTintHex = isSurprise ? 0xffe066 : choreo.palette.primary;
+      if (!recovery) this.vfx.spawnDustPuff(target.pos);
       this.world.triggerGrassBlast(target.pos, isSurprise ? 1.65 : 1.25, {
         radius: isSurprise ? 4.8 : 3.8,
       });
@@ -5152,7 +5310,7 @@ export class MonsterGame {
         customTag: isSurprise ? "SURPRISE!" : "STRIKE!",
       });
 
-      this.afterImpact(tackle ?? closeStrike, 380, () => {
+      this.afterImpact(recovery, 380, () => {
         if (this.ambushTarget !== target) return;
         this.ambushRecovery = undefined;
         this.ambushTarget = null;
@@ -5179,26 +5337,33 @@ export class MonsterGame {
       this.vfx.spawnMoveVfx(move.vfx, from, to, applyAmbushHit, rangedPal);
     };
 
-    this.sound.playSpellCharge(move.vfx);
-    if (this.partner && choreo.mode === "melee" && choreo.meleeKind) {
-      const meleeKind = choreo.meleeKind;
-      const flankSign =
-        meleeKind === "quick_dash" || meleeKind === "tail_whip"
-          ? this.computeCameraNearFlankSign(this.partnerPos, target.pos)
-          : undefined;
+    this.sound.playSpellCharge(move.vfx, ambushMeleeKind);
+    if (this.partner && ambushMeleeKind) {
+      const meleeKind = ambushMeleeKind;
+      const flankSign = ambushFlankSign;
       const trailColor =
         meleeKind === "quick_dash" && move.element === "normal"
           ? 0x7ef2ff
           : choreo.palette.primary;
       const lastStepPos = this.partnerPos.clone();
+      const ambushHome = this.partnerPos.clone();
+      const ambushDest = target.pos.clone();
       this.partner.playMeleeStrike({
         closeStrike,
         tackle,
+        bodySlam,
+        hornRam,
         homePos: this.partnerPos,
         targetPos: target.pos,
         kind: meleeKind,
         targetRadius: target.actor.contactRadius,
         flankSign,
+        onFoley: (phase, intensity) => {
+          this.sound.playMeleeCue(meleeKind, phase, { intensity });
+        },
+        onMotionBlur: (strength, dirX, dirY, radial) => {
+          this.applyStrikeMotionBlur(ambushHome, ambushDest, strength, dirX, dirY, radial);
+        },
         onStep: (pos, intensity, stepKind) => {
           const moveDir = pos.clone().sub(lastStepPos);
           const moved = moveDir.lengthSq() > 0.0004;
@@ -5211,6 +5376,21 @@ export class MonsterGame {
           ) {
             this.vfx.spawnDashTrail(lastStepPos, pos, trailColor);
           }
+          if (
+            (meleeKind === "quick_dash" ||
+              meleeKind === "horn_ram" ||
+              meleeKind === "pounce" ||
+              meleeKind === "tail_whip") &&
+            moveDir.lengthSq() > 0.16
+          ) {
+            const liftVec = new THREE.Vector3(0, 0.42, 0);
+            this.vfx.spawnMotionSmear?.(
+              lastStepPos.clone().add(liftVec),
+              pos.clone().add(liftVec),
+              trailColor,
+              meleeKind === "horn_ram" ? 0.28 : 0.2,
+            );
+          }
           lastStepPos.copy(pos);
         },
         onSubHit: (beat) => {
@@ -5222,11 +5402,7 @@ export class MonsterGame {
             flankSign,
             palette: choreo.palette,
           });
-          this.sound.playSpellImpact(move.vfx, {
-            heavy: false,
-            effectiveness: "normal",
-            isCrit: false,
-          });
+          this.sound.playMeleeCue(meleeKind, "subhit", { beat });
           const isPeck = meleeKind === "peck";
           target.actor.playAction("hit", {
             heavy: false,
@@ -5250,6 +5426,7 @@ export class MonsterGame {
             ? this.partner.getWorldCenter()
             : this.partnerPos.clone().add(new THREE.Vector3(0, 0.85, 0));
           const contactPoint = this.computeMeleeContactPoint(meleeKind, defCenter, atkCenter);
+          this.spawnMeleeImpactSmear(meleeKind, contactPoint, attackerPos, trailColor, flankSign ?? 1);
           this.vfx.spawnMeleeImpact(meleeKind, contactPoint, attackerPos, {
             beat: meleeKind === "peck" ? 3 : meleeKind === "scratch" ? 2 : undefined,
             flankSign,
@@ -5260,7 +5437,7 @@ export class MonsterGame {
         onComplete: () => {
           this.ambushMeleeActive = false;
           if (this.ambushTarget !== target) this.ambushRecovery = undefined;
-          if (!tackle && !closeStrike) this.vfx.spawnStepDust(this.partnerPos, undefined, 0.65, "skid");
+          if (!recovery) this.vfx.spawnStepDust(this.partnerPos, undefined, 0.65, "skid");
         },
       });
     } else if (this.partner) {
@@ -5324,6 +5501,7 @@ export class MonsterGame {
     this.victoryMusic = false;
     this.sound.setBattleDuck(true);
     this.sound.setMusicZone("battle");
+    this.syncReverbZone();
     this.sound.playBattleStart();
     this.sneakAiming = false;
     this.vfx.hideAimArc();
@@ -6095,6 +6273,7 @@ export class MonsterGame {
     effectiveness: "super" | "normal" | "resist";
     damage: number;
     side: "player" | "wild";
+    tintHex?: number;
   }) {
     const superHit = opts.isCrit || opts.effectiveness === "super";
     // 1. Real impact hitstop freeze-frame!
@@ -6123,6 +6302,7 @@ export class MonsterGame {
     this.exposureTarget = this.getBaseExposure();
     this.exposureBoost = superHit ? 0.24 : opts.heavy ? 0.18 : 0.1;
     this.impactPulse = superHit ? 1.0 : opts.heavy ? 0.72 : 0.35;
+    this.impactTintHex = opts.tintHex;
     // 4. Physical ground skid dust + directional meadow grass shockwave under target's feet!
     if (!opts.planted) {
       this.vfx.spawnDustPuff(opts.targetPos);
@@ -6250,21 +6430,34 @@ export class MonsterGame {
     const choreo = resolveMoveChoreography(move);
     const rangedPal = rangedPaletteOverride(move, choreo.palette);
     const activeBattle = this.battle;
-    const tackle = this.partner && choreo.meleeKind === "tackle"
+    const playerMeleeKind = choreo.mode === "melee" ? choreo.meleeKind : undefined;
+    const playerFlankSign =
+      playerMeleeKind === "quick_dash" || playerMeleeKind === "tail_whip"
+        ? this.computeCameraNearFlankSign(this.partnerPos, wild.pos)
+        : undefined;
+    const tackle = this.partner && playerMeleeKind === "tackle"
       ? this.prepareTackle(this.partnerPos, wild.pos, wild.actor) : undefined;
-    const closeStrike = this.partner ? closeStrikeFor(choreo.meleeKind) : undefined;
+    const bodySlam = this.partner && playerMeleeKind === "body_slam"
+      ? this.prepareBodySlam(this.partnerPos, wild.pos, wild.actor) : undefined;
+    const hornRam = this.partner && playerMeleeKind === "horn_ram"
+      ? this.prepareHornRam(this.partnerPos, wild.pos, wild.actor) : undefined;
+    const closeStrike = this.partner ? closeStrikeFor(playerMeleeKind, playerFlankSign) : undefined;
+    const recovery = tackle ?? bodySlam ?? hornRam ?? closeStrike;
 
     const applyHit = () => {
       this.sound.playSpellImpact(move.vfx, {
         heavy,
         effectiveness: calc.effectiveness,
         isCrit: calc.isCrit,
+        meleeKind: playerMeleeKind,
       });
       if (this.battle !== activeBattle || !this.state) return;
       const isSuperHit = heavy || calc.isCrit || calc.effectiveness === "super";
       wild.actor.playAction("hit", {
         closeStrike,
         tackle,
+        bodySlam,
+        hornRam,
         heavy: isSuperHit,
         hitStyle: choreo.hitStyleOverride ?? hitStyleForVfx(move.vfx),
         flashHex: calc.isCrit
@@ -6274,7 +6467,7 @@ export class MonsterGame {
             : choreo.palette.core,
       });
       this.triggerBattleImpactFeel({
-        planted: Boolean(tackle || closeStrike),
+        planted: Boolean(recovery),
         attackerPos: this.partnerPos,
         targetPos: wild.pos,
         targetCenter: wild.actor.getWorldCenter(),
@@ -6283,6 +6476,11 @@ export class MonsterGame {
         effectiveness: calc.effectiveness,
         damage: calc.damage,
         side: "wild",
+        tintHex: calc.isCrit
+          ? 0xffe680
+          : calc.effectiveness === "super"
+            ? 0x9ef8ee
+            : choreo.palette.primary,
       });
       const minTutorialHp = this.battle.tutorialLock === "attack_only" ? 1 : 0;
       this.battle.wildHp = Math.max(minTutorialHp, this.battle.wildHp - calc.damage);
@@ -6318,11 +6516,11 @@ export class MonsterGame {
       this.renderBattleHud();
 
       if (this.battle.wildHp <= 0) {
-        this.afterImpact(tackle ?? closeStrike, 1150, () => {
+        this.afterImpact(recovery, 1150, () => {
           if (this.battle === activeBattle) void this.handleBattleVictory();
         });
       } else if (this.battle.tutorialLock === "attack_only") {
-        this.afterImpact(tackle ?? closeStrike, 0, () => {
+        this.afterImpact(recovery, 0, () => {
           if (this.battle !== activeBattle) return;
           this.battle.tutorialLock = "orb_only";
           this.battle.busy = false;
@@ -6335,26 +6533,33 @@ export class MonsterGame {
       }
     };
 
-    if (this.partner && choreo.mode === "melee" && choreo.meleeKind) {
-      const meleeKind = choreo.meleeKind;
-      const flankSign =
-        meleeKind === "quick_dash" || meleeKind === "tail_whip"
-          ? this.computeCameraNearFlankSign(this.partnerPos, wild.pos)
-          : undefined;
+    if (this.partner && playerMeleeKind) {
+      const meleeKind = playerMeleeKind;
+      const flankSign = playerFlankSign;
       const trailColor =
         meleeKind === "quick_dash" && move.element === "normal"
           ? 0x7ef2ff
           : choreo.palette.primary;
       const lastStepPos = this.partnerPos.clone();
-      this.sound.playSpellCharge(move.vfx);
+      const strikeHome = this.partnerPos.clone();
+      const strikeDest = wild.pos.clone();
+      this.sound.playSpellCharge(move.vfx, meleeKind);
       this.partner.playMeleeStrike({
         closeStrike,
         tackle,
+        bodySlam,
+        hornRam,
         homePos: this.partnerPos,
         targetPos: wild.pos,
         kind: meleeKind,
         targetRadius: wild.actor.contactRadius,
         flankSign,
+        onFoley: (phase, intensity) => {
+          this.sound.playMeleeCue(meleeKind, phase, { intensity });
+        },
+        onMotionBlur: (strength, dirX, dirY, radial) => {
+          this.applyStrikeMotionBlur(strikeHome, strikeDest, strength, dirX, dirY, radial);
+        },
         onStep: (pos, intensity, stepKind) => {
           const moveDir = pos.clone().sub(lastStepPos);
           const moved = moveDir.lengthSq() > 0.0004;
@@ -6367,6 +6572,21 @@ export class MonsterGame {
           ) {
             this.vfx.spawnDashTrail(lastStepPos, pos, trailColor);
           }
+          if (
+            (meleeKind === "quick_dash" ||
+              meleeKind === "horn_ram" ||
+              meleeKind === "pounce" ||
+              meleeKind === "tail_whip") &&
+            moveDir.lengthSq() > 0.16
+          ) {
+            const liftVec = new THREE.Vector3(0, 0.42, 0);
+            this.vfx.spawnMotionSmear?.(
+              lastStepPos.clone().add(liftVec),
+              pos.clone().add(liftVec),
+              trailColor,
+              meleeKind === "horn_ram" ? 0.28 : 0.2,
+            );
+          }
           lastStepPos.copy(pos);
         },
         onSubHit: (beat) => {
@@ -6378,11 +6598,7 @@ export class MonsterGame {
             flankSign,
             palette: choreo.palette,
           });
-          this.sound.playSpellImpact(move.vfx, {
-            heavy: false,
-            effectiveness: "normal",
-            isCrit: false,
-          });
+          this.sound.playMeleeCue(meleeKind, "subhit", { beat });
           const isPeck = meleeKind === "peck";
           wild.actor.playAction("hit", {
             heavy: false,
@@ -6405,6 +6621,7 @@ export class MonsterGame {
             ? this.partner.getWorldCenter()
             : this.partnerPos.clone().add(new THREE.Vector3(0, 0.85, 0));
           const contactPoint = this.computeMeleeContactPoint(meleeKind, defCenter, atkCenter);
+          this.spawnMeleeImpactSmear(meleeKind, contactPoint, attackerPos, trailColor, flankSign ?? 1);
           this.vfx.spawnMeleeImpact(meleeKind, contactPoint, attackerPos, {
             beat: meleeKind === "peck" ? 3 : meleeKind === "scratch" ? 2 : undefined,
             flankSign,
@@ -6413,7 +6630,7 @@ export class MonsterGame {
           applyHit();
         },
         onComplete: () => {
-          if (!tackle && !closeStrike) this.vfx.spawnStepDust(this.partnerPos, undefined, 0.65, "skid");
+          if (!recovery) this.vfx.spawnStepDust(this.partnerPos, undefined, 0.65, "skid");
         },
       });
       return;
@@ -6583,7 +6800,7 @@ export class MonsterGame {
     const finishEndOfTurn = (
       baseText: string,
       delayMs: number,
-      recovery?: TackleRecovery | CloseStrike,
+      recovery?: StrikeRecovery,
     ) => {
       const burn = this.applyEndOfTurnBurn(activeBattle);
       activeBattle.statusText = [baseText, ...burn.notes].filter(Boolean).join(" ").trim();
@@ -6675,20 +6892,27 @@ export class MonsterGame {
 
     const wildChoreo = resolveMoveChoreography(wildMove);
     const wildRangedPal = rangedPaletteOverride(wildMove, wildChoreo.palette);
+    const wildMeleeKind = wildChoreo.mode === "melee" ? wildChoreo.meleeKind : undefined;
     let tackle: TackleRecovery | undefined;
+    let bodySlam: BodySlamRecovery | undefined;
+    let hornRam: HornRamRecovery | undefined;
     let closeStrike: CloseStrike | undefined;
 
     const applyWildHit = () => {
+      const recovery = tackle ?? bodySlam ?? hornRam ?? closeStrike;
       this.sound.playSpellImpact(wildMove.vfx, {
         heavy,
         effectiveness: calc.effectiveness,
         isCrit: calc.isCrit,
+        meleeKind: wildMeleeKind,
       });
       if (this.battle !== activeBattle || !this.state) return;
       const isSuperHit = heavy || calc.isCrit || calc.effectiveness === "super";
       this.partner?.playAction("hit", {
         closeStrike,
         tackle,
+        bodySlam,
+        hornRam,
         heavy: isSuperHit,
         hitStyle: wildChoreo.hitStyleOverride ?? hitStyleForVfx(wildMove.vfx),
         flashHex: wildChoreo.palette.core,
@@ -6697,7 +6921,7 @@ export class MonsterGame {
         ? Math.max(1, Math.round(calc.damage * 0.8))
         : calc.damage;
       this.triggerBattleImpactFeel({
-        planted: Boolean(tackle || closeStrike),
+        planted: Boolean(recovery),
         attackerPos: wild.pos,
         targetPos: this.partnerPos,
         targetCenter: this.partner
@@ -6708,6 +6932,7 @@ export class MonsterGame {
         effectiveness: calc.effectiveness,
         damage: guardedDamage,
         side: "player",
+        tintHex: calc.isCrit ? 0xffe680 : wildChoreo.palette.primary,
       });
       const nextHp = Math.max(0, player.hp - guardedDamage);
       this.state = {
@@ -6758,20 +6983,21 @@ export class MonsterGame {
         ...extraNotes,
       ].join(" ");
 
+      const wildRecovery = tackle ?? bodySlam ?? hornRam ?? closeStrike;
       if (nextHp <= 0) {
         activeBattle.statusText = hitSummary;
         this.renderBattleHud();
-        this.afterImpact(tackle ?? closeStrike, 1550, () => {
+        this.afterImpact(wildRecovery, 1550, () => {
           if (this.battle !== activeBattle) return;
           void this.handlePlayerFaint();
         });
       } else {
-        finishEndOfTurn(hitSummary, 1950, tackle ?? closeStrike);
+        finishEndOfTurn(hitSummary, 1950, wildRecovery);
       }
     };
 
-    if (wildChoreo.mode === "melee" && wildChoreo.meleeKind) {
-      const meleeKind = wildChoreo.meleeKind;
+    if (wildMeleeKind) {
+      const meleeKind = wildMeleeKind;
       // Brief telegraph pause so the player can read the move announcement before the quick dash!
       window.setTimeout(() => {
         if (this.battle !== activeBattle || activeBattle.wildHp <= 0) return;
@@ -6784,19 +7010,34 @@ export class MonsterGame {
             ? 0x7ef2ff
             : wildChoreo.palette.primary;
         const lastStepPos = wild.pos.clone();
-        this.sound.playSpellCharge(wildMove.vfx);
+        const wildHome = wild.pos.clone();
+        const wildDest = this.partnerPos.clone();
+        this.sound.playSpellCharge(wildMove.vfx, meleeKind);
         if (meleeKind === "tackle" && this.partner) {
           tackle = this.prepareTackle(wild.pos, this.partnerPos, this.partner);
+        } else if (meleeKind === "body_slam" && this.partner) {
+          bodySlam = this.prepareBodySlam(wild.pos, this.partnerPos, this.partner);
+        } else if (meleeKind === "horn_ram" && this.partner) {
+          hornRam = this.prepareHornRam(wild.pos, this.partnerPos, this.partner);
         }
-        closeStrike = closeStrikeFor(meleeKind);
+        closeStrike = closeStrikeFor(meleeKind, flankSign);
+        const strikeRecovery = tackle ?? bodySlam ?? hornRam ?? closeStrike;
         wild.actor.playMeleeStrike({
           closeStrike,
           tackle,
+          bodySlam,
+          hornRam,
           homePos: wild.pos,
           targetPos: this.partnerPos,
           kind: meleeKind,
           targetRadius: this.partner?.contactRadius,
           flankSign,
+          onFoley: (phase, intensity) => {
+            this.sound.playMeleeCue(meleeKind, phase, { intensity });
+          },
+          onMotionBlur: (strength, dirX, dirY, radial) => {
+            this.applyStrikeMotionBlur(wildHome, wildDest, strength, dirX, dirY, radial);
+          },
           onStep: (pos, intensity, stepKind) => {
             const moveDir = pos.clone().sub(lastStepPos);
             const moved = moveDir.lengthSq() > 0.0004;
@@ -6808,6 +7049,21 @@ export class MonsterGame {
                 moveDir.lengthSq() > 0.25)
             ) {
               this.vfx.spawnDashTrail(lastStepPos, pos, trailColor);
+            }
+            if (
+              (meleeKind === "quick_dash" ||
+                meleeKind === "horn_ram" ||
+                meleeKind === "pounce" ||
+                meleeKind === "tail_whip") &&
+              moveDir.lengthSq() > 0.16
+            ) {
+              const liftVec = new THREE.Vector3(0, 0.42, 0);
+              this.vfx.spawnMotionSmear?.(
+                lastStepPos.clone().add(liftVec),
+                pos.clone().add(liftVec),
+                trailColor,
+                meleeKind === "horn_ram" ? 0.28 : 0.2,
+              );
             }
             lastStepPos.copy(pos);
           },
@@ -6821,11 +7077,7 @@ export class MonsterGame {
               flankSign,
               palette: wildChoreo.palette,
             });
-            this.sound.playSpellImpact(wildMove.vfx, {
-              heavy: false,
-              effectiveness: "normal",
-              isCrit: false,
-            });
+            this.sound.playMeleeCue(meleeKind, "subhit", { beat });
             const isPeck = meleeKind === "peck";
             this.partner?.playAction("hit", {
               heavy: false,
@@ -6847,6 +7099,13 @@ export class MonsterGame {
               : this.partnerPos.clone().add(new THREE.Vector3(0, 1, 0));
             const atkCenter = wild.actor.getWorldCenter();
             const contactPoint = this.computeMeleeContactPoint(meleeKind, defCenter, atkCenter);
+            this.spawnMeleeImpactSmear(
+              meleeKind,
+              contactPoint,
+              wild.actor.anchor.position,
+              trailColor,
+              flankSign ?? 1,
+            );
             this.vfx.spawnMeleeImpact(meleeKind, contactPoint, wild.actor.anchor.position, {
               beat: meleeKind === "peck" ? 3 : meleeKind === "scratch" ? 2 : undefined,
               flankSign,
@@ -6855,7 +7114,7 @@ export class MonsterGame {
             applyWildHit();
           },
           onComplete: () => {
-            if (!tackle && !closeStrike) this.vfx.spawnStepDust(wild.pos, undefined, 0.65, "skid");
+            if (!strikeRecovery) this.vfx.spawnStepDust(wild.pos, undefined, 0.65, "skid");
           },
         });
       }, 450);
@@ -8353,6 +8612,7 @@ export class MonsterGame {
 
     const seq = ++this.workshopSessionSeq;
     this.mode = "workshop";
+    this.syncReverbZone(true);
     this.syncStudioBounceLight();
     this.setOverworldActorsVisible(false);
     this.applyMood("slateStudio");
@@ -8591,6 +8851,7 @@ export class MonsterGame {
     this.disposeWorkshopRoom();
     if (this.disposed) return;
     await this.enterExploreMode();
+    this.syncReverbZone(false);
     this.partner?.playAction("cheer");
   }
 
@@ -9092,7 +9353,22 @@ export class MonsterGame {
       rawDt,
     );
     this.impactPulse = THREE.MathUtils.damp(this.impactPulse, 0, 9.5, rawDt);
-    this.post.setImpactPulse(this.impactPulse);
+    if (this.impactPulse <= 0.001) this.impactTintHex = undefined;
+    this.post.setImpactPulse(this.impactPulse, this.impactTintHex);
+    if (!this.motionBlurDriven && this.motionBlurStrength > 0.0005) {
+      this.motionBlurStrength = THREE.MathUtils.damp(this.motionBlurStrength, 0, 22, rawDt);
+      if (this.motionBlurStrength < 0.001) {
+        this.motionBlurStrength = 0;
+        this.motionBlurRadial = 0;
+      }
+      this.post.setMotionBlur(
+        this.motionBlurStrength,
+        this.motionBlurDirX,
+        this.motionBlurDirY,
+        this.motionBlurRadial,
+      );
+    }
+    this.motionBlurDriven = false;
 
     this.world.update(dt, this.elapsed);
     if (

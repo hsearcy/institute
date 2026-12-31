@@ -37,3 +37,66 @@ Trailbound biting Twigkin is the reference. The attacker checks its stride, snap
 - Keep the single impact at 0.48 s. The pull runs from 0.522 to 0.673 s, with release at 0.70 s. The attacker plants first. Both are back on their marks by 1.10 s.
 - `CloseStrike.ts` shares the attacker clock with the defender for Bite and Scratch, including through hitstop. `Bite.ts` limits the pull to the available reach. Apply it to the defender’s local pose, never its saved position. Use the resolved move kind: Trailbound’s Bite uses the `scratch` effect tag.
 - Run `bun --no-env-file test web/unit-tests/bite.test.ts web/unit-tests/scratch.test.ts web/unit-tests/tackle.test.ts`. Inspect contact and release from both sides and check the ambush handoff on a disposable profile. In the battle QA helper, Trailbound’s Bite is species move index 1, not the first equipped slot.
+
+## Quick Dash: flank cut, drift, zip home
+
+Voltkit dashing past Dewshell is the reference. The attacker coils low, bursts onto the camera-near flank (`flankSign`), clips past the defender's shoulder at 0.39 s without stopping, banks hard through a high-G U-turn skid, and zips back in three uneven strides to plant at 1.00 s.
+
+- `QuickDash.ts` drives the curved flank path (`quickDashCoords` / `quickDashVelocity`), tangent facing (`tangentBlend`), and speed blur (`quickDashBlur`). Only the defender's local pose moves via `CloseStrike`: clipped sideways twist, off-balance catch-step, and a staggered two-step square-up finishing at 1.12 s after the attacker has planted.
+- Screen-space motion blur peaks across the pass-through slash and return burst, paired with an additive motion smear ribbon and an electric-tinted impact pulse (`PostProcess.ts` + `ElementalVfx.ts`).
+- Audio layers a crisp anticipation crunch, Doppler dash whoosh, dual drift skids, and a light return plant routed through the active biome reverb zone (`AudioReverb.ts` + `SoundEngine.ts`).
+
+## Peck: dart, 1-2 pause, step-in finisher
+
+Puffowl pecking Twigkin is the reference. The attacker darts in, checks its weight, snaps two fast uneven jabs at 0.395 s and 0.495 s, holds a deliberate recoil wind-up pause, and lunges forward for the piercing Jab 3 finisher at 0.675 s before backpedaling in three uneven steps to plant at 1.11 s.
+
+- `Peck.ts` drives syncopated 1-2-3 spacing: Jab 1 (`PECK_JAB1`) and Jab 2 (`PECK_JAB2`) are visual/audio reaction beats only; Jab 3 (`PECK_HIT`) is the **only** damage event.
+- `peckDefender` snaps the defender's head on opposite angles across beats 1 and 2, then drives a deep torso pushback and rear-foot catch-plant that settles on exact marks at 1.22 s.
+- Contact bounce lighting (`meleeContactLightSpec`) and impact pitch (`beatPitchStep`) escalate cleanly from beat 1 to beat 3 while keeping both silhouettes unobstructed.
+
+## Tail Whip: coil, 360 whip, skid brake
+
+Emberfox whipping Twigkin is the reference. The attacker sprints in, sets its front paws, coils opposite the spin, accelerates through a full 360-degree whip plus over-rotation (`tailWhipSpinYaw`) peaking at 0.54 s, brakes laterally out of the turn, and backpedals to plant at 1.125 s.
+
+- `TailWhip.ts` drives the tangential whip force: the defender is swept sideways along `-flankSign` with counter-yaw spin, upper-body roll, and a stumbling lateral catch-step that squares up at 1.24 s.
+- Radial-biased spin motion blur (`tailWhipBlur`) and a tangential motion smear accent the whip arc without hiding the defender's sideways stumble.
+- Audio aligns a pivot skid, whip-crack spin whoosh, high-crack impact snap, and braking skid in biome reverb.
+
+## Body Slam: vault, apex hang, seismic crater
+
+Pebblit slamming Twigkin is the reference. The attacker crouches heavy, accelerates into an athletic 1.18 m vault with an 80 ms apex hang-time float, drops under gravity acceleration (`u^2.35`) into a volume-preserving pancake crash at 0.68 s (`sy ~ 0.62`, `sx/sz ~ 1.27`), holds briefly in the crater, hops off, and backpedals in four heavy uneven steps to 1.59 s.
+
+- `BodySlam.ts` uses `BodySlamRecovery` (like `TackleRecovery`) to move the defender's rendered foot along the terrain up to `BODY_SLAM_SHOVE` (0.96 m), shortened proportionally when space behind the defender is blocked. Saved spawn and party positions are never mutated.
+- `bodySlamDefenderPose` drives an immediate downward seismic crush, shockwave hop, catch-plant, and staggered walk-back settling on exact original marks at 1.72 s.
+- Dynamic contact shadows (`computeDynamicContactShadow`) soften and contract during the 1.18 m vault while expanding the faint penumbra, then widen and darken sharply on the pancake touchdown. Downward motion blur (`bodySlamBlur`), a vertical drop smear, and a warm-tinted bloom surge emphasize the meteoric fall; audio layers sub-bass drop impact and staggered rubble settles.
+
+## Horn Ram: double dirt-scrape, bull charge, gore flick
+
+Briarstag ramming Voltkit is the reference. The attacker plants its haunches, scrapes the ground twice (`0.095 s`, `0.215 s`) with head locked low, explodes into a thundering `u^1.65` charge, drives upward through contact at 0.62 s with a violent horn-gore flick, brakes proudly, and returns in three uneven steps by 1.46 s.
+
+- `HornRam.ts` uses `HornRamRecovery` to probe terrain and obstacle clearance up to `HORN_RAM_SHOVE` (1.08 m), driving the defender's rendered foot back while `hornRamDefenderPose` sells the upward chin-whip, brief heel-lift launch, touchdown crunch, and staggered return by 1.60 s.
+- Contact shadows track the defender's brief heel-lift cleanly and ground immediately on touchdown. Forward-to-upward motion blur (`hornRamBlur`) and a gore-line smear bridge the charge into the upward toss.
+- Audio plays two distinct dirt-scrape foley cues before the hooved charge thumps and resonant horn impact.
+
+## Pounce: stalk coil, predator leap, backflip spring-off
+
+Emberfox pouncing Twigkin is the reference. The attacker sinks into a still stalk with twitching tail, launches on a ballistic leap to pin the defender at 0.50 s, holds a 90 ms pinning crunch, then kicks off at 0.59 s into an acrobatic backflip (or weighty back-vault for heavy species with mass > 1.8) before two short settling steps to 1.16 s.
+
+- `Pounce.ts` drives the defender via `CloseStrike` (`pounceDefenderPose`): pinned downward and slightly forward on contact, pushed back on the 0.59 s spring-kick, and braced back onto exact original marks at 1.24 s.
+- Dynamic contact shadows track the leap and backflip altitude smoothly, tightening during the aerial arc and darkening on landing squash. Directional dive-and-spring blur (`pounceBlur`) and dive smear keep the predator arc legible.
+- Audio pairs stalk anticipation, leap whoosh, pinning thud, spring-kick, and crouched landing foley.
+
+## Uppercut: slip, coiled dip, skyward launch
+
+Gritclaw uppercutting Pebblit is the reference. The attacker slips in, plants into a deep right-shoulder dip with a deliberate anticipation hold (`0.415–0.47 s`), and erupts skyward under the chin at 0.54 s with a brief front-foot hop, athletic touchdown at 0.70 s, and three boxed-out return steps planting at 1.15 s.
+
+- `Uppercut.ts` drives the defender via `CloseStrike` (`uppercutDefenderPose`): violent chin-snap upward, 0.30 m airborne pop, backward tilt, stumbling landing catch-step, and crisp square-up on exact marks at 1.24 s.
+- Dynamic contact shadows tighten smoothly during vertical stretch and airborne pop, track the defender's backward recoil and side catch-step on the ground without clipping, and pulse on landing. Skyward motion blur (`uppercutBlur`) and an upward smear ribbon frame the launch.
+- Audio rises from a planted dip skid into an upward-sweeping whoosh, sharp uppercut crack, and crisp landing thump.
+
+## Shared lighting, shadows, reverb and verification
+
+- **Dynamic contact shadows** (`CreatureActor.ts`): `penumbraShadow`, `umbraShadow`, and quadruped paw shadows track local recoil offsets (`poseX`, `poseZ`), squash-and-stretch footprint spread (`poseSx`, `poseSz`, `poseSy`), altitude softening (`jumpHeight + max(0, poseY)`), and touchdown darkening without NaNs or underground clipping.
+- **Velocity motion blur & tinted impact pulse** (`PostProcess.ts`): 5-tap directional/radial motion blur bypasses completely at idle (`strength < 0.001`) and on Laptop (`low`) detail; `setImpactPulse(amount, tintHex)` tints bloom and radial contrast using the move's element palette without washing out silhouettes.
+- **Biome reverb zones** (`AudioReverb.ts` + `SoundEngine.ts`): Every outdoor zone (`meadow`, `coast`, `canopy`, `canyon`, `frost_cavern`, `citadel_hall`) and indoor workshop (`indoor_workshop`) resolves automatically on zone changes and workshop transitions, crossfading dual `ConvolverNode`s smoothly while keeping dry attack transients punchy.
+- **Verification**: Run the full combat suite with `bun --no-env-file test web/unit-tests/tackle.test.ts web/unit-tests/scratch.test.ts web/unit-tests/bite.test.ts web/unit-tests/quick-dash.test.ts web/unit-tests/peck.test.ts web/unit-tests/tail-whip.test.ts web/unit-tests/body-slam.test.ts web/unit-tests/horn-ram.test.ts web/unit-tests/pounce.test.ts web/unit-tests/uppercut.test.ts web/unit-tests/post-vfx-combat.test.ts web/unit-tests/sound-reverb.test.ts web/unit-tests/combat-integration.test.ts web/unit-tests/move-choreography.test.ts`.

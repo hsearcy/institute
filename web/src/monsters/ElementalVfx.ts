@@ -81,6 +81,12 @@ export interface ElementalVfxSystem {
     toPos: THREE.Vector3,
     colorHex?: number,
   ) => void;
+  spawnMotionSmear?: (
+    from: THREE.Vector3,
+    to: THREE.Vector3,
+    colorHex?: number,
+    width?: number,
+  ) => void;
   spawnCaptureOrb: (opts: CaptureSequenceOpts) => void;
   spawnHealBurst: (pos: THREE.Vector3) => void;
   spawnDustPuff: (pos: THREE.Vector3, colorHex?: number) => void;
@@ -150,6 +156,67 @@ const V = THREE.Vector3;
 const { sin, cos, PI } = Math,
   tau = 2 * PI;
 const sat = (t: number) => Math.min(1, Math.max(0, t));
+
+export interface ContactLightSpec {
+  /** Bounce light lifetime in seconds (always within 0.14-0.28s). */
+  duration: number;
+  /** Peak PointLight intensity at contact frame 0. */
+  peakPower: number;
+  /** Vertical lift above contact point so light bounces across ground, defender & attacker. */
+  yLift: number;
+}
+
+/**
+ * Returns calibrated dynamic contact bounce-light parameters for every melee style.
+ * Uses the existing resident PointLight in ElementalVfx (zero extra lights, zero shader recompiles).
+ */
+export function meleeContactLightSpec(
+  kind: MeleeKind,
+  beat?: 1 | 2 | 3,
+): ContactLightSpec {
+  switch (kind) {
+    case "peck":
+      if (beat === 1) return { duration: 0.14, peakPower: 1.8, yLift: 0.22 };
+      if (beat === 2) return { duration: 0.16, peakPower: 2.3, yLift: 0.14 };
+      return { duration: 0.21, peakPower: 3.1, yLift: 0.18 };
+    case "scratch":
+      return beat === 1
+        ? { duration: 0.15, peakPower: 1.9, yLift: 0.16 }
+        : { duration: 0.19, peakPower: 2.7, yLift: 0.18 };
+    case "bite":
+      return { duration: 0.15, peakPower: 2.1, yLift: 0.18 };
+    case "tackle":
+      return { duration: 0.16, peakPower: 2.3, yLift: 0.18 };
+    case "quick_dash":
+      return { duration: 0.18, peakPower: 2.9, yLift: 0.2 };
+    case "tail_whip":
+      return { duration: 0.2, peakPower: 3.0, yLift: 0.18 };
+    case "pounce":
+      return { duration: 0.21, peakPower: 3.2, yLift: 0.14 };
+    case "horn_ram":
+      return { duration: 0.24, peakPower: 3.6, yLift: 0.28 };
+    case "uppercut":
+      return { duration: 0.24, peakPower: 3.5, yLift: 0.34 };
+    case "body_slam":
+      return { duration: 0.27, peakPower: 4.1, yLift: 0.12 };
+  }
+}
+
+/**
+ * Smooth ease-out dynamic contact light envelope (NaN-safe, bounded in [0, peakPower]).
+ */
+export function computeContactLightEnvelope(
+  t: number,
+  duration: number,
+  peakPower: number,
+): number {
+  if (!Number.isFinite(t) || !Number.isFinite(duration) || !Number.isFinite(peakPower)) {
+    return 0;
+  }
+  if (duration <= 0 || peakPower <= 0 || t < 0 || t >= duration) return 0;
+  const u = sat(t / duration);
+  return peakPower * (1 - u) ** 2.15;
+}
 const rand = (i: number) =>
   THREE.MathUtils.euclideanModulo(sin(i * 74.71 + 1) * 43758.54, 1);
 const ground = (x: number, z: number, h = 0) =>
@@ -858,6 +925,36 @@ export function createElementalVfx(
     light.intensity = power;
   }
 
+  function spawnContactBounceLight(
+    contactPos: Vec,
+    attackerPos: Vec,
+    colorHex: number,
+    kind: MeleeKind,
+    beat?: 1 | 2 | 3,
+    riseY = 0,
+  ) {
+    const spec = meleeContactLightSpec(kind, beat);
+    const origin = contactPos.clone().lerp(attackerPos, 0.22);
+    origin.y = Math.max(
+      terrainHeight(origin.x, origin.z) + 0.44,
+      contactPos.y + spec.yLift,
+    );
+    // Zero-mesh, zero-material timeline driving only the resident PointLight (0 recompiles).
+    const lightFx = timeline(spec.duration, "wind");
+    const pos = origin.clone();
+    lightFx.track((t) => {
+      const power = computeContactLightEnvelope(t, spec.duration, spec.peakPower);
+      if (power <= 0.001) return;
+      pos.copy(origin);
+      if (riseY !== 0) {
+        const u = sat(t / spec.duration);
+        pos.y += riseY * (1 - (1 - u) ** 2);
+      }
+      illuminate(pos, colorHex, power);
+    });
+    lightFx.sample(0);
+  }
+
   // A saved jagged path keeps the discharge coherent between pulses.
   function bolt(
     fx: Cast,
@@ -1234,45 +1331,102 @@ export function createElementalVfx(
     else side.normalize();
     const up = new V(0, 1, 0);
 
-    // Extend slightly behind fromPos so consecutive step ribbons fuse into a continuous speed wake.
-    const startPt = fromPos.clone().addScaledVector(dir, -Math.min(0.42, horizLen * 0.45));
-    const endPt = toPos.clone().addScaledVector(dir, 0.08);
-    const dur = 0.18;
+    // Extend slightly behind fromPos so consecutive step ribbons fuse into a razor speed-smear wake.
+    const startPt = fromPos.clone().addScaledVector(dir, -Math.min(0.46, horizLen * 0.48));
+    const endPt = toPos.clone().addScaledVector(dir, 0.1);
+    const dur = 0.16;
     const fx = timeline(dur, "wind");
     const segs = 12;
 
-    const ribbons: Array<[number, number, number, number, number]> = [
-      // [heightOffset, lateralOffset, halfWidth, color, opacity]
-      [0.38, -0.17, 0.056, colorHex, 0.76],
-      [0.56, 0.0, 0.046, 0xe8ffff, 0.94],
-      [0.74, 0.17, 0.052, colorHex, 0.72],
+    const ribbons: Array<[number, number, number, number, number, number]> = [
+      // [heightOffset, lateralOffset, halfWidth, color, opacity, renderOrder]
+      [0.34, -0.2, 0.048, colorHex, 0.72, 3],
+      [0.54, 0.0, 0.036, 0xf0ffff, 0.92, 4],
+      [0.72, 0.2, 0.044, colorHex, 0.68, 3],
     ];
 
     for (let i = 0; i < ribbons.length; i++) {
-      const [hOff, latOff, halfW, col, baseOp] = ribbons[i];
-      // Build two crossed orthogonal strips (vertical & horizontal) so the ribbon reads boldly from any camera angle!
+      const [hOff, latOff, halfW, col, baseOp, order] = ribbons[i];
+      // Build two crossed orthogonal strips (vertical & horizontal) so the smear reads cleanly from any camera angle.
       for (const cross of [0, 1]) {
         const axisVec = cross === 0 ? up : side;
         const geo = surface(1, segs, (v, u) => {
           const p = startPt.clone().lerp(endPt, u);
           p.y = terrainHeight(p.x, p.z) + hOff;
-          p.addScaledVector(side, latOff);
-          const taper = Math.pow(sin(PI * u), 0.72);
+          // Aerodynamic slipstream tuck: ribbons tighten slightly toward the leading edge
+          p.addScaledVector(side, latOff * (1.08 - 0.28 * u));
+          const taper = Math.pow(sin(PI * Math.pow(u, 0.78)), 0.74);
           p.addScaledVector(axisVec, (v - 0.5) * 2 * halfW * taper);
           return p;
         });
         const strip = fx.solid(geo, col);
         strip.material.blending = THREE.AdditiveBlending;
         strip.material.depthWrite = false;
-        strip.renderOrder = 3 + (i === 1 ? 1 : 0);
+        strip.renderOrder = order;
         fx.track((t) => {
           const u = sat(t / dur);
           strip.visible = u < 1;
           if (!strip.visible) return;
-          // Wipe smoothly from tail toward head while fading so it reads like blazing wind speed.
-          const startSeg = Math.floor(segs * sat(u * 0.78));
+          // Rapid tail-to-head wipe so velocity reads crisply without lingering behind the actor.
+          const startSeg = Math.floor(segs * sat(u * 0.84));
           geo.setDrawRange(startSeg * 6, Math.max(0, segs - startSeg) * 6);
-          strip.material.opacity = baseOp * (1 - u) ** 1.5;
+          strip.material.opacity = baseOp * (1 - u) ** 1.65;
+        });
+      }
+    }
+    fx.sample(0);
+  }
+
+  function spawnMotionSmear(
+    from: Vec,
+    to: Vec,
+    colorHex = 0x8ef4ff,
+    width = 0.22,
+  ) {
+    const delta = to.clone().sub(from);
+    const len = delta.length();
+    if (!Number.isFinite(len) || len < 0.08) return;
+    const dir = delta.multiplyScalar(1 / len);
+    const safeWidth = THREE.MathUtils.clamp(
+      Number.isFinite(width) ? width : 0.22,
+      0.04,
+      0.65,
+    );
+    const refAxis = Math.abs(dir.y) > 0.92 ? new V(1, 0, 0) : new V(0, 1, 0);
+    const orthoA = new V().crossVectors(dir, refAxis).normalize();
+    const orthoB = new V().crossVectors(dir, orthoA).normalize();
+
+    const startPt = from.clone().addScaledVector(dir, -Math.min(0.24, len * 0.25));
+    const endPt = to.clone().addScaledVector(dir, Math.min(0.14, len * 0.15));
+    const dur = 0.14;
+    const segs = 10;
+    const fx = timeline(dur, "wind");
+
+    const layers: Array<[number, number, number, number]> = [
+      // [halfWidth, color, opacity, renderOrder]
+      [safeWidth * 0.5, colorHex, 0.58, 3],
+      [safeWidth * 0.18, 0xf6ffff, 0.88, 4],
+    ];
+
+    for (const [halfW, col, baseOp, order] of layers) {
+      for (const axisVec of [orthoA, orthoB]) {
+        const geo = surface(1, segs, (v, u) => {
+          const p = startPt.clone().lerp(endPt, u);
+          const taper = Math.pow(sin(PI * Math.pow(u, 0.72)), 0.78);
+          p.addScaledVector(axisVec, (v - 0.5) * 2 * halfW * taper);
+          return p;
+        });
+        const strip = fx.solid(geo, col);
+        strip.material.blending = THREE.AdditiveBlending;
+        strip.material.depthWrite = false;
+        strip.renderOrder = order;
+        fx.track((t) => {
+          const u = sat(t / dur);
+          strip.visible = u < 1;
+          if (!strip.visible) return;
+          const startSeg = Math.floor(segs * sat(u * 0.86));
+          geo.setDrawRange(startSeg * 6, Math.max(0, segs - startSeg) * 6);
+          strip.material.opacity = baseOp * (1 - u) ** 1.65;
         });
       }
     }
@@ -1297,17 +1451,33 @@ export function createElementalVfx(
     const axis = new V(0, 0, 1);
     const side = new V(normal.z, 0, -normal.x);
     const base = ground(center.x, center.z, 0.06);
+    const contactLightColor =
+      kind === "quick_dash" && isNormalPal ? 0x6eeeff : primary;
+    spawnContactBounceLight(
+      center,
+      attackerPos,
+      contactLightColor,
+      kind,
+      opts?.beat,
+      kind === "uppercut" ? 0.55 : kind === "horn_ram" ? 0.3 : 0,
+    );
 
-    // ---- 1. PECK: Pinpoint piercing 1-2-3 thrust burst (NO claw slashes!) ----
+    // ---- 1. PECK: Pinpoint piercing 1-2-3 thrust burst escalating cleanly along thrust vector ----
     if (kind === "peck") {
       const beat = opts?.beat ?? 3;
       const isFinisher = beat >= 3;
+      const tier = beat === 1 ? 0 : beat === 2 ? 1 : 2;
       center.y += beat === 1 ? 0.12 : beat === 2 ? -0.08 : 0;
-      const dur = isFinisher ? 0.28 : 0.2;
+      const dur = [0.17, 0.2, 0.26][tier];
       const fx = timeline(dur, "wind");
-      worldHooks.onShake?.(isFinisher ? 0.13 : 0.06);
+      worldHooks.onShake?.([0.045, 0.07, 0.13][tier]);
 
-      // Tight, sharp core poke flash (~40% tighter — NO fuzzy white square/cloud!)
+      const thrustDir = normal
+        .clone()
+        .add(new V(0, beat === 1 ? 0.14 : beat === 2 ? -0.14 : 0.04, 0))
+        .normalize();
+
+      // Tight, sharp pinpoint flash (keeps beak-to-body silhouette crystal clear)
       const flash = fx.mote(starTex, core, true);
       flash.material.depthTest = false;
       flash.renderOrder = 6;
@@ -1316,72 +1486,77 @@ export function createElementalVfx(
       pokeGlint.material.depthTest = false;
       pokeGlint.renderOrder = 6;
       pokeGlint.position.copy(center);
-      const flashDur = isFinisher ? 0.13 : 0.095;
+      const flashDur = [0.08, 0.095, 0.12][tier];
+      const flashScale = [0.34, 0.44, 0.58][tier];
+      const glintLen = [0.9, 1.18, 1.52][tier];
       fx.track((t) => {
         const u = sat(t / flashDur);
         const vis = u < 1;
         flash.visible = vis;
         pokeGlint.visible = vis;
         if (!vis) return;
-        flash.scale.setScalar((isFinisher ? 0.68 : 0.42) * (1 - u * u));
+        flash.scale.setScalar(flashScale * (1 - u * u));
         flash.material.rotation = beat * 0.7 + u * 0.5;
-        flash.material.opacity = (1 - u) ** 1.8;
-        pokeGlint.scale.set((isFinisher ? 1.65 : 1.08) * (0.72 + 0.38 * u), (isFinisher ? 0.17 : 0.12) * (1 - u * 0.5), 1);
-        pokeGlint.material.rotation = (beat === 1 ? -0.18 : beat === 2 ? 0.18 : 0);
-        pokeGlint.material.opacity = (1 - u * u) * 0.96;
+        flash.material.opacity = (1 - u) ** 1.85;
+        pokeGlint.scale.set(
+          glintLen * (0.7 + 0.36 * u),
+          (isFinisher ? 0.14 : 0.1) * (1 - u * 0.55),
+          1,
+        );
+        pokeGlint.material.rotation = beat === 1 ? -0.18 : beat === 2 ? 0.18 : 0;
+        pokeGlint.material.opacity = (1 - u * u) * 0.94;
       });
 
-      // High-contrast camera-facing piercing ripple ring: darker rich secondary rim (NormalBlending)
-      // + bright primary/core inner ring so it pops vividly against bright sunlit grass!
+      // High-contrast piercing ripple ring oriented perpendicular to the thrust vector
       const rippleRimGeo = surface(36, 1, (u, v) => {
-        const r = 0.78 + 0.22 * v;
+        const r = 0.8 + 0.2 * v;
         return new V(cos(u * tau) * r, sin(u * tau) * r, 0);
       });
       const rippleRim = fx.solid(rippleRimGeo, secondary);
       rippleRim.position.copy(center);
+      rippleRim.quaternion.setFromUnitVectors(axis, thrustDir);
       rippleRim.material.depthTest = false;
       rippleRim.renderOrder = 4;
       const rippleInnerGeo = surface(36, 1, (u, v) => {
-        const r = 0.85 + 0.11 * v;
+        const r = 0.86 + 0.1 * v;
         return new V(cos(u * tau) * r, sin(u * tau) * r, 0);
       });
       const rippleInner = fx.solid(rippleInnerGeo, core);
       rippleInner.position.copy(center);
+      rippleInner.quaternion.copy(rippleRim.quaternion);
       rippleInner.material.depthTest = false;
       rippleInner.renderOrder = 5;
-      const rippleDur = isFinisher ? 0.21 : 0.16;
-      const rStart = isFinisher ? 0.18 : 0.12;
-      const rEnd = isFinisher ? 0.92 : 0.58;
+      const rippleDur = [0.14, 0.165, 0.21][tier];
+      const rStart = [0.1, 0.13, 0.16][tier];
+      const rEnd = [0.46, 0.62, 0.86][tier];
       fx.track((t) => {
         const u = sat(t / rippleDur);
         const vis = u < 1;
         rippleRim.visible = vis;
         rippleInner.visible = vis;
         if (!vis) return;
-        if (view) {
-          rippleRim.quaternion.copy(view.quaternion);
-          rippleInner.quaternion.copy(view.quaternion);
-        } else {
-          rippleRim.quaternion.identity();
-          rippleInner.quaternion.identity();
-        }
         const sc = rStart + (rEnd - rStart) * (1 - (1 - u) ** 3);
+        const drift = 0.04 + (isFinisher ? 0.24 : 0.14) * u;
+        rippleRim.position.copy(center).addScaledVector(thrustDir, drift);
+        rippleInner.position.copy(rippleRim.position);
         rippleRim.scale.setScalar(sc);
-        rippleRim.material.opacity = (isFinisher ? 0.94 : 0.88) * (1 - u) ** 1.6;
+        rippleRim.material.opacity = (isFinisher ? 0.92 : 0.86) * (1 - u) ** 1.6;
         rippleInner.scale.setScalar(sc);
         rippleInner.material.opacity = (isFinisher ? 0.96 : 0.9) * (1 - u) ** 1.8;
       });
 
-      // Razor-sharp elongated piercing glint streak shooting right through the beak contact point
+      // Razor-sharp elongated piercing needle glint shooting cleanly along thrust vector
+      const needleLen = [0.96, 1.28, 1.74][tier];
+      const needleRad = [0.046, 0.058, 0.078][tier];
       const needleGeo = surface(8, 12, (u, v) => {
         const a = u * tau;
-        const r = sin(Math.pow(v, 0.5) * PI) * (1 - v * 0.52) * (isFinisher ? 0.088 : 0.064);
-        return new V(cos(a) * r, sin(a) * r, (v - 0.32) * (isFinisher ? 1.88 : 1.24));
+        const r = sin(Math.pow(v, 0.5) * PI) * (1 - v * 0.52) * needleRad;
+        return new V(cos(a) * r, sin(a) * r, (v - 0.3) * needleLen);
       });
       const needleRim = fx.solid(needleGeo, secondary);
       needleRim.material.depthTest = false;
       needleRim.renderOrder = 4;
-      needleRim.quaternion.setFromUnitVectors(axis, normal);
+      needleRim.quaternion.setFromUnitVectors(axis, thrustDir);
       const needleMid = fx.solid(needleGeo, primary);
       needleMid.material.depthTest = false;
       needleMid.renderOrder = 5;
@@ -1390,7 +1565,7 @@ export function createElementalVfx(
       needleCore.material.depthTest = false;
       needleCore.renderOrder = 6;
       needleCore.quaternion.copy(needleRim.quaternion);
-      const needleDur = isFinisher ? 0.2 : 0.15;
+      const needleDur = [0.13, 0.155, 0.195][tier];
       fx.track((t) => {
         const u = sat(t / needleDur);
         const vis = u < 1;
@@ -1398,42 +1573,47 @@ export function createElementalVfx(
         needleMid.visible = vis;
         needleCore.visible = vis;
         if (!vis) return;
-        const thrust = 0.06 + (isFinisher ? 0.7 : 0.42) * (1 - (1 - u) ** 2.4);
-        needleRim.position.copy(center).addScaledVector(normal, thrust);
+        const thrust = 0.05 + [0.32, 0.45, 0.66][tier] * (1 - (1 - u) ** 2.4);
+        needleRim.position.copy(center).addScaledVector(thrustDir, thrust);
         needleMid.position.copy(needleRim.position);
         needleCore.position.copy(needleRim.position);
-        const w = 1 - u * 0.55;
-        const l = 0.9 + 0.42 * sin(u * PI);
-        needleRim.scale.set(w * 1.48, w * 1.48, l * 1.04);
-        needleMid.scale.set(w * 1.0, w * 1.0, l);
-        needleCore.scale.set(w * 0.5, w * 0.5, l * 0.94);
-        needleRim.material.opacity = 0.9 * (1 - u * u);
+        const w = 1 - u * 0.56;
+        const l = 0.9 + 0.38 * sin(u * PI);
+        needleRim.scale.set(w * 1.42, w * 1.42, l * 1.04);
+        needleMid.scale.set(w, w, l);
+        needleCore.scale.set(w * 0.48, w * 0.48, l * 0.94);
+        needleRim.material.opacity = 0.88 * (1 - u * u);
         needleMid.material.opacity = 0.95 * (1 - u * u);
         needleCore.material.opacity = 1.0 * (1 - u * u);
       });
 
-      // 6-10 crisp radial needle sparks
-      const sparkCount = isFinisher ? 10 : 6;
+      // Crisp forward-coned needle sparks escalating 5 -> 7 -> 10 across the 1-2-3 combo
+      const sparkCount = [5, 7, 10][tier];
       for (let i = 0; i < sparkCount; i++) {
         const ang = ((i + rand(i + beat * 7) * 0.35) * tau) / sparkCount;
-        const dir = new V(cos(ang), sin(ang), 0);
-        if (view) dir.applyQuaternion(view.quaternion);
+        const dir = thrustDir
+          .clone()
+          .multiplyScalar(0.62)
+          .addScaledVector(side, cos(ang) * 0.62)
+          .add(new V(0, sin(ang) * 0.52, 0))
+          .normalize();
         const sp = fx.mote(sparkTex, i % 2 === 0 ? core : primary, true);
         sp.material.depthTest = false;
         sp.renderOrder = 5;
-        const rad = (isFinisher ? 0.78 : 0.5) + rand(i + 4) * 0.38;
+        const rad = [0.42, 0.58, 0.82][tier] + rand(i + 4) * 0.32;
         fx.track((t) => {
           const u = sat((t + 0.012) / dur);
           sp.visible = u < 1;
           if (!sp.visible) return;
           sp.position.copy(center).addScaledVector(dir, rad * (1 - (1 - u) ** 2.6));
-          sp.scale.set((isFinisher ? 0.42 : 0.3) * (1 - u * 0.4), 0.12 * (1 - u * 0.6), 1);
+          sp.scale.set(([0.24, 0.3, 0.4][tier]) * (1 - u * 0.42), 0.1 * (1 - u * 0.6), 1);
           sp.material.rotation = ang;
-          sp.material.opacity = (1 - u * u) * 0.95;
+          sp.material.opacity = (1 - u * u) * 0.94;
         });
       }
 
       if (isFinisher) {
+        spawnStepDust(base, thrustDir, 0.62, "skid");
         worldHooks.triggerGrassBlast(base, 0.68, {
           radial: false,
           dirX: normal.x,
@@ -1469,93 +1649,94 @@ export function createElementalVfx(
       return;
     }
 
-    // ---- 3. TAIL WHIP: Bold 160-Degree High-Contrast Sweeping Crescent Whip Ribbon! ----
+    // ---- 3. TAIL WHIP: Crisp High-Contrast Tangential Whip Crescent + Centrifugal Spray ----
     if (kind === "tail_whip") {
-      const dur = 0.34;
+      const dur = 0.28;
       const fx = timeline(dur, "wind");
       worldHooks.onShake?.(0.14);
 
-      const sweepCenter = center.clone().addScaledVector(normal, -0.74);
+      const sweepCenter = center.clone().addScaledVector(normal, -0.72);
       const yawToTarget = Math.atan2(normal.x, normal.z);
-      // Darker high-contrast secondary outer edge (NormalBlending, 0.90) + bright primary & core inner sweep
+      // Sleek high-contrast secondary rim + bright primary & core sweep (never buries defender silhouette)
       const whipLayers: Array<[number, number, number, number, number]> = [
         // [bandWidth, radialOffset, color, opacity, renderOrder]
-        [0.62, 0.0, secondary, 0.9, 3],
-        [0.38, 0.05, primary, 0.95, 4],
-        [0.16, 0.1, core, 1.0, 5],
+        [0.36, 0.0, secondary, 0.86, 3],
+        [0.2, 0.04, primary, 0.94, 4],
+        [0.085, 0.075, core, 1.0, 5],
       ];
-      const segs = 38;
-      const whipDur = 0.28;
+      const segs = 34;
+      const whipDur = 0.23;
 
       for (const [bandW, rOff, col, op, order] of whipLayers) {
         const arcGeo = surface(1, segs, (v, u) => {
-          // 160-degree (~2.8 rad) wide sweeping crescent arc (~1.42m radius)
-          const a = (u - 0.5) * 2.8 * flankSign;
-          const r = 1.42 + rOff + (v - 0.5) * bandW * Math.pow(sin(PI * u), 0.72);
+          // 150-degree (~2.62 rad) crisp sweeping tangential crescent arc (~1.38m radius)
+          const a = (u - 0.5) * 2.62 * flankSign;
+          const r = 1.38 + rOff + (v - 0.5) * bandW * Math.pow(sin(PI * u), 0.78);
           const localX = sin(a) * r;
           const localZ = cos(a) * r;
-          const tiltY = (v - 0.5) * bandW * 0.36 + sin(PI * u) * 0.22;
+          const tiltY = (v - 0.5) * bandW * 0.3 + sin(PI * u) * 0.16;
           return new V(localX, tiltY, localZ);
         });
         const ribbon = fx.solid(arcGeo, col);
         ribbon.position.copy(sweepCenter);
-        ribbon.rotation.set(0.38, yawToTarget, 0, "YXZ");
+        ribbon.rotation.set(0.32, yawToTarget, 0, "YXZ");
         ribbon.material.depthTest = false;
         ribbon.renderOrder = order;
         fx.track((t) => {
-          // Pre-advanced so >48% of the wide sweeping arc is visible on hitstop frame 0!
-          const age = t + 0.036;
+          // Pre-advanced so leading tangential whip crescent reads clearly on hitstop frame 0.
+          const age = t + 0.032;
           ribbon.visible = age >= 0 && age < whipDur;
           if (!ribbon.visible) return;
-          const start = Math.floor(segs * sat((age - 0.11) / (whipDur - 0.11)));
-          const end = 7 + Math.ceil((segs - 7) * sat(age / 0.068));
+          const start = Math.floor(segs * sat((age - 0.09) / (whipDur - 0.09)));
+          const end = 7 + Math.ceil((segs - 7) * sat(age / 0.058));
           arcGeo.setDrawRange(start * 6, Math.max(0, end - start) * 6);
-          const expand = 0.92 + 0.12 * sat(age / whipDur);
+          const expand = 0.94 + 0.11 * sat(age / whipDur);
           ribbon.scale.set(expand, 1, expand);
-          ribbon.material.opacity = op * sat((whipDur - age) / 0.12);
+          ribbon.material.opacity = op * sat((whipDur - age) / 0.1);
         });
       }
 
+      // Tight tangential contact flash (preserves defender torso & twist silhouette)
       const flash = fx.mote(starTex, core, true);
       flash.material.depthTest = false;
       flash.renderOrder = 6;
       flash.position.copy(center);
       fx.track((t) => {
-        const u = sat(t / 0.15);
+        const u = sat(t / 0.11);
         flash.visible = u < 1;
-        flash.scale.setScalar(1.12 * (1 - u * u));
+        flash.scale.setScalar(0.62 * (1 - u * u));
         flash.material.rotation = flankSign * (0.4 + u * 1.1);
-        flash.material.opacity = (1 - u) ** 1.8;
+        flash.material.opacity = (1 - u) ** 1.9;
       });
 
-      // 10 tangential whip sparks flying sideways along sweep velocity
+      // 10 crisp sideways centrifugal sparks spraying strongly along tangential whip vector
       const sweepDir = side
         .clone()
         .multiplyScalar(flankSign)
-        .addScaledVector(normal, 0.32)
+        .addScaledVector(normal, 0.22)
         .normalize();
       for (let i = 0; i < 10; i++) {
         const dir = sweepDir
           .clone()
-          .addScaledVector(normal, (rand(i + 3) - 0.5) * 0.55)
-          .add(new V(0, (rand(i + 11) - 0.35) * 0.55, 0))
+          .addScaledVector(normal, (rand(i + 3) - 0.45) * 0.42)
+          .add(new V(0, (rand(i + 11) - 0.38) * 0.48, 0))
           .normalize();
         const sp = fx.mote(sparkTex, i % 2 === 0 ? core : primary, true);
         sp.material.depthTest = false;
         sp.renderOrder = 5;
-        const dist = 0.85 + rand(i + 6) * 0.85;
+        const dist = 0.8 + rand(i + 6) * 0.78;
         fx.track((t) => {
-          const u = sat((t + 0.015) / 0.25);
+          const u = sat((t + 0.014) / 0.22);
           sp.visible = u < 1;
           if (!sp.visible) return;
           sp.position.copy(center).addScaledVector(dir, dist * (1 - (1 - u) ** 2.6));
-          sp.scale.set((0.36 + rand(i) * 0.24) * (1 - u * 0.5), 0.14 * (1 - u * 0.6), 1);
-          sp.material.rotation = (rand(i + 2) - 0.5) * 0.7;
-          sp.material.opacity = (1 - u * u) * 0.95;
+          sp.scale.set((0.32 + rand(i) * 0.2) * (1 - u * 0.48), 0.11 * (1 - u * 0.6), 1);
+          sp.material.rotation = (rand(i + 2) - 0.5) * 0.65;
+          sp.material.opacity = (1 - u * u) * 0.94;
         });
       }
 
-      spawnStepDust(center, sweepDir, 0.82, "skid");
+      spawnStepDust(base, sweepDir, 0.88, "skid");
       worldHooks.triggerGrassBlast(base, 0.88, {
         radial: false,
         dirX: sweepDir.x,
@@ -1565,137 +1746,146 @@ export function createElementalVfx(
       return;
     }
 
-    // ---- 4. BODY SLAM: Massive Concentric Seismic Ground Crater Impact! ----
+    // ---- 4. BODY SLAM: Ground-Hugging Dual Seismic Crater Rings (Unobstructed Upper Silhouette!) ----
     if (kind === "body_slam") {
-      const dur = 0.5;
+      const dur = 0.36;
       const fx = timeline(dur, "wind");
       worldHooks.onShake?.(0.22);
       worldHooks.triggerGrassBlast(base, 1.45, { radial: true });
-      spawnDashDust(base);
 
-      // Two bold ground-hugging concentric XZ shockwave rings (0.35->2.45m & delayed 0.25->1.85m)
+      // Two ground-hugging concentric XZ seismic crater shockwave rings (depthTest = true keeps actors crisp in front!)
       const ringGeo1 = surface(52, 1, (u, v) => {
-        const r = 0.76 + 0.24 * v;
+        const r = 0.78 + 0.22 * v;
         return new V(cos(u * tau) * r, 0, sin(u * tau) * r);
       });
       const ringGeo2 = surface(48, 1, (u, v) => {
-        const r = 0.8 + 0.2 * v;
+        const r = 0.82 + 0.18 * v;
         return new V(cos(u * tau) * r, 0.02, sin(u * tau) * r);
       });
+      const ring1Rim = fx.solid(ringGeo1, secondary);
+      ring1Rim.position.copy(base);
+      ring1Rim.renderOrder = 2;
       const ring1 = fx.solid(ringGeo1, core);
-      ring1.position.copy(base);
+      ring1.position.copy(base).add(new V(0, 0.012, 0));
       ring1.renderOrder = 3;
-      const ring1Halo = fx.solid(ringGeo1, primary);
-      ring1Halo.position.copy(base).add(new V(0, 0.01, 0));
-      ring1Halo.material.blending = THREE.AdditiveBlending;
-      ring1Halo.renderOrder = 2;
 
+      const ring2Rim = fx.solid(ringGeo2, secondary);
+      ring2Rim.position.copy(base);
+      ring2Rim.renderOrder = 2;
       const ring2 = fx.solid(ringGeo2, primary);
-      ring2.position.copy(base);
+      ring2.position.copy(base).add(new V(0, 0.016, 0));
       ring2.renderOrder = 4;
-      const ring2Halo = fx.solid(ringGeo2, secondary);
-      ring2Halo.position.copy(base).add(new V(0, 0.01, 0));
-      ring2Halo.material.blending = THREE.AdditiveBlending;
-      ring2Halo.renderOrder = 2;
 
       fx.track((t) => {
-        const u1 = sat(t / 0.34);
+        const u1 = sat(t / 0.31);
         const vis1 = u1 < 1;
         ring1.visible = vis1;
-        ring1Halo.visible = vis1;
+        ring1Rim.visible = vis1;
         if (vis1) {
-          const sc1 = 0.35 + (2.45 - 0.35) * (1 - (1 - u1) ** 3);
+          const sc1 = 0.28 + (2.25 - 0.28) * (1 - (1 - u1) ** 3);
           ring1.scale.set(sc1, 1, sc1);
-          ring1.material.opacity = 0.94 * (1 - u1 * u1);
-          ring1Halo.scale.set(sc1 * 1.07, 1, sc1 * 1.07);
-          ring1Halo.material.opacity = 0.56 * (1 - u1) ** 1.8;
+          ring1.material.opacity = 0.92 * (1 - u1 * u1);
+          ring1Rim.scale.set(sc1 * 1.06, 1, sc1 * 1.06);
+          ring1Rim.material.opacity = 0.76 * (1 - u1) ** 1.7;
         }
-        const u2 = sat((t - 0.05) / 0.32);
-        const vis2 = t >= 0.05 && u2 < 1;
+        const u2 = sat((t - 0.045) / 0.28);
+        const vis2 = t >= 0.045 && u2 < 1;
         ring2.visible = vis2;
-        ring2Halo.visible = vis2;
+        ring2Rim.visible = vis2;
         if (vis2) {
-          const sc2 = 0.25 + (1.85 - 0.25) * (1 - (1 - u2) ** 2.8);
+          const sc2 = 0.2 + (1.65 - 0.2) * (1 - (1 - u2) ** 2.8);
           ring2.scale.set(sc2, 1, sc2);
           ring2.material.opacity = 0.88 * (1 - u2 * u2);
-          ring2Halo.scale.set(sc2 * 1.06, 1, sc2 * 1.06);
-          ring2Halo.material.opacity = 0.48 * (1 - u2) ** 2;
+          ring2Rim.scale.set(sc2 * 1.05, 1, sc2 * 1.05);
+          ring2Rim.material.opacity = 0.68 * (1 - u2) ** 1.9;
         }
       });
 
-      // Bright radial ground-crush flash
-      const crushFlash = fx.mote(starTex, core, true);
-      crushFlash.material.depthTest = false;
-      crushFlash.renderOrder = 6;
-      crushFlash.position.copy(base).add(new V(0, 0.22, 0));
-      const crushGlow = fx.mote(glowTex, primary, true);
-      crushGlow.material.depthTest = false;
-      crushGlow.renderOrder = 5;
-      crushGlow.position.copy(crushFlash.position);
+      // Compact ground-hugging crater flash (depthTest = true, strictly below knee height so upper body silhouettes stay 100% clear)
+      const groundFlash = fx.mote(starTex, core, true);
+      groundFlash.renderOrder = 4;
+      groundFlash.position.copy(base).add(new V(0, 0.14, 0));
       fx.track((t) => {
-        const u = sat(t / 0.19);
-        const vis = u < 1;
-        crushFlash.visible = vis;
-        crushGlow.visible = vis;
-        if (!vis) return;
-        crushFlash.scale.setScalar(1.68 * (1 - u * u));
-        crushFlash.material.rotation = 0.2 + u * 0.7;
-        crushFlash.material.opacity = (1 - u) ** 1.8;
-        crushGlow.scale.setScalar(2.1 * (0.75 + 0.4 * u));
-        crushGlow.material.opacity = 0.62 * (1 - u) ** 2;
+        const u = sat(t / 0.13);
+        groundFlash.visible = u < 1;
+        if (!groundFlash.visible) return;
+        groundFlash.scale.setScalar(0.84 * (1 - u * u));
+        groundFlash.material.rotation = 0.2 + u * 0.7;
+        groundFlash.material.opacity = 0.88 * (1 - u) ** 1.9;
       });
 
-      // 12 flying rock pebbles & turf blades erupting upward in high seismic arcs (2.2-3.0m apex!)
-      for (let i = 0; i < 12; i++) {
+      // Directional low-hugging dust wave radiating from under the slam footprint
+      for (let i = 0; i < 6; i++) {
+        const ang = (i * tau) / 6 + 0.25;
+        const radialDir = polar(ang, 0.95 + rand(i + 2) * 0.35, 0.12 + rand(i + 6) * 0.1);
+        radialDir.addScaledVector(normal, 0.35);
+        const puff = fx.mote(smokeTex, i % 2 === 0 ? 0xf2dfb8 : 0xdec18f);
+        fx.track((t) => {
+          const u = sat(t / 0.34);
+          puff.visible = u < 1;
+          if (!puff.visible) return;
+          puff.position.copy(base).addScaledVector(radialDir, 0.28 + 0.95 * (1 - (1 - u) ** 2.6));
+          puff.scale.setScalar(0.24 + 0.46 * u);
+          puff.material.rotation = i * 1.2 + u * 1.6;
+          puff.material.opacity = 0.72 * (1 - u * u);
+        });
+      }
+
+      // 10 crisp turf blades & pebbles erupting around crater perimeter (framing silhouettes, never burying faces)
+      for (let i = 0; i < 10; i++) {
         const isGrass = i % 3 === 0;
         const chunk = isGrass
           ? fx.solid(vane, 0x9ccf4c, 0)
           : fx.solid(pebble, i % 2 === 0 ? 0x8b6b4d : 0x674e3b);
-        const ang = (i * tau) / 12 + rand(i + 2) * 0.35;
-        const rad = 0.95 + rand(i + 5) * 0.95;
-        const dir = polar(ang, rad);
-        const apex = 2.2 + rand(i + 9) * 0.8;
-        const chunkSc = isGrass ? 0.22 : 0.068 + rand(i + 13) * 0.038;
+        const ang = (i * tau) / 10 + rand(i + 2) * 0.3;
+        const startRad = 0.38 + rand(i + 1) * 0.16;
+        const endRad = 1.05 + rand(i + 5) * 0.85;
+        const unitDir = polar(ang, 1);
+        const apex = 1.35 + rand(i + 9) * 0.75;
+        const chunkSc = isGrass ? 0.19 : 0.056 + rand(i + 13) * 0.032;
         fx.track((t) => {
-          const u = sat(t / 0.48);
+          const u = sat(t / 0.35);
           chunk.visible = u < 1;
           if (!chunk.visible) return;
-          chunk.position.copy(base).addScaledVector(dir, u);
-          // Parabolic arc: 4 * apex * u * (1 - u) reaches exact `apex` (2.2-3.0m) at u = 0.5!
+          chunk.position
+            .copy(base)
+            .addScaledVector(unitDir, startRad + (endRad - startRad) * u);
           chunk.position.y += 4 * apex * u * (1 - u);
           chunk.rotation.set(i + u * 8, i * 3.1, u * 10);
           chunk.scale.setScalar(chunkSc * sat((1 - u) * 4));
         });
       }
 
-      // 12 outward/upward seismic impact sparks
-      for (let i = 0; i < 12; i++) {
-        const ang = (i * tau) / 12 + rand(i) * 0.25;
-        const sp = fx.mote(starTex, i % 2 === 0 ? core : primary, true);
-        sp.material.depthTest = false;
+      // 8 ground-rim kinetic sparks flying outward from the crater edge
+      for (let i = 0; i < 8; i++) {
+        const ang = (i * tau) / 8 + rand(i) * 0.25;
+        const sp = fx.mote(sparkTex, i % 2 === 0 ? core : primary, true);
         sp.renderOrder = 5;
-        const out = polar(ang, 1.15 + rand(i + 4) * 0.75, 0.9 + rand(i + 8) * 0.9);
+        const startPos = polar(ang, 0.32, 0.14);
+        const out = polar(ang, 1.05 + rand(i + 4) * 0.55, 0.42 + rand(i + 8) * 0.45);
         fx.track((t) => {
-          const u = sat((t + 0.014) / 0.34);
+          const u = sat((t + 0.012) / 0.28);
           sp.visible = u < 1;
           if (!sp.visible) return;
-          sp.position.copy(base).addScaledVector(out, 1 - (1 - u) ** 2.6);
-          sp.scale.setScalar((0.26 + rand(i) * 0.22) * (1 - u * u));
-          sp.material.rotation = ang + u * 3.5;
-          sp.material.opacity = (1 - u * u) * 0.92;
+          sp.position
+            .copy(base)
+            .add(startPos)
+            .addScaledVector(out, 1 - (1 - u) ** 2.6);
+          sp.scale.set((0.3 + rand(i) * 0.18) * (1 - u * 0.45), 0.1 * (1 - u * 0.6), 1);
+          sp.material.rotation = ang;
+          sp.material.opacity = (1 - u * u) * 0.9;
         });
       }
       fx.sample(0);
       return;
     }
 
-    // ---- 5. HORN RAM: Upward Kinetic Gore Crescent! ----
+    // ---- 5. HORN RAM: Slim High-Contrast Upward Kinetic Gore Crescent + Upward Sparks + Forward Turf Kick ----
     if (kind === "horn_ram") {
-      const dur = 0.36;
+      const dur = 0.32;
       const fx = timeline(dur, "wind");
       worldHooks.onShake?.(0.18);
 
-      // Determine horizontal screen direction (attacker -> defender) so upward gore crescent sweeps cleanly from low-front to high-up!
       let screenDir = 1;
       if (view) {
         const camRight = new V(1, 0, 0).applyQuaternion(view.quaternion);
@@ -1703,42 +1893,41 @@ export function createElementalVfx(
       }
 
       const goreLayers: Array<[number, number, number, number]> = [
-        [0.32, secondary, 0.48, 3],
-        [0.2, primary, 0.9, 4],
-        [0.085, core, 1.0, 5],
+        [0.22, secondary, 0.84, 3],
+        [0.13, primary, 0.94, 4],
+        [0.055, core, 1.0, 5],
       ];
-      const goreDur = 0.26;
-      const segs = 32;
+      const goreDur = 0.23;
+      const segs = 30;
       for (const [bandW, col, op, order] of goreLayers) {
         const arcGeo = surface(1, segs, (v, u) => {
-          // Sweep from low-front (-1.15 rad) curving up & forward to high-up (+1.25 rad)!
-          const a = -1.15 + u * 2.4;
-          const r = 1.08 + (v - 0.5) * bandW * Math.pow(sin(PI * u), 0.72);
-          const x = screenDir * (cos(a) * r - 0.42);
-          const y = sin(a) * r + 0.24;
+          // Sweeps from low-front (-1.12 rad) curving steeply upward (+1.28 rad) along horn-gore arc
+          const a = -1.12 + u * 2.4;
+          const r = 1.0 + (v - 0.5) * bandW * Math.pow(sin(PI * u), 0.76);
+          const x = screenDir * (cos(a) * r - 0.38);
+          const y = sin(a) * r + 0.22;
           return new V(x, y, 0);
         });
         const crescent = fx.solid(arcGeo, col);
         crescent.position.copy(center);
         crescent.material.depthTest = false;
-        if (order === 3) crescent.material.blending = THREE.AdditiveBlending;
         crescent.renderOrder = order;
         fx.track((t) => {
-          const age = t + 0.026;
+          const age = t + 0.024;
           crescent.visible = age >= 0 && age < goreDur;
           if (!crescent.visible) return;
-          const start = Math.floor(segs * sat((age - 0.1) / (goreDur - 0.1)));
-          const end = 5 + Math.ceil((segs - 5) * sat(age / 0.058));
+          const start = Math.floor(segs * sat((age - 0.085) / (goreDur - 0.085)));
+          const end = 5 + Math.ceil((segs - 5) * sat(age / 0.052));
           arcGeo.setDrawRange(start * 6, Math.max(0, end - start) * 6);
           if (view) crescent.quaternion.copy(view.quaternion);
           else crescent.quaternion.identity();
-          crescent.material.opacity = op * sat((goreDur - age) / 0.11);
+          crescent.material.opacity = op * sat((goreDur - age) / 0.095);
         });
       }
 
-      // Ground shockwave ring + launch flash
+      // Ground traction shockwave ring + tight horn-contact flash
       const groundRingGeo = surface(44, 1, (u, v) => {
-        const r = 0.78 + 0.22 * v;
+        const r = 0.8 + 0.2 * v;
         return new V(cos(u * tau) * r, 0, sin(u * tau) * r);
       });
       const groundRing = fx.solid(groundRingGeo, primary);
@@ -1749,61 +1938,64 @@ export function createElementalVfx(
       flash.renderOrder = 6;
       flash.position.copy(center);
       fx.track((t) => {
-        const ur = sat(t / 0.26);
+        const ur = sat(t / 0.24);
         groundRing.visible = ur < 1;
         if (groundRing.visible) {
-          const sc = 0.26 + (1.68 - 0.26) * (1 - (1 - ur) ** 3);
+          const sc = 0.24 + (1.52 - 0.24) * (1 - (1 - ur) ** 3);
           groundRing.scale.set(sc, 1, sc);
-          groundRing.material.opacity = 0.88 * (1 - ur * ur);
+          groundRing.material.opacity = 0.86 * (1 - ur * ur);
         }
-        const uf = sat(t / 0.15);
+        const uf = sat(t / 0.12);
         flash.visible = uf < 1;
-        flash.scale.setScalar(1.32 * (1 - uf * uf));
+        flash.scale.setScalar(0.66 * (1 - uf * uf));
         flash.material.rotation = screenDir * (0.3 + uf * 0.9);
-        flash.material.opacity = (1 - uf) ** 1.8;
+        flash.material.opacity = (1 - uf) ** 1.9;
       });
 
-      // 10 upward-fountaining impact sparks (dir.y > 0.4!)
+      // 10 crisp upward-fountaining impact sparks (strong +Y & +normal velocity)
       for (let i = 0; i < 10; i++) {
-        const spreadSide = (rand(i + 4) - 0.5) * 1.1;
+        const spreadSide = (rand(i + 4) - 0.5) * 0.95;
         const dir = normal
           .clone()
-          .multiplyScalar(0.55 + rand(i + 9) * 0.4)
+          .multiplyScalar(0.58 + rand(i + 9) * 0.35)
           .addScaledVector(side, spreadSide)
-          .add(new V(0, 0.75 + rand(i + 15) * 0.75, 0))
+          .add(new V(0, 0.85 + rand(i + 15) * 0.72, 0))
           .normalize();
         const sp = fx.mote(sparkTex, i % 2 === 0 ? core : primary, true);
         sp.material.depthTest = false;
         sp.renderOrder = 5;
-        const dist = 1.1 + rand(i + 2) * 0.9;
+        const dist = 0.98 + rand(i + 2) * 0.82;
         fx.track((t) => {
-          const u = sat((t + 0.016) / 0.3);
+          const u = sat((t + 0.015) / 0.27);
           sp.visible = u < 1;
           if (!sp.visible) return;
           sp.position.copy(center).addScaledVector(dir, dist * (1 - (1 - u) ** 2.4));
-          sp.scale.setScalar((0.26 + rand(i) * 0.24) * (1 - u * u));
-          sp.material.rotation = PI * 0.5 + (rand(i + 7) - 0.5) * 0.6;
-          sp.material.opacity = (1 - u * u) * 0.96;
+          sp.scale.set((0.32 + rand(i) * 0.2) * (1 - u * 0.45), 0.11 * (1 - u * 0.6), 1);
+          sp.material.rotation = PI * 0.5 + (rand(i + 7) - 0.5) * 0.5;
+          sp.material.opacity = (1 - u * u) * 0.95;
         });
       }
 
-      // Heavy turf spray kicking upward & forward along normal
-      for (let i = 0; i < 8; i++) {
+      // Forward turf kick launching along attack normal
+      for (let i = 0; i < 7; i++) {
         const isGrass = i % 2 === 0;
         const chip = isGrass ? fx.solid(vane, 0x9fd04e, 0) : fx.solid(pebble, 0x8f6b4b);
         const dir = normal
           .clone()
-          .multiplyScalar(0.55 + rand(i) * 0.7)
-          .addScaledVector(side, (rand(i + 6) - 0.5) * 0.95);
+          .multiplyScalar(0.62 + rand(i) * 0.68)
+          .addScaledVector(side, (rand(i + 6) - 0.5) * 0.82);
         fx.track((t) => {
-          const u = sat(t / 0.36);
+          const u = sat(t / 0.31);
+          chip.visible = u < 1;
+          if (!chip.visible) return;
           chip.position.copy(base).addScaledVector(dir, u);
-          chip.position.y += (isGrass ? 2.2 : 1.65) * u * (1 - u);
+          chip.position.y += (isGrass ? 1.85 : 1.45) * u * (1 - u);
           chip.rotation.set(i + u * 7, i * 3, u * 9);
-          chip.scale.setScalar((isGrass ? 0.2 : 0.055) * sat((1 - u) * 4));
+          chip.scale.setScalar((isGrass ? 0.18 : 0.05) * sat((1 - u) * 4));
         });
       }
 
+      spawnStepDust(base, normal, 0.78, "skid");
       worldHooks.triggerGrassBlast(base, 1.0, {
         radial: false,
         dirX: normal.x,
@@ -1813,217 +2005,238 @@ export function createElementalVfx(
       return;
     }
 
-    // ---- 6. POUNCE: Downward Pin-Burst + Radial Paw-Impact Shockwave! ----
+    // ---- 6. POUNCE: Downward Pin Compression Burst + Compact Ground Ring + 4 Outward Dust Puffs ----
     if (kind === "pounce") {
-      const dur = 0.36;
+      const dur = 0.3;
       const fx = timeline(dur, "wind");
       worldHooks.onShake?.(0.16);
       worldHooks.triggerGrassBlast(base, 0.96, { radial: true });
 
-      // Crisp downward-angled impact starburst + 4 downward pin streaks
+      // Tight downward pin flash (keeps predator pin & defender squash clearly readable)
       const flash = fx.mote(starTex, core, true);
       flash.material.depthTest = false;
       flash.renderOrder = 6;
       flash.position.copy(center);
       fx.track((t) => {
-        const u = sat(t / 0.16);
+        const u = sat(t / 0.11);
         flash.visible = u < 1;
-        flash.scale.setScalar(1.36 * (1 - u * u));
+        flash.scale.setScalar(0.58 * (1 - u * u));
         flash.material.rotation = 0.4 + u * 0.7;
-        flash.material.opacity = (1 - u) ** 1.8;
+        flash.material.opacity = (1 - u) ** 1.9;
       });
 
+      // 4 crisp downward-driving compression streaks pinning into the ground
       const pinConeGeo = surface(6, 8, (u, v) => {
         const a = u * tau;
-        const r = sin(Math.pow(v, 0.55) * PI) * (1 - v * 0.4) * 0.085;
-        return new V(cos(a) * r, sin(a) * r, (v - 0.5) * 1.0);
+        const r = sin(Math.pow(v, 0.55) * PI) * (1 - v * 0.42) * 0.068;
+        return new V(cos(a) * r, sin(a) * r, (v - 0.5) * 0.88);
       });
       for (let i = 0; i < 4; i++) {
         const ang = (i * tau) / 4 + 0.45;
-        const outDir = new V(cos(ang) * 0.72, -0.68, sin(ang) * 0.72).normalize();
+        const outDir = new V(cos(ang) * 0.64, -0.77, sin(ang) * 0.64).normalize();
         const streak = fx.solid(pinConeGeo, i % 2 === 0 ? core : primary);
         streak.material.depthTest = false;
         streak.material.blending = THREE.AdditiveBlending;
         streak.renderOrder = 5;
         streak.quaternion.setFromUnitVectors(axis, outDir);
         fx.track((t) => {
-          const u = sat(t / 0.2);
+          const u = sat(t / 0.18);
           streak.visible = u < 1;
           if (!streak.visible) return;
           streak.position
             .copy(center)
-            .add(new V(0, 0.32, 0))
-            .addScaledVector(outDir, 0.14 + 0.62 * (1 - (1 - u) ** 2.4));
-          streak.scale.set(0.85 * (1 - u * 0.5), 0.85 * (1 - u * 0.5), 0.58 * (0.7 + 0.45 * sin(u * PI)));
+            .add(new V(0, 0.36, 0))
+            .addScaledVector(outDir, 0.12 + 0.54 * (1 - (1 - u) ** 2.4));
+          streak.scale.set(0.8 * (1 - u * 0.5), 0.8 * (1 - u * 0.5), 0.56 * (0.72 + 0.4 * sin(u * PI)));
           streak.material.opacity = 0.92 * (1 - u * u);
         });
       }
 
-      // Rapid expanding ground-hugging shockwave ring (0.22 -> 1.65m)
+      // Compact high-contrast ground shockwave ring (depthTest = true keeps actors standing crisply over it)
       const groundRingGeo = surface(44, 1, (u, v) => {
-        const r = 0.78 + 0.22 * v;
+        const r = 0.8 + 0.2 * v;
         return new V(cos(u * tau) * r, 0, sin(u * tau) * r);
       });
+      const groundRingRim = fx.solid(groundRingGeo, secondary);
+      groundRingRim.position.copy(base);
+      groundRingRim.renderOrder = 2;
       const groundRing = fx.solid(groundRingGeo, primary);
-      groundRing.position.copy(base);
+      groundRing.position.copy(base).add(new V(0, 0.012, 0));
       groundRing.renderOrder = 3;
       const groundRim = fx.solid(groundRingGeo, core);
-      groundRim.position.copy(base).add(new V(0, 0.015, 0));
+      groundRim.position.copy(base).add(new V(0, 0.02, 0));
       groundRim.material.blending = THREE.AdditiveBlending;
       groundRim.renderOrder = 4;
       fx.track((t) => {
-        const u = sat(t / 0.24);
+        const u = sat(t / 0.22);
         const vis = u < 1;
+        groundRingRim.visible = vis;
         groundRing.visible = vis;
         groundRim.visible = vis;
         if (!vis) return;
-        const sc = 0.22 + (1.65 - 0.22) * (1 - (1 - u) ** 3);
+        const sc = 0.2 + (1.48 - 0.2) * (1 - (1 - u) ** 3);
+        groundRingRim.scale.set(sc * 1.05, 1, sc * 1.05);
+        groundRingRim.material.opacity = 0.74 * (1 - u * u);
         groundRing.scale.set(sc, 1, sc);
         groundRing.material.opacity = 0.9 * (1 - u * u);
         groundRim.scale.set(sc * 0.94, 1, sc * 0.94);
         groundRim.material.opacity = 0.72 * (1 - u) ** 1.8;
       });
 
-      // 4 directional dust plumes bursting outward from beneath the defender
+      // 4 outward ground-hugging dust puffs bursting from beneath the pinned defender
       for (let i = 0; i < 4; i++) {
         const ang = (i * tau) / 4 + 0.35;
-        const plumeDir = polar(ang, 1.05 + rand(i + 2) * 0.35, 0.22 + rand(i + 6) * 0.14);
+        const plumeDir = polar(ang, 0.96 + rand(i + 2) * 0.3, 0.16 + rand(i + 6) * 0.1);
         const puff = fx.mote(smokeTex, i % 2 === 0 ? 0xf2dfb8 : 0xe3c794);
         fx.track((t) => {
-          const u = sat(t / 0.32);
+          const u = sat(t / 0.28);
           puff.visible = u < 1;
           if (!puff.visible) return;
           puff.position.copy(base).addScaledVector(plumeDir, 1 - (1 - u) ** 2.6);
-          puff.scale.setScalar(0.26 + 0.56 * u);
+          puff.scale.setScalar(0.24 + 0.48 * u);
           puff.material.rotation = i * 1.4 + u * 1.8;
-          puff.material.opacity = 0.76 * (1 - u * u);
+          puff.material.opacity = 0.74 * (1 - u * u);
         });
       }
 
-      // 8 bright kinetic sparks
-      for (let i = 0; i < 8; i++) {
-        const ang = ((i + rand(i) * 0.3) * tau) / 8;
-        const dir = new V(cos(ang), sin(ang), 0);
-        if (view) dir.applyQuaternion(view.quaternion);
-        const sp = fx.mote(starTex, i % 2 === 0 ? core : primary, true);
+      // 6 crisp rebound kinetic sparks
+      for (let i = 0; i < 6; i++) {
+        const ang = ((i + rand(i) * 0.3) * tau) / 6;
+        const dir = polar(ang, 0.75, 0.42 + rand(i + 7) * 0.35).normalize();
+        const sp = fx.mote(sparkTex, i % 2 === 0 ? core : primary, true);
         sp.material.depthTest = false;
         sp.renderOrder = 5;
-        const rad = 0.68 + rand(i + 5) * 0.48;
+        const rad = 0.62 + rand(i + 5) * 0.42;
         fx.track((t) => {
-          const u = sat((t + 0.014) / 0.26);
+          const u = sat((t + 0.012) / 0.22);
           sp.visible = u < 1;
           if (!sp.visible) return;
           sp.position.copy(center).addScaledVector(dir, rad * (1 - (1 - u) ** 3));
-          sp.scale.setScalar((0.24 + rand(i) * 0.22) * (1 - u * u));
-          sp.material.rotation = ang + u * 3;
-          sp.material.opacity = (1 - u * u) * 0.94;
+          sp.scale.set((0.26 + rand(i) * 0.18) * (1 - u * 0.45), 0.1 * (1 - u * 0.6), 1);
+          sp.material.rotation = ang;
+          sp.material.opacity = (1 - u * u) * 0.92;
         });
       }
       fx.sample(0);
       return;
     }
 
-    // ---- 7. UPPERCUT: Rising Spiral Punch Cone / Uppercut Shockwave! ----
+    // ---- 7. UPPERCUT: Rising Spiral Air-Cone + 2 Climbing Halo Rings + Skyward Chin-Lift Sparks ----
     if (kind === "uppercut") {
-      const dur = 0.34;
+      const dur = 0.32;
       const fx = timeline(dur, "wind");
       worldHooks.onShake?.(0.18);
       worldHooks.triggerGrassBlast(base, 0.85, { radial: true });
 
-      const origin = new V(center.x, base.y, center.z).addScaledVector(normal, -0.14);
+      const origin = new V(center.x, base.y, center.z).addScaledVector(normal, -0.12);
+      const liftDir = new V(0, 1, 0).addScaledVector(normal, 0.24).normalize();
+      const liftQuat = new THREE.Quaternion().setFromUnitVectors(new V(0, 1, 0), liftDir);
 
-      // Dynamic upward-shooting tapered spiral shockwave cone rising along +Y (+0.1m -> +1.45m over 0.26s)
+      // Sleek translucent rising spiral air-cone (depthTest = true keeps actor silhouettes clean!)
       const spiralConeGeo = surface(16, 12, (u, v) => {
-        const a = u * tau + v * 2.4;
-        const r = (0.09 + 0.38 * v) * sin(Math.pow(v, 0.55) * PI);
-        return new V(cos(a) * r, v * 1.15 - 0.35, sin(a) * r);
+        const a = u * tau + v * 2.6;
+        const r = (0.08 + 0.32 * v) * sin(Math.pow(v, 0.55) * PI);
+        return new V(cos(a) * r, v * 1.12 - 0.32, sin(a) * r);
       });
       const outerCone = fx.solid(spiralConeGeo, primary);
-      outerCone.material.depthTest = false;
       outerCone.material.blending = THREE.AdditiveBlending;
       outerCone.renderOrder = 4;
       const innerCone = fx.solid(spiralConeGeo, core);
-      innerCone.material.depthTest = false;
+      innerCone.material.blending = THREE.AdditiveBlending;
       innerCone.renderOrder = 5;
 
-      // 2 climbing horizontal halo rings rising along +Y (+0.1m -> +1.45m over 0.26s)
+      // 2 crisp climbing halo rings ascending along the exact upward chin-lift trajectory
       const haloGeo = surface(40, 1, (u, v) => {
-        const r = 0.78 + 0.22 * v;
+        const r = 0.8 + 0.2 * v;
         return new V(cos(u * tau) * r, 0, sin(u * tau) * r);
       });
+      const halo1Rim = fx.solid(haloGeo, secondary);
+      halo1Rim.renderOrder = 4;
       const halo1 = fx.solid(haloGeo, core);
-      halo1.material.depthTest = false;
-      halo1.renderOrder = 6;
+      halo1.renderOrder = 5;
       const halo2 = fx.solid(haloGeo, primary);
-      halo2.material.depthTest = false;
       halo2.material.blending = THREE.AdditiveBlending;
       halo2.renderOrder = 5;
 
+      // Tight chin-contact launch flash
       const launchFlash = fx.mote(starTex, core, true);
       launchFlash.material.depthTest = false;
-      launchFlash.renderOrder = 7;
-      launchFlash.position.copy(origin).add(new V(0, 0.42, 0));
+      launchFlash.renderOrder = 6;
+      launchFlash.position.copy(origin).addScaledVector(liftDir, 0.42);
 
+      const spinQuat = new THREE.Quaternion();
+      const yAxis = new V(0, 1, 0);
       fx.track((t) => {
-        const u = sat(t / 0.26);
+        const u = sat(t / 0.25);
         const vis = u < 1;
         outerCone.visible = vis;
         innerCone.visible = vis;
         halo1.visible = vis;
+        halo1Rim.visible = vis;
         if (vis) {
-          const rise = 0.1 + (1.45 - 0.1) * (1 - (1 - u) ** 2.3);
-          outerCone.position.copy(origin).add(new V(0, rise * 0.78, 0));
-          outerCone.rotation.y = t * 14;
-          const cw = 0.85 + 0.45 * u;
-          outerCone.scale.set(cw, 0.72 + 0.68 * u, cw);
-          outerCone.material.opacity = 0.78 * (1 - u * u);
+          const rise = 0.12 + (1.48 - 0.12) * (1 - (1 - u) ** 2.3);
+          outerCone.position.copy(origin).addScaledVector(liftDir, rise * 0.72);
+          spinQuat.setFromAxisAngle(yAxis, t * 14);
+          outerCone.quaternion.copy(liftQuat).multiply(spinQuat);
+          const cw = 0.78 + 0.36 * u;
+          outerCone.scale.set(cw, 0.68 + 0.62 * u, cw);
+          outerCone.material.opacity = 0.48 * (1 - u * u);
 
           innerCone.position.copy(outerCone.position);
-          innerCone.rotation.y = -t * 16;
-          innerCone.scale.set(cw * 0.56, 0.7 + 0.62 * u, cw * 0.56);
-          innerCone.material.opacity = 0.96 * (1 - u * u);
+          spinQuat.setFromAxisAngle(yAxis, -t * 16);
+          innerCone.quaternion.copy(liftQuat).multiply(spinQuat);
+          innerCone.scale.set(cw * 0.52, 0.66 + 0.58 * u, cw * 0.52);
+          innerCone.material.opacity = 0.68 * (1 - u * u);
 
-          halo1.position.copy(origin).add(new V(0, rise, 0));
-          halo1.rotation.set(0.22, t * 5, 0);
-          const hSc1 = 0.26 + 0.64 * (1 - (1 - u) ** 2.6);
+          halo1.position.copy(origin).addScaledVector(liftDir, rise);
+          halo1.quaternion.copy(liftQuat);
+          const hSc1 = 0.24 + 0.58 * (1 - (1 - u) ** 2.6);
           halo1.scale.set(hSc1, 1, hSc1);
-          halo1.material.opacity = 0.92 * (1 - u * u);
+          halo1.material.opacity = 0.9 * (1 - u * u);
+
+          halo1Rim.position.copy(halo1.position);
+          halo1Rim.quaternion.copy(liftQuat);
+          halo1Rim.scale.set(hSc1 * 1.07, 1, hSc1 * 1.07);
+          halo1Rim.material.opacity = 0.68 * (1 - u * u);
         }
 
-        const u2 = sat((t - 0.04) / 0.24);
+        const u2 = sat((t - 0.04) / 0.23);
         halo2.visible = t >= 0.04 && u2 < 1;
         if (halo2.visible) {
-          const rise2 = 0.1 + (1.28 - 0.1) * (1 - (1 - u2) ** 2.2);
-          halo2.position.copy(origin).add(new V(0, rise2, 0));
-          halo2.rotation.set(-0.18, -t * 6, 0);
-          const hSc2 = 0.22 + 0.56 * (1 - (1 - u2) ** 2.6);
+          const rise2 = 0.12 + (1.28 - 0.12) * (1 - (1 - u2) ** 2.2);
+          halo2.position.copy(origin).addScaledVector(liftDir, rise2);
+          halo2.quaternion.copy(liftQuat);
+          const hSc2 = 0.2 + 0.52 * (1 - (1 - u2) ** 2.6);
           halo2.scale.set(hSc2, 1, hSc2);
-          halo2.material.opacity = 0.82 * (1 - u2 * u2);
+          halo2.material.opacity = 0.8 * (1 - u2 * u2);
         }
 
-        const uf = sat(t / 0.15);
+        const uf = sat(t / 0.11);
         launchFlash.visible = uf < 1;
-        launchFlash.scale.setScalar(1.38 * (1 - uf * uf));
+        launchFlash.scale.setScalar(0.62 * (1 - uf * uf));
         launchFlash.material.rotation = 0.25 + uf * 1.1;
-        launchFlash.material.opacity = (1 - uf) ** 1.8;
+        launchFlash.material.opacity = (1 - uf) ** 1.9;
       });
 
-      // 12 skyward-shooting sparks
-      for (let i = 0; i < 12; i++) {
-        const ang = (i * tau) / 12 + rand(i + 3) * 0.35;
-        const rad = 0.28 + rand(i + 7) * 0.45;
+      // 10 skyward sparks aligned tightly along the upward chin-lift trajectory
+      for (let i = 0; i < 10; i++) {
+        const ang = (i * tau) / 10 + rand(i + 3) * 0.35;
+        const rad = 0.22 + rand(i + 7) * 0.38;
         const sp = fx.mote(sparkTex, i % 2 === 0 ? core : primary, true);
         sp.material.depthTest = false;
         sp.renderOrder = 6;
-        const out = polar(ang, rad, 1.45 + rand(i + 11) * 0.95);
+        const out = liftDir
+          .clone()
+          .multiplyScalar(1.38 + rand(i + 11) * 0.85)
+          .add(polar(ang, rad, 0));
         fx.track((t) => {
-          const u = sat((t + 0.015) / 0.31);
+          const u = sat((t + 0.014) / 0.29);
           sp.visible = u < 1;
           if (!sp.visible) return;
-          sp.position.copy(origin).add(new V(0, 0.2, 0)).addScaledVector(out, 1 - (1 - u) ** 2.2);
-          sp.scale.set((0.34 + rand(i) * 0.22) * (1 - u * 0.4), 0.14 * (1 - u * 0.6), 1);
-          sp.material.rotation = PI * 0.5 + (rand(i + 5) - 0.5) * 0.35;
-          sp.material.opacity = (1 - u * u) * 0.96;
+          sp.position.copy(origin).add(new V(0, 0.22, 0)).addScaledVector(out, 1 - (1 - u) ** 2.2);
+          sp.scale.set((0.3 + rand(i) * 0.18) * (1 - u * 0.42), 0.11 * (1 - u * 0.6), 1);
+          sp.material.rotation = PI * 0.5 + (rand(i + 5) - 0.5) * 0.28;
+          sp.material.opacity = (1 - u * u) * 0.95;
         });
       }
       fx.sample(0);
@@ -2105,21 +2318,27 @@ export function createElementalVfx(
       }
 
     } else if (dash) {
-      // Quick Dash: razor-sharp kinetic slice ribbon angled along flankSign + crisp flash star!
-      const sliceAngle = flankSign * 0.36;
-      const sliceDur = 0.19;
+      // Quick Dash: razor kinetic slice ribbon + directional speed-smear streak along flank pass vector
+      const passDir = normal
+        .clone()
+        .multiplyScalar(0.78)
+        .addScaledVector(side, flankSign * 0.62)
+        .normalize();
+      const sliceAngle = flankSign * 0.34;
+      const sliceDur = 0.17;
+      const dashRim = isNormalPal ? 0x1e88b8 : secondary;
       const dashOuter = isNormalPal ? 0x4ee8ff : primary;
-      const dashCore = isNormalPal ? 0xf2ffff : core;
-      const dashGlint = isNormalPal ? 0x7ef4ff : primary;
+      const dashCore = isNormalPal ? 0xf4ffff : core;
       const sliceLayers: Array<[number, number, number, number]> = [
-        [0.24, dashOuter, 0.56, 4],
-        [0.088, dashCore, 1.0, 5],
+        [0.18, dashRim, 0.84, 3],
+        [0.12, dashOuter, 0.9, 4],
+        [0.052, dashCore, 1.0, 5],
       ];
       for (const [span, color, opacity, order] of sliceLayers) {
         const arc = surface(1, 28, (v, u) => {
           const w = span * (v - 0.5) * sin(PI * u);
-          const curve = 0.11 * sin(PI * u);
-          return new V((u - 0.5) * 2.35, curve + w, 0);
+          const curve = 0.08 * sin(PI * u);
+          return new V((u - 0.5) * 1.85, curve + w, 0);
         });
         const ribbon = fx.solid(arc, color);
         ribbon.position.copy(center);
@@ -2127,55 +2346,56 @@ export function createElementalVfx(
         if (order === 4) ribbon.material.blending = THREE.AdditiveBlending;
         ribbon.renderOrder = order;
         fx.track((t) => {
-          // Immediately >50% drawn at t = 0 so glancing strike pops on hitstop frame 0!
-          const age = t + 0.026;
+          // Immediately drawn at t = 0 so glancing strike pops cleanly on hitstop frame 0.
+          const age = t + 0.024;
           ribbon.visible = age >= 0 && age < sliceDur;
           if (!ribbon.visible) return;
-          const start = Math.floor(28 * sat((age - 0.075) / (sliceDur - 0.075)));
-          const end = 6 + Math.ceil(22 * sat(age / 0.044));
+          const start = Math.floor(28 * sat((age - 0.068) / (sliceDur - 0.068)));
+          const end = 6 + Math.ceil(22 * sat(age / 0.04));
           arc.setDrawRange(start * 6, Math.max(0, end - start) * 6);
           if (view) ribbon.quaternion.copy(view.quaternion);
           else ribbon.quaternion.identity();
           ribbon.rotateZ(sliceAngle);
-          ribbon.material.opacity = opacity * sat((sliceDur - age) / 0.09);
+          ribbon.material.opacity = opacity * sat((sliceDur - age) / 0.08);
         });
       }
 
+      // 3D directional speed-smear streak cutting past the defender along the flank pass vector
+      const smearAnchor = center.clone().addScaledVector(side, flankSign * 0.24);
+      spawnMotionSmear(
+        smearAnchor.clone().addScaledVector(passDir, -0.78),
+        smearAnchor.clone().addScaledVector(passDir, 1.12),
+        dashOuter,
+        0.18,
+      );
+
+      // Tight contact glint (keeps actor silhouettes unobstructed)
       const flash = fx.mote(starTex, dashCore, true);
       flash.material.depthTest = false;
       flash.renderOrder = 6;
       flash.position.copy(center);
       fx.track((t) => {
-        const u = sat(t / 0.14);
+        const u = sat(t / 0.1);
         flash.visible = u < 1;
-        flash.scale.setScalar(1.32 * (1 - u * u));
+        flash.scale.setScalar(0.56 * (1 - u * u));
         flash.material.rotation = sliceAngle + u * 0.6;
-        flash.material.opacity = (1 - u) ** 1.8;
+        flash.material.opacity = (1 - u) ** 1.9;
       });
 
-      const glint = fx.mote(sparkTex, dashGlint, true);
-      glint.material.depthTest = false;
-      glint.renderOrder = 5;
-      glint.position.copy(center);
-      fx.track((t) => {
-        const u = sat(t / 0.15);
-        glint.visible = u < 1;
-        glint.scale.set(1.85 * (0.65 + 0.45 * u), 0.34 * (1 - u * 0.6), 1);
-        glint.material.rotation = sliceAngle;
-        glint.material.opacity = (1 - u * u) * 0.92;
-      });
-
-      spawnStepDust(center, normal, 0.85, "skid");
+      spawnStepDust(base, passDir, 0.8, "skid");
     }
 
-    const count = dash ? 14 : isBeat1 ? 2 : 4;
+    const count = dash ? 10 : isBeat1 ? 2 : 4;
     for (let i = 0; i < count; i++) {
       const angle = ((i + rand(i) * 0.4) * tau) / count;
       if (dash) {
-        const dir = normal
+        const passVec = normal
           .clone()
-          .addScaledVector(side, (cos(angle) * 0.58 + flankSign * 0.35))
-          .add(new V(0, sin(angle) * 0.52, 0))
+          .multiplyScalar(0.76)
+          .addScaledVector(side, flankSign * 0.62);
+        const dir = passVec
+          .addScaledVector(side, cos(angle) * 0.34)
+          .add(new V(0, sin(angle) * 0.38, 0))
           .normalize();
         const dashColA = isNormalPal ? 0x69edff : primary;
         const dashColB = isNormalPal ? 0xefffff : core;
@@ -2185,12 +2405,12 @@ export function createElementalVfx(
         streak.renderOrder = 4;
         streak.quaternion.setFromUnitVectors(axis, dir);
         fx.track((t) => {
-          const u = sat(t / 0.2);
+          const u = sat(t / 0.18);
           streak.visible = u < 1;
           if (!streak.visible) return;
-          streak.position.copy(center).addScaledVector(dir, 0.24 + (0.88 + rand(i) * 0.52) * u);
-          const w = 0.03 * (1 - u * 0.7);
-          streak.scale.set(w, w, (0.36 + rand(i + 7) * 0.32) * (1 - u * u));
+          streak.position.copy(center).addScaledVector(dir, 0.2 + (0.82 + rand(i) * 0.46) * u);
+          const w = 0.024 * (1 - u * 0.7);
+          streak.scale.set(w, w, (0.3 + rand(i + 7) * 0.26) * (1 - u * u));
           streak.material.opacity = 1 - u * u;
         });
       } else {
@@ -2307,10 +2527,20 @@ export function createElementalVfx(
           ...wake, radial: false, trailLength: trailLength * sat(t / hit),
         });
       }
+      const impactBouncePos = to.clone().lerp(from, 0.16);
+      impactBouncePos.y = Math.max(base.y + 0.52, to.y + 0.22);
+      const bounceEnv =
+        t >= hit
+          ? computeContactLightEnvelope(
+              t - hit,
+              0.26,
+              vfx === "starlight_horn" ? 3.52 : 4.4,
+            )
+          : peak(t) * (vfx === "starlight_horn" ? 3.52 : 4.4);
       illuminate(
-        t < hit && direct ? p : to,
+        t < hit && direct ? p : impactBouncePos,
         colors[1],
-        (direct ? 0.85 : 0) * sat(1 - after(t) * 4) + peak(t) * (vfx === "starlight_horn" ? 3.52 : 4.4),
+        (direct ? 0.85 : 0) * sat(1 - after(t) * 4) + bounceEnv,
       );
       if (!struck && t + 1e-8 >= hit) {
         struck = true;
@@ -4283,6 +4513,7 @@ export function createElementalVfx(
     spawnDashDust,
     spawnStepDust,
     spawnDashTrail,
+    spawnMotionSmear,
     spawnCaptureOrb,
     spawnHealBurst,
     spawnDustPuff,

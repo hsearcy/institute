@@ -23,6 +23,8 @@ import { PECK_END, PECK_FOLEY, PECK_HIT, PECK_JAB1, PECK_JAB2 } from "./Peck";
 import { TAIL_WHIP_END, TAIL_WHIP_FOLEY, TAIL_WHIP_HIT } from "./TailWhip";
 import { UPPERCUT_CUES, UPPERCUT_END, UPPERCUT_HIT } from "./Uppercut";
 import { closeStrikeFor } from "./CloseStrike";
+import { TAMER_THROW_END, TAMER_THROW_RELEASE } from "./CaptureChoreography";
+import { KoFaintSequence } from "./KoFaint";
 import {
   renderShowcaseAudioWav,
   type MeleeAudioPhase,
@@ -159,6 +161,12 @@ export interface ShowcaseAudioRequestOptions {
   reverbZone?: ReverbZone;
 }
 
+export type CeremonyKind =
+  | "capture_catch"
+  | "capture_breakout"
+  | "ko_wild"
+  | "victory";
+
 export interface VfxLabHandle {
   prepareSpell: (vfx: MonsterMove["vfx"]) => Promise<void>;
   triggerAndStepTo: (vfx: MonsterMove["vfx"], targetSec: number) => void;
@@ -175,6 +183,8 @@ export interface VfxLabHandle {
   getRecordedShowcaseAudioEvents: () => ShowcaseAudioEvent[];
   isMeleeShowcaseActive: () => boolean;
   listShowcaseMelees: () => ShowcaseMeleeSpec[];
+  prepareCeremony: (kind: CeremonyKind) => Promise<void>;
+  triggerCeremonyAndStepTo: (kind: CeremonyKind, targetSec: number) => void;
   prepareTamerRun: () => Promise<void>;
   stepTamerRun: (dtSec: number, speed?: number, airborne?: boolean, jumpVel?: number) => void;
   listVfx: () => MonsterMove["vfx"][];
@@ -393,7 +403,9 @@ export async function startVfxLab(canvas: HTMLCanvasElement): Promise<VfxLabHand
       vfx.update(d);
       activeCaster?.update(d, elapsed, d);
       activeTarget?.update(d, elapsed, d);
-      tamerActor?.update(d, elapsed, d);
+      if (tamerActor && tamerActor !== activeCaster && tamerActor !== activeTarget) {
+        tamerActor.update(d, elapsed, d);
+      }
       if (activeCaster && activeTarget) {
         world.setActorPositions(activeCaster.anchor.position, activeTarget.anchor.position);
       }
@@ -990,12 +1002,7 @@ export async function startVfxLab(canvas: HTMLCanvasElement): Promise<VfxLabHand
     return SHOWCASE_MELEE_ORDER.map((k) => SHOWCASE_MELEE_SPECS[k]);
   }
 
-  async function prepareTamerRun() {
-    stepFixed(1.5);
-    world.clearDecals();
-    for (const a of actorCache.values()) a.anchor.visible = false;
-    activeCaster = null;
-    activeTarget = null;
+  async function ensureTamerActor(): Promise<CreatureActor> {
     if (!tamerActor) {
       tamerActor = await createCreatureActor("/assets/monsters/tamer.glb", {
         rigKind: "tamer",
@@ -1004,18 +1011,203 @@ export async function startVfxLab(canvas: HTMLCanvasElement): Promise<VfxLabHand
       });
       scene.add(tamerActor.anchor);
     }
+    return tamerActor;
+  }
+
+  async function prepareCeremony(kind: CeremonyKind) {
+    activeCaster?.cancelMelee();
+    activeTarget?.cancelMelee();
+    tamerActor?.cancelMelee();
+    // Flush previous VFX and shake cleanly
+    stepFixed(3.0);
+    world.clearDecals();
+    for (const a of actorCache.values()) {
+      a.resetFaint();
+      a.anchor.visible = false;
+    }
+    if (tamerActor) {
+      tamerActor.resetFaint();
+      tamerActor.anchor.visible = false;
+    }
+
+    camPos.set(0.35, 2.85, 6.25);
+    lookAt.set(0, 1.12, -1.5);
+    applyMood("inkwellDusk");
+    shakeAmt = 0;
+    impactPulse = 0;
+    impactTintHex = undefined;
+    motionBlurStrength = 0;
+    motionBlurRadial = 0;
+    motionBlurDriven = false;
+    post.setMotionBlur(0, 0, 0, 0);
+
+    if (kind === "capture_catch" || kind === "capture_breakout") {
+      const tamer = await ensureTamerActor();
+      const wild = await getActor("twigkin");
+      activeCaster = tamer;
+      activeTarget = wild;
+      activeCaster.anchor.position.copy(leftPos);
+      activeCaster.anchor.rotation.y = Math.PI / 2;
+      activeTarget.anchor.position.copy(rightPos);
+      activeTarget.anchor.rotation.y = -Math.PI / 2;
+    } else if (kind === "ko_wild") {
+      const partner = await getActor("dewshell");
+      const wild = await getActor("twigkin");
+      activeCaster = partner;
+      activeTarget = wild;
+      activeCaster.anchor.position.copy(leftPos);
+      activeCaster.anchor.rotation.y = Math.PI / 2;
+      activeTarget.anchor.position.copy(rightPos);
+      activeTarget.anchor.rotation.y = -Math.PI / 2;
+    } else {
+      // "victory": Tamer on the left, Wildling partner on the right
+      const tamer = await ensureTamerActor();
+      const partner = await getActor("emberfox");
+      activeCaster = tamer;
+      activeTarget = partner;
+      activeCaster.anchor.position.copy(leftPos);
+      activeCaster.anchor.rotation.y = Math.PI * 0.28;
+      activeTarget.anchor.position.copy(rightPos);
+      activeTarget.anchor.rotation.y = -Math.PI * 0.28;
+    }
+
+    activeCaster.resetFaint();
+    activeCaster.anchor.visible = true;
+    activeCaster.setLocomotion({ speed: 0 });
+    activeTarget.resetFaint();
+    activeTarget.anchor.visible = true;
+    activeTarget.setLocomotion({ speed: 0 });
+
+    post.withRenderTarget(() => vfx.warmup(renderer, camera));
+    simTime = 0;
+    stepFixed(0.05);
+    simTime = 0;
+    post.render();
+  }
+
+  function triggerCeremonyAndStepTo(kind: CeremonyKind, targetSec: number) {
+    simTime = 0;
+    motionBlurStrength = 0;
+    motionBlurRadial = 0;
+    motionBlurDriven = false;
+    impactPulse = 0;
+    impactTintHex = undefined;
+
+    const left = activeCaster!;
+    const right = activeTarget!;
+
+    const setDirectBlur = (s: number, dx: number, dy: number, r: number) => {
+      if (!Number.isFinite(s) || s <= 0.001) {
+        motionBlurStrength = 0;
+        motionBlurRadial = 0;
+        motionBlurDriven = false;
+        return;
+      }
+      motionBlurStrength = s;
+      motionBlurDirX = dx;
+      motionBlurDirY = dy;
+      motionBlurRadial = r;
+      motionBlurDriven = true;
+    };
+
+    if (kind === "capture_catch" || kind === "capture_breakout") {
+      const willCatch = kind === "capture_catch";
+      left.playAction("throw", {
+        dur: TAMER_THROW_END,
+        triggerAt: TAMER_THROW_RELEASE / TAMER_THROW_END,
+        onTrigger: () => {
+          vfx.spawnCaptureOrb({
+            fromPos: left.getCastOrigin(),
+            targetPos: right.getWorldCenter(),
+            willCatch,
+            wiggleCountOverride: willCatch ? 3 : 1,
+            onAbsorb: () => {
+              right.setCaptured(true);
+            },
+            onMotionBlur: setDirectBlur,
+            onImpactPulse: (amt, hex) => {
+              impactPulse = Math.max(impactPulse, amt);
+              impactTintHex = hex;
+            },
+            onResult: (caught) => {
+              if (caught) {
+                vfx.spawnVictoryBurst(leftPos);
+                left.playAction("cheer", {
+                  onVictoryStep: (intensity, stepKind) =>
+                    vfx.spawnStepDust(leftPos, undefined, intensity, stepKind),
+                  onVictoryBloom: (amt) => {
+                    if (amt > 0.001) {
+                      impactPulse = Math.max(impactPulse, amt);
+                      impactTintHex = 0xffe484;
+                    }
+                  },
+                });
+              } else {
+                right.setCaptured(false);
+              }
+            },
+          });
+        },
+      });
+    } else if (kind === "ko_wild") {
+      const seq = new KoFaintSequence(false);
+      vfx.spawnKoEffect(rightPos, { isRecall: true });
+      right.playAction("ko", {
+        koSequence: seq,
+        dur: seq.dur,
+        onKoStep: (intensity, stepKind) =>
+          vfx.spawnStepDust(rightPos, undefined, intensity, stepKind),
+        onMotionBlur: setDirectBlur,
+      });
+    } else {
+      vfx.spawnVictoryBurst(leftPos);
+      vfx.spawnVictoryBurst(rightPos);
+      left.playAction("cheer", {
+        onVictoryStep: (intensity, stepKind) =>
+          vfx.spawnStepDust(leftPos, undefined, intensity, stepKind),
+        onVictoryBloom: (amt) => {
+          if (amt > 0.001) {
+            impactPulse = Math.max(impactPulse, amt);
+            impactTintHex = 0xffe484;
+          }
+        },
+      });
+      right.playAction("cheer", {
+        onVictoryStep: (intensity, stepKind) =>
+          vfx.spawnStepDust(rightPos, undefined, intensity, stepKind),
+        onVictoryBloom: (amt) => {
+          if (amt > 0.001) {
+            impactPulse = Math.max(impactPulse, amt);
+            impactTintHex = 0xffe484;
+          }
+        },
+      });
+    }
+
+    if (targetSec > 0) {
+      stepFixed(targetSec);
+    }
+  }
+
+  async function prepareTamerRun() {
+    stepFixed(1.5);
+    world.clearDecals();
+    for (const a of actorCache.values()) a.anchor.visible = false;
+    activeCaster = null;
+    activeTarget = null;
+    await ensureTamerActor();
     const px = 0;
     const pz = -1.2;
     const py = terrainHeight(px, pz);
-    tamerActor.anchor.position.set(px, py, pz);
-    tamerActor.anchor.rotation.y = Math.PI * 0.42;
-    tamerActor.anchor.visible = true;
-    world.setActorPositions(tamerActor.anchor.position);
+    tamerActor!.anchor.position.set(px, py, pz);
+    tamerActor!.anchor.rotation.y = Math.PI * 0.42;
+    tamerActor!.anchor.visible = true;
+    world.setActorPositions(tamerActor!.anchor.position);
     applyMood("sunlitMeadow");
     impactPulse = 0;
     camPos.set(0.2, py + 1.55, 2.45);
     lookAt.set(0, py + 0.92, pz);
-    tamerActor.setLocomotion({ speed: 7.4, maxSpeed: 7.6, airborne: false });
+    tamerActor!.setLocomotion({ speed: 7.4, maxSpeed: 7.6, airborne: false });
     stepFixed(0.4);
   }
 
@@ -1036,6 +1228,8 @@ export async function startVfxLab(canvas: HTMLCanvasElement): Promise<VfxLabHand
     getRecordedShowcaseAudioEvents,
     isMeleeShowcaseActive,
     listShowcaseMelees,
+    prepareCeremony,
+    triggerCeremonyAndStepTo,
     prepareTamerRun,
     stepTamerRun,
     listVfx: () => Object.keys(VFX_CASTERS) as MonsterMove["vfx"][],

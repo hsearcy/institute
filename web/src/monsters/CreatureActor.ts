@@ -93,6 +93,32 @@ import type {
   RangedStrike,
 } from "./RangedStrike";
 import type { MeleeAudioPhase } from "./SoundEngine";
+import {
+  TAMER_THROW_END,
+  TAMER_THROW_RELEASE,
+  captureTargetPose,
+  tamerThrowPose,
+} from "./CaptureChoreography";
+import {
+  KO_END,
+  KO_FOLEY_CUES,
+  KO_STEP_CUES,
+  koBlur,
+  koFaintPose,
+  type KoFaintSequence,
+  type KoFoleyPhase,
+  type KoRigKind,
+} from "./KoFaint";
+import {
+  VICTORY_END,
+  VICTORY_FOLEY_CUES,
+  VICTORY_STEP_CUES,
+  VICTORY_TAMER_END,
+  victoryBloomPulse,
+  victoryCheerPose,
+  type VictoryFoleyPhase,
+  type VictoryRigKind,
+} from "./VictoryChoreography";
 
 export type { MeleeKind };
 
@@ -114,7 +140,7 @@ export interface ActorLocomotion {
   inBattle?: boolean;
 }
 
-export type ActorActionType = "cast" | "throw" | "hit" | "cheer";
+export type ActorActionType = "cast" | "throw" | "hit" | "cheer" | "ko";
 export type CastStyle = "lob" | "slam" | "channel" | "lunge";
 export type HitStyle = "push" | "crush" | "snap" | "channel";
 
@@ -370,6 +396,12 @@ export interface ActorActionOptions {
     dirY: number,
     radial: number,
   ) => void;
+  koSequence?: KoFaintSequence;
+  onKoFoley?: (phase: KoFoleyPhase, intensity?: number) => void;
+  onKoStep?: (intensity: number, stepKind: MeleeStepKind) => void;
+  onVictoryFoley?: (phase: VictoryFoleyPhase, intensity?: number) => void;
+  onVictoryStep?: (intensity: number, stepKind: MeleeStepKind) => void;
+  onVictoryBloom?: (amount: number) => void;
   dur?: number;
   triggerAt?: number;
   castStyle?: CastStyle;
@@ -877,6 +909,7 @@ export interface CreatureActor {
   cancelMelee: () => void;
   isMeleeActive: () => boolean;
   setCaptured: (captured: boolean) => void;
+  resetFaint: () => void;
   setCloakAccent: (hex: string) => void;
   setHighlight: (active: boolean) => void;
   setBlinkForQa: (value: number | null) => void;
@@ -1528,12 +1561,25 @@ export async function createCreatureActor(
       dirY: number,
       radial: number,
     ) => void;
+    koSequence?: KoFaintSequence;
+    koFoleyFlags: number;
+    koStepFlags: number;
+    onKoFoley?: (phase: KoFoleyPhase, intensity?: number) => void;
+    onKoStep?: (intensity: number, stepKind: MeleeStepKind) => void;
+    victoryFoleyFlags: number;
+    victoryStepFlags: number;
+    onVictoryFoley?: (phase: VictoryFoleyPhase, intensity?: number) => void;
+    onVictoryStep?: (intensity: number, stepKind: MeleeStepKind) => void;
+    onVictoryBloom?: (amount: number) => void;
     heavy: boolean;
     onTrigger?: () => void;
   } | null = null;
 
+  let captureMode: "idle" | "absorb" | "breakout" = "idle";
+  let captureProgress = 0;
   let capturedState = 0;
-  let captureTarget = 0;
+  let fainted = false;
+  let koVisScale = 1;
   const flashHold = 0.045;
   const flashRecovery = 0.095;
   let flashTimer = 0;
@@ -1700,7 +1746,9 @@ export async function createCreatureActor(
       action?.bodySlam ||
       action?.hornRam ||
       action?.closeStrike ||
-      action?.rangedStrike
+      action?.rangedStrike ||
+      action?.koSequence ||
+      action?.type === "ko"
     ) {
       action.onMotionBlur?.(0, 0, 0, 0);
       action.tackle?.cancel();
@@ -1708,6 +1756,7 @@ export async function createCreatureActor(
       action.hornRam?.cancel();
       action.closeStrike?.cancel();
       action.rangedStrike?.cancel();
+      action.koSequence?.cancel();
       action = null;
       resetMeleePoseState();
     }
@@ -1723,6 +1772,21 @@ export async function createCreatureActor(
       melee = null;
       resetMeleePoseState();
     }
+  }
+
+  function resetFaint() {
+    if (action?.type === "ko" || action?.koSequence) {
+      action.onMotionBlur?.(0, 0, 0, 0);
+      action.koSequence?.cancel();
+      action = null;
+    }
+    fainted = false;
+    koVisScale = 1;
+    captureMode = "idle";
+    captureProgress = 0;
+    capturedState = 0;
+    resetMeleePoseState();
+    motionRoot.visible = true;
   }
 
   function isMeleeActive(): boolean {
@@ -2725,11 +2789,20 @@ export async function createCreatureActor(
       action.onMotionBlur?.(0, 0, 0, 0);
       action.rangedStrike.cancel();
     }
+    if (action?.koSequence && action.koSequence !== actionOpts.koSequence) {
+      action.onMotionBlur?.(0, 0, 0, 0);
+      action.koSequence.cancel();
+    }
+    if (type === "ko") {
+      fainted = false;
+      koVisScale = 1;
+    }
     const defaultDur: Record<ActorActionType, [number, number]> = {
       cast: [1.05, 0.38],
-      throw: [0.82, 0.34],
+      throw: [TAMER_THROW_END, TAMER_THROW_RELEASE / TAMER_THROW_END],
       hit: [actionOpts.heavy ? 0.86 : 0.7, 0.25],
-      cheer: [0.92, 0.35],
+      cheer: [rig === "tamer" ? VICTORY_TAMER_END : VICTORY_END, 0.35],
+      ko: [actionOpts.koSequence?.dur ?? KO_END, 0.5],
     };
     const [d, trig] = defaultDur[type];
     const rangedStrike = actionOpts.rangedStrike;
@@ -2769,6 +2842,16 @@ export async function createCreatureActor(
       onRangedStep: actionOpts.onRangedStep,
       onRangedSubBeat: actionOpts.onRangedSubBeat,
       onMotionBlur: actionOpts.onMotionBlur,
+      koSequence: actionOpts.koSequence,
+      koFoleyFlags: 0,
+      koStepFlags: 0,
+      onKoFoley: actionOpts.onKoFoley,
+      onKoStep: actionOpts.onKoStep,
+      victoryFoleyFlags: 0,
+      victoryStepFlags: 0,
+      onVictoryFoley: actionOpts.onVictoryFoley,
+      onVictoryStep: actionOpts.onVictoryStep,
+      onVictoryBloom: actionOpts.onVictoryBloom,
       heavy: Boolean(actionOpts.heavy),
       onTrigger: actionOpts.onTrigger,
     };
@@ -2850,7 +2933,15 @@ export async function createCreatureActor(
   }
 
   function setCaptured(captured: boolean) {
-    captureTarget = captured ? 1 : 0;
+    if (captured) {
+      if (captureMode !== "absorb") {
+        captureMode = "absorb";
+        captureProgress = 0;
+      }
+    } else if (captureMode === "absorb") {
+      captureMode = "breakout";
+      captureProgress = 0;
+    }
   }
 
   function setHighlight(active: boolean) {
@@ -2999,6 +3090,11 @@ export async function createCreatureActor(
       action = null;
       resetMeleePoseState();
     }
+    if (action?.koSequence && action.koSequence.isCancelled) {
+      action.onMotionBlur?.(0, 0, 0, 0);
+      action = null;
+      resetMeleePoseState();
+    }
     const cur = action;
     if (cur) {
       if (cur.closeStrike) {
@@ -3010,6 +3106,9 @@ export async function createCreatureActor(
       }
       if (cur.type === "cast" && cur.rangedStrike) {
         cur.rangedStrike.sample(cur.age);
+      }
+      if (cur.type === "ko" && cur.koSequence) {
+        cur.koSequence.sample(cur.age);
       }
     }
     const t = cur
@@ -3120,18 +3219,20 @@ export async function createCreatureActor(
     wasIdle = isIdleNow;
     const loco = running + air;
     const idle =
-      (cur
-        ? cur.type === "cast" && cur.rangedStrike && cur.rangedProfile
-          ? smoothstep(
-              cur.rangedStrike.age,
-              cur.rangedProfile.casterEnd,
-              Math.min(cur.rangedProfile.end, cur.rangedProfile.casterEnd + 0.25),
-            )
-          : cur.type === "hit" && cur.rangedStrike
-            ? 0
-            : smoothstep(t, 0.78, 1)
-        : 1) *
-      (1 - loco);
+      fainted || type === "ko"
+        ? 0
+        : (cur
+            ? cur.type === "cast" && cur.rangedStrike && cur.rangedProfile
+              ? smoothstep(
+                  cur.rangedStrike.age,
+                  cur.rangedProfile.casterEnd,
+                  Math.min(cur.rangedProfile.end, cur.rangedProfile.casterEnd + 0.25),
+                )
+              : cur.type === "hit" && cur.rangedStrike
+                ? 0
+                : smoothstep(t, 0.78, 1)
+            : 1) *
+          (1 - loco);
 
     // Organic living micro-motion: lively blink cadence, ear-twitches & curious head glances
     blinkTimer -= dt;
@@ -3154,7 +3255,7 @@ export async function createCreatureActor(
         : 0;
     // Instant instinctive wince blink on frame-0 hit contact!
     const hitWince = type === "hit" ? (1 - smoothstep(t, 0.18, 0.44)) * 0.88 : 0;
-    const blinkClosed = qaBlinkOverride !== null ? qaBlinkOverride : Math.max(naturalBlink, hitWince);
+    let blinkClosed = qaBlinkOverride !== null ? qaBlinkOverride : Math.max(naturalBlink, hitWince);
     lastBlinkClosed = blinkClosed;
 
     earTwitchTimer -= dt;
@@ -3373,15 +3474,25 @@ export async function createCreatureActor(
         }
       }
     } else if (type === "throw") {
-      const cue = clamp(cur!.triggerAt, 0.24, 0.46);
-      const wind = pulse(t, 0, cue * 0.75, cue);
-      const whip = pulse(t, cue * 0.75, cue + 0.04, 0.7);
-      yaw = -0.35 * wind + 0.42 * whip;
-      pitch += -0.12 * wind + 0.18 * whip;
-      z = -0.1 * wind + 0.2 * whip;
-      throwBend = 1.35 * wind;
-      actionArmR = 1.25 * wind - 1.45 * whip;
-      actionArmL = -0.25 * wind + 0.4 * whip;
+      const tp = tamerThrowPose(cur!.age, cur!.dur);
+      x = tp.x;
+      y = tp.y;
+      z = tp.z;
+      pitch += tp.pitch;
+      yaw += tp.yaw;
+      roll += tp.roll;
+      sx = tp.sx;
+      sy = tp.sy;
+      sz = tp.sz;
+      headPitch += tp.headPitch;
+      headYaw += tp.headYaw;
+      headRoll += tp.headRoll;
+      actionArmL = tp.armL;
+      actionArmR = tp.armR;
+      throwBend = tp.throwBend;
+      actionFrontLeg = tp.frontLeg;
+      actionBackLeg = tp.backLeg;
+      actionLandBounce = tp.landBounce;
     } else if (type === "hit") {
       // Instant frame-0 impact crunch (0.00-0.035s peak) + immediate knockback recoil peaking at t=0.18-0.24!
       const heavyBody = actorMass >= 1.4;
@@ -3687,16 +3798,102 @@ export async function createCreatureActor(
         }
       }
     } else if (type === "cheer") {
-      const hop1 = pulse(t, 0.05, 0.25, 0.48);
-      const hop2 = pulse(t, 0.48, 0.68, 0.92);
-      y = 0.34 * hop1 + 0.26 * hop2;
-      pitch -= 0.14 * (hop1 + hop2);
-      sy += 0.1 * (hop1 + hop2);
-      sx = sz = 1 - 0.05 * (hop1 + hop2);
-      actionArmL = -1.1 * (hop1 + hop2);
-      actionArmR = -1.1 * (hop1 + hop2);
-      actionWing = 0.65 * sin(t * PI * 6);
+      const vp = victoryCheerPose(cur!.age, rig as VictoryRigKind, cur!.dur);
+      x = vp.x;
+      y = vp.y;
+      z = vp.z;
+      pitch += vp.pitch;
+      yaw += vp.yaw;
+      roll += vp.roll;
+      sx = vp.sx;
+      sy = vp.sy;
+      sz = vp.sz;
+      headPitch += vp.headPitch;
+      headYaw += vp.headYaw;
+      headRoll += vp.headRoll;
+      actionArmL = vp.armL;
+      actionArmR = vp.armR;
+      actionWing = vp.wing;
+      actionFrontLeg = vp.frontLeg;
+      actionBackLeg = vp.backLeg;
+      actionLandBounce = vp.landBounce;
+    } else if (type === "ko") {
+      const koPose = koFaintPose(cur!.age, {
+        rigKind: rig as KoRigKind,
+        isPlayer: cur!.koSequence?.isPlayer,
+        mass: actorMass,
+      });
+      x = koPose.x;
+      y = koPose.y;
+      z = koPose.z;
+      pitch = koPose.pitch;
+      yaw = koPose.yaw;
+      roll = koPose.roll;
+      sx = koPose.sx;
+      sy = koPose.sy;
+      sz = koPose.sz;
+      headPitch = koPose.headPitch;
+      headYaw = koPose.headYaw;
+      headRoll = koPose.headRoll;
+      actionArmL = koPose.armL;
+      actionArmR = koPose.armR;
+      actionWing = koPose.wing;
+      actionFrontLeg = koPose.frontLeg;
+      actionBackLeg = koPose.backLeg;
+      actionLandBounce = koPose.landBounce;
+      koVisScale = koPose.visScale;
+      if (qaBlinkOverride === null) {
+        blinkClosed = Math.max(blinkClosed, koPose.blinkClosed);
+        lastBlinkClosed = blinkClosed;
+      }
     }
+
+    // Capture Orb target vortex absorption & explosive breakout choreography
+    let capturePoseY = 0;
+    let capturePoseYaw = 0;
+    let capturePoseSx = 1;
+    let capturePoseSy = 1;
+    let capturePoseSz = 1;
+    let captureVisScale = 1;
+    if (captureMode === "absorb") {
+      captureProgress = Math.min(1, captureProgress + dt / 0.52);
+      const cp = captureTargetPose(captureProgress, "absorb");
+      capturePoseY = cp.y;
+      capturePoseYaw = cp.yaw;
+      capturePoseSx = cp.sx;
+      capturePoseSy = cp.sy;
+      capturePoseSz = cp.sz;
+      captureVisScale = cp.visScale;
+      pitch += cp.pitch;
+      roll += cp.roll;
+      headPitch += cp.headPitch;
+      actionArmL -= cp.armSpread;
+      actionArmR -= cp.armSpread;
+      actionWing += cp.armSpread * 0.7;
+      actionLandBounce = Math.max(actionLandBounce, cp.landBounce);
+    } else if (captureMode === "breakout") {
+      captureProgress = Math.min(1, captureProgress + dt / 0.58);
+      if (captureProgress >= 1) {
+        captureMode = "idle";
+        captureProgress = 0;
+      } else {
+        const cp = captureTargetPose(captureProgress, "breakout");
+        capturePoseY = cp.y;
+        capturePoseYaw = cp.yaw;
+        capturePoseSx = cp.sx;
+        capturePoseSy = cp.sy;
+        capturePoseSz = cp.sz;
+        captureVisScale = cp.visScale;
+        pitch += cp.pitch;
+        roll += cp.roll;
+        headPitch += cp.headPitch;
+        actionArmL -= cp.armSpread;
+        actionArmR -= cp.armSpread;
+        actionWing += cp.armSpread * 0.7;
+        actionLandBounce = Math.max(actionLandBounce, cp.landBounce);
+      }
+    }
+    capturedState = clamp(1 - captureVisScale, 0, 1);
 
     // Locomotion bounce, weight transfer, battle poise & terrain-aware foot grounding compensation
     const beat = sin(gaitPhase);
@@ -3759,9 +3956,10 @@ export async function createCreatureActor(
       y = Math.max(slopeSeatY, y);
     }
 
-    // Smooth pose cross-fading (fast 58 lambda for ranged & early hit reactions so recoil never lags!)
+    // Smooth pose cross-fading (fast 58 lambda for ranged, ko & early hit reactions so recoil never lags!)
     const poseLambda =
       cur?.rangedStrike ||
+      type === "ko" ||
       (type === "hit" && (cur!.age < 0.14 || cur!.closeStrike || cur!.bodySlam || cur!.hornRam))
         ? 58
         : cur
@@ -3786,14 +3984,18 @@ export async function createCreatureActor(
       poseSx = poseSy = poseSz = 1;
       poseHeadPitch = poseHeadYaw = poseHeadRoll = 0;
     }
-    motionRoot.position.set(poseX, poseY, poseZ);
+    motionRoot.position.set(poseX, poseY + capturePoseY, poseZ);
     if (type === "hit" && !cur!.closeStrike && !cur!.rangedStrike && rawDt > dt * 2) {
       hitstopTremorAge += rawDt;
       motionRoot.position.x =
         poseX + sin(hitstopTremorAge * 170) * 0.038 * (cur!.heavy ? 1.3 : 0.9);
     }
-    motionRoot.scale.set(poseSx, poseSy, poseSz);
-    motionRoot.rotation.set(0, 0, 0);
+    motionRoot.scale.set(
+      poseSx * capturePoseSx,
+      poseSy * capturePoseSy,
+      poseSz * capturePoseSz,
+    );
+    motionRoot.rotation.set(0, capturePoseYaw, 0);
 
     if (bodyRef) {
       bodyRef.bone.position.copy(bodyRef.pos);
@@ -3889,6 +4091,12 @@ export async function createCreatureActor(
           0.16 * settleLean +
           slopeKnee +
           slopeSideKnee;
+        const actionLegPitch =
+          type === "throw" || type === "cheer" || type === "ko"
+            ? side === "L"
+              ? actionFrontLeg
+              : actionBackLeg
+            : 0;
         turn(
           "leg" + side,
           idleHipPitch +
@@ -3896,7 +4104,8 @@ export async function createCreatureActor(
             0.42 * knee -
             pitch * legCycle -
             groundPitch * 0.28 * (1 - air) -
-            air * (0.32 - sign * 0.27),
+            air * (0.32 - sign * 0.27) +
+            actionLegPitch,
           sign * relaxedWeight * (0.045 + 0.04 * isRelaxedLeg),
           idleHipRoll,
         );
@@ -4076,8 +4285,12 @@ export async function createCreatureActor(
               ? 0.84 * pulse(cur.age, 0.005, 0.091, 0.21) - 0.66 * pulse(cur.age, 0.13, 0.237, 0.37)
                 + 0.27 * pulse(cur.age, 0.3, 0.4, 0.59)
               : 0;
-      turn("legL", idleStaggerL + battleStaggerL + beat * swing * legCycle + air * 0.28 + slopeLeg + stagger, 0, sideRoll + 0.16 * Math.abs(stagger));
-      turn("legR", idleStaggerR + battleStaggerR - beat * swing * legCycle + air * -0.22 + slopeLeg - stagger, 0, -sideRoll - 0.12 * Math.abs(stagger));
+      const bipedActionL =
+        type === "cheer" || type === "ko" ? actionFrontLeg : 0;
+      const bipedActionR =
+        type === "cheer" || type === "ko" ? actionBackLeg : 0;
+      turn("legL", idleStaggerL + battleStaggerL + beat * swing * legCycle + air * 0.28 + slopeLeg + stagger + bipedActionL, 0, sideRoll + 0.16 * Math.abs(stagger));
+      turn("legR", idleStaggerR + battleStaggerR - beat * swing * legCycle + air * -0.22 + slopeLeg - stagger + bipedActionR, 0, -sideRoll - 0.12 * Math.abs(stagger));
     }
 
     // Fire action trigger callback, ranged cues, blur, and shared-clock completion
@@ -4138,6 +4351,77 @@ export async function createCreatureActor(
           action = null;
           rStrike.finish();
         }
+      } else if (cur.type === "ko") {
+        for (let i = 0; i < KO_FOLEY_CUES.length; i++) {
+          const bit = 1 << i;
+          if ((cur.koFoleyFlags & bit) === 0 && cur.age >= KO_FOLEY_CUES[i].time) {
+            cur.koFoleyFlags |= bit;
+            const cue = KO_FOLEY_CUES[i];
+            cur.onKoFoley?.(cue.phase, cue.intensity);
+          }
+        }
+        for (let i = 0; i < KO_STEP_CUES.length; i++) {
+          const bit = 1 << i;
+          if ((cur.koStepFlags & bit) === 0 && cur.age >= KO_STEP_CUES[i].time) {
+            cur.koStepFlags |= bit;
+            const cue = KO_STEP_CUES[i];
+            const stepKind: MeleeStepKind = cue.kind === "stagger" ? "stride" : "skid";
+            cur.onKoStep?.(cue.intensity, stepKind);
+          }
+        }
+        if (action === cur) {
+          const blur = koBlur(cur.age);
+          cur.onMotionBlur?.(blur.strength, blur.dirX, blur.dirY, blur.radial);
+        }
+        if (cur.age >= cur.dur && action === cur) {
+          cur.onMotionBlur?.(0, 0, 0, 0);
+          fainted = true;
+          koVisScale = 0;
+          action = null;
+          cur.koSequence?.finish();
+        }
+      } else if (cur.type === "cheer") {
+        const defaultCheerDur = rig === "tamer" ? VICTORY_TAMER_END : VICTORY_END;
+        const canonicalAge =
+          cur.dur > 0 ? (cur.age / cur.dur) * defaultCheerDur : cur.age;
+        for (let i = 0; i < VICTORY_FOLEY_CUES.length; i++) {
+          const bit = 1 << i;
+          if (
+            (cur.victoryFoleyFlags & bit) === 0 &&
+            canonicalAge >= VICTORY_FOLEY_CUES[i].time
+          ) {
+            cur.victoryFoleyFlags |= bit;
+            const cue = VICTORY_FOLEY_CUES[i];
+            cur.onVictoryFoley?.(cue.phase, cue.intensity);
+          }
+        }
+        for (let i = 0; i < VICTORY_STEP_CUES.length; i++) {
+          const bit = 1 << i;
+          if (
+            (cur.victoryStepFlags & bit) === 0 &&
+            canonicalAge >= VICTORY_STEP_CUES[i].time
+          ) {
+            cur.victoryStepFlags |= bit;
+            const cue = VICTORY_STEP_CUES[i];
+            const stepKind: MeleeStepKind =
+              cue.kind === "launch"
+                ? "launch"
+                : cue.kind === "land"
+                  ? "skid"
+                  : "stride";
+            cur.onVictoryStep?.(cue.intensity, stepKind);
+          }
+        }
+        cur.onVictoryBloom?.(victoryBloomPulse(canonicalAge));
+        if (cur.onTrigger && t >= cur.triggerAt) {
+          const cb = cur.onTrigger;
+          cur.onTrigger = undefined;
+          cb();
+        }
+        if (t >= 1 && action === cur) {
+          cur.onVictoryBloom?.(0);
+          action = null;
+        }
       } else {
         if (cur.onTrigger && t >= cur.triggerAt) {
           const cb = cur.onTrigger;
@@ -4158,12 +4442,17 @@ export async function createCreatureActor(
       legCycle,
       Math.max(landBounce, actionLandBounce),
       settleLean,
+      capturePoseY,
+      capturePoseSx,
+      capturePoseSy,
+      capturePoseSz,
     );
   }
 
   function updateAppearance(
     dt: number, elapsed: number, jumpHeight: number, airborne: boolean,
     legCycle: number, landBounce: number, settleLean: number,
+    capturePoseY = 0, capturePoseSx = 1, capturePoseSy = 1, capturePoseSz = 1,
   ) {
     const blinkClosed = lastBlinkClosed;
     flashTimer = Math.max(0, flashTimer - dt);
@@ -4183,35 +4472,35 @@ export async function createCreatureActor(
       emesh.mesh.scale.y = emesh.baseScaleY * (1 - 0.9 * blinkClosed);
     }
 
+    // Combined visibility scale from KO recall & Capture Orb absorption/breakout
+    const activeKoVis = fainted ? 0 : koVisScale;
+    const totalVisScale = clamp(activeKoVis * (1 - capturedState), 0, 1);
+    const effectiveHideState = clamp(1 - totalVisScale, 0, 1);
+
     // Update zero-protrusion shader eyelid closure & flush cornea catchlight shimmer directly on face mesh!
     blinkUniform.value = blinkClosed;
     const glintAlive =
-      (0.9 + 0.1 * sin(elapsed * 4.2 + lifeSeed * 1.7)) * (capturedState < 0.9 ? 1 : 0);
+      (0.9 + 0.1 * sin(elapsed * 4.2 + lifeSeed * 1.7)) * (effectiveHideState < 0.9 ? 1 : 0);
     glintAliveUniform.value = glintAlive;
 
-    // Capture Orb absorption spin/shrink
-    const capRate = captureTarget > capturedState ? 6.5 : 4.5;
-    capturedState = lerp(capturedState, captureTarget, Math.min(1, dt * capRate));
-    motionRoot.visible = capturedState < 0.98;
-    motionRoot.position.y += capturedState * 0.85;
-    motionRoot.rotation.y = capturedState * PI * 3;
-    motionRoot.scale.multiplyScalar(Math.max(0.001, 1 - capturedState));
+    motionRoot.visible = totalVisScale >= 0.02;
+    motionRoot.scale.multiplyScalar(Math.max(0.001, totalVisScale));
 
     // Dynamic grounded contact shadows: track local recoil offsets, volume squash/stretch,
     // high-altitude softening/contraction, and touchdown pulse without underground clipping.
     const pawBoost = currentMood === "sunlitMeadow" ? 0.90 : 0.84;
     const dynShadow = computeDynamicContactShadow({
       poseX,
-      poseY,
+      poseY: poseY + capturePoseY,
       poseZ,
-      poseSx,
-      poseSy,
-      poseSz,
+      poseSx: poseSx * capturePoseSx,
+      poseSy: poseSy * capturePoseSy,
+      poseSz: poseSz * capturePoseSz,
       jumpHeight,
       air,
       landBounce,
       settleLean,
-      capturedState,
+      capturedState: effectiveHideState,
       moodShadowOpacity,
       shadowBaseW,
       shadowBaseD,
@@ -4345,6 +4634,7 @@ export async function createCreatureActor(
     cancelMelee,
     isMeleeActive,
     setCaptured,
+    resetFaint,
     setCloakAccent,
     setHighlight,
     setBlinkForQa,

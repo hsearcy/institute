@@ -6,6 +6,8 @@ import { HornRamRecovery } from "./HornRam";
 import { closeStrikeFor, type CloseStrike } from "./CloseStrike";
 import { isRangedSpellKind } from "./RangedStrike";
 import { createRangedStrike } from "./RangedRegistry";
+import { TAMER_THROW_END, TAMER_THROW_RELEASE } from "./CaptureChoreography";
+import { KoFaintSequence } from "./KoFaint";
 import type { StrikeRecovery } from "./StrikeRecovery";
 import { Graphics, graphicsKey, graphicsLabels, initialGraphics, renderScale, type GraphicsMode } from "./Graphics";
 import { HABITATS, SCRIPTED, isInSafeSettlement, rollWild, type HabitatSite, type WildSpawnSpec } from "./WildHabitats";
@@ -2365,6 +2367,7 @@ export class MonsterGame {
         const wz = -4.2;
         tutWild.active = true;
         tutWild.respawnTimer = 0;
+        tutWild.actor.resetFaint();
         tutWild.pos.set(wx, terrainHeight(wx, wz), wz);
         tutWild.target.copy(tutWild.pos);
         tutWild.waitTimer = 60;
@@ -2456,6 +2459,7 @@ export class MonsterGame {
       const wz = -4.2;
       tutWild.active = true;
       tutWild.respawnTimer = 0;
+      tutWild.actor.resetFaint();
       tutWild.pos.set(wx, terrainHeight(wx, wz), wz);
       tutWild.target.copy(tutWild.pos);
       tutWild.actor.anchor.position.copy(tutWild.pos);
@@ -2627,7 +2631,10 @@ export class MonsterGame {
       party.find((m) => m.hp > 0) ??
       party[0];
     if (!lead) return;
-    if (this.partner && this.partnerSpeciesId === lead.speciesId) return;
+    if (this.partner && this.partnerSpeciesId === lead.speciesId) {
+      this.partner.resetFaint();
+      return;
+    }
 
     const seq = ++this.partnerLoadSeq;
     const sp = MONSTER_SPECIES[lead.speciesId];
@@ -2695,6 +2702,7 @@ export class MonsterGame {
       }
     }
     this.partner?.cancelMelee();
+    this.partner?.resetFaint();
     this.battle?.wild.actor.cancelMelee();
     this.ambushRecovery?.cancel();
     this.ambushRecovery = undefined;
@@ -2728,6 +2736,7 @@ export class MonsterGame {
       const stag = this.wilds.find((w) => w.spec.guardianOnly);
       if (stag && !stag.active && stag.respawnTimer <= 0) {
         stag.active = true;
+        stag.actor.resetFaint();
         this.ui.toast("Briarstag, the Archway Guardian, appeared on the ridge!", 3800);
       }
     }
@@ -4762,6 +4771,8 @@ export class MonsterGame {
         const caught = Math.random() < catchChance;
 
         this.tamer?.playAction("throw", {
+          dur: TAMER_THROW_END,
+          triggerAt: TAMER_THROW_RELEASE / TAMER_THROW_END,
           onTrigger: () => {
             this.sound.playOrbThrow();
             const fromPos = this.tamer
@@ -4775,8 +4786,14 @@ export class MonsterGame {
                 this.sound.playOrbAbsorb();
                 target.actor.setCaptured(true);
               },
+              onBounce: (idx) => this.sound.playOrbBounce(idx),
               onWiggle: (idx) => this.sound.playOrbWiggle(idx),
               onClick: () => this.sound.playOrbClick(),
+              onMotionBlur: (s, dx, dy, r) => this.setDirectMotionBlur(s, dx, dy, r),
+              onImpactPulse: (amt, hex) => {
+                this.impactPulse = Math.max(this.impactPulse, amt);
+                this.impactTintHex = hex;
+              },
               onResult: async (success) => {
                 this.sneakBusy = false;
                 if (success) {
@@ -4875,8 +4892,13 @@ export class MonsterGame {
       }
     }
 
-    this.tamer?.playAction("cheer");
-    this.partner?.playAction("cheer");
+    this.triggerVictoryCheer(this.tamer, this.tamerPos, {
+      withBurst: !opts?.preResolvedMeta,
+      withAudio: !this.partner,
+    });
+    this.triggerVictoryCheer(this.partner, this.partnerPos, {
+      withBurst: !opts?.preResolvedMeta,
+    });
 
     const activeTutorial = this.firstHuntTutorial;
     this.ui.showCatchNicknameModal(
@@ -5091,6 +5113,90 @@ export class MonsterGame {
     this.motionBlurRadial = radial;
     this.motionBlurDriven = true;
     this.post.setMotionBlur(strength, sx, sy, radial);
+  }
+
+  private setDirectMotionBlur(
+    strength: number,
+    dirX: number,
+    dirY: number,
+    radial: number,
+  ) {
+    if (!Number.isFinite(strength) || strength <= 0.001) {
+      this.motionBlurStrength = 0;
+      this.motionBlurRadial = 0;
+      this.motionBlurDriven = false;
+      this.post.setMotionBlur(0, 0, 0, 0);
+      return;
+    }
+    this.motionBlurStrength = strength;
+    this.motionBlurDirX = dirX;
+    this.motionBlurDirY = dirY;
+    this.motionBlurRadial = radial;
+    this.motionBlurDriven = true;
+    this.post.setMotionBlur(strength, dirX, dirY, radial);
+  }
+
+  private playActorKo(
+    actor: CreatureActor | null,
+    pos: THREE.Vector3,
+    opts: { isPlayer: boolean; heavy?: boolean; colorHex?: number },
+  ): Promise<void> {
+    if (!actor) return Promise.resolve();
+    const seq = new KoFaintSequence(opts.isPlayer);
+    this.vfx.spawnKoEffect(pos, {
+      colorHex: opts.colorHex,
+      isRecall: true,
+      heavy: opts.heavy,
+    });
+    actor.playAction("ko", {
+      koSequence: seq,
+      dur: seq.dur,
+      onKoFoley: (phase) => this.sound.playKoFaint(phase, { heavy: opts.heavy }),
+      onKoStep: (intensity, stepKind) =>
+        this.vfx.spawnStepDust(pos, undefined, intensity, stepKind),
+      onMotionBlur: (s, dx, dy, r) => this.setDirectMotionBlur(s, dx, dy, r),
+    });
+    return new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(fallback);
+        resolve();
+      };
+      seq.afterReturn(done);
+      const fallback = window.setTimeout(() => {
+        seq.finish();
+        done();
+      }, Math.round(seq.dur * 1000 + 250));
+    });
+  }
+
+  private triggerVictoryCheer(
+    actor: CreatureActor | null,
+    pos: THREE.Vector3,
+    opts?: { withBurst?: boolean; colorHex?: number; withAudio?: boolean },
+  ) {
+    if (!actor) return;
+    if (opts?.withBurst) {
+      this.vfx.spawnVictoryBurst(pos, { colorHex: opts.colorHex });
+    }
+    const playAudio = opts?.withAudio !== false;
+    actor.playAction("cheer", {
+      onVictoryStep: (intensity, stepKind) =>
+        this.vfx.spawnStepDust(pos, undefined, intensity, stepKind),
+      onVictoryFoley: (phase, intensity) => {
+        if (playAudio && phase === "sparkle") {
+          this.sound.playVictorySparkle(intensity);
+        }
+      },
+      onVictoryBloom: (amount) => {
+        if (amount > 0.001) {
+          this.impactPulse = Math.max(this.impactPulse, amount);
+          this.impactTintHex = 0xffe484;
+        }
+      },
+    });
   }
 
   private spawnMeleeImpactSmear(
@@ -7394,6 +7500,8 @@ export class MonsterGame {
         this.renderBattleHud();
 
         this.tamer?.playAction("throw", {
+          dur: TAMER_THROW_END,
+          triggerAt: TAMER_THROW_RELEASE / TAMER_THROW_END,
           onTrigger: () => {
             this.sound.playOrbThrow();
             const from = this.tamer
@@ -7407,6 +7515,7 @@ export class MonsterGame {
                 this.sound.playOrbAbsorb();
                 wild.actor.setCaptured(true);
               },
+              onBounce: (idx) => this.sound.playOrbBounce(idx),
               onWiggle: (idx) => {
                 this.sound.playOrbWiggle(idx);
                 if (this.battle) {
@@ -7425,6 +7534,11 @@ export class MonsterGame {
                   this.battle.statusText = `Click! Gotcha! ${sp.name} was caught!`;
                   this.renderBattleHud();
                 }
+              },
+              onMotionBlur: (s, dx, dy, r) => this.setDirectMotionBlur(s, dx, dy, r),
+              onImpactPulse: (amt, hex) => {
+                this.impactPulse = Math.max(this.impactPulse, amt);
+                this.impactTintHex = hex;
               },
               onResult: async (success) => {
                 if (!this.battle || !this.state) return;
@@ -7465,8 +7579,13 @@ export class MonsterGame {
                       waitForContinue: false,
                       autoAdvanceHoldMs: 1100,
                       onActionResolved: () => {
-                        this.tamer?.playAction("cheer");
-                        this.partner?.playAction("cheer");
+                        this.triggerVictoryCheer(this.tamer, this.tamerPos, {
+                          withBurst: true,
+                          withAudio: !this.partner,
+                        });
+                        this.triggerVictoryCheer(this.partner, this.partnerPos, {
+                          withBurst: true,
+                        });
                       },
                     });
                     const queuedPendingMoves = [...(this.battle?.deferredPendingMoves ?? [])];
@@ -7532,6 +7651,7 @@ export class MonsterGame {
     await this.ensureLeadPartnerActor(monsterId);
     if (this.battle !== battle || this.mode !== "battle") return;
     if (this.partner) {
+      this.partner.resetFaint();
       this.applyBattleStance(this.partner, this.partnerPos, this.partnerYaw);
       this.partner.playAction("cheer");
     }
@@ -8075,6 +8195,7 @@ export class MonsterGame {
     await this.ensureLeadPartnerActor(pickedId);
     if (this.battle !== activeBattle || this.mode !== "battle") return;
     if (this.partner) {
+      this.partner.resetFaint();
       this.applyBattleStance(this.partner, this.partnerPos, this.partnerYaw);
       this.partner.playAction("cheer");
     }
@@ -8084,8 +8205,12 @@ export class MonsterGame {
 
   private async handleBattleVictory() {
     if (!this.battle || !this.state) return;
+    const activeBattle = this.battle;
     const wild = this.battle.wild;
     const wildSp = MONSTER_SPECIES[wild.spec.speciesId];
+    const wildHeavy = massForSpecies(wild.spec.speciesId) >= 1.6;
+    const parsedWildHex = Number.parseInt(wildSp.accentHex.replace("#", ""), 16);
+    const wildColorHex = Number.isFinite(parsedWildHex) ? parsedWildHex : undefined;
     const leadId = this.battle.playerMonsterId;
     const prePlayer = this.state.monsters.find((m) => m.id === leadId) ?? this.getBattlePlayer();
     if (!prePlayer) return;
@@ -8105,7 +8230,14 @@ export class MonsterGame {
 
         this.battle.busy = true;
         this.battle.wildHp = 0;
-        this.vfx.spawnDustPuff(wild.pos, 0xeee4cc);
+        await this.playActorKo(wild.actor, wild.pos, {
+          isPlayer: false,
+          heavy: wildHeavy,
+          colorHex: wildColorHex,
+        });
+        if (this.battle !== activeBattle || !this.state || this.mode !== "battle") {
+          return;
+        }
         wild.actor.anchor.visible = false;
 
         const midResult = await this.awardAndAnimateKoXp({
@@ -8127,7 +8259,9 @@ export class MonsterGame {
           autoAdvanceHoldMs: 1250,
           trainerTeamRemaining: remainingCount,
           onActionResolved: () => {
-            this.partner?.playAction("cheer");
+            this.triggerVictoryCheer(this.partner, this.partnerPos, {
+              withBurst: true,
+            });
           },
         });
         if (!midResult.completed || !this.battle || !this.state || this.mode !== "battle") {
@@ -8165,10 +8299,17 @@ export class MonsterGame {
     this.battle.busy = true;
     this.battle.wildHp = 0;
 
-    // 1. Opponent Wildling faints & vanishes while we stay right in the battle view!
+    // 1. Opponent Wildling faints & recalls cleanly while we stay right in the battle view!
     wild.active = false;
     wild.respawnTimer = wild.spec.site ? 35 + Math.random() * 30 : 26;
-    this.vfx.spawnDustPuff(wild.pos, 0xeee4cc);
+    await this.playActorKo(wild.actor, wild.pos, {
+      isPlayer: false,
+      heavy: wildHeavy,
+      colorHex: wildColorHex,
+    });
+    if (this.battle !== activeBattle || !this.state || this.mode !== "battle") {
+      return;
+    }
     wild.actor.anchor.visible = false;
 
     const finalAction: MonsterAction = trainerCtx
@@ -8217,8 +8358,13 @@ export class MonsterGame {
       waitForContinue: true,
       trainerTeamRemaining: trainerCtx ? 0 : undefined,
       onActionResolved: () => {
-        this.tamer?.playAction("cheer");
-        this.partner?.playAction("cheer");
+        this.triggerVictoryCheer(this.tamer, this.tamerPos, {
+          withBurst: true,
+          withAudio: !this.partner,
+        });
+        this.triggerVictoryCheer(this.partner, this.partnerPos, {
+          withBurst: true,
+        });
         this.sound.setBattleDuck(false);
         this.victoryMusic = true;
         this.syncMusicZone();
@@ -8403,7 +8549,16 @@ export class MonsterGame {
     activeBattle.busy = true;
     activeBattle.statusText = `${faintedName} was knocked out!`;
     this.renderBattleHud();
-    await this.waitMs(850);
+    const faintedSp = fainted ? MONSTER_SPECIES[fainted.speciesId] : null;
+    const playerHeavy = fainted ? massForSpecies(fainted.speciesId) >= 1.6 : false;
+    const parsedPlayerHex = faintedSp
+      ? Number.parseInt(faintedSp.accentHex.replace("#", ""), 16)
+      : Number.NaN;
+    await this.playActorKo(this.partner, this.partnerPos, {
+      isPlayer: true,
+      heavy: playerHeavy,
+      colorHex: Number.isFinite(parsedPlayerHex) ? parsedPlayerHex : undefined,
+    });
     if (this.battle !== activeBattle || !this.state || this.mode !== "battle") return;
 
     const party = getPartyMonsters(this.state);
@@ -10376,6 +10531,7 @@ export class MonsterGame {
           const wz = -4.2;
           w.active = true;
           w.respawnTimer = 0;
+          w.actor.resetFaint();
           w.pos.set(wx, terrainHeight(wx, wz), wz);
           w.target.copy(w.pos);
           w.actor.anchor.position.copy(w.pos);
@@ -10396,6 +10552,7 @@ export class MonsterGame {
               continue;
             }
             w.active = true;
+            w.actor.resetFaint();
             w.pos.set(w.spec.homeX, terrainHeight(w.spec.homeX, w.spec.homeZ), w.spec.homeZ);
             w.actor.anchor.position.copy(w.pos);
             w.actor.anchor.visible = true;

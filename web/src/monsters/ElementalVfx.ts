@@ -3,6 +3,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { MonsterMove } from "@institute/shared";
 import { prepareMeleeStrike } from "./CreatureActor";
 import type { MeleeKind, MovePalette } from "./MoveChoreography";
+import { isRangedSpellKind, type RangedSpellKind } from "./RangedStrike";
 import {
   createSoftGlowTexture,
   createStarSparkTexture,
@@ -217,12 +218,256 @@ export function computeContactLightEnvelope(
   const u = sat(t / duration);
   return peakPower * (1 - u) ** 2.15;
 }
+
+/** Shared impact callback timestamp (s) for ranged/elemental spells in `spawnMoveVfx`. */
+export const RANGED_SPELL_IMPACT_DELAY = 0.56;
+
+export interface RangedSpellLightSpec {
+  /** Caster charge anticipation light intensity (uses resident PointLight). */
+  chargeIntensity: number;
+  /** Caster charge anticipation light reach in meters. */
+  chargeDistance: number;
+  /** Target + ground contact bounce peak intensity at impact. */
+  impactIntensity: number;
+  /** Target + ground contact bounce reach in meters. */
+  impactDistance: number;
+  /** Impact contact bounce light decay duration in seconds. */
+  impactDuration: number;
+  /** Elemental 24-bit RGB hex tint for dynamic bounce lighting & hit flash sync. */
+  tintHex: number;
+}
+
+/**
+ * Returns calibrated zero-recompile 3-phase dynamic light parameters for all 18
+ * ranged/elemental spells. Drives only the single resident PointLight in `vfxGroup`.
+ */
+export function rangedSpellLightSpec(vfx: RangedSpellKind): RangedSpellLightSpec {
+  switch (vfx) {
+    // Fire: warm blazing amber-orange
+    case "fireball":
+      return {
+        chargeIntensity: 2.1,
+        chargeDistance: 3.4,
+        impactIntensity: 6.2,
+        impactDistance: 6.4,
+        impactDuration: 0.34,
+        tintHex: 0xff6e1a,
+      };
+    case "fireburst":
+      return {
+        chargeIntensity: 2.4,
+        chargeDistance: 3.6,
+        impactIntensity: 6.0,
+        impactDistance: 6.2,
+        impactDuration: 0.32,
+        tintHex: 0xff922b,
+      };
+    // Nature: emerald canopy glow
+    case "vines":
+      return {
+        chargeIntensity: 1.5,
+        chargeDistance: 3.0,
+        impactIntensity: 3.8,
+        impactDistance: 4.8,
+        impactDuration: 0.28,
+        tintHex: 0x2ec45a,
+      };
+    case "leafstorm":
+      return {
+        chargeIntensity: 1.7,
+        chargeDistance: 3.2,
+        impactIntensity: 4.4,
+        impactDistance: 5.2,
+        impactDuration: 0.28,
+        tintHex: 0x6fdc50,
+      };
+    // Water: deep aqua bounce
+    case "bubble":
+      return {
+        chargeIntensity: 1.6,
+        chargeDistance: 3.0,
+        impactIntensity: 4.0,
+        impactDistance: 4.9,
+        impactDuration: 0.26,
+        tintHex: 0x24cbe0,
+      };
+    case "wave":
+      return {
+        chargeIntensity: 2.0,
+        chargeDistance: 3.5,
+        impactIntensity: 5.4,
+        impactDistance: 6.0,
+        impactDuration: 0.34,
+        tintHex: 0x0ea6cc,
+      };
+    // Electric: crisp electric cyan-gold
+    case "sparkburst":
+      return {
+        chargeIntensity: 2.2,
+        chargeDistance: 3.4,
+        impactIntensity: 6.4,
+        impactDistance: 6.2,
+        impactDuration: 0.24,
+        tintHex: 0x9cf0ff,
+      };
+    case "lightning":
+      return {
+        chargeIntensity: 2.5,
+        chargeDistance: 3.8,
+        impactIntensity: 7.2,
+        impactDistance: 7.0,
+        impactDuration: 0.28,
+        tintHex: 0x74e4ff,
+      };
+    // Crystal: crisp crystalline violet/quartz
+    case "shards":
+      return {
+        chargeIntensity: 1.7,
+        chargeDistance: 3.1,
+        impactIntensity: 4.5,
+        impactDistance: 5.1,
+        impactDuration: 0.26,
+        tintHex: 0xa94ee8,
+      };
+    case "crystalburst":
+      return {
+        chargeIntensity: 2.1,
+        chargeDistance: 3.5,
+        impactIntensity: 5.6,
+        impactDistance: 6.0,
+        impactDuration: 0.32,
+        tintHex: 0xc974ff,
+      };
+    // Ice: icy glacial blue
+    case "frost":
+      return {
+        chargeIntensity: 1.7,
+        chargeDistance: 3.1,
+        impactIntensity: 4.6,
+        impactDistance: 5.2,
+        impactDuration: 0.28,
+        tintHex: 0x6ac6fa,
+      };
+    case "iceburst":
+      return {
+        chargeIntensity: 2.2,
+        chargeDistance: 3.6,
+        impactIntensity: 5.8,
+        impactDistance: 6.2,
+        impactDuration: 0.34,
+        tintHex: 0x8cd8ff,
+      };
+    // Wind: airy sunlit gold
+    case "gust":
+      return {
+        chargeIntensity: 1.4,
+        chargeDistance: 3.0,
+        impactIntensity: 3.6,
+        impactDistance: 4.6,
+        impactDuration: 0.24,
+        tintHex: 0xffdf7a,
+      };
+    case "windburst":
+      return {
+        chargeIntensity: 1.8,
+        chargeDistance: 3.4,
+        impactIntensity: 4.5,
+        impactDistance: 5.4,
+        impactDuration: 0.28,
+        tintHex: 0xe8c45e,
+      };
+    // Starlight: radiant sapphire-gold
+    case "starlight_horn":
+      return {
+        chargeIntensity: 2.8,
+        chargeDistance: 4.0,
+        impactIntensity: 6.0,
+        impactDistance: 6.2,
+        impactDuration: 0.32,
+        tintHex: 0x3b9eff,
+      };
+    case "starlight":
+      return {
+        chargeIntensity: 3.0,
+        chargeDistance: 4.2,
+        impactIntensity: 6.6,
+        impactDistance: 6.8,
+        impactDuration: 0.36,
+        tintHex: 0x58c4ff,
+      };
+    // Dragon / Astral: indigo-gold astral flare
+    case "dragonbreath":
+      return {
+        chargeIntensity: 2.5,
+        chargeDistance: 3.8,
+        impactIntensity: 6.2,
+        impactDistance: 6.4,
+        impactDuration: 0.34,
+        tintHex: 0x8664f2,
+      };
+    case "cometburst":
+      return {
+        chargeIntensity: 2.9,
+        chargeDistance: 4.2,
+        impactIntensity: 7.4,
+        impactDistance: 7.2,
+        impactDuration: 0.4,
+        tintHex: 0xb084ff,
+      };
+  }
+}
+
+/**
+ * Returns the exact impact callback delay (in seconds) used by `spawnMoveVfx`
+ * for each of the 18 ranged spells, keeping choreography and VFX locked in sync.
+ */
+export function rangedSpellImpactDelay(vfx: RangedSpellKind): number {
+  switch (vfx) {
+    case "fireball":
+    case "fireburst":
+    case "vines":
+    case "leafstorm":
+    case "bubble":
+    case "wave":
+    case "sparkburst":
+    case "lightning":
+    case "shards":
+    case "crystalburst":
+    case "frost":
+    case "iceburst":
+    case "gust":
+    case "windburst":
+    case "starlight_horn":
+    case "starlight":
+    case "dragonbreath":
+    case "cometburst":
+      return RANGED_SPELL_IMPACT_DELAY;
+  }
+}
+
+/**
+ * Smooth anticipation charge light pulse envelope (NaN-safe, bounded in [0, peakPower]).
+ */
+export function computeRangedChargeLightEnvelope(
+  t: number,
+  duration: number,
+  peakPower: number,
+): number {
+  if (!Number.isFinite(t) || !Number.isFinite(duration) || !Number.isFinite(peakPower)) {
+    return 0;
+  }
+  if (duration <= 0 || peakPower <= 0 || t <= 0 || t >= duration) return 0;
+  const u = sat(t / duration);
+  const arch = Math.pow(sin(PI * u), 0.85);
+  const shimmer = 0.92 + 0.08 * sin(t * 28);
+  return Math.min(peakPower, peakPower * arch * shimmer);
+}
 const rand = (i: number) =>
   THREE.MathUtils.euclideanModulo(sin(i * 74.71 + 1) * 43758.54, 1);
 const ground = (x: number, z: number, h = 0) =>
   new V(x, terrainHeight(x, z) + h, z);
 const polar = (a: number, r: number, y = 0) => new V(cos(a) * r, y, sin(a) * r);
-const hit = 0.56;
+const hit = RANGED_SPELL_IMPACT_DELAY;
 const palette = {
   fire: [0x280914, 0xf64107, 0xffed83],
   nature: [0x11221c, 0x29934a, 0xd9ff69],
@@ -739,7 +984,22 @@ export function createElementalVfx(
   );
   const pebble = new THREE.IcosahedronGeometry(1, 0);
   const sheet = new THREE.PlaneGeometry(1, 1, 18, 18);
-  const shared = new Set([sphere, ...cuts, flame, vane, pebble, sheet]);
+  const shockRing = new THREE.RingGeometry(0.78, 1.0, 40);
+  const innerShockRing = new THREE.RingGeometry(0.86, 0.96, 36);
+  const energyStreak = surface(6, 4, (u, v) =>
+    polar(u * tau, 0.036 * sin(v * PI), v - 0.5),
+  );
+  const shared = new Set([
+    sphere,
+    ...cuts,
+    flame,
+    vane,
+    pebble,
+    sheet,
+    shockRing,
+    innerShockRing,
+    energyStreak,
+  ]);
   const paint = new THREE.MeshBasicMaterial({
     side: THREE.DoubleSide,
     transparent: true,
@@ -918,11 +1178,12 @@ export function createElementalVfx(
   ) {
     timeline(duration, element).disc(pos, r, 0, duration, 0.66);
   }
-  function illuminate(p: Vec, color: number, power: number) {
+  function illuminate(p: Vec, color: number, power: number, distance = 3.6) {
     if (power <= light.intensity) return;
     light.position.copy(p);
     light.color.setHex(color);
     light.intensity = power;
+    light.distance = distance;
   }
 
   function spawnContactBounceLight(
@@ -1085,16 +1346,90 @@ export function createElementalVfx(
       return;
     }
     const el = vfxElementKind(vfx);
+    const lightSpec = isRangedSpellKind(vfx) ? rangedSpellLightSpec(vfx) : null;
     const overrideTuple: readonly [number, number, number] | undefined = overridePal
       ? [overridePal.secondary, overridePal.primary, overridePal.core]
       : undefined;
     const chargeColors = overrideTuple ?? palette[el];
-    const fx = timeline(0.43, el, overrideTuple);
+    const chargeLightHex = overridePal?.primary ?? lightSpec?.tintHex ?? chargeColors[1];
+    const chargeDur = 0.43;
+    const fx = timeline(chargeDur, el, overrideTuple);
     const center = caster.clone();
-    worldHooks.triggerGrassBlast(center, 0.38);
-    fx.disc(center, 1.02, 0, 0.43, 0.65);
+    const aimDir = target.clone().sub(caster).setY(0);
+    if (aimDir.lengthSq() > 1e-6) aimDir.normalize();
+    else aimDir.set(0, 0, 1);
+    const aimYaw = Math.atan2(aimDir.x, aimDir.z);
+    const focusPoint = center
+      .clone()
+      .addScaledVector(aimDir, 0.28)
+      .add(new V(0, el === "starlight" ? 1.44 : 0.78, 0));
+    worldHooks.triggerGrassBlast(center, 0.42, {
+      radial: true,
+      element:
+        el === "ice"
+          ? "crystal"
+          : el === "dragon"
+            ? "starlight"
+            : el,
+      tintHex: chargeLightHex,
+    });
+    fx.disc(center, 1.02, 0, chargeDur, 0.65);
     if (vfx === "lightning") storm(fx, target, true);
-    const charge = (t: number) => sin((PI * t) / 0.43);
+    const charge = (t: number) => sin((PI * t) / chargeDur);
+
+    // Directional inward-gathering anticipation ring hugging terrain at caster's feet.
+    const gatherRing = fx.solid(shockRing, chargeColors[1]);
+    gatherRing.material.blending = THREE.AdditiveBlending;
+    gatherRing.material.depthTest = true;
+    gatherRing.rotation.x = -PI * 0.5;
+    gatherRing.position.copy(ground(center.x, center.z, 0.085));
+    gatherRing.renderOrder = 2;
+
+    const aimGlint = fx.solid(energyStreak, chargeColors[2]);
+    aimGlint.material.blending = THREE.AdditiveBlending;
+    aimGlint.material.depthTest = true;
+    aimGlint.renderOrder = 3;
+    const aimQuat = new THREE.Quaternion().setFromUnitVectors(new V(0, 1, 0), aimDir);
+    fx.track((t) => {
+      const u = sat(t / chargeDur);
+      const env = sin(PI * u);
+      const r = 1.24 - 0.82 * Math.pow(u, 1.35);
+      gatherRing.scale.set(r, r, 1);
+      gatherRing.rotation.z = u * 2.2;
+      gatherRing.material.opacity = 0.54 * env;
+
+      aimGlint.position
+        .copy(ground(center.x, center.z, 0.14))
+        .addScaledVector(aimDir, Math.max(0.28, r * 0.92));
+      aimGlint.quaternion.copy(aimQuat);
+      aimGlint.scale.set(1.25 * env, 0.52 + 0.34 * u, 1.25 * env);
+      aimGlint.material.opacity = 0.72 * env;
+    });
+
+    // Crisp inward-gathering anticipation motes converging smoothly toward the cast focus.
+    for (let i = 0; i < 8; i++) {
+      const moteTex = i % 2 === 0 ? sparkTex : starTex;
+      const moteCol = i % 3 === 0 ? chargeColors[2] : chargeColors[1];
+      const sp = fx.mote(moteTex, moteCol, true);
+      sp.material.depthTest = true;
+      sp.renderOrder = 3;
+      const baseAngle = aimYaw + ((i - 3.5) / 4) * PI * 0.92 + (rand(i + 19) - 0.5) * 0.32;
+      const startRad = 1.05 + 0.34 * rand(i + 7);
+      const startY = (rand(i + 13) - 0.35) * 0.72;
+      const delay = rand(i + 29) * 0.1;
+      fx.track((t) => {
+        const u = sat((t - delay) / (chargeDur - delay));
+        const pull = 1 - Math.pow(u, 1.65);
+        const swirl = baseAngle + (1 - pull) * (i % 2 === 0 ? 0.55 : -0.55);
+        sp.position
+          .copy(focusPoint)
+          .add(polar(swirl, 0.08 + startRad * pull, startY * pull));
+        const sc = (0.14 + 0.11 * rand(i + 3)) * sin(PI * u) * (0.72 + 0.48 * (1 - u));
+        sp.scale.setScalar(sc);
+        sp.material.rotation = swirl + PI * 0.5;
+        sp.material.opacity = 0.86 * sin(PI * u);
+      });
+    }
     if (el === "wind") {
       for (let i = 0; i < 2; i++) {
         const ribbon = fx.mesh(
@@ -1186,13 +1521,19 @@ export function createElementalVfx(
         sp.material.rotation = a;
       });
     }
-    fx.track((t) =>
+    fx.track((t) => {
+      const chargePower = computeRangedChargeLightEnvelope(
+        t,
+        chargeDur,
+        lightSpec ? lightSpec.chargeIntensity : el === "starlight" ? 2.8 : 1.55,
+      );
       illuminate(
-        center.clone().add(new V(0, el === "starlight" ? 1.48 : 0.72, 0)),
-        chargeColors[1],
-        sin((PI * t) / 0.43) * (el === "starlight" ? 3.8 : 1.55),
-      ),
-    );
+        focusPoint,
+        chargeLightHex,
+        chargePower,
+        lightSpec ? lightSpec.chargeDistance : 3.4,
+      );
+    });
     if (el === "starlight") {
       // Bright antler/crown charge flare so Starlight Horn telegraphs cleanly from the horns!
       for (let i = 0; i < 2; i++) {
@@ -2458,12 +2799,17 @@ export function createElementalVfx(
       to = targetPos.clone(),
       base = ground(to.x, to.z);
     const el = vfxElementKind(vfx);
+    const impactTime = isRangedSpellKind(vfx) ? rangedSpellImpactDelay(vfx) : hit;
+    const lightSpec = isRangedSpellKind(vfx) ? rangedSpellLightSpec(vfx) : null;
     const overrideTuple: readonly [number, number, number] | undefined = overridePal
       ? [overridePal.secondary, overridePal.primary, overridePal.core]
       : undefined;
     const fx = timeline(1.42, el, overrideTuple);
     const { mesh, solid, mote, track } = fx;
     const colors = overrideTuple ?? palette[el];
+    const lightTint = overridePal?.primary ?? lightSpec?.tintHex ?? colors[1];
+    const castVec = to.clone().sub(from);
+    const castDir = castVec.lengthSq() > 1e-6 ? castVec.clone().normalize() : new V(0, 0, 1);
     const yaw = Math.atan2(from.z - to.z, to.x - from.x);
     const path = (u: number, lift = 0.5) =>
       from
@@ -2477,11 +2823,14 @@ export function createElementalVfx(
       ? Math.atan2(view.position.z - to.z, view.position.x - to.x)
       : PI / 2;
     const front = (a: number) => sat(cos(a - cameraAngle));
-    const after = (t: number) => Math.max(0, t - hit);
+    const after = (t: number) => Math.max(0, t - impactTime);
     const peak = (t: number) =>
-      sat((t - hit + 0.085) / 0.08) * sat(1 - after(t) * 4);
+      sat((t - impactTime + 0.085) / 0.08) * sat(1 - after(t) * 4);
     const tail = (t: number) => sat((1.4 - t) * 2.5);
-    const direct = vfx !== "lightning" && vfx !== "starlight";
+    const direct = vfx !== "lightning" && vfx !== "starlight" && vfx !== "cometburst";
+    const cometSkyStart = to
+      .clone()
+      .add(new V((from.x - to.x) * 0.42, 6.2, (from.z - to.z) * 0.42));
     fx.disc(
       base,
       el === "water" ? 1.67 : 1.38,
@@ -2498,6 +2847,16 @@ export function createElementalVfx(
       vfx === "iceburst" ||
       vfx === "cometburst" ||
       vfx === "starlight";
+    const heavyShowcase =
+      vfx === "fireball" ||
+      vfx === "fireburst" ||
+      vfx === "wave" ||
+      vfx === "lightning" ||
+      vfx === "crystalburst" ||
+      vfx === "iceburst" ||
+      vfx === "starlight" ||
+      vfx === "dragonbreath" ||
+      vfx === "cometburst";
     const trailLength = direct && !radialImpact ? Math.hypot(travelDirX, travelDirZ) : 0;
     const wake = {
       dirX: travelDirX,
@@ -2517,47 +2876,89 @@ export function createElementalVfx(
               ? 0xa48bff
               : el === "starlight"
                 ? 0xc0faff
-                : colors[1],
+                : lightTint,
     };
     let struck = false;
     track((t) => {
-      const p = path(sat(t / hit));
-      if (t < hit && direct) {
+      const uTravel = sat(t / impactTime);
+      const p = path(uTravel);
+      if (t < impactTime && direct) {
         worldHooks.triggerGrassBlast(floor(p), el === "wind" || vfx === "wave" ? 1.55 : 1.15, {
-          ...wake, radial: false, trailLength: trailLength * sat(t / hit),
+          ...wake, radial: false, trailLength: trailLength * uTravel,
         });
       }
+      const chargeInt = lightSpec?.chargeIntensity ?? 1.8;
+      const chargeDist = lightSpec?.chargeDistance ?? 3.4;
+      const impactInt = lightSpec?.impactIntensity ?? 4.6;
+      const impactDist = lightSpec?.impactDistance ?? 5.6;
+      const impactDur = lightSpec?.impactDuration ?? 0.3;
+
       const impactBouncePos = to.clone().lerp(from, 0.16);
-      impactBouncePos.y = Math.max(base.y + 0.52, to.y + 0.22);
-      const bounceEnv =
-        t >= hit
-          ? computeContactLightEnvelope(
-              t - hit,
-              0.26,
-              vfx === "starlight_horn" ? 3.52 : 4.4,
-            )
-          : peak(t) * (vfx === "starlight_horn" ? 3.52 : 4.4);
-      illuminate(
-        t < hit && direct ? p : impactBouncePos,
-        colors[1],
-        (direct ? 0.85 : 0) * sat(1 - after(t) * 4) + bounceEnv,
-      );
-      if (!struck && t + 1e-8 >= hit) {
+      impactBouncePos.y = Math.max(base.y + 0.52, to.y + 0.24);
+
+      if (t < impactTime) {
+        let travelPos: Vec;
+        let travelPower: number;
+        if (vfx === "cometburst") {
+          const ease = uTravel * uTravel * (0.4 + 0.6 * uTravel);
+          travelPos = cometSkyStart.clone().lerp(to, ease);
+          travelPower = chargeInt * (0.55 + 0.65 * uTravel);
+        } else if (direct) {
+          travelPos = p;
+          travelPower = chargeInt * (0.68 + 0.36 * uTravel);
+        } else {
+          // Overhead buildup for lightning & starlight before sky strike lands
+          travelPos = base.clone().add(new V(0, 2.2 - 0.8 * uTravel, 0));
+          travelPower = chargeInt * 0.6 * uTravel;
+        }
+        // Subtle lead-in ramp during final 35ms before contact so impact never pops abruptly
+        const leadIn = sat((t - (impactTime - 0.035)) / 0.035);
+        if (leadIn > 0) {
+          const blendedPos = travelPos.clone().lerp(impactBouncePos, leadIn);
+          const blendedPower = THREE.MathUtils.lerp(travelPower, impactInt * 0.72, leadIn);
+          const blendedDist = THREE.MathUtils.lerp(chargeDist, impactDist, leadIn);
+          illuminate(blendedPos, lightTint, blendedPower, blendedDist);
+        } else {
+          illuminate(travelPos, lightTint, travelPower, chargeDist);
+        }
+      } else {
+        const bouncePower = computeContactLightEnvelope(t - impactTime, impactDur, impactInt);
+        if (bouncePower > 0.001) {
+          illuminate(impactBouncePos, lightTint, bouncePower, impactDist);
+        }
+      }
+      if (!struck && t + 1e-8 >= impactTime) {
         struck = true;
-        const strong = vfx === "wave" || vfx === "fireball";
-        worldHooks.onShake?.(el === "electric" ? 0.105 : strong ? 0.235 : 0.055);
+        const shakeAmt =
+          vfx === "wave" || vfx === "fireball"
+            ? 0.235
+            : vfx === "cometburst"
+              ? 0.215
+              : vfx === "dragonbreath" ||
+                  vfx === "fireburst" ||
+                  vfx === "iceburst" ||
+                  vfx === "crystalburst"
+                ? 0.135
+                : el === "electric"
+                  ? 0.105
+                  : 0.065;
+        worldHooks.onShake?.(shakeAmt);
         // The game and the lab start the actor's hit action inside this callback.
         const previousTint = scene.userData.spellHitTint;
-        scene.userData.spellHitTint = colors[1];
+        scene.userData.spellHitTint = lightTint;
         try {
           onImpact?.();
         } finally {
           scene.userData.spellHitTint = previousTint;
         }
         // Override the generic ground impulse from the hit callback.
-        worldHooks.triggerGrassBlast(base, 1.85, { ...wake, radial: radialImpact, trailLength });
-        if (el === "fire" || el === "electric")
-          worldHooks.stampScorch(base.x, base.z, 1.43);
+        worldHooks.triggerGrassBlast(base, heavyShowcase ? 2.25 : 1.85, {
+          ...wake,
+          radial: radialImpact,
+          trailLength,
+        });
+        if (el === "fire" || el === "electric" || vfx === "cometburst")
+          worldHooks.stampScorch(base.x, base.z, vfx === "cometburst" ? 1.62 : 1.43);
         if (el === "ice") worldHooks.stampFrost(base.x, base.z, 1.38);
         if (el === "nature") worldHooks.stampNature(base.x, base.z, 0.91);
       }
@@ -2672,13 +3073,141 @@ export function createElementalVfx(
     }
     function ring(p: Vec, start: number, radius: number, life: number) {
       const m = mesh("membrane", sheet);
+      m.material.blending = THREE.AdditiveBlending;
+      m.material.depthTest = true;
       m.position.copy(p);
       track((t) => {
         const u = sat((t - start) / life);
         if (view) m.quaternion.copy(view.quaternion);
         m.scale.setScalar(radius * (0.16 + u));
-        show(m, 0.8 * sin(PI * Math.sqrt(u)));
+        show(m, 0.72 * sin(PI * Math.sqrt(u)));
       });
+    }
+    /** Terrain-hugging horizontal shockwave ring with depthTest=true so actor silhouettes stay crisp. */
+    function groundShockRing(
+      pos: Vec,
+      start: number,
+      maxRadius: number,
+      life: number,
+      outerHex = colors[1],
+      innerHex = colors[2],
+    ) {
+      const outer = solid(shockRing, outerHex);
+      outer.material.blending = THREE.AdditiveBlending;
+      outer.material.depthTest = true;
+      outer.rotation.x = -PI * 0.5;
+      outer.position.copy(ground(pos.x, pos.z, 0.105));
+      outer.renderOrder = 2;
+
+      const inner = solid(innerShockRing, innerHex);
+      inner.material.blending = THREE.AdditiveBlending;
+      inner.material.depthTest = true;
+      inner.rotation.x = -PI * 0.5;
+      inner.position.copy(ground(pos.x, pos.z, 0.125));
+      inner.renderOrder = 3;
+
+      track((t) => {
+        const u = sat((t - start) / life);
+        const vis = u > 0 && u < 1;
+        outer.visible = vis;
+        inner.visible = vis;
+        if (!vis) return;
+        const ease = 1 - (1 - u) ** 2.4;
+        const rOuter = 0.28 + maxRadius * ease;
+        outer.scale.set(rOuter, rOuter, 1);
+        outer.material.opacity = 0.84 * (1 - u) ** 1.5;
+
+        const rInner = 0.22 + maxRadius * 0.78 * Math.pow(u, 0.72);
+        inner.scale.set(rInner, rInner, 1);
+        inner.material.opacity = 0.68 * (1 - u) ** 1.9;
+      });
+    }
+    /** Tight, short-lived additive bloom core highlight (never drops opaque white squares on actors). */
+    function impactCoreGlint(
+      pos: Vec,
+      start: number,
+      maxScale: number,
+      life: number,
+      coreHex = colors[2],
+      tintHex = colors[1],
+    ) {
+      const clampedScale = Math.min(0.68, Math.max(0.24, maxScale));
+      const star = mote(starTex, coreHex, true);
+      star.material.depthTest = true;
+      star.renderOrder = 4;
+      star.position.copy(pos);
+
+      const halo = mote(glowTex, tintHex, true);
+      halo.material.depthTest = true;
+      halo.renderOrder = 3;
+      halo.position.copy(pos);
+
+      track((t) => {
+        const u = sat((t - start) / life);
+        const vis = u > 0 && u < 1;
+        star.visible = vis;
+        halo.visible = vis;
+        if (!vis) return;
+        const env = (1 - u) ** 1.85;
+        const pop = 0.45 + 0.55 * sin(PI * Math.sqrt(u));
+        star.scale.setScalar(clampedScale * pop);
+        star.material.rotation = 0.3 + u * 2.4;
+        star.material.opacity = 0.94 * env;
+
+        halo.scale.setScalar(clampedScale * 1.18 * (0.52 + 0.48 * u));
+        halo.material.opacity = 0.54 * (1 - u) ** 2.1;
+      });
+    }
+    /** Crisp 3D additive directional energy lines aligned along an attack vector. */
+    function directionalEnergyLines(
+      origin: Vec,
+      dir: Vec,
+      count: number,
+      length: number,
+      start: number,
+      life: number,
+      primaryHex: number,
+      coreHex: number,
+      spreadRadius = 0.46,
+      travelDist = 1.65,
+    ) {
+      const unitDir = dir.lengthSq() > 1e-6 ? dir.clone().normalize() : new V(0, 0, 1);
+      const refAxis = Math.abs(unitDir.y) > 0.92 ? new V(1, 0, 0) : new V(0, 1, 0);
+      const sideA = new V().crossVectors(unitDir, refAxis).normalize();
+      const sideB = new V().crossVectors(unitDir, sideA).normalize();
+      const lineQuat = new THREE.Quaternion().setFromUnitVectors(new V(0, 1, 0), unitDir);
+
+      for (let i = 0; i < count; i++) {
+        const ang = (i * tau) / count + rand(i + 41) * 0.5;
+        const rad = spreadRadius * (0.34 + 0.66 * rand(i + 17));
+        const stagger = rand(i + 29) * Math.min(0.08, life * 0.28);
+        const seg = solid(energyStreak, i % 3 === 0 ? coreHex : primaryHex);
+        seg.material.blending = THREE.AdditiveBlending;
+        seg.material.depthTest = true;
+        seg.quaternion.copy(lineQuat);
+        seg.renderOrder = 3;
+
+        const lateral = sideA
+          .clone()
+          .multiplyScalar(cos(ang) * rad)
+          .addScaledVector(sideB, sin(ang) * rad);
+        const lenScale = length * (0.72 + 0.54 * rand(i + 53));
+        const thick = 0.85 + 0.55 * rand(i + 67);
+
+        track((t) => {
+          const u = sat((t - start - stagger) / life);
+          seg.visible = u > 0 && u < 1;
+          if (!seg.visible) return;
+          const slide = -travelDist * 0.42 + travelDist * (1 - (1 - u) ** 2);
+          seg.position
+            .copy(origin)
+            .add(lateral)
+            .addScaledVector(unitDir, slide);
+          const env = sin(PI * u);
+          seg.scale.set(thick * (1 - 0.35 * u), lenScale * (0.55 + 0.65 * env), thick * (1 - 0.35 * u));
+          seg.material.opacity = 0.88 * env * (1 - u * 0.35);
+        });
+      }
     }
     function current(swirl: boolean) {
       const air = swirl
@@ -2811,21 +3340,50 @@ export function createElementalVfx(
         });
       }
       spray("pollen", 9);
-      if (!swirl) ring(to, hit - 0.04, 2, 0.25);
+      if (!swirl) {
+        ring(to, impactTime - 0.04, 1.85, 0.24);
+        directionalEnergyLines(
+          from.clone().lerp(to, 0.58),
+          castDir,
+          6,
+          1.45,
+          0.16,
+          0.42,
+          overridePal?.primary ?? 0xffda89,
+          overridePal?.core ?? 0xfff8d6,
+          0.52,
+          2.2,
+        );
+        impactCoreGlint(to, impactTime - 0.01, 0.48, 0.16, overridePal?.core ?? 0xfff8d6, overridePal?.primary ?? 0xffdf7a);
+      } else {
+        groundShockRing(base, impactTime - 0.02, 2.05, 0.34, overridePal?.primary ?? 0xe8c45e, overridePal?.core ?? 0xfff3b8);
+        impactCoreGlint(to, impactTime - 0.01, 0.52, 0.18, overridePal?.core ?? 0xfff3b8, overridePal?.primary ?? 0xe8c45e);
+      }
     }
     function electricity(radial: boolean) {
       const high = base.clone().add(new V(0, 2.38, 0));
-      const contact = to.clone().add(polar(cameraAngle, 0.68, 0.09));
-      const flash = mesh("flash", sheet, 2, [0x251133, 0x61ceff, 0xffffff]);
+      const contact = to.clone().add(polar(cameraAngle, 0.38, 0.09));
+      const flash = mesh("flash", sheet, 2, [0x251133, 0x61ceff, 0xfff6c8]);
+      flash.material.blending = THREE.AdditiveBlending;
+      flash.material.depthTest = true;
       flash.position.copy(contact);
       flash.renderOrder = 4;
+      const elecImpactInt = lightSpec?.impactIntensity ?? 6.8;
+      const elecImpactDist = lightSpec?.impactDistance ?? 6.6;
       track((t) => {
-        const first = sat(1 - Math.abs(t - hit - 0.012) * 16);
-        const second = sat(1 - Math.abs(t - hit - 0.083) * 31);
-        illuminate(contact, 0xa4ecff, (first + 0.68 * second) * 16);
+        const first = sat(1 - Math.abs(t - impactTime - 0.01) * 22);
+        const second = sat(1 - Math.abs(t - impactTime - 0.085) * 32);
+        if (second > 0.01) {
+          illuminate(
+            contact,
+            lightTint,
+            second * elecImpactInt * 0.78,
+            elecImpactDist,
+          );
+        }
         if (view) flash.quaternion.copy(view.quaternion);
-        flash.scale.setScalar((radial ? 1.1 : 0.54) * (0.63 + after(t) * 6));
-        show(flash, first);
+        flash.scale.setScalar((radial ? 0.58 : 0.46) * (0.7 + Math.min(0.42, after(t) * 4.2)));
+        show(flash, first * 0.88);
       });
       if (radial) {
         const orb = mesh("flash", sheet);
@@ -2938,20 +3496,65 @@ export function createElementalVfx(
         );
         puff(q, hit + 0.058, 0.69, 0x917fa9, 0.39);
       }
+      groundShockRing(
+        base,
+        impactTime - 0.02,
+        radial ? 2.15 : 2.45,
+        0.34,
+        overridePal?.primary ?? 0x6ce8ff,
+        overridePal?.core ?? 0xfff5b8,
+      );
+      impactCoreGlint(
+        contact,
+        impactTime - 0.01,
+        radial ? 0.56 : 0.62,
+        0.16,
+        overridePal?.core ?? 0xfff8c8,
+        overridePal?.primary ?? 0x74e4ff,
+      );
+      if (radial) {
+        directionalEnergyLines(
+          from.clone().lerp(to, 0.62),
+          castDir,
+          6,
+          1.35,
+          0.18,
+          0.36,
+          overridePal?.primary ?? 0x8ef2ff,
+          overridePal?.core ?? 0xfff6b8,
+          0.38,
+          1.95,
+        );
+      } else {
+        // Sky-to-ground electric energy shafts reinforcing the vertical thunderbolt
+        directionalEnergyLines(
+          base.clone().add(new V(0, 1.45, 0)),
+          new V(0, -1, 0),
+          7,
+          1.85,
+          impactTime - 0.05,
+          0.26,
+          overridePal?.primary ?? 0x74e4ff,
+          overridePal?.core ?? 0xfff6be,
+          0.42,
+          2.25,
+        );
+      }
       spray("ember", 14);
     }
 
     function fire(lob: boolean) {
       const flare = mesh("flash", sheet);
-      flare.position.copy(to).add(polar(cameraAngle, lob ? -0.35 : 0.64, -0.18));
+      flare.material.blending = THREE.AdditiveBlending;
+      flare.material.depthTest = true;
+      flare.position.copy(to).add(polar(cameraAngle, lob ? -0.25 : 0.34, -0.08));
       track((t) => {
         const dt = after(t),
-          open = sat((t - hit + 0.03) * 12);
+          open = sat((t - impactTime + 0.03) * 14);
         if (view) flare.quaternion.copy(view.quaternion);
-        if (lob) flare.scale.set(0.48 + open * 0.27, 0.63 + open * 0.53, 1);
-        else flare.scale.set(0.34 + open * 0.84, 0.58 + open * 0.26, 1);
-        show(flare, sat((t - hit + 0.035) * 33) * sat(1 - dt * 6.5) * (lob ? 1 : 0.78));
-        illuminate(flare.position, 0xff862a, peak(t) * 8);
+        if (lob) flare.scale.set(0.42 + open * 0.2, 0.48 + open * 0.28, 1);
+        else flare.scale.set(0.32 + open * 0.34, 0.44 + open * 0.18, 1);
+        show(flare, sat((t - impactTime + 0.03) * 34) * sat(1 - dt * 9.5) * (lob ? 0.85 : 0.72));
       });
       if (lob) {
         const ball = mesh("flame", sphere);
@@ -3019,7 +3622,21 @@ export function createElementalVfx(
           ignite(to.clone().add(polar(a, 0.64, -0.36)), hit + 0.035 + i * 0.017,
             (1.65 + 0.68 * rand(i)) * (1 - 0.48 * front(a)), i * 3, false);
         }
-        ring(to, hit - 0.04, 2.05, 0.26);
+        ring(to, impactTime - 0.04, 1.95, 0.25);
+        groundShockRing(base, impactTime - 0.02, 2.25, 0.36, overridePal?.primary ?? 0xff6e1a, overridePal?.core ?? 0xffed83);
+        impactCoreGlint(to, impactTime - 0.01, 0.58, 0.17, overridePal?.core ?? 0xfff3b8, overridePal?.primary ?? 0xff781c);
+        directionalEnergyLines(
+          from.clone().lerp(to, 0.65),
+          castDir,
+          5,
+          1.25,
+          0.24,
+          0.36,
+          overridePal?.primary ?? 0xff8022,
+          overridePal?.core ?? 0xfff09e,
+          0.36,
+          1.85,
+        );
         puff(to, hit + 0.13, 0.56, 0x5c3c2e, 0.5);
       } else {
         // Painterly Studio Ghibli flame jet: sleek warm-gold inner stream + translucent billowing orange mantle
@@ -3122,9 +3739,23 @@ export function createElementalVfx(
         contactFront.position.copy(to);
         const frontRotation = new THREE.Quaternion().setFromUnitVectors(new V(0, 1, 0), streamDir.clone().negate());
 
-        // Twin fiery impact shockwave rings for crisp hit readability
-        ring(to, hit - 0.04, 1.92, 0.28);
-        ring(to, hit + 0.02, 1.32, 0.22);
+        // Twin fiery impact shockwave rings + directional jet streaks & ground blast ring
+        ring(to, impactTime - 0.04, 1.85, 0.26);
+        ring(to, impactTime + 0.02, 1.28, 0.21);
+        groundShockRing(base, impactTime - 0.02, 2.15, 0.35, overridePal?.primary ?? 0xff922b, overridePal?.core ?? 0xfff0a2);
+        impactCoreGlint(to, impactTime - 0.01, 0.56, 0.16, overridePal?.core ?? 0xfff5c0, overridePal?.primary ?? 0xff8a24);
+        directionalEnergyLines(
+          muzzleStart.clone().lerp(to, 0.52),
+          streamDir,
+          8,
+          1.65,
+          0.12,
+          0.44,
+          overridePal?.primary ?? 0xff982e,
+          overridePal?.core ?? 0xfff3aa,
+          0.34,
+          jetSpan * 0.72,
+        );
 
         track((t) => {
           const extend = sat(t / (hit * 0.84));
@@ -3214,11 +3845,13 @@ export function createElementalVfx(
     }
     function stars() {
       const pulse = mesh("flash", sheet, 1, [0x185551, 0xedab51, 0xfff9be]);
-      pulse.position.copy(base).add(polar(cameraAngle, 0.63, 0.28));
+      pulse.material.blending = THREE.AdditiveBlending;
+      pulse.material.depthTest = true;
+      pulse.position.copy(base).add(polar(cameraAngle, 0.32, 0.28));
       track((t) => {
         if (view) pulse.quaternion.copy(view.quaternion);
-        pulse.scale.set(1.44, 0.61, 1);
-        show(pulse, peak(t) * 0.83);
+        pulse.scale.set(0.84, 0.38, 1);
+        show(pulse, peak(t) * 0.66);
       });
       for (let i = 0; i < 3; i++) {
         const a = cameraAngle + [PI, 1.35, -1.42][i],
@@ -3292,6 +3925,35 @@ export function createElementalVfx(
           show(shard, t >= hit ? 1 - u : 0);
         });
       }
+      // Vertical celestial starfall shafts + ground sapphire-gold shockwave ring
+      directionalEnergyLines(
+        base.clone().add(new V(0, 1.65, 0)),
+        new V(0, -1, 0),
+        7,
+        1.95,
+        impactTime - 0.14,
+        0.38,
+        overridePal?.primary ?? 0x4cc8ff,
+        overridePal?.core ?? 0xfff4b0,
+        0.64,
+        2.35,
+      );
+      groundShockRing(
+        base,
+        impactTime - 0.02,
+        2.35,
+        0.4,
+        overridePal?.primary ?? 0x58c4ff,
+        overridePal?.core ?? 0xfff2a8,
+      );
+      impactCoreGlint(
+        to,
+        impactTime - 0.01,
+        0.6,
+        0.18,
+        overridePal?.core ?? 0xfff8c8,
+        overridePal?.primary ?? 0x58c4ff,
+      );
       spray("star", 11);
     }
     function starlightHorn() {
@@ -3349,7 +4011,12 @@ export function createElementalVfx(
         tipStar.scale.setScalar(0.56 * vis);
         tipGlow.scale.setScalar(0.84 * vis);
         tipStar.material.rotation = t * 7;
-        illuminate(p, 0x45b8ff, vis * 4.8);
+        illuminate(
+          p,
+          lightTint,
+          vis * (lightSpec?.chargeIntensity ?? 2.8) * 1.15,
+          lightSpec?.chargeDistance ?? 4.0,
+        );
       });
 
       // Twin high-contrast helical sapphire-starlight ribbons streaming from Briarstag's antlers
@@ -3418,8 +4085,10 @@ export function createElementalVfx(
           i + 7,
           i % 2 === 0 ? [0x062f84, 0x2494ff, 0xc8ffff] : [0x8c3008, 0xff930e, 0xffe87a],
         );
+        ray.material.blending = THREE.AdditiveBlending;
+        ray.material.depthTest = true;
         const angle = (i * PI) / 2 + 0.67;
-        ray.position.copy(to).add(polar(cameraAngle, 0.48, 0.08));
+        ray.position.copy(to).add(polar(cameraAngle, 0.36, 0.08));
         track((t) => {
           const dt = after(t);
           const burst = sat((t - hit + 0.02) * 28) * sat(1 - dt * 4.5);
@@ -3464,11 +4133,26 @@ export function createElementalVfx(
         const dt = after(t);
         const vis = peak(t) * sat(1 - dt * 4.2);
         slash.rotation.set(0.35, yaw + dt * 2.4, -0.35, "YXZ");
-        slash.scale.setScalar(0.52 + sat((t - hit + 0.04) * 5.5) * 0.88);
+        slash.scale.setScalar(0.52 + sat((t - impactTime + 0.04) * 5.5) * 0.88);
         show(slash, vis * 0.86);
-        illuminate(to, 0x45b8ff, vis * 6.4);
       });
-      ring(to, hit - 0.03, 1.85, 0.26);
+      ring(to, impactTime - 0.03, 1.85, 0.26);
+      groundShockRing(
+        base,
+        impactTime - 0.02,
+        2.1,
+        0.34,
+        overridePal?.primary ?? 0x3b9eff,
+        overridePal?.core ?? 0xfff4b8,
+      );
+      impactCoreGlint(
+        to,
+        impactTime - 0.01,
+        0.58,
+        0.16,
+        overridePal?.core ?? 0xfff8cc,
+        overridePal?.primary ?? 0x3b9eff,
+      );
       spray("star", 16);
     }
     function gems(burst: boolean) {
@@ -3550,6 +4234,36 @@ export function createElementalVfx(
           0xcaa1eb,
           burst ? 0.86 : 0.32,
         );
+      directionalEnergyLines(
+        burst ? base.clone().add(new V(0, 0.42, 0)) : from.clone().lerp(to, 0.58),
+        burst ? castDir.clone().add(new V(0, 0.55, 0)).normalize() : castDir,
+        burst ? 8 : 6,
+        burst ? 1.55 : 1.25,
+        burst ? impactTime - 0.1 : 0.16,
+        burst ? 0.36 : 0.38,
+        overridePal?.primary ?? 0xc974ff,
+        overridePal?.core ?? 0xffeeff,
+        burst ? 0.58 : 0.44,
+        burst ? 1.85 : 2.1,
+      );
+      if (burst) {
+        groundShockRing(
+          base,
+          impactTime - 0.02,
+          2.25,
+          0.38,
+          overridePal?.primary ?? 0xc974ff,
+          overridePal?.core ?? 0xfff0ff,
+        );
+      }
+      impactCoreGlint(
+        to,
+        impactTime - 0.01,
+        burst ? 0.58 : 0.48,
+        0.16,
+        overridePal?.core ?? 0xfff5ff,
+        overridePal?.primary ?? 0xb864f5,
+      );
       spray("chip", burst ? 9 : 19);
     }
     function frostAttack(burst: boolean) {
@@ -3623,7 +4337,7 @@ export function createElementalVfx(
           });
         }
       }
-      // Crisp glacial frost mist & sparkling ice-star shatter
+      // Crisp glacial frost mist, directional ice shatter lines, ground frost shockwave & ice-star shatter
       for (let i = 0; i < 9; i++)
         puff(
           ahead(i * 2.2, 0.88),
@@ -3632,6 +4346,36 @@ export function createElementalVfx(
           0xbcf0ff,
           burst ? 0.92 : 0.45,
         );
+      directionalEnergyLines(
+        burst ? base.clone().add(new V(0, 0.45, 0)) : from.clone().lerp(to, 0.58),
+        burst ? castDir.clone().add(new V(0, 0.48, 0)).normalize() : castDir,
+        burst ? 8 : 6,
+        burst ? 1.55 : 1.3,
+        burst ? impactTime - 0.08 : 0.15,
+        burst ? 0.34 : 0.38,
+        overridePal?.primary ?? 0x7cd4ff,
+        overridePal?.core ?? 0xf2fdff,
+        burst ? 0.62 : 0.4,
+        burst ? 1.9 : 2.15,
+      );
+      if (burst) {
+        groundShockRing(
+          base,
+          impactTime - 0.02,
+          2.3,
+          0.38,
+          overridePal?.primary ?? 0x7cd4ff,
+          overridePal?.core ?? 0xf4feff,
+        );
+      }
+      impactCoreGlint(
+        to,
+        impactTime - 0.01,
+        burst ? 0.58 : 0.48,
+        0.16,
+        overridePal?.core ?? 0xf6ffff,
+        overridePal?.primary ?? 0x74d2ff,
+      );
       spray("chip", burst ? 12 : 16);
       spray("star", burst ? 14 : 9);
     }
@@ -3647,39 +4391,65 @@ export function createElementalVfx(
         });
         const outerBeam = mesh("flame", beamGeo, 0);
         const coreBeam = mesh("bolt", beamGeo, 1, [0x4c2eb8, 0xb89eff, 0xfff3c4]);
+        coreBeam.material.blending = THREE.AdditiveBlending;
+        coreBeam.material.depthTest = true;
         outerBeam.position.copy(from);
         coreBeam.position.copy(from);
         outerBeam.quaternion.setFromUnitVectors(new V(0, 1, 0), beamDir);
         coreBeam.quaternion.setFromUnitVectors(new V(0, 1, 0), beamDir);
         track((t) => {
-          const extend = sat(t / (hit * 0.85));
+          const extend = sat(t / (impactTime * 0.85));
           const fade = sat(t * 9) * sat((1.05 - t) * 3.8);
           outerBeam.scale.set(0.85 + 0.35 * peak(t), Math.max(0.05, extend), 0.85 + 0.35 * peak(t));
           coreBeam.scale.set(0.42 + 0.22 * peak(t), Math.max(0.05, extend), 0.42 + 0.22 * peak(t));
           outerBeam.rotateY(0.08);
-          show(outerBeam, fade * 0.92);
+          show(outerBeam, fade * 0.84);
           show(coreBeam, fade);
         });
         for (let i = 0; i < 6; i++) {
           const ringGeo = new THREE.TorusGeometry(0.46 + 0.08 * (i % 3), 0.045, 10, 28);
           const ringMesh = mesh("bolt", ringGeo, i, [0x3d2294, 0x997dff, 0xffe8a6]);
+          ringMesh.material.blending = THREE.AdditiveBlending;
+          ringMesh.material.depthTest = true;
           ringMesh.quaternion.setFromUnitVectors(new V(0, 0, 1), beamDir);
           track((t) => {
             const delay = i * 0.055;
-            const u = sat((t - delay) / (hit + 0.18 - delay));
+            const u = sat((t - delay) / (impactTime + 0.18 - delay));
             ringMesh.position.copy(from).addScaledVector(beamDir, beamLen * u);
             const sc = (0.45 + 1.05 * u) * sin(PI * u);
             ringMesh.scale.setScalar(Math.max(0.01, sc));
             show(ringMesh, sin(PI * u));
           });
         }
-        const impactOrb = mesh("flash", sphere, 2, [0x3d2294, 0x8f74f0, 0xfff2c6]);
-        impactOrb.position.copy(to);
-        track((t) => {
-          const u = sat((t - hit + 0.04) / 0.46);
-          impactOrb.scale.setScalar(0.35 + 1.35 * sin(PI * u));
-          show(impactOrb, sin(PI * u) * 0.86);
-        });
+        // Silhouette-safe bloom core glint + directional astral slipstream lines + ground shockwave ring
+        impactCoreGlint(
+          to,
+          impactTime - 0.01,
+          0.58,
+          0.18,
+          overridePal?.core ?? 0xfff3c4,
+          overridePal?.primary ?? 0x8f74f0,
+        );
+        directionalEnergyLines(
+          from.clone().lerp(to, 0.56),
+          beamDir,
+          8,
+          1.7,
+          0.1,
+          0.46,
+          overridePal?.primary ?? 0x9675ff,
+          overridePal?.core ?? 0xffe8a6,
+          0.42,
+          beamLen * 0.78,
+        );
+        groundShockRing(
+          base,
+          impactTime - 0.02,
+          2.25,
+          0.38,
+          overridePal?.primary ?? 0x8664f2,
+          overridePal?.core ?? 0xffe8a6,
+        );
         for (let i = 0; i < 8; i++)
           puff(
             ahead(i * 2.1, 0.95),
@@ -3691,8 +4461,10 @@ export function createElementalVfx(
         spray("star", 18);
       } else {
         // Cometburst: blazing golden-violet celestial comet plunging from upper sky + astral shockwave ring on impact
-        const skyStart = to.clone().add(new V((from.x - to.x) * 0.42, 6.2, (from.z - to.z) * 0.42));
+        const skyStart = cometSkyStart;
         const cometHead = mesh("flash", sphere, 0, [0x4024a3, 0xb88cff, 0xfff7cc]);
+        cometHead.material.blending = THREE.AdditiveBlending;
+        cometHead.material.depthTest = true;
         const cometTailGeo = surface(20, 14, (u, v) =>
           polar(tau * u, 0.52 * (1 - v) * (1 - 0.3 * v), v * 3.1),
         );
@@ -3700,17 +4472,30 @@ export function createElementalVfx(
         const diveDir = to.clone().sub(skyStart).normalize();
         cometTail.quaternion.setFromUnitVectors(new V(0, 1, 0), diveDir.clone().negate());
         track((t) => {
-          const u = sat(t / hit);
+          const u = sat(t / impactTime);
           const ease = u * u * (0.4 + 0.6 * u);
           const p = skyStart.clone().lerp(to, ease);
           cometHead.position.copy(p);
           cometTail.position.copy(p);
-          const alive = sat((hit + 0.06 - t) * 18);
-          cometHead.scale.setScalar((0.36 + 0.24 * u) * alive);
+          const alive = sat((impactTime + 0.045 - t) * 20);
+          cometHead.scale.setScalar((0.34 + 0.22 * u) * alive);
           cometTail.scale.set(0.85 * alive, (0.65 + 0.55 * u) * alive, 0.85 * alive);
           show(cometHead, u > 0 ? alive : 0);
           show(cometTail, u > 0 ? alive * 0.9 : 0);
         });
+        // Angled sky-to-ground meteor slipstream energy lines framing the dive
+        directionalEnergyLines(
+          skyStart.clone().lerp(to, 0.68),
+          diveDir,
+          9,
+          2.05,
+          0.12,
+          0.48,
+          overridePal?.primary ?? 0xb084ff,
+          overridePal?.core ?? 0xfff2b2,
+          0.56,
+          3.4,
+        );
         for (let i = 0; i < 4; i++) {
           const shard = mesh("gem", cuts[i % 3], i, [0x3d2294, 0x997dff, 0xffe8a6]);
           const sideOffset = polar(i * (PI / 2) + 0.5, 0.9 + 0.4 * rand(i), 0.6 * rand(i + 2));
@@ -3720,26 +4505,44 @@ export function createElementalVfx(
           shard.quaternion.setFromUnitVectors(new V(0, 1, 0), sDir);
           track((t) => {
             const delay = 0.04 + i * 0.04;
-            const u = sat((t - delay) / (hit - delay));
+            const u = sat((t - delay) / (impactTime - delay));
             shard.position.copy(sStart).lerp(sEnd, u * u);
-            const sc = sat((hit + 0.05 - t) * 16) * (u > 0 ? 1 : 0);
+            const sc = sat((impactTime + 0.05 - t) * 16) * (u > 0 ? 1 : 0);
             shard.scale.set(0.24 * sc, 0.58 * sc, 0.24 * sc);
             show(shard, sc);
           });
         }
-        // Expanding golden-violet astral shockwave rings on comet touchdown
+        // Expanding golden-violet astral shockwave rings on comet touchdown (depthTest=true, additive)
         for (let r = 0; r < 2; r++) {
           const waveGeo = new THREE.TorusGeometry(0.55, r === 0 ? 0.09 : 0.05, 10, 36);
           const waveMesh = mesh("bolt", waveGeo, r + 4, r === 0 ? [0x3b2294, 0x8f74f0, 0xffe8a6] : [0x6e47c9, 0xffd269, 0xfffbe0]);
+          waveMesh.material.blending = THREE.AdditiveBlending;
+          waveMesh.material.depthTest = true;
           waveMesh.rotation.x = PI * 0.5;
-          waveMesh.position.copy(floor(to)).add(new V(0, 0.22 + r * 0.18, 0));
+          waveMesh.position.copy(floor(to)).add(new V(0, 0.2 + r * 0.16, 0));
           track((t) => {
-            const u = sat((t - hit + 0.02 - r * 0.05) / 0.52);
+            const u = sat((t - impactTime + 0.02 - r * 0.05) / 0.52);
             const sc = 0.45 + 3.4 * (1 - (1 - u) * (1 - u));
             waveMesh.scale.set(sc, sc, 1);
             show(waveMesh, u > 0 && u < 1 ? (1 - u) * (1 - u) * 0.95 : 0);
           });
         }
+        groundShockRing(
+          base,
+          impactTime - 0.02,
+          2.65,
+          0.44,
+          overridePal?.primary ?? 0xb084ff,
+          overridePal?.core ?? 0xfff4bc,
+        );
+        impactCoreGlint(
+          to,
+          impactTime - 0.01,
+          0.64,
+          0.18,
+          overridePal?.core ?? 0xfff8cc,
+          overridePal?.primary ?? 0xb084ff,
+        );
         for (let i = 0; i < 10; i++)
           puff(
             ahead(i * 2.3, 1.15),
@@ -3820,6 +4623,34 @@ export function createElementalVfx(
         });
         for (let i = 0; i < 5; i++)
           puff(ahead(i * 2.4, 0.7), hit + i * 0.012, 0.39, 0xdfb578, 0.92);
+        directionalEnergyLines(
+          from.clone().lerp(to, 0.6),
+          castDir,
+          6,
+          1.35,
+          0.16,
+          0.38,
+          overridePal?.primary ?? 0x6fdc50,
+          overridePal?.core ?? 0xeaff7a,
+          0.46,
+          2.05,
+        );
+        groundShockRing(
+          base,
+          impactTime - 0.02,
+          1.85,
+          0.32,
+          overridePal?.primary ?? 0x6fdc50,
+          overridePal?.core ?? 0xeaff7a,
+        );
+        impactCoreGlint(
+          to,
+          impactTime - 0.01,
+          0.46,
+          0.16,
+          overridePal?.core ?? 0xf0ff8c,
+          overridePal?.primary ?? 0x6fdc50,
+        );
         spray("leaf", 13);
         return;
       }
@@ -3898,6 +4729,22 @@ export function createElementalVfx(
           show(root, rise * (1 - sink));
         });
       }
+      groundShockRing(
+        base,
+        impactTime - 0.02,
+        1.75,
+        0.34,
+        overridePal?.primary ?? 0x2ec45a,
+        overridePal?.core ?? 0xd9ff69,
+      );
+      impactCoreGlint(
+        to,
+        impactTime - 0.01,
+        0.44,
+        0.16,
+        overridePal?.core ?? 0xe8ff8a,
+        overridePal?.primary ?? 0x2ec45a,
+      );
       spray("soil", 16);
       spray("leaf", 5);
     }
@@ -3985,6 +4832,35 @@ export function createElementalVfx(
             foam.scale.y *= 1.64;
           });
         }
+        // Directional hydro-surge current lines + ground tidal shockwave ring
+        directionalEnergyLines(
+          from.clone().lerp(to, 0.56).add(new V(0, 0.38, 0)),
+          castDir,
+          8,
+          1.6,
+          0.14,
+          0.42,
+          overridePal?.primary ?? 0x22c8e8,
+          overridePal?.core ?? 0xe6ffff,
+          0.62,
+          2.25,
+        );
+        groundShockRing(
+          base,
+          impactTime - 0.02,
+          2.35,
+          0.38,
+          overridePal?.primary ?? 0x0ea6cc,
+          overridePal?.core ?? 0xd8ffff,
+        );
+        impactCoreGlint(
+          to,
+          impactTime - 0.01,
+          0.54,
+          0.16,
+          overridePal?.core ?? 0xe8ffff,
+          overridePal?.primary ?? 0x24cbe0,
+        );
       } else {
         for (let i = 0; i < 12; i++) {
           const b = mesh("soap", sphere, i);
@@ -4042,6 +4918,22 @@ export function createElementalVfx(
             show(foam, sin(PI * u));
           });
         }
+        groundShockRing(
+          base,
+          impactTime - 0.02,
+          1.55,
+          0.3,
+          overridePal?.primary ?? 0x24cbe0,
+          overridePal?.core ?? 0xdcffff,
+        );
+        impactCoreGlint(
+          to,
+          impactTime - 0.01,
+          0.46,
+          0.15,
+          overridePal?.core ?? 0xe8ffff,
+          overridePal?.primary ?? 0x36d6ec,
+        );
       }
       spray("drop", wave ? 37 : 36);
     }
@@ -4472,6 +5364,7 @@ export function createElementalVfx(
 
   function update(dt: number) {
     light.intensity = 0;
+    light.distance = 3.6;
 
     for (let i = active.length - 1; i >= 0; i--) {
       const fx = active[i];

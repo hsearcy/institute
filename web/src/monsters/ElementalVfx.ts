@@ -37,9 +37,24 @@ export interface CaptureSequenceOpts {
   targetPos: THREE.Vector3;
   willCatch: boolean;
   onAbsorb?: () => void;
+  onBounce?: (bounceIndex: 1 | 2 | 3) => void;
   onWiggle?: (index: number) => void;
   onClick?: () => void;
   onResult?: (caught: boolean) => void;
+  onMotionBlur?: (strength: number, dirX: number, dirY: number, radial: number) => void;
+  onImpactPulse?: (amount: number, tintHex: number) => void;
+  wiggleCountOverride?: 1 | 2 | 3;
+}
+
+export interface KoEffectOpts {
+  colorHex?: number;
+  isRecall?: boolean;
+  heavy?: boolean;
+}
+
+export interface VictoryBurstOpts {
+  colorHex?: number;
+  heavy?: boolean;
 }
 
 export interface MeleeImpactOptions {
@@ -89,6 +104,8 @@ export interface ElementalVfxSystem {
     width?: number,
   ) => void;
   spawnCaptureOrb: (opts: CaptureSequenceOpts) => void;
+  spawnKoEffect: (pos: THREE.Vector3, opts?: KoEffectOpts) => void;
+  spawnVictoryBurst: (pos: THREE.Vector3, opts?: VictoryBurstOpts) => void;
   spawnHealBurst: (pos: THREE.Vector3) => void;
   spawnDustPuff: (pos: THREE.Vector3, colorHex?: number) => void;
   showAimArc: (
@@ -146,6 +163,22 @@ function createSparkStreakTexture(): THREE.CanvasTexture {
   ctx.beginPath();
   ctx.ellipse(48, 48, 44, 8, 0, 0, Math.PI * 2);
   ctx.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createOrbShadowTexture(): THREE.CanvasTexture {
+  const c = makeCanvas(96, 96);
+  const ctx = c.getContext("2d")!;
+  const r = 48;
+  const g = ctx.createRadialGradient(r, r, r * 0.06, r, r, r * 0.96);
+  g.addColorStop(0.0, "rgba(16, 29, 19, 0.92)");
+  g.addColorStop(0.42, "rgba(16, 29, 19, 0.62)");
+  g.addColorStop(0.76, "rgba(16, 29, 19, 0.20)");
+  g.addColorStop(1.0, "rgba(16, 29, 19, 0.0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 96, 96);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -461,6 +494,258 @@ export function computeRangedChargeLightEnvelope(
   const arch = Math.pow(sin(PI * u), 0.85);
   const shimmer = 0.92 + 0.08 * sin(t * 28);
   return Math.min(peakPower, peakPower * arch * shimmer);
+}
+
+export type CeremonyLightKind =
+  | "capture_absorb"
+  | "capture_click"
+  | "capture_breakout"
+  | "ko_thud"
+  | "ko_recall"
+  | "victory_burst";
+
+export const ALL_CEREMONY_LIGHT_KINDS: readonly CeremonyLightKind[] = [
+  "capture_absorb",
+  "capture_click",
+  "capture_breakout",
+  "ko_thud",
+  "ko_recall",
+  "victory_burst",
+] as const;
+
+export interface CeremonyLightSpec {
+  /** Peak intensity for the single resident PointLight (bounded, zero whiteout). */
+  peakPower: number;
+  /** Dynamic light reach distance in meters. */
+  distance: number;
+  /** Pulse duration in seconds. */
+  duration: number;
+  /** Default 24-bit RGB tint hex for the ceremony beat. */
+  tintHex: number;
+  /** Vertical offset above ground/origin for clean bounce illumination. */
+  yLift: number;
+}
+
+/**
+ * Returns calibrated zero-recompile dynamic lighting specs for Capture Orb,
+ * KO Faint, and Victory Celebration beats. Drives only the single resident PointLight.
+ */
+export function ceremonyLightSpec(
+  kind: CeremonyLightKind,
+  heavy = false,
+): CeremonyLightSpec {
+  switch (kind) {
+    case "capture_absorb":
+      return {
+        peakPower: 5.8,
+        distance: 5.2,
+        duration: 0.6,
+        tintHex: 0x8ef8f0,
+        yLift: 1.45,
+      };
+    case "capture_click":
+      return {
+        peakPower: 6.8,
+        distance: 6.2,
+        duration: 0.42,
+        tintHex: 0xffe46a,
+        yLift: 0.45,
+      };
+    case "capture_breakout":
+      return {
+        peakPower: 6.4,
+        distance: 5.8,
+        duration: 0.34,
+        tintHex: 0xff6b4a,
+        yLift: 0.5,
+      };
+    case "ko_thud":
+      return {
+        peakPower: heavy ? 2.8 : 2.1,
+        distance: heavy ? 4.2 : 3.6,
+        duration: 0.28,
+        tintHex: 0xe6d2a4,
+        yLift: 0.32,
+      };
+    case "ko_recall":
+      return {
+        peakPower: heavy ? 4.4 : 3.6,
+        distance: heavy ? 5.2 : 4.6,
+        duration: 0.72,
+        tintHex: 0x7ef2e2,
+        yLift: 0.95,
+      };
+    case "victory_burst":
+      return {
+        peakPower: heavy ? 5.2 : 4.2,
+        distance: heavy ? 5.8 : 5.0,
+        duration: 0.85,
+        tintHex: 0xffdf72,
+        yLift: 1.05,
+      };
+  }
+}
+
+/**
+ * Smooth rise-and-fade envelope for ceremony shimmer/victory lighting (NaN-safe, bounded in [0, peakPower]).
+ */
+export function computeCeremonyLightEnvelope(
+  t: number,
+  duration: number,
+  peakPower: number,
+): number {
+  if (!Number.isFinite(t) || !Number.isFinite(duration) || !Number.isFinite(peakPower)) {
+    return 0;
+  }
+  if (duration <= 0 || peakPower <= 0 || t <= 0 || t >= duration) return 0;
+  const u = sat(t / duration);
+  return Math.min(peakPower, peakPower * Math.pow(sin(PI * u), 1.1));
+}
+
+export interface OrbShadowParams {
+  /** Grounded soft AO shadow disc XZ scale in meters (strictly positive & bounded). */
+  scale: number;
+  /** Grounded AO shadow opacity in [0.05, 0.86]. */
+  opacity: number;
+  /** Small terrain clearance offset in meters to prevent z-fighting. */
+  yOffset: number;
+}
+
+/**
+ * Computes grounded soft AO contact shadow parameters beneath the Capture Orb.
+ * Shrinks & softens realistically with altitude during throws/bounces, and
+ * darkens crisply (with subtle footprint spread) on ground impacts & wiggles.
+ * Fully NaN-safe and strictly bounded.
+ */
+export function computeOrbShadowParams(
+  altitude: number,
+  impactSquash = 0,
+  wiggleBoost = 0,
+  baseScale = 0.56,
+): OrbShadowParams {
+  const h = Number.isFinite(altitude) ? Math.max(0, altitude) : 0;
+  const squash = Number.isFinite(impactSquash) ? sat(impactSquash) : 0;
+  const wiggle = Number.isFinite(wiggleBoost) ? sat(wiggleBoost) : 0;
+  const base =
+    Number.isFinite(baseScale) && baseScale > 0
+      ? Math.min(2.0, Math.max(0.15, baseScale))
+      : 0.56;
+
+  const decay = 1 / (1 + h * 0.58);
+  const scaleFactor = THREE.MathUtils.clamp(
+    0.32 + 0.68 * Math.pow(decay, 0.85),
+    0.32,
+    1.0,
+  );
+  const scale = base * scaleFactor * (1 + squash * 0.22 + wiggle * 0.06);
+
+  const altOpacity = 0.06 + 0.56 * Math.pow(decay, 1.25);
+  const groundProximity = sat(1 - h * 2.5);
+  const boost = groundProximity * (squash * 0.2 + wiggle * 0.14);
+  const opacity = THREE.MathUtils.clamp(altOpacity + boost, 0.05, 0.86);
+
+  return {
+    scale,
+    opacity,
+    yOffset: 0.016,
+  };
+}
+
+export interface CaptureDropState {
+  /** Altitude above terrainHeight (meters, >= 0). */
+  height: number;
+  /** Vertical squash-and-stretch scale factor (volume-preserving). */
+  sy: number;
+  /** Horizontal XZ squash-and-stretch scale factor (1 / sqrt(sy)). */
+  sxz: number;
+  /** Ground impact squash intensity in [0, 1] for AO contact shadow darkening. */
+  impactSquash: number;
+  /** Highest bounce reached so far (0 during initial drop, then 1, 2, 3). */
+  bounceIndex: 0 | 1 | 2 | 3;
+}
+
+/**
+ * Pure quadratic gravity drop & 3-bounce squash kinematics for Capture Orb Phase 3
+ * over d in [0, 0.65]s. Guarantees volume preservation (sxz * sxz * sy === 1).
+ */
+export function computeCaptureDropState(
+  d: number,
+  hoverHeight = 1.55,
+): CaptureDropState {
+  const safeHover =
+    Number.isFinite(hoverHeight) && hoverHeight > 0 ? hoverHeight : 1.55;
+  if (!Number.isFinite(d) || d >= 0.65) {
+    return { height: 0, sy: 1, sxz: 1, impactSquash: 0, bounceIndex: 3 };
+  }
+  if (d < 0) {
+    return { height: safeHover, sy: 1, sxz: 1, impactSquash: 0, bounceIndex: 0 };
+  }
+
+  let height = 0;
+  let sy = 1;
+  let impactSquash = 0;
+  let bounceIndex: 0 | 1 | 2 | 3 = 0;
+
+  if (d < 0.2) {
+    // True quadratic free-fall
+    const u = d / 0.2;
+    height = safeHover * (1 - u * u);
+    sy = 1 + 0.14 * u * u;
+    bounceIndex = 0;
+  } else if (d < 0.4) {
+    // Bounce 1: peak 0.56m, crisp sy=0.72 squash on impact
+    const u = (d - 0.2) / 0.2;
+    height = 4 * 0.56 * u * (1 - u);
+    if (u < 0.28) {
+      const s = u / 0.28;
+      sy = 0.72 + (1.06 - 0.72) * (1 - (1 - s) * (1 - s));
+    } else {
+      const r = (u - 0.28) / 0.72;
+      sy = 1.0 + 0.06 * (1 - r) * (1 - r) + 0.04 * r * r;
+    }
+    impactSquash = sat((1 - sy) / 0.28);
+    bounceIndex = 1;
+  } else if (d < 0.54) {
+    // Bounce 2: peak 0.20m, sy=0.84 squash on impact
+    const u = (d - 0.4) / 0.14;
+    height = 4 * 0.2 * u * (1 - u);
+    if (u < 0.3) {
+      const s = u / 0.3;
+      sy = 0.84 + (1.03 - 0.84) * (1 - (1 - s) * (1 - s));
+    } else {
+      const r = (u - 0.3) / 0.7;
+      sy = 1.0 + 0.03 * (1 - r) * (1 - r);
+    }
+    impactSquash = sat((1 - sy) / 0.28) * 0.85;
+    bounceIndex = 2;
+  } else {
+    // Micro-settle Bounce 3: gentle 0.055m hop over 0.07s + 0.04s crisp settle pause
+    if (d < 0.61) {
+      const u = (d - 0.54) / 0.07;
+      height = 4 * 0.055 * u * (1 - u);
+      if (u < 0.4) {
+        const s = u / 0.4;
+        sy = 0.93 + 0.07 * (1 - (1 - s) * (1 - s));
+      } else {
+        sy = 1.0;
+      }
+      impactSquash = sat((1 - sy) / 0.28) * 0.6;
+    } else {
+      height = 0;
+      sy = 1.0;
+      impactSquash = 0;
+    }
+    bounceIndex = 3;
+  }
+
+  const sxz = 1 / Math.sqrt(Math.max(0.5, sy));
+  return {
+    height: Math.max(0, height),
+    sy,
+    sxz,
+    impactSquash,
+    bounceIndex,
+  };
 }
 const rand = (i: number) =>
   THREE.MathUtils.euclideanModulo(sin(i * 74.71 + 1) * 43758.54, 1);
@@ -812,6 +1097,7 @@ export function createElementalVfx(
   const starTex = createStarSparkTexture();
   const smokeTex = createSmokePuffTexture();
   const sparkTex = createSparkStreakTexture();
+  const orbShadowTex = createOrbShadowTexture();
 
   const active: ActiveEffect[] = [];
   const particles: Particle[] = [];
@@ -986,6 +1272,8 @@ export function createElementalVfx(
   const sheet = new THREE.PlaneGeometry(1, 1, 18, 18);
   const shockRing = new THREE.RingGeometry(0.78, 1.0, 40);
   const innerShockRing = new THREE.RingGeometry(0.86, 0.96, 36);
+  const orbShadowPlane = new THREE.PlaneGeometry(1, 1);
+  orbShadowPlane.rotateX(-Math.PI / 2);
   const energyStreak = surface(6, 4, (u, v) =>
     polar(u * tau, 0.036 * sin(v * PI), v - 0.5),
   );
@@ -998,6 +1286,7 @@ export function createElementalVfx(
     sheet,
     shockRing,
     innerShockRing,
+    orbShadowPlane,
     energyStreak,
   ]);
   const paint = new THREE.MeshBasicMaterial({
@@ -1041,7 +1330,7 @@ export function createElementalVfx(
     for (const mat of [...finishes.values(), paint, leafPaint])
       group.add(new THREE.Mesh(sphere, mat));
     group.add((orbTemplate ?? fallbackOrb).clone(true));
-    for (const map of [...leaves, glowTex, starTex, smokeTex, sparkTex])
+    for (const map of [...leaves, glowTex, starTex, smokeTex, sparkTex, orbShadowTex])
       renderer.initTexture(map);
     group.add(
       new THREE.Sprite(sparkMaterial),
@@ -4979,66 +5268,188 @@ export function createElementalVfx(
     }
   }
 
-  function spawnCaptureLockRing(pos: THREE.Vector3) {
-    const geo = new THREE.RingGeometry(0.16, 0.32, 32);
+  function spawnCrispRing(
+    pos: THREE.Vector3,
+    opts: {
+      color: number;
+      startScale: number;
+      endScale: number;
+      duration: number;
+      opacity?: number;
+      yOffset?: number;
+      riseY?: number;
+      delay?: number;
+      thin?: boolean;
+      additive?: boolean;
+      tiltX?: number;
+      tiltZ?: number;
+      spinY?: number;
+      bellOpacity?: boolean;
+    },
+  ) {
+    const delay = opts.delay ?? 0;
+    const totalDur = delay + opts.duration;
     const mat = new THREE.MeshBasicMaterial({
-      color: 0xfff3b0,
+      color: opts.color,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.96,
-      blending: THREE.AdditiveBlending,
+      opacity: 0,
+      blending: opts.additive === false ? THREE.NormalBlending : THREE.AdditiveBlending,
       depthWrite: false,
       toneMapped: false,
     });
-    const ring = new THREE.Mesh(geo, mat);
-    ring.rotation.x = -Math.PI * 0.5;
-    ring.position.set(pos.x, pos.y + 0.24, pos.z);
-    vfxGroup.add(ring);
+    const mesh = new THREE.Mesh(opts.thin ? innerShockRing : shockRing, mat);
+    const baseY = pos.y + (opts.yOffset ?? 0.05);
+    mesh.position.set(pos.x, baseY, pos.z);
+    mesh.rotation.set(
+      (opts.tiltX ?? -Math.PI * 0.5),
+      0,
+      opts.tiltZ ?? 0,
+    );
+    mesh.visible = false;
+    vfxGroup.add(mesh);
 
-    const haloGeo = new THREE.RingGeometry(0.12, 0.2, 28);
+    const peakOpacity = opts.opacity ?? 0.72;
+    const riseY = opts.riseY ?? 0;
+    const spinY = opts.spinY ?? 0;
+
+    active.push({
+      age: 0,
+      duration: totalDur,
+      update: (t) => {
+        const sec = t * totalDur;
+        if (sec < delay) {
+          mesh.visible = false;
+          return;
+        }
+        mesh.visible = true;
+        const u = sat((sec - delay) / Math.max(0.01, opts.duration));
+        const ease = 1 - (1 - u) * (1 - u);
+        const sc = THREE.MathUtils.lerp(opts.startScale, opts.endScale, ease);
+        mesh.scale.set(sc, sc, 1);
+        mesh.position.y = baseY + riseY * ease;
+        if (spinY !== 0) {
+          mesh.rotation.z = (opts.tiltZ ?? 0) + u * spinY;
+        }
+        mat.opacity = opts.bellOpacity
+          ? Math.sin(u * Math.PI) * peakOpacity
+          : (1 - u) * (1 - u) * peakOpacity;
+      },
+      cleanup: () => {
+        vfxGroup.remove(mesh);
+        mat.dispose();
+      },
+    });
+  }
+
+  function spawnCaptureLockRing(pos: THREE.Vector3) {
+    // Twin expanding golden lock rings + crisp starlight halo
+    spawnCrispRing(pos, {
+      color: 0xffe46a,
+      startScale: 0.24,
+      endScale: 1.65,
+      duration: 0.44,
+      opacity: 0.92,
+      yOffset: 0.22,
+    });
+    spawnCrispRing(pos, {
+      color: 0xfff6be,
+      startScale: 0.18,
+      endScale: 2.15,
+      duration: 0.5,
+      delay: 0.06,
+      opacity: 0.76,
+      yOffset: 0.26,
+      thin: true,
+    });
+
     const haloMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
+      color: 0xfff7cc,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.88,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       toneMapped: false,
     });
-    const halo = new THREE.Mesh(haloGeo, haloMat);
-    halo.position.set(pos.x, pos.y + 0.28, pos.z);
+    const halo = new THREE.Mesh(innerShockRing, haloMat);
+    halo.position.set(pos.x, pos.y + 0.3, pos.z);
     vfxGroup.add(halo);
 
     active.push({
       age: 0,
-      duration: 0.44,
+      duration: 0.42,
       update: (u) => {
         const ease = 1 - (1 - u) * (1 - u);
-        const sc = 0.7 + ease * 4.4;
-        ring.scale.set(sc, sc, 1);
-        mat.opacity = (1 - u) * (1 - u) * 0.96;
-
-        const hSc = 0.6 + ease * 3.1;
+        const hSc = 0.22 + ease * 0.95;
         halo.scale.set(hSc, hSc, 1);
         if (view) halo.quaternion.copy(view.quaternion);
-        haloMat.opacity = (1 - u) * 0.92;
+        haloMat.opacity = (1 - u) * (1 - u) * 0.88;
       },
       cleanup: () => {
-        vfxGroup.remove(ring);
         vfxGroup.remove(halo);
-        geo.dispose();
-        mat.dispose();
-        haloGeo.dispose();
         haloMat.dispose();
       },
     });
   }
 
+  function spawnCeremonyLightPulse(
+    pos: THREE.Vector3,
+    kind: CeremonyLightKind,
+    opts?: { colorHex?: number; heavy?: boolean; bell?: boolean; riseY?: number },
+  ) {
+    const spec = ceremonyLightSpec(kind, opts?.heavy);
+    const tint =
+      typeof opts?.colorHex === "number" && Number.isFinite(opts.colorHex)
+        ? opts.colorHex
+        : spec.tintHex;
+    const riseY = opts?.riseY ?? 0;
+    const lightPos = new THREE.Vector3();
+    active.push({
+      age: 0,
+      duration: spec.duration,
+      update: (u) => {
+        const sec = u * spec.duration;
+        const power = opts?.bell
+          ? computeCeremonyLightEnvelope(sec, spec.duration, spec.peakPower)
+          : computeContactLightEnvelope(sec, spec.duration, spec.peakPower);
+        if (power <= 0.001) return;
+        lightPos.set(pos.x, pos.y + spec.yLift + riseY * u, pos.z);
+        illuminate(lightPos, tint, power, spec.distance);
+      },
+      cleanup: () => {},
+    });
+  }
+
   function spawnCaptureOrb(opts: CaptureSequenceOpts) {
     const orbGroup = (orbTemplate ?? fallbackOrb).clone(true);
-    let orbPower = 3.4;
+    let orbPower = 3.2;
     let orbLightColor = 0x78f4e8;
+    let orbLightDistance = 4.0;
+    orbGroup.position.copy(opts.fromPos);
     vfxGroup.add(orbGroup);
+
+    // Grounded soft AO contact shadow disc planted flush on terrainHeight
+    const initGroundY = terrainHeight(opts.fromPos.x, opts.fromPos.z);
+    const initShadow = computeOrbShadowParams(
+      Math.max(0, opts.fromPos.y - initGroundY),
+    );
+    const shadowMat = new THREE.MeshBasicMaterial({
+      map: orbShadowTex,
+      transparent: true,
+      opacity: initShadow.opacity,
+      depthWrite: false,
+    });
+    const shadowDisc = new THREE.Mesh(orbShadowPlane, shadowMat);
+    shadowDisc.position.set(
+      opts.fromPos.x,
+      initGroundY + initShadow.yOffset,
+      opts.fromPos.z,
+    );
+    shadowDisc.scale.set(initShadow.scale, 1, initShadow.scale);
+    shadowDisc.renderOrder = -1;
+    vfxGroup.add(shadowDisc);
+
     const landPos = new THREE.Vector3(
       opts.targetPos.x,
       terrainHeight(opts.targetPos.x, opts.targetPos.z),
@@ -5052,217 +5463,505 @@ export function createElementalVfx(
     );
 
     const roll = Math.random();
-    const breakoutWiggles = roll < 0.25 ? 1 : roll < 0.7 ? 2 : 3;
-    const maxWiggles = opts.willCatch ? 3 : breakoutWiggles;
+    const breakoutWiggles: 1 | 2 | 3 = roll < 0.25 ? 1 : roll < 0.7 ? 2 : 3;
+    const override = opts.wiggleCountOverride;
+    const maxWiggles: 1 | 2 | 3 =
+      override === 1 || override === 2 || override === 3
+        ? override
+        : opts.willCatch
+          ? 3
+          : breakoutWiggles;
 
     const throwEnd = 0.65;
     const absorbEnd = 1.25;
-    const dropEnd = 1.85;
+    const dropEnd = 1.9;
     const wiggleEnd = dropEnd + maxWiggles * 1.0;
-    const clickTime = wiggleEnd + 0.35; // 5.20s for a 3-wiggle catch
-    const resultTime = opts.willCatch ? clickTime + 0.35 : wiggleEnd; // 5.55s catch or breakout right after pause
-    const duration = opts.willCatch ? resultTime + 0.05 : wiggleEnd + 0.12;
+    const clickTime = wiggleEnd + 0.35;
+    const resultTime = opts.willCatch ? clickTime + 0.38 : wiggleEnd;
+    const duration = opts.willCatch ? resultTime + 0.08 : wiggleEnd + 0.16;
 
+    let throwBlurFired = false;
+    let trailAcc = 0;
+    let trailToggle = false;
     let absorbed = false;
-    let absorbSwirl = false;
-    let bounce1Dust = false;
-    let bounce2Dust = false;
+    let bounce1Fired = false;
+    let bounce2Fired = false;
+    let bounce3Fired = false;
     let wiggled = 0;
+    let wiggle2LandDust = false;
     let clicked = false;
     let finished = false;
+    const prevPos = opts.fromPos.clone();
+    const tmpLightPos = new THREE.Vector3();
+
+    const triggerBounce = (idx: 1 | 2 | 3) => {
+      opts.onBounce?.(idx);
+      if (idx === 1) {
+        spawnDustPuff(landPos, 0xd8cca8);
+        spawnCrispRing(landPos, {
+          color: 0xd8f5ec,
+          startScale: 0.18,
+          endScale: 0.78,
+          duration: 0.24,
+          opacity: 0.62,
+          yOffset: 0.05,
+        });
+      } else if (idx === 2) {
+        spawnDustPuff(landPos, 0xd8cca8);
+        spawnCrispRing(landPos, {
+          color: 0xe6f2dc,
+          startScale: 0.15,
+          endScale: 0.54,
+          duration: 0.2,
+          opacity: 0.48,
+          yOffset: 0.045,
+          thin: true,
+        });
+      } else {
+        spawnParticles(landPos, 3, {
+          tex: "smoke",
+          color: 0xd8cca8,
+          speed: 0.75,
+          startSize: 0.18,
+          endSize: 0.36,
+          life: 0.28,
+          upBias: 0.45,
+          gravity: 0.9,
+          opacity: 0.38,
+          additive: false,
+        });
+        spawnCrispRing(landPos, {
+          color: 0xefe9d2,
+          startScale: 0.12,
+          endScale: 0.34,
+          duration: 0.16,
+          opacity: 0.34,
+          yOffset: 0.04,
+          thin: true,
+        });
+      }
+    };
+
+    const spawnAbsorbVortex = () => {
+      // 2 rising contracting starlight vortex rings (silhouette-clean, zero white cube!)
+      spawnCrispRing(landPos, {
+        color: 0x8ef8f0,
+        startScale: 1.08,
+        endScale: 0.18,
+        duration: 0.46,
+        delay: 0.0,
+        opacity: 0.82,
+        yOffset: 0.14,
+        riseY: hoverHeight - 0.18,
+        spinY: 3.4,
+        bellOpacity: true,
+      });
+      spawnCrispRing(landPos, {
+        color: 0xfff0b0,
+        startScale: 0.92,
+        endScale: 0.14,
+        duration: 0.42,
+        delay: 0.15,
+        opacity: 0.74,
+        yOffset: 0.2,
+        riseY: hoverHeight - 0.22,
+        thin: true,
+        spinY: -4.2,
+        bellOpacity: true,
+      });
+
+      // Inward-spiraling motes pulling cleanly from target toward hovering orb
+      const moteCount = 16;
+      const moteGroup = new THREE.Group();
+      vfxGroup.add(moteGroup);
+      const motes: Array<{
+        sprite: THREE.Sprite;
+        mat: THREE.SpriteMaterial;
+        angle0: number;
+        radius0: number;
+        y0: number;
+        delay: number;
+        size0: number;
+      }> = [];
+      for (let i = 0; i < moteCount; i++) {
+        const isGold = i % 3 === 0;
+        const mat = new THREE.SpriteMaterial({
+          map: i % 2 === 0 ? starTex : sparkTex,
+          color: isGold ? 0xffe896 : 0x8cfcf2,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          toneMapped: false,
+        });
+        const sprite = new THREE.Sprite(mat);
+        moteGroup.add(sprite);
+        motes.push({
+          sprite,
+          mat,
+          angle0: (i / moteCount) * tau + rand(i + 3) * 0.4,
+          radius0: 0.7 + rand(i + 11) * 0.38,
+          y0: landPos.y + 0.18 + rand(i + 19) * 0.68,
+          delay: (i % 4) * 0.035,
+          size0: 0.2 + rand(i + 27) * 0.12,
+        });
+      }
+
+      const vortexDur = 0.56;
+      active.push({
+        age: 0,
+        duration: vortexDur,
+        update: (t) => {
+          const s = t * vortexDur;
+          for (const m of motes) {
+            const u = sat((s - m.delay) / Math.max(0.1, vortexDur - m.delay));
+            if (u <= 0 || u >= 1) {
+              m.sprite.visible = false;
+              continue;
+            }
+            m.sprite.visible = true;
+            const pull = u * u;
+            const radius = m.radius0 * (1 - pull) + 0.04;
+            const ang = m.angle0 + u * 5.8;
+            const y = THREE.MathUtils.lerp(m.y0, hoverPos.y + 0.08, Math.pow(u, 0.82));
+            m.sprite.position.set(
+              landPos.x + Math.cos(ang) * radius,
+              y,
+              landPos.z + Math.sin(ang) * radius,
+            );
+            const sc = m.size0 * (1 - 0.65 * u) * Math.sin(u * Math.PI);
+            m.sprite.scale.set(sc, sc, 1);
+            m.mat.rotation = ang;
+            m.mat.opacity = Math.sin(u * Math.PI) * 0.9;
+          }
+        },
+        cleanup: () => {
+          vfxGroup.remove(moteGroup);
+          for (const m of motes) m.mat.dispose();
+        },
+      });
+    };
+
+    const absorbLight = ceremonyLightSpec("capture_absorb");
+    const clickLight = ceremonyLightSpec("capture_click");
 
     active.push({
       age: 0,
       duration,
       update: (t, dt) => {
         const sec = t * duration;
+        let impactSquash = 0;
+        let wiggleShadowBoost = 0;
 
         if (sec < throwEnd) {
-          // Phase 1 (0.00s - 0.65s): High spinning arc throw to hover over the target
+          // Phase 1 (0.00s - 0.65s): High spinning arc throw with cyan-gold kinetic trail & velocity stretch
           const u = sec / throwEnd;
           orbGroup.position.lerpVectors(opts.fromPos, hoverPos, u);
           orbGroup.position.y += Math.sin(u * Math.PI) * 2.15;
-          orbGroup.rotation.x += dt * 13;
-          orbGroup.rotation.z += dt * 5;
-          orbPower = 3.4;
+
+          const speed = dt > 0.0001 ? orbGroup.position.distanceTo(prevPos) / dt : 0;
+          const stretch = sat((speed - 3.0) / 14.0) * Math.sin(u * Math.PI) * 0.24;
+          const sy = 1 + stretch;
+          const sxz = 1 / Math.sqrt(sy);
+          orbGroup.scale.set(sxz, sy, sxz);
+
+          orbGroup.rotation.x += dt * 13.5;
+          orbGroup.rotation.z += dt * 5.2;
+
+          if (!throwBlurFired && sec >= 0.02) {
+            throwBlurFired = true;
+            let dx = hoverPos.x - opts.fromPos.x;
+            let dy = hoverPos.z - opts.fromPos.z;
+            if (view) {
+              const p0 = opts.fromPos.clone().project(view);
+              const p1 = hoverPos.clone().project(view);
+              if (Number.isFinite(p1.x - p0.x) && Number.isFinite(p1.y - p0.y)) {
+                dx = p1.x - p0.x;
+                dy = p1.y - p0.y;
+              }
+            }
+            const len = Math.hypot(dx, dy);
+            const nx = len > 0.001 ? dx / len : 1;
+            const ny = len > 0.001 ? dy / len : 0;
+            opts.onMotionBlur?.(0.32, nx, ny, 0.12);
+          }
+
+          trailAcc += dt;
+          if (trailAcc >= 0.042 && u > 0.04 && u < 0.94) {
+            trailAcc = 0;
+            trailToggle = !trailToggle;
+            spawnParticles(orbGroup.position, 2, {
+              tex: trailToggle ? "spark" : "star",
+              color: trailToggle ? 0x7ef8ea : 0xffe478,
+              speed: 0.75,
+              upBias: 0.25,
+              gravity: 0.8,
+              startSize: trailToggle ? 0.22 : 0.18,
+              endSize: 0.04,
+              life: 0.24,
+              spreadRadius: 0.08,
+              opacity: 0.88,
+            });
+          }
+
+          orbPower = 3.2;
           orbLightColor = 0x78f4e8;
+          orbLightDistance = 4.0;
         } else if (sec < absorbEnd) {
-          // Phase 2 (0.65s - 1.25s): Bright flash + swirl beam absorbing the Wildling
+          // Phase 2 (0.65s - 1.25s): Silhouette-clean upward vortex capture rings + inward-spiraling motes
           if (!absorbed) {
             absorbed = true;
             opts.onAbsorb?.();
-            spawnGroundSeal(landPos, "starlight", 1.28, 0.88);
-            spawnParticles(opts.targetPos, 24, {
-              tex: "star",
-              color: 0x7ef8ea,
-              speed: 3.6,
-              upBias: 3.2,
-              startSize: 0.44,
-              life: 0.68,
-            });
-            spawnParticles(
-              new THREE.Vector3(opts.targetPos.x, landPos.y + 0.55, opts.targetPos.z),
-              12,
-              {
-                tex: "glow",
-                color: 0xffffff,
-                speed: 2.2,
-                upBias: 3.8,
-                startSize: 0.56,
-                life: 0.48,
-              },
-            );
-            worldHooks.triggerGrassBlast(landPos, 1.0);
+            spawnGroundSeal(landPos, "starlight", 1.24, 0.86);
+            spawnAbsorbVortex();
+            worldHooks.triggerGrassBlast(landPos, 0.9);
           }
           const u = (sec - throwEnd) / (absorbEnd - throwEnd);
-          if (!absorbSwirl && u >= 0.35) {
-            absorbSwirl = true;
-            spawnParticles(
-              new THREE.Vector3(landPos.x, landPos.y + 0.9, landPos.z),
-              14,
-              {
-                tex: "spark",
-                color: 0xaefcf4,
-                speed: 2.6,
-                upBias: 2.8,
-                startSize: 0.34,
-                life: 0.46,
-                gravity: 1.5,
-              },
-            );
-          }
           orbGroup.position.copy(hoverPos);
-          orbGroup.position.y += Math.sin(u * Math.PI * 3.5) * 0.09;
-          orbGroup.rotation.set(0, u * Math.PI * 3.2, 0);
-          orbPower = 5.4 + Math.sin(u * Math.PI) * 2.2;
-          orbLightColor = 0x9cfcf4;
+          orbGroup.position.y += Math.sin(u * Math.PI * 3.5) * 0.08;
+          orbGroup.rotation.set(0, u * Math.PI * 3.4, 0);
+          const pulseScale = 1 + Math.sin(u * Math.PI) * 0.11;
+          orbGroup.scale.setScalar(pulseScale);
+          orbPower = absorbLight.peakPower * (0.58 + 0.42 * Math.sin(u * Math.PI));
+          orbLightColor = absorbLight.tintHex;
+          orbLightDistance = absorbLight.distance;
         } else if (sec < dropEnd) {
-          // Phase 3 (1.25s - 1.85s): Heavy gravity drop with 2 crisp ground bounces + brief settle pause
-          const d = sec - absorbEnd; // 0.00s - 0.60s
-          let h = 0;
-          if (d < 0.2) {
-            const u = d / 0.2;
-            h = hoverHeight * (1 - u * u);
-          } else if (d < 0.38) {
-            if (!bounce1Dust) {
-              bounce1Dust = true;
-              spawnDustPuff(landPos, 0xd8cca8);
-            }
-            const u = (d - 0.2) / 0.18;
-            h = Math.sin(u * Math.PI) * 0.56;
-          } else if (d < 0.5) {
-            if (!bounce2Dust) {
-              bounce2Dust = true;
-              spawnDustPuff(landPos, 0xd8cca8);
-            }
-            const u = (d - 0.38) / 0.12;
-            h = Math.sin(u * Math.PI) * 0.18;
-          } else {
-            h = 0; // crisp 0.10s settle pause before wiggle 1
+          // Phase 3 (1.25s - 1.90s): True quadratic gravity drop & 3 volume-preserving bounces
+          const d = sec - absorbEnd;
+          const dropState = computeCaptureDropState(d, hoverHeight);
+          if (dropState.bounceIndex >= 1 && !bounce1Fired) {
+            bounce1Fired = true;
+            triggerBounce(1);
           }
-          orbGroup.position.set(landPos.x, landPos.y + h, landPos.z);
+          if (dropState.bounceIndex >= 2 && !bounce2Fired) {
+            bounce2Fired = true;
+            triggerBounce(2);
+          }
+          if (dropState.bounceIndex >= 3 && !bounce3Fired) {
+            bounce3Fired = true;
+            triggerBounce(3);
+          }
+          orbGroup.position.set(landPos.x, landPos.y + dropState.height, landPos.z);
           orbGroup.rotation.set(0, 0, 0);
-          orbPower = 2.4;
+          orbGroup.scale.set(dropState.sxz, dropState.sy, dropState.sxz);
+          impactSquash = dropState.impactSquash;
+          orbPower = 2.4 + impactSquash * 1.4;
           orbLightColor = 0x78f4e8;
+          orbLightDistance = 3.8;
         } else if (sec < wiggleEnd) {
-          // Phase 4 (1.85s - 4.85s): Up to 3 dramatic wobbles spaced 1.00s apart
+          // Ensure any skipped bounce callbacks on ultra-low FPS still fire cleanly in order
+          if (!bounce1Fired) {
+            bounce1Fired = true;
+            triggerBounce(1);
+          }
+          if (!bounce2Fired) {
+            bounce2Fired = true;
+            triggerBounce(2);
+          }
+          if (!bounce3Fired) {
+            bounce3Fired = true;
+            triggerBounce(3);
+          }
+
+          // Phase 4: Escalating 1-3 asymmetric rock-and-snap wiggles (cyan -> warm gold -> radiant amber)
           const phaseSec = sec - dropEnd;
           const wiggleIdx = Math.min(maxWiggles - 1, Math.floor(phaseSec));
-          const cycleSec = phaseSec - wiggleIdx; // 0.00s - 1.00s
+          const wiggleNum = (wiggleIdx + 1) as 1 | 2 | 3;
+          const cycleSec = phaseSec - wiggleIdx;
+          const wiggleColor =
+            wiggleNum === 1 ? 0x7ef8ea : wiggleNum === 2 ? 0xffe074 : 0xffad42;
 
-          if (wiggleIdx + 1 > wiggled) {
-            wiggled = wiggleIdx + 1;
+          if (wiggleNum > wiggled) {
+            wiggled = wiggleNum;
+            wiggle2LandDust = false;
             opts.onWiggle?.(wiggled);
             spawnParticles(
-              new THREE.Vector3(landPos.x, landPos.y + 0.38, landPos.z),
-              8,
+              new THREE.Vector3(landPos.x, landPos.y + 0.36, landPos.z),
+              6 + wiggled * 2,
               {
                 tex: "star",
-                color: 0xffe478,
-                speed: 2.3,
-                upBias: 2.2,
-                startSize: 0.28,
-                life: 0.42,
+                color: wiggleColor,
+                speed: 2.0 + wiggled * 0.45,
+                upBias: 1.9 + wiggled * 0.3,
+                startSize: 0.24 + wiggled * 0.03,
+                life: 0.38,
               },
             );
+            spawnParticles(landPos, 3 + wiggled, {
+              tex: "smoke",
+              color: 0xd8cca8,
+              speed: 0.85,
+              startSize: 0.16,
+              endSize: 0.34,
+              life: 0.32,
+              upBias: 0.4,
+              gravity: 1.0,
+              opacity: 0.38,
+              additive: false,
+            });
           }
 
-          if (cycleSec < 0.44) {
-            // Sharp left-right-center rock + glow pulse
+          let tilt = 0;
+          let hopY = 0;
+          let sy = 1;
+          let activeWiggle = false;
+
+          if (wiggleNum === 1 && cycleSec < 0.44) {
+            // Wiggle 1: Measured asymmetric lean left -> crisp snap back
+            activeWiggle = true;
             const u = cycleSec / 0.44;
-            const rock = Math.sin(u * Math.PI * 2.2) * (1 - u) * 0.62;
+            if (u < 0.56) {
+              const s = u / 0.56;
+              tilt = -Math.sin(s * Math.PI * 0.5) * 0.46;
+            } else {
+              const s = (u - 0.56) / 0.44;
+              tilt = -0.46 * (1 - s) * Math.cos(s * Math.PI * 1.45);
+            }
+            hopY = Math.abs(tilt) * 0.035;
+            sy = 1 - Math.abs(tilt) * 0.08;
+          } else if (wiggleNum === 2 && cycleSec < 0.48) {
+            // Wiggle 2: Deeper asymmetric right-to-left rock with crisp micro-hop
+            activeWiggle = true;
+            const u = cycleSec / 0.48;
+            const env = 1 - u * 0.82;
+            tilt = Math.sin(u * Math.PI * 2.15) * env * 0.66;
+            const hopU = sat((u - 0.12) / 0.52);
+            hopY = hopU > 0 && hopU < 1 ? Math.sin(hopU * Math.PI) * 0.11 : 0;
+            if (u >= 0.64 && !wiggle2LandDust) {
+              wiggle2LandDust = true;
+              spawnParticles(landPos, 3, {
+                tex: "smoke",
+                color: 0xd8cca8,
+                speed: 0.7,
+                startSize: 0.15,
+                endSize: 0.3,
+                life: 0.26,
+                upBias: 0.35,
+                gravity: 1.0,
+                opacity: 0.36,
+                additive: false,
+              });
+            }
+            sy = hopY > 0.02 ? 1 + hopY * 0.55 : 1 - Math.abs(tilt) * 0.09;
+          } else if (wiggleNum === 3 && cycleSec < 0.54) {
+            // Wiggle 3: High-tension double-tug leaning hard before taut snap back
+            activeWiggle = true;
+            const u = cycleSec / 0.54;
+            if (u < 0.44) {
+              const s = u / 0.44;
+              tilt = -Math.sin(s * Math.PI) * 0.58;
+              hopY = Math.sin(s * Math.PI) * 0.055;
+            } else {
+              const s = (u - 0.44) / 0.56;
+              tilt = Math.sin(s * Math.PI * 1.12) * (1 - s * 0.35) * 0.8;
+              hopY = Math.sin(sat(s / 0.82) * Math.PI) * 0.13;
+            }
+            sy = hopY > 0.025 ? 1 + hopY * 0.6 : 1 - Math.abs(tilt) * 0.1;
+          }
+
+          if (activeWiggle) {
+            const sxz = 1 / Math.sqrt(Math.max(0.7, sy));
             orbGroup.position.set(
-              landPos.x + rock * 0.14,
-              landPos.y + Math.abs(rock) * 0.06,
+              landPos.x + tilt * 0.15,
+              landPos.y + hopY,
               landPos.z,
             );
-            orbGroup.rotation.set(0, 0, -rock);
-            orbPower = 2.8 + Math.abs(rock) * 5.6;
-            orbLightColor = 0xffe478;
+            orbGroup.rotation.set(0, 0, -tilt);
+            orbGroup.scale.set(sxz, sy, sxz);
+            wiggleShadowBoost = sat(Math.abs(tilt) * 1.25);
+            orbPower = 2.6 + wiggleNum * 0.35 + Math.abs(tilt) * 5.2;
+            orbLightColor = wiggleColor;
+            orbLightDistance = 3.8 + wiggleNum * 0.3;
           } else {
-            // 0.44s - 1.00s: Tense dead-still silence on the ground
+            // Tense dead-still silence on the ground
             orbGroup.position.copy(landPos);
             orbGroup.rotation.set(0, 0, 0);
+            orbGroup.scale.set(1, 1, 1);
             orbPower = 1.5;
-            orbLightColor = 0x78f4e8;
+            orbLightColor = wiggleColor;
+            orbLightDistance = 3.6;
           }
         } else if (opts.willCatch) {
-          // Phase 5 (Catch success): 0.35s breath-holding stillness -> lock click + 3 golden star bursts -> onResult(true)
+          // Phase 5A (Catch success): Stillness -> lock click compression-to-pop + twin golden lock rings + 3 star bursts
           orbGroup.position.copy(landPos);
           orbGroup.rotation.set(0, 0, 0);
 
           if (sec < clickTime) {
+            orbGroup.scale.set(1, 1, 1);
             orbPower = 1.35;
             orbLightColor = 0x78f4e8;
+            orbLightDistance = 3.6;
           } else {
             if (!clicked) {
               clicked = true;
               opts.onClick?.();
+              opts.onImpactPulse?.(0.55, 0xffe46a);
               spawnCaptureLockRing(landPos);
-              spawnGroundSeal(landPos, "starlight", 1.75, 1.05);
-              // 3 big golden star bursts radiating from the locked Orb
+              spawnGroundSeal(landPos, "starlight", 1.72, 1.05);
+              // 3 radiating golden star bursts
               spawnParticles(
                 new THREE.Vector3(landPos.x, landPos.y + 0.48, landPos.z),
-                22,
+                20,
                 {
                   tex: "star",
                   color: 0xffe46a,
-                  speed: 5.4,
+                  speed: 5.2,
                   upBias: 3.8,
-                  startSize: 0.54,
-                  life: 0.96,
+                  startSize: 0.48,
+                  life: 0.92,
                 },
               );
               spawnParticles(
                 new THREE.Vector3(landPos.x - 0.24, landPos.y + 0.56, landPos.z + 0.12),
-                16,
+                14,
                 {
                   tex: "star",
                   color: 0xfff6be,
-                  speed: 4.5,
-                  upBias: 4.4,
-                  startSize: 0.48,
-                  life: 0.9,
+                  speed: 4.4,
+                  upBias: 4.3,
+                  startSize: 0.44,
+                  life: 0.88,
                 },
               );
               spawnParticles(
                 new THREE.Vector3(landPos.x + 0.24, landPos.y + 0.56, landPos.z - 0.12),
-                16,
+                14,
                 {
                   tex: "star",
                   color: 0xffc83d,
-                  speed: 4.8,
-                  upBias: 4.1,
-                  startSize: 0.5,
-                  life: 0.92,
+                  speed: 4.6,
+                  upBias: 4.0,
+                  startSize: 0.46,
+                  life: 0.9,
                 },
               );
             }
-            const beatU = Math.min(1, (sec - clickTime) / Math.max(0.01, resultTime - clickTime));
-            const pop = 1 + Math.sin(beatU * Math.PI) * 0.14;
-            orbGroup.scale.setScalar(pop);
-            orbPower = 7.6 * (1 - beatU * 0.45);
-            orbLightColor = 0xffe46a;
+            const beatU = sat(
+              (sec - clickTime) / Math.max(0.01, resultTime - clickTime),
+            );
+            // Crisp compression-to-pop scale
+            if (beatU < 0.22) {
+              const s = beatU / 0.22;
+              const sy = 1 - Math.sin(s * Math.PI) * 0.22;
+              const sxz = 1 / Math.sqrt(sy);
+              orbGroup.scale.set(sxz, sy, sxz);
+              impactSquash = sat((1 - sy) / 0.22);
+            } else if (beatU < 0.6) {
+              const s = (beatU - 0.22) / 0.38;
+              const pop = 1 + Math.sin(s * Math.PI) * 0.18;
+              orbGroup.scale.setScalar(pop);
+            } else {
+              const s = (beatU - 0.6) / 0.4;
+              const settle = 1 + Math.sin(s * Math.PI) * 0.03;
+              orbGroup.scale.setScalar(settle);
+            }
+            orbPower = computeContactLightEnvelope(
+              sec - clickTime,
+              clickLight.duration,
+              clickLight.peakPower,
+            );
+            orbLightColor = clickLight.tintHex;
+            orbLightDistance = clickLight.distance;
 
             if (sec >= resultTime && !finished) {
               finished = true;
@@ -5270,47 +5969,509 @@ export function createElementalVfx(
             }
           }
         } else if (!finished) {
-          // Breakout right after the selected wiggle's suspense pause
+          // Phase 5B (Breakout): Crimson-amber radial shock ring + fast spark burst + impact pulse + brief radial motion blur
           finished = true;
           orbGroup.visible = false;
+          shadowDisc.visible = false;
+          opts.onImpactPulse?.(0.62, 0xff6b4a);
+          opts.onMotionBlur?.(0.42, 0, 0, 0.85);
+
+          spawnCrispRing(landPos, {
+            color: 0xff6b4a,
+            startScale: 0.22,
+            endScale: 2.1,
+            duration: 0.32,
+            opacity: 0.9,
+            yOffset: 0.24,
+          });
+          spawnCrispRing(landPos, {
+            color: 0xffc470,
+            startScale: 0.18,
+            endScale: 1.65,
+            duration: 0.28,
+            delay: 0.04,
+            opacity: 0.78,
+            yOffset: 0.32,
+            tiltX: -Math.PI * 0.34,
+            tiltZ: 0.38,
+            thin: true,
+          });
           spawnParticles(
-            new THREE.Vector3(landPos.x, landPos.y + 0.45, landPos.z),
-            24,
+            new THREE.Vector3(landPos.x, landPos.y + 0.42, landPos.z),
+            26,
             {
               tex: "spark",
-              color: 0xff5a4a,
-              speed: 5.4,
+              color: 0xff6b4a,
+              speed: 5.8,
               upBias: 3.4,
-              startSize: 0.46,
-              life: 0.62,
+              startSize: 0.42,
+              endSize: 0.08,
+              life: 0.56,
             },
           );
           spawnParticles(
-            new THREE.Vector3(landPos.x, landPos.y + 0.48, landPos.z),
+            new THREE.Vector3(landPos.x, landPos.y + 0.46, landPos.z),
             14,
             {
-              tex: "glow",
-              color: 0xffffff,
-              speed: 3.6,
-              upBias: 2.6,
-              startSize: 0.56,
-              life: 0.46,
+              tex: "star",
+              color: 0xffc46b,
+              speed: 4.4,
+              upBias: 2.8,
+              startSize: 0.34,
+              endSize: 0.08,
+              life: 0.48,
             },
           );
+          spawnCeremonyLightPulse(landPos, "capture_breakout");
           worldHooks.triggerGrassBlast(landPos, 1.2);
-          orbPower = 6.2;
-          orbLightColor = 0xff5a4a;
+          orbPower = 0;
           opts.onResult?.(false);
         }
 
-        illuminate(
-          orbGroup.position.clone().add(new V(0, 0.3, 0)),
-          orbLightColor,
-          orbPower,
-        );
+        // Update grounded soft AO contact shadow disc flush on terrainHeight
+        if (shadowDisc.visible) {
+          const groundY = terrainHeight(orbGroup.position.x, orbGroup.position.z);
+          const altitude = Math.max(0, orbGroup.position.y - groundY);
+          const sp = computeOrbShadowParams(
+            altitude,
+            impactSquash,
+            wiggleShadowBoost,
+          );
+          shadowDisc.position.set(
+            orbGroup.position.x,
+            groundY + sp.yOffset,
+            orbGroup.position.z,
+          );
+          shadowDisc.scale.set(sp.scale, 1, sp.scale);
+          shadowMat.opacity = sp.opacity;
+        }
+
+        prevPos.copy(orbGroup.position);
+
+        if (orbPower > 0.001) {
+          tmpLightPos.set(
+            orbGroup.position.x,
+            orbGroup.position.y + 0.3,
+            orbGroup.position.z,
+          );
+          illuminate(tmpLightPos, orbLightColor, orbPower, orbLightDistance);
+        }
       },
       cleanup: () => {
         vfxGroup.remove(orbGroup);
+        vfxGroup.remove(shadowDisc);
+        shadowMat.dispose();
+      },
+    });
+  }
+
+  function spawnKoEffect(pos: THREE.Vector3, opts?: KoEffectOpts) {
+    const heavy = Boolean(opts?.heavy);
+    const isRecall = opts?.isRecall !== false;
+    const accentHex =
+      typeof opts?.colorHex === "number" && Number.isFinite(opts.colorHex)
+        ? opts.colorHex
+        : undefined;
+    const groundPos = new THREE.Vector3(
+      pos.x,
+      terrainHeight(pos.x, pos.z),
+      pos.z,
+    );
+
+    // Phase 1: Collapse Thud — crisp low ground dust ring + gentle directional dust puffs + resident light bounce
+    spawnCrispRing(groundPos, {
+      color: 0xe6d6b0,
+      startScale: 0.38,
+      endScale: heavy ? 1.85 : 1.42,
+      duration: 0.42,
+      opacity: 0.62,
+      yOffset: 0.05,
+      additive: false,
+    });
+    const puffCount = heavy ? 12 : 8;
+    for (let i = 0; i < puffCount; i++) {
+      const ang = (i / puffCount) * tau + (Math.random() - 0.5) * 0.25;
+      const dist = 0.26 + Math.random() * 0.18;
+      const puffMat = new THREE.SpriteMaterial({
+        map: smokeTex,
+        color: 0xd8c8a2,
+        transparent: true,
+        opacity: 0.48,
+        blending: THREE.NormalBlending,
+        depthWrite: false,
+      });
+      puffMat.rotation = Math.random() * tau;
+      const sp = new THREE.Sprite(puffMat);
+      const startSize = (heavy ? 0.3 : 0.24) * (0.85 + Math.random() * 0.3);
+      sp.scale.set(startSize, startSize, 1);
+      sp.position.set(
+        groundPos.x + Math.cos(ang) * dist,
+        groundPos.y + 0.14,
+        groundPos.z + Math.sin(ang) * dist,
+      );
+      vfxGroup.add(sp);
+      const spd = (heavy ? 1.55 : 1.2) * (0.75 + Math.random() * 0.4);
+      particles.push({
+        sprite: sp,
+        vel: new THREE.Vector3(
+          Math.cos(ang) * spd,
+          0.55 + Math.random() * 0.35,
+          Math.sin(ang) * spd,
+        ),
+        age: 0,
+        life: 0.48 + Math.random() * 0.16,
+        startSize,
+        endSize: startSize * 2.1,
+        gravity: 0.85,
+        rotSpeed: (Math.random() - 0.5) * 2.4,
+        baseOpacity: 0.48,
+      });
+    }
+    worldHooks.triggerGrassBlast(groundPos, heavy ? 0.95 : 0.65);
+    spawnCeremonyLightPulse(groundPos, "ko_thud", { heavy });
+
+    // 3 charming orbiting dizzy stars above the collapsed Wildling (brief, kid-friendly, never obscuring)
+    const starGroup = new THREE.Group();
+    vfxGroup.add(starGroup);
+    const dizzyColors = [0xffe67a, 0xfff3b8, 0xffd25a];
+    const dizzyStars: Array<{
+      sprite: THREE.Sprite;
+      mat: THREE.SpriteMaterial;
+      phase: number;
+    }> = [];
+    for (let i = 0; i < 3; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: starTex,
+        color: dizzyColors[i],
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      starGroup.add(sprite);
+      dizzyStars.push({ sprite, mat, phase: (i / 3) * tau });
+    }
+    const dizzyDur = 0.88;
+    const orbitY = groundPos.y + (heavy ? 1.15 : 0.92);
+    active.push({
+      age: 0,
+      duration: dizzyDur,
+      update: (u) => {
+        const sec = u * dizzyDur;
+        const fadeIn = sat(sec / 0.14);
+        const fadeOut = sat((dizzyDur - sec) / 0.22);
+        const alpha = fadeIn * fadeOut * 0.88;
+        for (let i = 0; i < dizzyStars.length; i++) {
+          const st = dizzyStars[i];
+          const ang = st.phase + sec * 5.2;
+          const rx = 0.42;
+          const rz = 0.28;
+          st.sprite.position.set(
+            groundPos.x + Math.cos(ang) * rx,
+            orbitY + Math.sin(ang * 2) * 0.06,
+            groundPos.z + Math.sin(ang) * rz,
+          );
+          const sc = (0.22 + 0.05 * Math.sin(sec * 12 + i)) * (0.7 + 0.3 * fadeIn);
+          st.sprite.scale.set(sc, sc, 1);
+          st.mat.rotation = -sec * 3.0 + i;
+          st.mat.opacity = alpha;
+        }
+      },
+      cleanup: () => {
+        vfxGroup.remove(starGroup);
+        for (const st of dizzyStars) st.mat.dispose();
+      },
+    });
+
+    // Phase 2: Recall/Vanish Shimmer (if isRecall !== false)
+    if (isRecall) {
+      const recallStart = 0.36;
+      const recallSpec = ceremonyLightSpec("ko_recall", heavy);
+      const recallTint = accentHex ?? recallSpec.tintHex;
+
+      // 3 clean upward luminous starlight column rings (silhouette-clean, zero opaque cylinder)
+      for (let i = 0; i < 3; i++) {
+        spawnCrispRing(groundPos, {
+          color: i === 1 ? 0xffe894 : recallTint,
+          startScale: 0.78 - i * 0.06,
+          endScale: 0.32,
+          duration: 0.58,
+          delay: recallStart + i * 0.11,
+          opacity: 0.76 - i * 0.08,
+          yOffset: 0.14 + i * 0.08,
+          riseY: 1.85,
+          thin: true,
+          spinY: i % 2 === 0 ? 2.6 : -2.6,
+          bellOpacity: true,
+        });
+      }
+
+      // Rising golden-teal motes + gentle resident PointLight shimmer
+      const moteCount = heavy ? 20 : 16;
+      const recallGroup = new THREE.Group();
+      vfxGroup.add(recallGroup);
+      const recallMotes: Array<{
+        sprite: THREE.Sprite;
+        mat: THREE.SpriteMaterial;
+        angle0: number;
+        radius: number;
+        delay: number;
+        size0: number;
+        speedY: number;
+      }> = [];
+      for (let i = 0; i < moteCount; i++) {
+        const isGold = i % 2 === 0;
+        const mat = new THREE.SpriteMaterial({
+          map: i % 3 === 0 ? glowTex : starTex,
+          color: isGold ? 0xffe88c : recallTint,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          toneMapped: false,
+        });
+        const sprite = new THREE.Sprite(mat);
+        recallGroup.add(sprite);
+        recallMotes.push({
+          sprite,
+          mat,
+          angle0: (i / moteCount) * tau + rand(i + 5) * 0.35,
+          radius: 0.32 + rand(i + 13) * 0.44,
+          delay: recallStart + (i % 5) * 0.055,
+          size0: 0.18 + rand(i + 23) * 0.1,
+          speedY: 1.65 + rand(i + 31) * 0.65,
+        });
+      }
+
+      const recallTotalDur = recallStart + recallSpec.duration + 0.12;
+      const lightPos = new THREE.Vector3();
+      active.push({
+        age: 0,
+        duration: recallTotalDur,
+        update: (t) => {
+          const sec = t * recallTotalDur;
+          const lightElapsed = sec - recallStart;
+          if (lightElapsed > 0 && lightElapsed < recallSpec.duration) {
+            const power = computeCeremonyLightEnvelope(
+              lightElapsed,
+              recallSpec.duration,
+              recallSpec.peakPower,
+            );
+            if (power > 0.001) {
+              const lu = sat(lightElapsed / recallSpec.duration);
+              lightPos.set(
+                groundPos.x,
+                groundPos.y + recallSpec.yLift + lu * 0.45,
+                groundPos.z,
+              );
+              illuminate(lightPos, recallTint, power, recallSpec.distance);
+            }
+          }
+
+          for (const m of recallMotes) {
+            const u = sat((sec - m.delay) / 0.56);
+            if (u <= 0 || u >= 1) {
+              m.sprite.visible = false;
+              continue;
+            }
+            m.sprite.visible = true;
+            const ang = m.angle0 + u * 3.1;
+            const r = m.radius * (1 - u * 0.35);
+            m.sprite.position.set(
+              groundPos.x + Math.cos(ang) * r,
+              groundPos.y + 0.18 + u * m.speedY,
+              groundPos.z + Math.sin(ang) * r,
+            );
+            const sc = m.size0 * (0.65 + 0.55 * Math.sin(u * Math.PI));
+            m.sprite.scale.set(sc, sc, 1);
+            m.mat.rotation = ang;
+            m.mat.opacity = Math.sin(u * Math.PI) * 0.84;
+          }
+        },
+        cleanup: () => {
+          vfxGroup.remove(recallGroup);
+          for (const m of recallMotes) m.mat.dispose();
+        },
+      });
+    }
+  }
+
+  function spawnVictoryBurst(pos: THREE.Vector3, opts?: VictoryBurstOpts) {
+    const heavy = Boolean(opts?.heavy);
+    const vSpec = ceremonyLightSpec("victory_burst", heavy);
+    const tintHex =
+      typeof opts?.colorHex === "number" && Number.isFinite(opts.colorHex)
+        ? opts.colorHex
+        : vSpec.tintHex;
+    const groundPos = new THREE.Vector3(
+      pos.x,
+      terrainHeight(pos.x, pos.z),
+      pos.z,
+    );
+
+    // Warm sunlit ground halo rings framing the victor cleanly (zero whiteout)
+    spawnCrispRing(groundPos, {
+      color: 0xffe37a,
+      startScale: 0.55,
+      endScale: heavy ? 2.15 : 1.75,
+      duration: 0.86,
+      opacity: 0.58,
+      yOffset: 0.055,
+    });
+    spawnCrispRing(groundPos, {
+      color: tintHex,
+      startScale: 0.42,
+      endScale: heavy ? 1.85 : 1.5,
+      duration: 0.78,
+      delay: 0.08,
+      opacity: 0.44,
+      yOffset: 0.065,
+      thin: true,
+    });
+
+    // Painter-tinted celebration ribbons spiraling cleanly around outer silhouette
+    const ribbonCount = heavy ? 6 : 4;
+    const burstGroup = new THREE.Group();
+    vfxGroup.add(burstGroup);
+    const ribbonGeos: THREE.BufferGeometry[] = [];
+    const ribbonMats: THREE.MeshBasicMaterial[] = [];
+    const ribbons: Array<{
+      mesh: THREE.Mesh;
+      mat: THREE.MeshBasicMaterial;
+      baseAngle: number;
+      speed: number;
+      delay: number;
+    }> = [];
+
+    const ribbonColors = [0xffe274, tintHex, 0xfff3be];
+    for (let i = 0; i < ribbonCount; i++) {
+      const baseAngle = (i / ribbonCount) * tau;
+      const radius = 0.82 + (i % 2) * 0.16;
+      const geo = surface(2, 14, (u, v) => {
+        const taper = Math.sin(v * Math.PI);
+        const width = 0.075 * taper;
+        const twistAng = baseAngle + v * 1.45;
+        const r = radius + Math.sin(v * Math.PI * 2) * 0.06;
+        const cx = Math.cos(twistAng) * r;
+        const cz = Math.sin(twistAng) * r;
+        const cy = v * 0.95;
+        const offset = (u - 0.5) * width;
+        return new V(
+          cx - Math.sin(twistAng) * offset * 0.5,
+          cy + offset,
+          cz + Math.cos(twistAng) * offset * 0.5,
+        );
+      });
+      const mat = paint.clone();
+      mat.color.setHex(ribbonColors[i % ribbonColors.length]);
+      mat.opacity = 0;
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(groundPos.x, groundPos.y + 0.14, groundPos.z);
+      burstGroup.add(mesh);
+      ribbonGeos.push(geo);
+      ribbonMats.push(mat);
+      ribbons.push({
+        mesh,
+        mat,
+        baseAngle,
+        speed: 2.3 + (i % 2) * 0.45,
+        delay: (i % 3) * 0.055,
+      });
+    }
+
+    // Celebratory sunlit golden star-motes rising around the victor (outer ring keeps silhouette clear)
+    const moteCount = heavy ? 24 : 18;
+    const motes: Array<{
+      sprite: THREE.Sprite;
+      mat: THREE.SpriteMaterial;
+      angle0: number;
+      radius: number;
+      riseY: number;
+      delay: number;
+      size0: number;
+      twinkle: number;
+    }> = [];
+    for (let i = 0; i < moteCount; i++) {
+      const col =
+        i % 3 === 0 ? 0xffe46a : i % 3 === 1 ? 0xfff5c0 : tintHex;
+      const mat = new THREE.SpriteMaterial({
+        map: starTex,
+        color: col,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      burstGroup.add(sprite);
+      motes.push({
+        sprite,
+        mat,
+        angle0: (i / moteCount) * tau + rand(i + 7) * 0.3,
+        radius: 0.58 + rand(i + 15) * 0.56,
+        riseY: 1.55 + rand(i + 23) * 0.85,
+        delay: (i % 6) * 0.045,
+        size0: 0.2 + rand(i + 29) * 0.13,
+        twinkle: 9 + rand(i + 37) * 7,
+      });
+    }
+
+    worldHooks.triggerGrassBlast(groundPos, heavy ? 0.75 : 0.5);
+    spawnCeremonyLightPulse(groundPos, "victory_burst", {
+      heavy,
+      bell: true,
+      riseY: 0.35,
+    });
+
+    const totalDur = 1.15;
+    active.push({
+      age: 0,
+      duration: totalDur,
+      update: (t) => {
+        const sec = t * totalDur;
+        for (const r of ribbons) {
+          const u = sat((sec - r.delay) / 0.88);
+          if (u <= 0 || u >= 1) {
+            r.mesh.visible = false;
+            continue;
+          }
+          r.mesh.visible = true;
+          r.mesh.rotation.y = u * r.speed;
+          r.mesh.position.y = groundPos.y + 0.14 + u * 1.15;
+          const sc = 0.75 + 0.45 * Math.sin(u * Math.PI * 0.75);
+          r.mesh.scale.set(sc, 0.85 + u * 0.35, sc);
+          r.mat.opacity = Math.pow(Math.sin(u * Math.PI), 0.85) * 0.74;
+        }
+
+        for (const m of motes) {
+          const u = sat((sec - m.delay) / 0.86);
+          if (u <= 0 || u >= 1) {
+            m.sprite.visible = false;
+            continue;
+          }
+          m.sprite.visible = true;
+          const ang = m.angle0 + u * 2.2;
+          const r = m.radius * (0.92 + 0.28 * u);
+          m.sprite.position.set(
+            groundPos.x + Math.cos(ang) * r,
+            groundPos.y + 0.22 + m.riseY * Math.pow(u, 0.84),
+            groundPos.z + Math.sin(ang) * r,
+          );
+          const twinkle = 0.78 + 0.22 * Math.sin(sec * m.twinkle + m.angle0);
+          const sc = m.size0 * twinkle * (0.65 + 0.55 * Math.sin(u * Math.PI));
+          m.sprite.scale.set(sc, sc, 1);
+          m.mat.rotation = ang * 0.8;
+          m.mat.opacity = Math.sin(u * Math.PI) * 0.86;
+        }
+      },
+      cleanup: () => {
+        vfxGroup.remove(burstGroup);
+        for (const g of ribbonGeos) g.dispose();
+        for (const m of ribbonMats) m.dispose();
+        for (const m of motes) m.mat.dispose();
       },
     });
   }
@@ -5408,6 +6569,8 @@ export function createElementalVfx(
     spawnDashTrail,
     spawnMotionSmear,
     spawnCaptureOrb,
+    spawnKoEffect,
+    spawnVictoryBurst,
     spawnHealBurst,
     spawnDustPuff,
     showAimArc,

@@ -7,11 +7,171 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import type { WorldMood } from "./ValleyWorld";
 
+export interface MotionBlurParams {
+  /** Effective clamped strength in [0, 1] (0 on "low" detail or when bypassed). */
+  strength: number;
+  /** Normalized screen-space X direction (0 when directionless). */
+  dirX: number;
+  /** Normalized screen-space Y direction (0 when directionless). */
+  dirY: number;
+  /** Radial focal-sharp blur factor in [0, 1]. */
+  radial: number;
+  /** True when the shader bypasses extra texture fetches completely. */
+  bypassed: boolean;
+}
+
+export interface ImpactPostParams {
+  /** Clamped impact pulse in [0, 1]. */
+  pulse: number;
+  /** Final bloom strength (bounded to prevent blown-out whites). */
+  bloomStrength: number;
+  /** Final bloom threshold (transiently lowered during impact, floored safely). */
+  bloomThreshold: number;
+  /** Whether UnrealBloomPass is active at the current detail level. */
+  bloomEnabled: boolean;
+  /** Subtle element-tinted bloom composite multiplier [r, g, b] in [0, 1]. */
+  bloomTint: [number, number, number];
+  /** Balanced warm/element-tinted grade glow color [r, g, b] in [0, 1]. */
+  gradeTint: [number, number, number];
+  /** Transient S-curve contrast lift applied in PainterlyGradeShader. */
+  contrastBoost: number;
+  /** Transient vignette boost applied in PainterlyGradeShader. */
+  vignetteBoost: number;
+}
+
+export const DEFAULT_IMPACT_TINT_HEX = 0xffc878;
+const MOTION_BLUR_EPSILON = 0.001;
+
+function finiteOr(value: number | undefined, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+/**
+ * Safely converts a 24-bit RGB hex integer to normalized [r, g, b] in [0, 1].
+ * Falls back to warm golden amber on undefined, NaN, Infinity, or out-of-range values.
+ */
+export function hexToSafeTintRgb(tintHex?: number): [number, number, number] {
+  const valid =
+    typeof tintHex === "number" &&
+    Number.isFinite(tintHex) &&
+    tintHex >= 0 &&
+    tintHex <= 0xffffff;
+  const hex = valid ? Math.round(tintHex) & 0xffffff : DEFAULT_IMPACT_TINT_HEX;
+  return [
+    ((hex >> 16) & 0xff) / 255,
+    ((hex >> 8) & 0xff) / 255,
+    (hex & 0xff) / 255,
+  ];
+}
+
+/**
+ * Clamps and validates directional + radial velocity motion blur parameters.
+ * Guarantees NaN-safety, unit direction normalization, and complete bypass on
+ * Laptop ("low") detail or negligible strength so idle/explore costs 0 extra fetches.
+ */
+export function clampMotionBlurParams(
+  strength: number,
+  dirX = 1,
+  dirY = 0,
+  radial = 0,
+  detail: Level = "high",
+): MotionBlurParams {
+  const rawStrength = THREE.MathUtils.clamp(finiteOr(strength, 0), 0, 1);
+  const clampedRadial = THREE.MathUtils.clamp(finiteOr(radial, 0), 0, 1);
+  const rx = finiteOr(dirX, 0);
+  const ry = finiteOr(dirY, 0);
+  const dirLen = Math.hypot(rx, ry);
+  const nx = dirLen > 1e-5 ? rx / dirLen : 0;
+  const ny = dirLen > 1e-5 ? ry / dirLen : 0;
+
+  const detailScale = detail === "low" ? 0 : detail === "balanced" ? 0.78 : 1;
+  const scaledStrength = rawStrength * detailScale;
+  const hasVector = dirLen > 1e-5 || clampedRadial >= MOTION_BLUR_EPSILON;
+  const bypassed = scaledStrength < MOTION_BLUR_EPSILON || !hasVector;
+
+  return {
+    strength: bypassed ? 0 : scaledStrength,
+    dirX: nx,
+    dirY: ny,
+    radial: clampedRadial,
+    bypassed,
+  };
+}
+
+/**
+ * Computes bounded, NaN-safe post-processing parameters for combat impact pulses.
+ * Drives both a subtle element-tinted bloom surge and a warm/element-tinted radial
+ * contrast punch without ever blowing out whites or washing out actor silhouettes.
+ */
+export function computeImpactPostParams(
+  baseThreshold: number,
+  baseStrength: number,
+  amount: number,
+  tintHex?: number,
+  detail: Level = "high",
+): ImpactPostParams {
+  const safeBaseThreshold = THREE.MathUtils.clamp(
+    finiteOr(baseThreshold, 0.9),
+    0.4,
+    2.0,
+  );
+  const safeBaseStrength = THREE.MathUtils.clamp(
+    finiteOr(baseStrength, 0.2),
+    0,
+    1.0,
+  );
+  const pulse = THREE.MathUtils.clamp(finiteOr(amount, 0), 0, 1);
+  const rawTint = hexToSafeTintRgb(tintHex);
+  const peak = Math.max(rawTint[0], rawTint[1], rawTint[2]);
+  const gradeTint: [number, number, number] =
+    peak > 0.001
+      ? [
+          THREE.MathUtils.lerp(rawTint[0] / peak, 1.0, 0.22),
+          THREE.MathUtils.lerp(rawTint[1] / peak, 1.0, 0.22),
+          THREE.MathUtils.lerp(rawTint[2] / peak, 1.0, 0.22),
+        ]
+      : [0.95, 0.88, 0.78];
+
+  const bloomEnabled = detail !== "low";
+  const surge = bloomEnabled
+    ? pulse * (detail === "balanced" ? 0.82 : 1.0)
+    : 0;
+  const bloomStrength = bloomEnabled
+    ? Math.min(0.68, safeBaseStrength + surge * 0.22)
+    : safeBaseStrength;
+  const bloomThreshold = bloomEnabled
+    ? Math.max(0.62, safeBaseThreshold - surge * 0.14)
+    : safeBaseThreshold;
+  const tintWeight = surge * 0.42;
+  const bloomTint: [number, number, number] = [
+    THREE.MathUtils.lerp(1.0, gradeTint[0], tintWeight),
+    THREE.MathUtils.lerp(1.0, gradeTint[1], tintWeight),
+    THREE.MathUtils.lerp(1.0, gradeTint[2], tintWeight),
+  ];
+
+  return {
+    pulse,
+    bloomStrength,
+    bloomThreshold,
+    bloomEnabled,
+    bloomTint,
+    gradeTint,
+    contrastBoost: pulse * 0.14,
+    vignetteBoost: pulse * 0.09,
+  };
+}
+
 export interface PostProcessHandle {
   setDetail: (level: Level) => void;
   setMood: (mood: WorldMood) => void;
   setDayNight: (nightFactor: number, sunsetFactor: number) => void;
-  setImpactPulse: (amount: number) => void;
+  setImpactPulse: (amount: number, tintHex?: number) => void;
+  setMotionBlur: (
+    strength: number,
+    dirX?: number,
+    dirY?: number,
+    radial?: number,
+  ) => void;
   resize: (width: number, height: number) => void;
   /**
    * Executes a callback with the composer's HDR linear render target bound so
@@ -134,6 +294,10 @@ const PainterlyGradeShader = {
     uHighlightRolloff: { value: 0.24 },
     uCoolSatBoost: { value: 0.06 },
     uImpactPulse: { value: 0.0 },
+    uImpactTint: { value: new THREE.Vector3(1.0, 0.83, 0.58) },
+    uMotionBlur: { value: 0.0 },
+    uMotionDir: { value: new THREE.Vector2(1.0, 0.0) },
+    uMotionRadial: { value: 0.0 },
     uTexelSize: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
     uEdgeAaStrength: { value: 0.0 },
   },
@@ -157,6 +321,10 @@ const PainterlyGradeShader = {
     uniform float uHighlightRolloff;
     uniform float uCoolSatBoost;
     uniform float uImpactPulse;
+    uniform vec3 uImpactTint;
+    uniform float uMotionBlur;
+    uniform vec2 uMotionDir;
+    uniform float uMotionRadial;
     uniform vec2 uTexelSize;
     uniform float uEdgeAaStrength;
     varying vec2 vUv;
@@ -245,6 +413,34 @@ const PainterlyGradeShader = {
         }
       }
 
+      // 0.5. GPU-cheap 5-tap directional + radial velocity motion blur.
+      // Completely bypassed when uMotionBlur < 0.001 so idle/explore pays 0 extra texture fetches.
+      if (uMotionBlur > 0.001) {
+        float mbStrength = clamp(uMotionBlur, 0.0, 1.0);
+        float mbRadial = clamp(uMotionRadial, 0.0, 1.0);
+        vec2 mbCentered = vUv - 0.5;
+        float mbDist = length(mbCentered * vec2(1.18, 1.0));
+        // Keep center focal sharpness intact when radial > 0 while smearing edges outward.
+        float focalMask = mix(1.0, smoothstep(0.10, 0.62, mbDist), mbRadial);
+        float dirLen = length(uMotionDir);
+        vec2 unitDir = dirLen > 0.0001 ? uMotionDir / dirLen : vec2(0.0);
+        float radLen = length(mbCentered);
+        vec2 unitRad = radLen > 0.0001 ? mbCentered / radLen : vec2(0.0);
+        vec2 rawVec = dirLen > 0.0001
+          ? mix(unitDir, unitRad, mbRadial * 0.72)
+          : unitRad;
+        float rawLen = length(rawVec);
+        vec2 blurDir = rawLen > 0.0001 ? rawVec / rawLen : vec2(0.0);
+        vec2 stepUv = blurDir * (mbStrength * focalMask * 0.018);
+        if (dot(stepUv, stepUv) > 1e-8) {
+          vec3 sNeg2 = safeSample(clamp(vUv - stepUv, vec2(0.001), vec2(0.999)));
+          vec3 sNeg1 = safeSample(clamp(vUv - stepUv * 0.5, vec2(0.001), vec2(0.999)));
+          vec3 sPos1 = safeSample(clamp(vUv + stepUv * 0.5, vec2(0.001), vec2(0.999)));
+          vec3 sPos2 = safeSample(clamp(vUv + stepUv, vec2(0.001), vec2(0.999)));
+          col = col * 0.36 + (sNeg1 + sPos1) * 0.21 + (sNeg2 + sPos2) * 0.11;
+        }
+      }
+
       // Perceptual luminance in sRGB
       float luma = getLuma(col);
 
@@ -303,13 +499,17 @@ const PainterlyGradeShader = {
       vec3 sCurve = clampedCol * clampedCol * (3.0 - 2.0 * clampedCol);
       col = mix(clampedCol, sCurve, uContrast);
 
-      // 6. Transient radial warm contrast & glow punch on heavy spell impacts
+      // 6. Transient element-tinted radial contrast & glow punch on heavy/elemental impacts
       vec2 centered = vUv - 0.5;
       float dist = length(centered * vec2(1.18, 1.0));
       if (uImpactPulse > 0.001) {
         float pulse = clamp(uImpactPulse, 0.0, 1.0);
         float centerGlow = 1.0 - smoothstep(0.0, 0.78, dist);
-        col += vec3(0.075, 0.052, 0.025) * pulse * centerGlow;
+        float edgeRim = smoothstep(0.32, 0.92, dist);
+        // Highlight headroom guard keeps whites crisp and actor silhouettes unobstructed
+        float headroom = 1.0 - smoothstep(0.68, 0.98, getLuma(col));
+        vec3 tint = clamp(uImpactTint, vec3(0.0), vec3(1.0));
+        col += tint * (0.068 * centerGlow + 0.022 * edgeRim) * pulse * (0.35 + 0.65 * headroom);
         vec3 impactCurve = clamp(col, 0.0, 1.0);
         impactCurve = impactCurve * impactCurve * (3.0 - 2.0 * impactCurve);
         col = mix(col, impactCurve, pulse * 0.14);
@@ -317,8 +517,13 @@ const PainterlyGradeShader = {
 
       // 7. Soft mood-tinted cinematic edge vignette
       float vig = smoothstep(0.42, 0.98, dist);
-      float vigAmount = clamp(uVignette + uImpactPulse * 0.10, 0.0, 0.55);
-      col = mix(col, col * uVignetteColor, vig * vigAmount);
+      float vigAmount = clamp(uVignette + uImpactPulse * 0.09, 0.0, 0.55);
+      vec3 vigTint = mix(
+        uVignetteColor,
+        uVignetteColor * (0.74 + 0.36 * clamp(uImpactTint, vec3(0.0), vec3(1.0))),
+        clamp(uImpactPulse, 0.0, 1.0) * 0.42
+      );
+      col = mix(col, col * vigTint, vig * vigAmount);
 
       gl_FragColor = vec4(clamp(safeRgb(col), 0.0, 1.0), 1.0);
     }
@@ -396,7 +601,13 @@ export function createPostProcess(
   composer.addPass(renderPass);
 
   let activePreset: MoodPostPreset = { ...POST_MOOD_PRESETS.sunlitMeadow };
+  let detailLevel: Level = "high";
   let impactPulse = 0;
+  let impactTintHex: number | undefined;
+  let motionBlurStrength = 0;
+  let motionBlurDirX = 1;
+  let motionBlurDirY = 0;
+  let motionBlurRadial = 0;
 
   const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(curWidth, curHeight),
@@ -418,16 +629,23 @@ export function createPostProcess(
       );`,
     );
   bloomPass.materialHighPassFilter.needsUpdate = true;
+  const bloomTintUniform = { value: new THREE.Vector3(1, 1, 1) };
+  bloomPass.compositeMaterial.uniforms.uImpactBloomTint = bloomTintUniform;
   bloomPass.compositeMaterial.fragmentShader =
-    bloomPass.compositeMaterial.fragmentShader.replace(
-      "float bloomAlpha = max( bloom.r, max( bloom.g, bloom.b ) );",
-      `bloom = vec3(
+    bloomPass.compositeMaterial.fragmentShader
+      .replace(
+        "uniform float bloomStrength;",
+        "uniform float bloomStrength;\nuniform vec3 uImpactBloomTint;",
+      )
+      .replace(
+        "float bloomAlpha = max( bloom.r, max( bloom.g, bloom.b ) );",
+        `bloom = vec3(
         (bloom.r >= 0.0 && bloom.r < 1e4) ? min(bloom.r, 16.0) : 0.0,
         (bloom.g >= 0.0 && bloom.g < 1e4) ? min(bloom.g, 16.0) : 0.0,
         (bloom.b >= 0.0 && bloom.b < 1e4) ? min(bloom.b, 16.0) : 0.0
-      );
+      ) * clamp( uImpactBloomTint, vec3(0.0), vec3(1.5) );
       float bloomAlpha = clamp( max( bloom.r, max( bloom.g, bloom.b ) ), 0.0, 1.0 );`,
-    );
+      );
   bloomPass.compositeMaterial.needsUpdate = true;
   composer.addPass(bloomPass);
 
@@ -445,15 +663,47 @@ export function createPostProcess(
     samples >= 4 ? 0.14 : samples > 0 ? 0.24 : 0.90;
   composer.addPass(gradePass);
 
-  function syncBloomStrength() {
-    bloomPass.strength = activePreset.bloomStrength + impactPulse * 0.16;
+  function syncImpactPost() {
+    const params = computeImpactPostParams(
+      activePreset.bloomThreshold,
+      activePreset.bloomStrength,
+      impactPulse,
+      impactTintHex,
+      detailLevel,
+    );
+    bloomPass.enabled = params.bloomEnabled;
+    bloomPass.strength = params.bloomStrength;
+    bloomPass.threshold = params.bloomThreshold;
+    bloomTintUniform.value.set(
+      params.bloomTint[0],
+      params.bloomTint[1],
+      params.bloomTint[2],
+    );
+    gradePass.uniforms.uImpactPulse.value = params.pulse;
+    gradePass.uniforms.uImpactTint.value.set(
+      params.gradeTint[0],
+      params.gradeTint[1],
+      params.gradeTint[2],
+    );
+  }
+
+  function syncMotionBlur() {
+    const params = clampMotionBlurParams(
+      motionBlurStrength,
+      motionBlurDirX,
+      motionBlurDirY,
+      motionBlurRadial,
+      detailLevel,
+    );
+    gradePass.uniforms.uMotionBlur.value = params.bypassed ? 0 : params.strength;
+    gradePass.uniforms.uMotionDir.value.set(params.dirX, params.dirY);
+    gradePass.uniforms.uMotionRadial.value = params.radial;
   }
 
   function applyPreset(preset: MoodPostPreset) {
     activePreset = preset;
-    bloomPass.threshold = preset.bloomThreshold;
     bloomPass.radius = preset.bloomRadius;
-    syncBloomStrength();
+    syncImpactPost();
 
     gradePass.uniforms.uShadowTint.value.set(
       preset.shadowTint[0],
@@ -526,10 +776,28 @@ export function createPostProcess(
     applyPreset(blendedPreset);
   }
 
-  function setImpactPulse(amount: number) {
-    impactPulse = THREE.MathUtils.clamp(amount, 0, 1);
-    gradePass.uniforms.uImpactPulse.value = impactPulse;
-    syncBloomStrength();
+  function setImpactPulse(amount: number, tintHex?: number) {
+    const next = THREE.MathUtils.clamp(finiteOr(amount, 0), 0, 1);
+    if (tintHex !== undefined) {
+      impactTintHex = tintHex;
+    } else if (next <= 0.001 || next > impactPulse + 0.05) {
+      impactTintHex = undefined;
+    }
+    impactPulse = next;
+    syncImpactPost();
+  }
+
+  function setMotionBlur(
+    strength: number,
+    dirX = 1,
+    dirY = 0,
+    radial = 0,
+  ) {
+    motionBlurStrength = finiteOr(strength, 0);
+    motionBlurDirX = finiteOr(dirX, 0);
+    motionBlurDirY = finiteOr(dirY, 0);
+    motionBlurRadial = finiteOr(radial, 0);
+    syncMotionBlur();
   }
 
   function resize(w: number, h: number) {
@@ -564,7 +832,9 @@ export function createPostProcess(
   }
 
   function setDetail(level: Level) {
-    bloomPass.enabled = level !== "low";
+    detailLevel = level;
+    syncImpactPost();
+    syncMotionBlur();
     const next = level === "high" ? maxMsaa : 0;
     if (next === samples) return;
     samples = next;
@@ -620,6 +890,7 @@ export function createPostProcess(
     setMood,
     setDayNight,
     setImpactPulse,
+    setMotionBlur,
     resize,
     withRenderTarget,
     getSceneRenderInfo,

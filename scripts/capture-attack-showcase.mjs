@@ -18,7 +18,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -103,6 +103,21 @@ function runFfmpeg(ffmpegArgs, label) {
     const stderr = err?.stderr ? String(err.stderr) : String(err);
     throw new Error(`ffmpeg failed (${label}):\n${stderr}`);
   }
+}
+
+function measureAudioPeakDb(mp4Path) {
+  const res = spawnSync(
+    FFMPEG_BIN,
+    ["-hide_banner", "-i", mp4Path, "-af", "volumedetect", "-f", "null", "-"],
+    { encoding: "utf8" },
+  );
+  const stderr = res.stderr || "";
+  const maxMatch = stderr.match(/max_volume:\s*([-\d.]+)\s*dB/);
+  const meanMatch = stderr.match(/mean_volume:\s*([-\d.]+)\s*dB/);
+  return {
+    maxDb: maxMatch ? Number(maxMatch[1]) : null,
+    meanDb: meanMatch ? Number(meanMatch[1]) : null,
+  };
 }
 
 function probeVideo(mp4Path) {
@@ -307,8 +322,8 @@ async function captureMode(args) {
       console.error(`[pageerror] ${err.message}`);
     });
     page.on("console", (msg) => {
-      if (msg.type() === "error") {
-        console.error(`[console.error] ${msg.text()}`);
+      if (msg.type() === "error" || msg.type() === "warning") {
+        console.error(`[console.${msg.type()}] ${msg.text()}`);
       }
     });
 
@@ -346,9 +361,15 @@ async function captureMode(args) {
       let frameIdx = 0;
       let nonBlankChecks = [];
 
-      const captureFrame = async () => {
-        const { dataUrl, lumaMean, lumaStd } = await page.evaluate(() => {
+      const stepAndCaptureFrame = async (stepDt = 0) => {
+        const { dataUrl, lumaMean, lumaStd, active } = await page.evaluate((dtVal) => {
+          const lab = window.__VFX_LAB__;
+          if (dtVal > 0) {
+            lab.stepBy(dtVal);
+          }
           const canvas = document.querySelector("#game-canvas");
+          const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
+          if (gl) gl.finish();
           const url = canvas.toDataURL("image/png");
           // Quick non-blank pixel check on a 40x22 downsampled 2D canvas
           let probe = window.__SHOWCASE_PROBE__;
@@ -371,21 +392,26 @@ async function captureMode(args) {
           }
           const mean = sum / n;
           const variance = Math.max(0, sumSq / n - mean * mean);
-          return { dataUrl: url, lumaMean: mean, lumaStd: Math.sqrt(variance) };
-        });
+          return {
+            dataUrl: url,
+            lumaMean: mean,
+            lumaStd: Math.sqrt(variance),
+            active: lab.isMeleeShowcaseActive(),
+          };
+        }, stepDt);
 
         const base64 = dataUrl.slice("data:image/png;base64,".length);
         const outPath = path.join(frameDir, `frame_${String(frameIdx).padStart(4, "0")}.png`);
         fs.writeFileSync(outPath, Buffer.from(base64, "base64"));
         nonBlankChecks.push({ frameIdx, lumaMean, lumaStd });
         frameIdx++;
+        return active;
       };
 
       // 1) Pre-idle frames
-      await captureFrame();
+      await stepAndCaptureFrame(0);
       for (let i = 1; i < preFrames; i++) {
-        await page.evaluate((stepDt) => window.__VFX_LAB__.stepBy(stepDt), dt);
-        await captureFrame();
+        await stepAndCaptureFrame(dt);
       }
 
       const triggerFrame = frameIdx;
@@ -395,11 +421,7 @@ async function captureMode(args) {
 
       let strikeFrames = 0;
       while (strikeFrames < maxStrikeFrames) {
-        const active = await page.evaluate((stepDt) => {
-          window.__VFX_LAB__.stepBy(stepDt);
-          return window.__VFX_LAB__.isMeleeShowcaseActive();
-        }, dt);
-        await captureFrame();
+        const active = await stepAndCaptureFrame(dt);
         strikeFrames++;
         if (!active && strikeFrames >= minStrikeFrames) {
           break;
@@ -409,19 +431,23 @@ async function captureMode(args) {
 
       // 3) Post-settle frames
       for (let i = 0; i < postFrames; i++) {
-        await page.evaluate((stepDt) => window.__VFX_LAB__.stepBy(stepDt), dt);
-        await captureFrame();
+        await stepAndCaptureFrame(dt);
       }
 
       const totalFrames = frameIdx;
       const totalDurationSec = totalFrames / args.fps;
 
       // Sanity verify no blank frames
+      const badFrames = nonBlankChecks.filter((c) => c.lumaStd < 2.0 || c.lumaMean < 1.0);
       const minStd = Math.min(...nonBlankChecks.map((c) => c.lumaStd));
       const minMean = Math.min(...nonBlankChecks.map((c) => c.lumaMean));
-      if (minStd < 2.0 || minMean < 1.0) {
+      if (badFrames.length > 0) {
+        const sample = badFrames
+          .slice(0, 8)
+          .map((c) => `f${c.frameIdx}(m=${c.lumaMean.toFixed(1)},s=${c.lumaStd.toFixed(1)})`)
+          .join(", ");
         throw new Error(
-          `Blank or flat frame detected in ${kind} (minMean=${minMean.toFixed(2)}, minStd=${minStd.toFixed(2)})`,
+          `Blank or flat frame detected in ${kind} (${badFrames.length}/${nonBlankChecks.length} bad: ${sample}; minMean=${minMean.toFixed(2)}, minStd=${minStd.toFixed(2)})`,
         );
       }
 
@@ -436,7 +462,7 @@ async function captureMode(args) {
             }
             return null;
           },
-          { k: kind, preSec: args.preIdleSec, durSec: totalDurationSec },
+          { k: kind, preSec: triggerFrame / args.fps, durSec: totalDurationSec },
         );
         if (wavBase64) {
           wavPath = path.join(frameDir, `${kind}.wav`);
@@ -502,6 +528,7 @@ async function captureMode(args) {
           `ffprobe mismatch for ${mp4Path}: expected ${totalFrames} frames @ 800x450, got ${probed.frames} @ ${probed.width}x${probed.height}`,
         );
       }
+      const audioVol = probed.hasAudio ? measureAudioPeakDb(mp4Path) : { maxDb: null, meanDb: null };
 
       const elapsedMs = Date.now() - t0;
       manifest.attacks[kind] = {
@@ -517,6 +544,8 @@ async function captureMode(args) {
         triggerFrame,
         strikeEndFrame,
         hasAudio: probed.hasAudio,
+        audioMaxDb: audioVol.maxDb,
+        audioMeanDb: audioVol.meanDb,
         sizeBytes: probed.sizeBytes,
         lumaMinMean: Number(minMean.toFixed(1)),
         lumaMinStd: Number(minStd.toFixed(1)),
@@ -524,6 +553,9 @@ async function captureMode(args) {
         strip: path.relative(REPO_ROOT, stripPath),
       };
 
+      const audioTag = probed.hasAudio
+        ? `yes(${audioVol.maxDb !== null ? `${audioVol.maxDb.toFixed(1)}dB` : "ok"})`
+        : "no ";
       console.log(
         `[${args.mode}] ${kind.padEnd(11)} | ${String(probed.frames).padStart(3)} frames | ${probed.duration
           .toFixed(2)
@@ -531,7 +563,7 @@ async function captureMode(args) {
           probed.sizeBytes / 1024
         )
           .toFixed(0)
-          .padStart(4)} KB | audio=${probed.hasAudio ? "yes" : "no "} | ${(
+          .padStart(4)} KB | audio=${audioTag.padEnd(12)} | ${(
           elapsedMs / 1000
         ).toFixed(1)}s`,
       );

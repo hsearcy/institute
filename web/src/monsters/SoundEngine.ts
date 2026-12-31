@@ -3161,6 +3161,721 @@ export const RANGED_AUDIO_PROFILES: Record<RangedSpellKind, RangedAudioProfile> 
   },
 };
 
+export type CaptureOrbCeremonyKey =
+  | "throw"
+  | "absorb"
+  | "bounce"
+  | "wiggle"
+  | "click"
+  | "catch_fanfare"
+  | "breakout";
+
+export type KoCeremonyPhase = "stagger" | "thud" | "recall";
+
+export type VictoryCeremonyKey = "cheer_hop" | "sparkle" | "victory_fanfare";
+
+export interface KoFaintOptions {
+  heavy?: boolean;
+}
+
+export interface CeremonyDuckSpec {
+  holdSec: number;
+  duckLevel: number;
+  releaseSec: number;
+}
+
+export interface CeremonyChimeNoteSpec {
+  freqHz: number;
+  endFreqHz?: number;
+  delaySec: number;
+  durSec: number;
+  gain: number;
+  waveform: OscillatorType;
+}
+
+export interface CeremonyGlideNoteSpec {
+  waveform: OscillatorType;
+  startHz: number;
+  midHz?: number;
+  endHz: number;
+  delaySec: number;
+  durSec: number;
+  gain: number;
+  attackSec: number;
+}
+
+export interface CeremonyBounceStepSpec {
+  bounceIndex: 1 | 2 | 3;
+  knockStartHz: number;
+  knockEndHz: number;
+  knockDurSec: number;
+  knockGain: number;
+  ringHz: number;
+  ringEndHz: number;
+  ringDurSec: number;
+  ringGain: number;
+  subStartHz: number;
+  subEndHz: number;
+  subDurSec: number;
+  subGain: number;
+  clickFreqHz: number;
+  clickEndHz: number;
+  clickQ: number;
+  clickDurSec: number;
+  clickGain: number;
+}
+
+export interface CeremonyWiggleStepSpec {
+  step: 1 | 2 | 3;
+  sampleRate: number;
+  baseFreqHz: number;
+  wubStartRatio: number;
+  wubEndRatio: number;
+  wubDurSec: number;
+  wubGain: number;
+  tockDelaySec: number;
+  tockStartRatio: number;
+  tockEndRatio: number;
+  tockDurSec: number;
+  tockGain: number;
+  tockTransientHz: number;
+  tockTransientQ: number;
+  tockTransientDurSec: number;
+  tockTransientGain: number;
+  shimmerNotes?: readonly CeremonyChimeNoteSpec[];
+}
+
+export interface CeremonyKoThudLayerSpec {
+  subStartHz: number;
+  subEndHz: number;
+  subDurSec: number;
+  subGain: number;
+  bodyStartHz: number;
+  bodyEndHz: number;
+  bodyDurSec: number;
+  bodyGain: number;
+  brushStartHz: number;
+  brushEndHz: number;
+  brushQ: number;
+  brushDurSec: number;
+  brushGain: number;
+}
+
+export interface CeremonyAudioProfiles {
+  captureOrb: {
+    throw: {
+      sample: string;
+      sampleVol: number;
+      sampleRateJitter: number;
+      reverbRouted: boolean;
+      whooshSynth: {
+        startHz: number;
+        peakHz: number;
+        endHz: number;
+        q: number;
+        durSec: number;
+        gain: number;
+        attackSec: number;
+      };
+      releaseZip: CeremonyGlideNoteSpec;
+    };
+    absorb: {
+      sample: string;
+      sampleVol: number;
+      duck: CeremonyDuckSpec;
+      reverbRouted: boolean;
+      vortexSwell: {
+        waveform: OscillatorType;
+        startHz: number;
+        midHz: number;
+        endHz: number;
+        durSec: number;
+        gain: number;
+        attackSec: number;
+        harmonicRatio: number;
+        harmonicGain: number;
+        harmonicDelaySec: number;
+        airStartHz: number;
+        airPeakHz: number;
+        airEndHz: number;
+        airQ: number;
+        airDurSec: number;
+        airGain: number;
+        airAttackSec: number;
+      };
+    };
+    bounce: {
+      reverbRouted: boolean;
+      steps: readonly [CeremonyBounceStepSpec, CeremonyBounceStepSpec, CeremonyBounceStepSpec];
+    };
+    wiggle: {
+      sample: string;
+      sampleVol: number;
+      duck: CeremonyDuckSpec;
+      reverbRouted: boolean;
+      steps: readonly [CeremonyWiggleStepSpec, CeremonyWiggleStepSpec, CeremonyWiggleStepSpec];
+    };
+    click: {
+      duck: CeremonyDuckSpec;
+      reverbRouted: boolean;
+      latch1: {
+        waveform: OscillatorType;
+        startHz: number;
+        endHz: number;
+        durSec: number;
+        gain: number;
+        attackSec: number;
+      };
+      latch2: {
+        delaySec: number;
+        waveform: OscillatorType;
+        startHz: number;
+        endHz: number;
+        filterHz: number;
+        filterQ: number;
+        durSec: number;
+        gain: number;
+        attackSec: number;
+      };
+      latchSnapNoise: {
+        delaySec: number;
+        startHz: number;
+        endHz: number;
+        q: number;
+        durSec: number;
+        gain: number;
+      };
+      latchThump: {
+        delaySec: number;
+        startHz: number;
+        endHz: number;
+        durSec: number;
+        gain: number;
+      };
+      lockTriadNotes: readonly CeremonyChimeNoteSpec[];
+    };
+    catch_fanfare: {
+      sample: string;
+      sampleVol: number;
+      duck: CeremonyDuckSpec;
+      reverbRouted: boolean;
+      overtoneNotes: readonly CeremonyChimeNoteSpec[];
+    };
+    breakout: {
+      sample: string;
+      sampleVol: number;
+      duck: CeremonyDuckSpec;
+      reverbRouted: boolean;
+      shellCrackNoise: {
+        startHz: number;
+        endHz: number;
+        q: number;
+        durSec: number;
+        gain: number;
+        attackSec: number;
+      };
+      shellPopTone: {
+        waveform: OscillatorType;
+        startHz: number;
+        endHz: number;
+        durSec: number;
+        gain: number;
+        attackSec: number;
+      };
+      bassPush: {
+        startHz: number;
+        endHz: number;
+        durSec: number;
+        gain: number;
+        attackSec: number;
+      };
+    };
+  };
+  ko: {
+    stagger: {
+      duck: CeremonyDuckSpec;
+      reverbRouted: boolean;
+      heavyPitchScale: number;
+      sighNotes: readonly [CeremonyGlideNoteSpec, CeremonyGlideNoteSpec];
+      warmUnderlay: CeremonyGlideNoteSpec;
+    };
+    thud: {
+      duck: CeremonyDuckSpec;
+      reverbRouted: boolean;
+      normal: CeremonyKoThudLayerSpec;
+      heavy: CeremonyKoThudLayerSpec;
+    };
+    recall: {
+      duck: CeremonyDuckSpec;
+      reverbRouted: boolean;
+      arpeggioNotes: readonly CeremonyChimeNoteSpec[];
+      shimmerTailNoise: {
+        startHz: number;
+        endHz: number;
+        q: number;
+        durSec: number;
+        gain: number;
+        attackSec: number;
+      };
+    };
+  };
+  victory: {
+    cheer_hop: {
+      reverbRouted: boolean;
+      hopChirp: CeremonyGlideNoteSpec;
+      hopHarmonic: CeremonyGlideNoteSpec;
+    };
+    sparkle: {
+      reverbRouted: boolean;
+      glintNotes: readonly CeremonyChimeNoteSpec[];
+      twinkleAir: {
+        startHz: number;
+        endHz: number;
+        q: number;
+        durSec: number;
+        gain: number;
+        attackSec: number;
+      };
+    };
+    victory_fanfare: {
+      sample: string;
+      sampleVol: number;
+      duck: CeremonyDuckSpec;
+      reverbRouted: boolean;
+      overtoneNotes: readonly CeremonyChimeNoteSpec[];
+    };
+  };
+}
+
+/**
+ * Structured acoustic profiles for Capture Orb, KO Faint, and Victory Celebration ceremonies.
+ * All layers route through the SFX punch stage + parallel high-passed biome ReverbZone send bus
+ * so low-end sub weight stays tight while chimes, metallic rings, and air trails bloom naturally.
+ */
+export const CEREMONY_AUDIO_PROFILES: CeremonyAudioProfiles = {
+  captureOrb: {
+    throw: {
+      sample: "orb-throw",
+      sampleVol: 0.68,
+      sampleRateJitter: 0.05,
+      reverbRouted: true,
+      whooshSynth: {
+        startHz: 720,
+        peakHz: 3400,
+        endHz: 1150,
+        q: 2.1,
+        durSec: 0.145,
+        gain: 0.18,
+        attackSec: 0.022,
+      },
+      releaseZip: {
+        waveform: "triangle",
+        startHz: 540,
+        midHz: 980,
+        endHz: 420,
+        delaySec: 0,
+        durSec: 0.09,
+        gain: 0.085,
+        attackSec: 0.008,
+      },
+    },
+    absorb: {
+      sample: "orb-absorb",
+      sampleVol: 0.78,
+      duck: { holdSec: 1.1, duckLevel: 0.28, releaseSec: 0.7 },
+      reverbRouted: true,
+      vortexSwell: {
+        waveform: "triangle",
+        startHz: 260,
+        midHz: 620,
+        endHz: 1046.5,
+        durSec: 0.34,
+        gain: 0.14,
+        attackSec: 0.045,
+        harmonicRatio: 1.5,
+        harmonicGain: 0.095,
+        harmonicDelaySec: 0.02,
+        airStartHz: 640,
+        airPeakHz: 2850,
+        airEndHz: 4200,
+        airQ: 2.4,
+        airDurSec: 0.28,
+        airGain: 0.11,
+        airAttackSec: 0.05,
+      },
+    },
+    bounce: {
+      reverbRouted: true,
+      steps: [
+        {
+          bounceIndex: 1,
+          knockStartHz: 440,
+          knockEndHz: 185,
+          knockDurSec: 0.082,
+          knockGain: 0.24,
+          ringHz: 1320,
+          ringEndHz: 1140,
+          ringDurSec: 0.115,
+          ringGain: 0.11,
+          subStartHz: 124,
+          subEndHz: 54,
+          subDurSec: 0.095,
+          subGain: 0.26,
+          clickFreqHz: 2800,
+          clickEndHz: 1200,
+          clickQ: 2.2,
+          clickDurSec: 0.024,
+          clickGain: 0.18,
+        },
+        {
+          bounceIndex: 2,
+          knockStartHz: 375,
+          knockEndHz: 162,
+          knockDurSec: 0.070,
+          knockGain: 0.18,
+          ringHz: 1140,
+          ringEndHz: 990,
+          ringDurSec: 0.095,
+          ringGain: 0.08,
+          subStartHz: 108,
+          subEndHz: 49,
+          subDurSec: 0.080,
+          subGain: 0.19,
+          clickFreqHz: 2450,
+          clickEndHz: 1050,
+          clickQ: 2.3,
+          clickDurSec: 0.020,
+          clickGain: 0.13,
+        },
+        {
+          bounceIndex: 3,
+          knockStartHz: 318,
+          knockEndHz: 142,
+          knockDurSec: 0.058,
+          knockGain: 0.12,
+          ringHz: 980,
+          ringEndHz: 860,
+          ringDurSec: 0.078,
+          ringGain: 0.055,
+          subStartHz: 94,
+          subEndHz: 45,
+          subDurSec: 0.064,
+          subGain: 0.12,
+          clickFreqHz: 2100,
+          clickEndHz: 920,
+          clickQ: 2.4,
+          clickDurSec: 0.018,
+          clickGain: 0.085,
+        },
+      ],
+    },
+    wiggle: {
+      sample: "orb-wiggle",
+      sampleVol: 0.62,
+      duck: { holdSec: 0.5, duckLevel: 0.38, releaseSec: 0.45 },
+      reverbRouted: true,
+      steps: [
+        {
+          step: 1,
+          sampleRate: 1.01,
+          baseFreqHz: 220,
+          wubStartRatio: 0.84,
+          wubEndRatio: 1.24,
+          wubDurSec: 0.16,
+          wubGain: 0.17,
+          tockDelaySec: 0.165,
+          tockStartRatio: 2.08,
+          tockEndRatio: 1.12,
+          tockDurSec: 0.085,
+          tockGain: 0.21,
+          tockTransientHz: 2400,
+          tockTransientQ: 3.0,
+          tockTransientDurSec: 0.018,
+          tockTransientGain: 0.11,
+        },
+        {
+          step: 2,
+          sampleRate: 1.1,
+          baseFreqHz: 256,
+          wubStartRatio: 0.84,
+          wubEndRatio: 1.25,
+          wubDurSec: 0.16,
+          wubGain: 0.185,
+          tockDelaySec: 0.165,
+          tockStartRatio: 2.1,
+          tockEndRatio: 1.14,
+          tockDurSec: 0.085,
+          tockGain: 0.225,
+          tockTransientHz: 2800,
+          tockTransientQ: 3.0,
+          tockTransientDurSec: 0.018,
+          tockTransientGain: 0.125,
+        },
+        {
+          step: 3,
+          sampleRate: 1.19,
+          baseFreqHz: 298,
+          wubStartRatio: 0.84,
+          wubEndRatio: 1.28,
+          wubDurSec: 0.165,
+          wubGain: 0.2,
+          tockDelaySec: 0.165,
+          tockStartRatio: 2.12,
+          tockEndRatio: 1.16,
+          tockDurSec: 0.09,
+          tockGain: 0.24,
+          tockTransientHz: 3250,
+          tockTransientQ: 3.1,
+          tockTransientDurSec: 0.02,
+          tockTransientGain: 0.14,
+          shimmerNotes: [
+            {
+              freqHz: 987.77,
+              endFreqHz: 1005,
+              delaySec: 0.19,
+              durSec: 0.22,
+              gain: 0.095,
+              waveform: "sine",
+            },
+            {
+              freqHz: 1318.51,
+              endFreqHz: 1342,
+              delaySec: 0.265,
+              durSec: 0.26,
+              gain: 0.085,
+              waveform: "sine",
+            },
+          ],
+        },
+      ],
+    },
+    click: {
+      duck: { holdSec: 0.65, duckLevel: 0.25, releaseSec: 0.5 },
+      reverbRouted: true,
+      latch1: {
+        waveform: "triangle",
+        startHz: 1820,
+        endHz: 1180,
+        durSec: 0.034,
+        gain: 0.26,
+        attackSec: 0.002,
+      },
+      latch2: {
+        delaySec: 0.036,
+        waveform: "square",
+        startHz: 2620,
+        endHz: 1860,
+        filterHz: 2750,
+        filterQ: 2.5,
+        durSec: 0.048,
+        gain: 0.28,
+        attackSec: 0.002,
+      },
+      latchSnapNoise: {
+        delaySec: 0.036,
+        startHz: 4200,
+        endHz: 1900,
+        q: 2.6,
+        durSec: 0.02,
+        gain: 0.2,
+      },
+      latchThump: {
+        delaySec: 0.036,
+        startHz: 148,
+        endHz: 62,
+        durSec: 0.068,
+        gain: 0.24,
+      },
+      lockTriadNotes: [
+        { freqHz: 1046.5, delaySec: 0.072, durSec: 0.28, gain: 0.13, waveform: "sine" },
+        { freqHz: 1318.51, delaySec: 0.118, durSec: 0.30, gain: 0.135, waveform: "sine" },
+        { freqHz: 1567.98, delaySec: 0.168, durSec: 0.34, gain: 0.125, waveform: "triangle" },
+      ],
+    },
+    catch_fanfare: {
+      sample: "orb-catch",
+      sampleVol: 0.88,
+      duck: { holdSec: 1.15, duckLevel: 0.26, releaseSec: 0.78 },
+      reverbRouted: true,
+      overtoneNotes: [
+        { freqHz: 1046.5, delaySec: 0.05, durSec: 0.34, gain: 0.072, waveform: "sine" },
+        { freqHz: 1318.51, delaySec: 0.17, durSec: 0.36, gain: 0.076, waveform: "sine" },
+        { freqHz: 1567.98, delaySec: 0.29, durSec: 0.42, gain: 0.078, waveform: "sine" },
+        { freqHz: 2093.0, delaySec: 0.42, durSec: 0.50, gain: 0.065, waveform: "sine" },
+      ],
+    },
+    breakout: {
+      sample: "orb-breakout",
+      sampleVol: 0.82,
+      duck: { holdSec: 0.65, duckLevel: 0.34, releaseSec: 0.55 },
+      reverbRouted: true,
+      shellCrackNoise: {
+        startHz: 3900,
+        endHz: 1450,
+        q: 2.1,
+        durSec: 0.042,
+        gain: 0.36,
+        attackSec: 0.0015,
+      },
+      shellPopTone: {
+        waveform: "triangle",
+        startHz: 1480,
+        endHz: 520,
+        durSec: 0.055,
+        gain: 0.22,
+        attackSec: 0.002,
+      },
+      bassPush: {
+        startHz: 142,
+        endHz: 46,
+        durSec: 0.165,
+        gain: 0.44,
+        attackSec: 0.002,
+      },
+    },
+  },
+  ko: {
+    stagger: {
+      duck: { holdSec: 0.45, duckLevel: 0.44, releaseSec: 0.45 },
+      reverbRouted: true,
+      heavyPitchScale: 0.88,
+      sighNotes: [
+        {
+          waveform: "triangle",
+          startHz: 392.0,
+          endHz: 329.63,
+          delaySec: 0,
+          durSec: 0.19,
+          gain: 0.145,
+          attackSec: 0.018,
+        },
+        {
+          waveform: "sine",
+          startHz: 293.66,
+          endHz: 261.63,
+          delaySec: 0.175,
+          durSec: 0.28,
+          gain: 0.155,
+          attackSec: 0.02,
+        },
+      ],
+      warmUnderlay: {
+        waveform: "sine",
+        startHz: 196.0,
+        endHz: 164.81,
+        delaySec: 0.01,
+        durSec: 0.24,
+        gain: 0.075,
+        attackSec: 0.022,
+      },
+    },
+    thud: {
+      duck: { holdSec: 0.65, duckLevel: 0.36, releaseSec: 0.6 },
+      reverbRouted: true,
+      normal: {
+        subStartHz: 104,
+        subEndHz: 42,
+        subDurSec: 0.185,
+        subGain: 0.38,
+        bodyStartHz: 168,
+        bodyEndHz: 74,
+        bodyDurSec: 0.11,
+        bodyGain: 0.15,
+        brushStartHz: 1150,
+        brushEndHz: 340,
+        brushQ: 0.85,
+        brushDurSec: 0.175,
+        brushGain: 0.2,
+      },
+      heavy: {
+        subStartHz: 88,
+        subEndHz: 34,
+        subDurSec: 0.24,
+        subGain: 0.5,
+        bodyStartHz: 142,
+        bodyEndHz: 60,
+        bodyDurSec: 0.145,
+        bodyGain: 0.2,
+        brushStartHz: 980,
+        brushEndHz: 290,
+        brushQ: 0.8,
+        brushDurSec: 0.22,
+        brushGain: 0.26,
+      },
+    },
+    recall: {
+      duck: { holdSec: 0.6, duckLevel: 0.4, releaseSec: 0.55 },
+      reverbRouted: true,
+      arpeggioNotes: [
+        { freqHz: 523.25, delaySec: 0, durSec: 0.24, gain: 0.115, waveform: "sine" },
+        { freqHz: 659.25, delaySec: 0.065, durSec: 0.25, gain: 0.12, waveform: "sine" },
+        { freqHz: 783.99, delaySec: 0.13, durSec: 0.28, gain: 0.125, waveform: "sine" },
+        { freqHz: 1046.5, delaySec: 0.2, durSec: 0.38, gain: 0.135, waveform: "triangle" },
+      ],
+      shimmerTailNoise: {
+        startHz: 3600,
+        endHz: 6200,
+        q: 2.2,
+        durSec: 0.24,
+        gain: 0.055,
+        attackSec: 0.045,
+      },
+    },
+  },
+  victory: {
+    cheer_hop: {
+      reverbRouted: true,
+      hopChirp: {
+        waveform: "triangle",
+        startHz: 440,
+        endHz: 659.25,
+        delaySec: 0,
+        durSec: 0.095,
+        gain: 0.088,
+        attackSec: 0.008,
+      },
+      hopHarmonic: {
+        waveform: "sine",
+        startHz: 880,
+        endHz: 1318.51,
+        delaySec: 0.012,
+        durSec: 0.09,
+        gain: 0.048,
+        attackSec: 0.01,
+      },
+    },
+    sparkle: {
+      reverbRouted: true,
+      glintNotes: [
+        { freqHz: 1046.5, delaySec: 0.015, durSec: 0.24, gain: 0.095, waveform: "sine" },
+        { freqHz: 1318.51, delaySec: 0.068, durSec: 0.26, gain: 0.09, waveform: "sine" },
+        { freqHz: 1567.98, delaySec: 0.122, durSec: 0.29, gain: 0.085, waveform: "sine" },
+        { freqHz: 2093.0, delaySec: 0.175, durSec: 0.34, gain: 0.072, waveform: "triangle" },
+      ],
+      twinkleAir: {
+        startHz: 4800,
+        endHz: 7600,
+        q: 2.6,
+        durSec: 0.14,
+        gain: 0.04,
+        attackSec: 0.02,
+      },
+    },
+    victory_fanfare: {
+      sample: "victory",
+      sampleVol: 0.85,
+      duck: { holdSec: 1.15, duckLevel: 0.26, releaseSec: 0.78 },
+      reverbRouted: true,
+      overtoneNotes: [
+        { freqHz: 783.99, delaySec: 0.04, durSec: 0.36, gain: 0.068, waveform: "sine" },
+        { freqHz: 1046.5, delaySec: 0.16, durSec: 0.38, gain: 0.075, waveform: "sine" },
+        { freqHz: 1318.51, delaySec: 0.29, durSec: 0.44, gain: 0.078, waveform: "sine" },
+        { freqHz: 1567.98, delaySec: 0.42, durSec: 0.52, gain: 0.07, waveform: "sine" },
+      ],
+    },
+  },
+};
+
 /** Warm soft-clip waveshaper curve adding analog-style punch without digital clipping. */
 function createSoftClipCurve(drive = 1.38, samples = 1024): Float32Array<ArrayBuffer> {
   const curve = new Float32Array(samples);
@@ -3305,6 +4020,45 @@ function schedulePitchDropOsc(
   safeDisconnectOnEnd(osc, [g]);
   osc.start(t0);
   osc.stop(t0 + dur + 0.012);
+}
+
+function scheduleCeremonyChimeNotes(
+  ctx: BaseAudioContext,
+  dest: AudioNode,
+  startTime: number,
+  notes: readonly CeremonyChimeNoteSpec[],
+  gainScale = 1.0,
+) {
+  const baseTime = Number.isFinite(startTime) ? Math.max(0, startTime) : 0;
+  const scale = Number.isFinite(gainScale) ? Math.max(0.15, Math.min(2.0, gainScale)) : 1.0;
+  const maxFreq = Math.min(18000, (ctx.sampleRate || 44100) * 0.45);
+  for (const n of notes) {
+    const gPeak = Math.max(0.001, n.gain * scale);
+    if (!Number.isFinite(gPeak) || gPeak <= 0.001) continue;
+    const t0 = baseTime + (Number.isFinite(n.delaySec) ? Math.max(0, n.delaySec) : 0);
+    const dur = Math.max(0.02, Number.isFinite(n.durSec) ? n.durSec : 0.22);
+    const fStart = Math.max(40, Math.min(maxFreq, Number.isFinite(n.freqHz) ? n.freqHz : 880));
+    const fEnd =
+      n.endFreqHz !== undefined && Number.isFinite(n.endFreqHz)
+        ? Math.max(40, Math.min(maxFreq, n.endFreqHz))
+        : fStart * 0.996;
+
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = n.waveform;
+    osc.frequency.setValueAtTime(fStart, t0);
+    if (Math.abs(fEnd - fStart) > 0.01) {
+      osc.frequency.exponentialRampToValueAtTime(fEnd, t0 + dur);
+    }
+    const attack = Math.min(dur * 0.22, 0.012);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(gPeak, t0 + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.connect(g).connect(dest);
+    safeDisconnectOnEnd(osc, [g]);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.016);
+  }
 }
 
 function scheduleBufferOneShot(
@@ -4500,6 +5254,7 @@ export class SoundEngine {
       "orb-absorb",
       "orb-wiggle",
       "orb-catch",
+      "orb-breakout",
       "level-up",
       "victory",
     ];
@@ -5235,15 +5990,151 @@ export class SoundEngine {
     }
   }
 
-  // ---- Capture Orb & Milestones ----
+  // ---- Capture Orb, KO Faint & Victory Ceremonies ----
+
+  private prepareCeremonyGraph(): { ctx: AudioContext; out: AudioNode; now: number } | null {
+    if (this.muted || this.disposed) return null;
+    const ctx = this.ensureContext();
+    const out = this.groups.sfx ?? this.master;
+    if (!ctx || !out) return null;
+    if (ctx.state !== "running" && typeof document !== "undefined" && !document.hidden) {
+      void ctx.resume();
+    }
+    const now = Number.isFinite(ctx.currentTime) ? Math.max(0, ctx.currentTime) : 0;
+    return { ctx, out, now };
+  }
 
   playOrbThrow() {
-    this.playSample("orb-throw", { group: "sfx", vol: 0.68, rateJitter: 0.05 });
+    const graph = this.prepareCeremonyGraph();
+    if (!graph) return;
+    const p = CEREMONY_AUDIO_PROFILES.captureOrb.throw;
+    this.playSample(p.sample, {
+      group: "sfx",
+      vol: p.sampleVol,
+      rateJitter: p.sampleRateJitter,
+    });
+
+    // Crisp wrist-whip air whoosh + release zip layered cleanly through SFX punch + biome reverb
+    const { ctx, out, now } = graph;
+    const w = p.whooshSynth;
+    scheduleNoiseBurst(ctx, out, now, {
+      startHz: w.startHz,
+      peakHz: w.peakHz,
+      endHz: w.endHz,
+      q: w.q,
+      durSec: w.durSec,
+      gain: w.gain,
+      attackSec: w.attackSec,
+      filterType: "bandpass",
+      offsetSec: 0.13,
+    });
+    const z = p.releaseZip;
+    schedulePitchDropOsc(ctx, out, now + z.delaySec, {
+      waveform: z.waveform,
+      startHz: z.startHz,
+      midHz: z.midHz,
+      endHz: z.endHz,
+      durSec: z.durSec,
+      gain: z.gain,
+      attackSec: z.attackSec,
+    });
   }
 
   playOrbAbsorb() {
-    this.duckAmbience(1.1, 0.28, 0.7);
-    this.playSample("orb-absorb", { group: "sfx", vol: 0.78 });
+    const graph = this.prepareCeremonyGraph();
+    if (!graph) return;
+    const p = CEREMONY_AUDIO_PROFILES.captureOrb.absorb;
+    this.duckAmbience(p.duck.holdSec, p.duck.duckLevel, p.duck.releaseSec);
+    this.playSample(p.sample, { group: "sfx", vol: p.sampleVol });
+
+    // Brief rising harmonic vortex swell + swirling suction air through biome reverb
+    const { ctx, out, now } = graph;
+    const v = p.vortexSwell;
+    schedulePitchDropOsc(ctx, out, now, {
+      waveform: v.waveform,
+      startHz: v.startHz,
+      midHz: v.midHz,
+      endHz: v.endHz,
+      durSec: v.durSec,
+      gain: v.gain,
+      attackSec: v.attackSec,
+    });
+    schedulePitchDropOsc(ctx, out, now + v.harmonicDelaySec, {
+      waveform: "sine",
+      startHz: v.startHz * v.harmonicRatio,
+      midHz: v.midHz * v.harmonicRatio,
+      endHz: v.endHz * v.harmonicRatio,
+      durSec: v.durSec * 0.94,
+      gain: v.harmonicGain,
+      attackSec: v.attackSec,
+    });
+    scheduleNoiseBurst(ctx, out, now, {
+      startHz: v.airStartHz,
+      peakHz: v.airPeakHz,
+      endHz: v.airEndHz,
+      q: v.airQ,
+      durSec: v.airDurSec,
+      gain: v.airGain,
+      attackSec: v.airAttackSec,
+      filterType: "bandpass",
+      offsetSec: 0.29,
+    });
+  }
+
+  /**
+   * Crisp metallic-rubber Capture Orb ground bounce knock + subtle soft sub-thud
+   * with descending pitch and volume across bounces 1 -> 2 -> 3, routed through SFX + biome reverb.
+   */
+  playOrbBounce(bounceIndex: 1 | 2 | 3) {
+    const graph = this.prepareCeremonyGraph();
+    if (!graph) return;
+    const clamped = (
+      Number.isFinite(bounceIndex) ? Math.max(1, Math.min(3, Math.round(bounceIndex))) : 1
+    ) as 1 | 2 | 3;
+    const step = CEREMONY_AUDIO_PROFILES.captureOrb.bounce.steps[clamped - 1];
+    const { ctx, out, now } = graph;
+
+    // 1. Tight soft sub-thud (below reverb HPF -> punch-shaped dry ground weight)
+    schedulePitchDropOsc(ctx, out, now, {
+      waveform: "sine",
+      startHz: step.subStartHz,
+      endHz: step.subEndHz,
+      durSec: step.subDurSec,
+      gain: step.subGain,
+      attackSec: 0.002,
+    });
+
+    // 2. Crisp metallic-rubber knock body
+    schedulePitchDropOsc(ctx, out, now, {
+      waveform: "triangle",
+      startHz: step.knockStartHz,
+      endHz: step.knockEndHz,
+      durSec: step.knockDurSec,
+      gain: step.knockGain,
+      attackSec: 0.002,
+    });
+
+    // 3. Subtle metallic shell ring overtone (catches active biome reverb)
+    schedulePitchDropOsc(ctx, out, now + 0.003, {
+      waveform: "sine",
+      startHz: step.ringHz,
+      endHz: step.ringEndHz,
+      durSec: step.ringDurSec,
+      gain: step.ringGain,
+      attackSec: 0.002,
+    });
+
+    // 4. Micro ground-contact click transient
+    scheduleNoiseBurst(ctx, out, now, {
+      startHz: step.clickFreqHz,
+      endHz: step.clickEndHz,
+      q: step.clickQ,
+      durSec: step.clickDurSec,
+      gain: step.clickGain,
+      attackSec: 0.0015,
+      filterType: "bandpass",
+      offsetSec: 0.17 * clamped,
+    });
   }
 
   private disconnectOnEnd(src: AudioScheduledSourceNode, nodes: AudioNode[]) {
@@ -5264,124 +6155,313 @@ export class SoundEngine {
   }
 
   playOrbWiggle(index: number) {
-    if (this.muted || this.disposed) return;
-    const step = Math.max(1, Math.min(3, Math.round(index)));
-    this.duckAmbience(0.5, 0.38, 0.45);
-    this.playSample("orb-wiggle", {
+    const graph = this.prepareCeremonyGraph();
+    if (!graph) return;
+    const step = (Number.isFinite(index) ? Math.max(1, Math.min(3, Math.round(index))) : 1) as
+      | 1
+      | 2
+      | 3;
+    const p = CEREMONY_AUDIO_PROFILES.captureOrb.wiggle;
+    const s = p.steps[step - 1];
+
+    this.duckAmbience(p.duck.holdSec, p.duck.duckLevel, p.duck.releaseSec);
+    this.playSample(p.sample, {
       group: "sfx",
-      vol: 0.62,
-      rate: 0.92 + step * 0.09,
+      vol: p.sampleVol,
+      rate: s.sampleRate,
     });
 
-    // Crisp resonant "wub-tock" synth layer with rising suspense pitch across shakes 1, 2, 3
-    const ctx = this.ensureContext();
-    const out = this.groups.sfx ?? this.master;
-    if (!ctx || !out) return;
-
-    const now = ctx.currentTime;
-    const baseFreq = step === 1 ? 220 : step === 2 ? 256 : 298;
+    // Crisp resonant "wub-tock" synth layer + transient snap + rising suspense shimmer on wiggle 3
+    const { ctx, out, now } = graph;
+    const baseFreq = s.baseFreqHz;
 
     // Syllable 1: resonant hollow "wub" swell
-    const wubOsc = ctx.createOscillator();
-    const wubGain = ctx.createGain();
-    wubOsc.type = "triangle";
-    wubOsc.frequency.setValueAtTime(baseFreq * 0.84, now);
-    wubOsc.frequency.exponentialRampToValueAtTime(baseFreq * 1.24, now + 0.13);
-    wubGain.gain.setValueAtTime(0.0001, now);
-    wubGain.gain.exponentialRampToValueAtTime(0.18, now + 0.035);
-    wubGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
-    wubOsc.connect(wubGain).connect(out);
-    this.disconnectOnEnd(wubOsc, [wubGain]);
-    wubOsc.start(now);
-    wubOsc.stop(now + 0.17);
+    schedulePitchDropOsc(ctx, out, now, {
+      waveform: "triangle",
+      startHz: baseFreq * s.wubStartRatio,
+      endHz: baseFreq * s.wubEndRatio,
+      durSec: s.wubDurSec,
+      gain: s.wubGain,
+      attackSec: 0.032,
+    });
 
-    // Syllable 2: crisp metallic "tock" settle knock
-    const tockStart = now + 0.17;
-    const tockOsc = ctx.createOscillator();
-    const tockGain = ctx.createGain();
-    tockOsc.type = "sine";
-    tockOsc.frequency.setValueAtTime(baseFreq * 2.05, tockStart);
-    tockOsc.frequency.exponentialRampToValueAtTime(baseFreq * 1.15, tockStart + 0.085);
-    tockGain.gain.setValueAtTime(0.0001, tockStart);
-    tockGain.gain.exponentialRampToValueAtTime(0.22, tockStart + 0.008);
-    tockGain.gain.exponentialRampToValueAtTime(0.0001, tockStart + 0.1);
-    tockOsc.connect(tockGain).connect(out);
-    this.disconnectOnEnd(tockOsc, [tockGain]);
-    tockOsc.start(tockStart);
-    tockOsc.stop(tockStart + 0.11);
-  }
+    // Syllable 2: clean metallic "tock" settle knock + sharp micro-click transient
+    const tockStart = now + s.tockDelaySec;
+    schedulePitchDropOsc(ctx, out, tockStart, {
+      waveform: "sine",
+      startHz: baseFreq * s.tockStartRatio,
+      endHz: baseFreq * s.tockEndRatio,
+      durSec: s.tockDurSec,
+      gain: s.tockGain,
+      attackSec: 0.004,
+    });
+    scheduleNoiseBurst(ctx, out, tockStart, {
+      startHz: s.tockTransientHz,
+      endHz: s.tockTransientHz * 0.52,
+      q: s.tockTransientQ,
+      durSec: s.tockTransientDurSec,
+      gain: s.tockTransientGain,
+      attackSec: 0.0015,
+      filterType: "bandpass",
+      offsetSec: 0.21 * step,
+    });
 
-  playOrbClick() {
-    if (this.muted || this.disposed) return;
-    this.duckAmbience(0.65, 0.25, 0.5);
-
-    const ctx = this.ensureContext();
-    const out = this.groups.sfx ?? this.master;
-    if (!ctx || !out) return;
-
-    const now = ctx.currentTime;
-
-    // 1. Crisp metallic latch transient #1 ("ka-")
-    const latch1 = ctx.createOscillator();
-    const latch1Gain = ctx.createGain();
-    latch1.type = "triangle";
-    latch1.frequency.setValueAtTime(1760, now);
-    latch1.frequency.exponentialRampToValueAtTime(1180, now + 0.032);
-    latch1Gain.gain.setValueAtTime(0.0001, now);
-    latch1Gain.gain.exponentialRampToValueAtTime(0.24, now + 0.003);
-    latch1Gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.038);
-    latch1.connect(latch1Gain).connect(out);
-    this.disconnectOnEnd(latch1, [latch1Gain]);
-    latch1.start(now);
-    latch1.stop(now + 0.042);
-
-    // 2. Sharp mechanical lock snap #2 ("-CLICK!")
-    const snapTime = now + 0.036;
-    const latch2 = ctx.createOscillator();
-    const latch2Gain = ctx.createGain();
-    latch2.type = "square";
-    const latch2Filter = ctx.createBiquadFilter();
-    latch2Filter.type = "bandpass";
-    latch2Filter.frequency.setValueAtTime(2650, snapTime);
-    latch2Filter.Q.value = 2.4;
-    latch2.frequency.setValueAtTime(2520, snapTime);
-    latch2.frequency.exponentialRampToValueAtTime(1840, snapTime + 0.042);
-    latch2Gain.gain.setValueAtTime(0.0001, snapTime);
-    latch2Gain.gain.exponentialRampToValueAtTime(0.26, snapTime + 0.0025);
-    latch2Gain.gain.exponentialRampToValueAtTime(0.0001, snapTime + 0.052);
-    latch2.connect(latch2Filter).connect(latch2Gain).connect(out);
-    this.disconnectOnEnd(latch2, [latch2Filter, latch2Gain]);
-    latch2.start(snapTime);
-    latch2.stop(snapTime + 0.056);
-
-    // 3. Tiny crystalline sparkle chime right as the stars burst
-    const chimes: Array<{ freq: number; delay: number; gain: number }> = [
-      { freq: 1318.5, delay: 0.08, gain: 0.14 },
-      { freq: 1975.5, delay: 0.135, gain: 0.12 },
-    ];
-    for (const c of chimes) {
-      const t0 = now + c.delay;
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(c.freq, t0);
-      g.gain.setValueAtTime(0.0001, t0);
-      g.gain.exponentialRampToValueAtTime(c.gain, t0 + 0.01);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.24);
-      osc.connect(g).connect(out);
-      this.disconnectOnEnd(osc, [g]);
-      osc.start(t0);
-      osc.stop(t0 + 0.25);
+    // Wiggle 3 rising suspense harmonic shimmer that blooms into the active biome reverb
+    if (s.shimmerNotes && s.shimmerNotes.length > 0) {
+      scheduleCeremonyChimeNotes(ctx, out, now, s.shimmerNotes, 1.0);
     }
   }
 
+  playOrbClick() {
+    const graph = this.prepareCeremonyGraph();
+    if (!graph) return;
+    const p = CEREMONY_AUDIO_PROFILES.captureOrb.click;
+    this.duckAmbience(p.duck.holdSec, p.duck.duckLevel, p.duck.releaseSec);
+
+    const { ctx, out, now } = graph;
+
+    // 1. Crisp metallic latch transient #1 ("ka-")
+    schedulePitchDropOsc(ctx, out, now, {
+      waveform: p.latch1.waveform,
+      startHz: p.latch1.startHz,
+      endHz: p.latch1.endHz,
+      durSec: p.latch1.durSec,
+      gain: p.latch1.gain,
+      attackSec: p.latch1.attackSec,
+    });
+
+    // 2. Punchy mechanical lock snap #2 ("-CLICK!") + tactile sub-weight thump + micro crack
+    const snapTime = now + p.latch2.delaySec;
+    const latch2 = ctx.createOscillator();
+    const latch2Filter = ctx.createBiquadFilter();
+    const latch2Gain = ctx.createGain();
+    latch2.type = p.latch2.waveform;
+    latch2Filter.type = "bandpass";
+    latch2Filter.frequency.setValueAtTime(p.latch2.filterHz, snapTime);
+    latch2Filter.Q.value = p.latch2.filterQ;
+    latch2.frequency.setValueAtTime(p.latch2.startHz, snapTime);
+    latch2.frequency.exponentialRampToValueAtTime(p.latch2.endHz, snapTime + p.latch2.durSec);
+    latch2Gain.gain.setValueAtTime(0.0001, snapTime);
+    latch2Gain.gain.exponentialRampToValueAtTime(p.latch2.gain, snapTime + p.latch2.attackSec);
+    latch2Gain.gain.exponentialRampToValueAtTime(0.0001, snapTime + p.latch2.durSec + 0.008);
+    latch2.connect(latch2Filter).connect(latch2Gain).connect(out);
+    this.disconnectOnEnd(latch2, [latch2Filter, latch2Gain]);
+    latch2.start(snapTime);
+    latch2.stop(snapTime + p.latch2.durSec + 0.014);
+
+    scheduleNoiseBurst(ctx, out, now + p.latchSnapNoise.delaySec, {
+      startHz: p.latchSnapNoise.startHz,
+      endHz: p.latchSnapNoise.endHz,
+      q: p.latchSnapNoise.q,
+      durSec: p.latchSnapNoise.durSec,
+      gain: p.latchSnapNoise.gain,
+      attackSec: 0.0015,
+      filterType: "bandpass",
+      offsetSec: 0.37,
+    });
+
+    schedulePitchDropOsc(ctx, out, now + p.latchThump.delaySec, {
+      waveform: "sine",
+      startHz: p.latchThump.startHz,
+      endHz: p.latchThump.endHz,
+      durSec: p.latchThump.durSec,
+      gain: p.latchThump.gain,
+      attackSec: 0.002,
+    });
+
+    // 3. Warm reverb-kissed crystalline lock triad as the capture stars burst
+    scheduleCeremonyChimeNotes(ctx, out, now, p.lockTriadNotes, 1.0);
+  }
+
   playCatchFanfare() {
-    this.duckAmbience(1.1, 0.28, 0.75);
-    this.playSample("orb-catch", { group: "sfx", vol: 0.88 });
+    const graph = this.prepareCeremonyGraph();
+    if (!graph) return;
+    const p = CEREMONY_AUDIO_PROFILES.captureOrb.catch_fanfare;
+    this.duckAmbience(p.duck.holdSec, p.duck.duckLevel, p.duck.releaseSec);
+    this.playSample(p.sample, { group: "sfx", vol: p.sampleVol });
+
+    // Subtle triumphant golden chime overtones blooming through biome reverb
+    scheduleCeremonyChimeNotes(graph.ctx, graph.out, graph.now, p.overtoneNotes, 1.0);
   }
 
   playOrbBreakout() {
-    this.playSample("orb-breakout", { group: "sfx", vol: 0.8 });
+    const graph = this.prepareCeremonyGraph();
+    if (!graph) return;
+    const p = CEREMONY_AUDIO_PROFILES.captureOrb.breakout;
+    this.duckAmbience(p.duck.holdSec, p.duck.duckLevel, p.duck.releaseSec);
+    this.playSample(p.sample, { group: "sfx", vol: p.sampleVol });
+
+    const { ctx, out, now } = graph;
+    // 1. Crisp shell-pop transient crack
+    scheduleNoiseBurst(ctx, out, now, {
+      startHz: p.shellCrackNoise.startHz,
+      endHz: p.shellCrackNoise.endHz,
+      q: p.shellCrackNoise.q,
+      durSec: p.shellCrackNoise.durSec,
+      gain: p.shellCrackNoise.gain,
+      attackSec: p.shellCrackNoise.attackSec,
+      filterType: "bandpass",
+      offsetSec: 0.41,
+    });
+    schedulePitchDropOsc(ctx, out, now, {
+      waveform: p.shellPopTone.waveform,
+      startHz: p.shellPopTone.startHz,
+      endHz: p.shellPopTone.endHz,
+      durSec: p.shellPopTone.durSec,
+      gain: p.shellPopTone.gain,
+      attackSec: p.shellPopTone.attackSec,
+    });
+
+    // 2. Warm bass push through the SFX soft-clip punch stage
+    schedulePitchDropOsc(ctx, out, now, {
+      waveform: "sine",
+      startHz: p.bassPush.startHz,
+      endHz: p.bassPush.endHz,
+      durSec: p.bassPush.durSec,
+      gain: p.bassPush.gain,
+      attackSec: p.bassPush.attackSec,
+    });
+  }
+
+  /**
+   * Kid-friendly 3-phase KO faint ceremony audio routed through SFX punch + biome reverb:
+   * - `"stagger"`: gentle descending 2-note sigh/wobble glide (warm triangle/sine)
+   * - `"thud"`: soft ground collapse thud + muted grass/dirt brush scaled subtly by `opts.heavy`
+   * - `"recall"`: graceful shimmering upward arpeggio chime as the fainted Wildling returns cleanly
+   */
+  playKoFaint(phase: KoCeremonyPhase, opts?: KoFaintOptions) {
+    const graph = this.prepareCeremonyGraph();
+    if (!graph) return;
+    const { ctx, out, now } = graph;
+    const heavy = Boolean(opts?.heavy);
+
+    switch (phase) {
+      case "stagger": {
+        const p = CEREMONY_AUDIO_PROFILES.ko.stagger;
+        this.duckAmbience(p.duck.holdSec, p.duck.duckLevel, p.duck.releaseSec);
+        const pitchScale = heavy ? p.heavyPitchScale : 1.0;
+        for (const n of p.sighNotes) {
+          schedulePitchDropOsc(ctx, out, now + n.delaySec, {
+            waveform: n.waveform,
+            startHz: n.startHz * pitchScale,
+            endHz: n.endHz * pitchScale,
+            durSec: n.durSec,
+            gain: n.gain,
+            attackSec: n.attackSec,
+          });
+        }
+        const u = p.warmUnderlay;
+        schedulePitchDropOsc(ctx, out, now + u.delaySec, {
+          waveform: u.waveform,
+          startHz: u.startHz * pitchScale,
+          endHz: u.endHz * pitchScale,
+          durSec: u.durSec,
+          gain: u.gain,
+          attackSec: u.attackSec,
+        });
+        break;
+      }
+
+      case "thud": {
+        const p = CEREMONY_AUDIO_PROFILES.ko.thud;
+        this.duckAmbience(p.duck.holdSec, heavy ? 0.28 : p.duck.duckLevel, p.duck.releaseSec);
+        const spec = heavy ? p.heavy : p.normal;
+
+        // Tuned low-end sine drop (tight dry sub punch below reverb HPF)
+        schedulePitchDropOsc(ctx, out, now, {
+          waveform: "sine",
+          startHz: spec.subStartHz,
+          endHz: spec.subEndHz,
+          durSec: spec.subDurSec,
+          gain: spec.subGain,
+          attackSec: 0.004,
+        });
+
+        // Soft warm collapse body cushion
+        schedulePitchDropOsc(ctx, out, now + 0.004, {
+          waveform: "triangle",
+          startHz: spec.bodyStartHz,
+          endHz: spec.bodyEndHz,
+          durSec: spec.bodyDurSec,
+          gain: spec.bodyGain,
+          attackSec: 0.006,
+        });
+
+        // Muted grass/dirt brush noise tail routed cleanly into biome reverb
+        scheduleNoiseBurst(ctx, out, now + 0.006, {
+          startHz: spec.brushStartHz,
+          endHz: spec.brushEndHz,
+          q: spec.brushQ,
+          durSec: spec.brushDurSec,
+          gain: spec.brushGain,
+          attackSec: 0.012,
+          filterType: "lowpass",
+          offsetSec: heavy ? 0.53 : 0.31,
+        });
+        break;
+      }
+
+      case "recall": {
+        const p = CEREMONY_AUDIO_PROFILES.ko.recall;
+        this.duckAmbience(p.duck.holdSec, p.duck.duckLevel, p.duck.releaseSec);
+        scheduleCeremonyChimeNotes(ctx, out, now, p.arpeggioNotes, 1.0);
+        const tail = p.shimmerTailNoise;
+        scheduleNoiseBurst(ctx, out, now + 0.08, {
+          startHz: tail.startHz,
+          endHz: tail.endHz,
+          q: tail.q,
+          durSec: tail.durSec,
+          gain: tail.gain,
+          attackSec: tail.attackSec,
+          filterType: "bandpass",
+          offsetSec: 0.67,
+        });
+        break;
+      }
+    }
+  }
+
+  /**
+   * Celebratory victory hop sparkle & triumphant warm harmonic glints (reverb-kissed!).
+   */
+  playVictorySparkle(intensity = 1.0) {
+    const graph = this.prepareCeremonyGraph();
+    if (!graph) return;
+    const scale = Number.isFinite(intensity) ? Math.max(0.25, Math.min(1.5, intensity)) : 1.0;
+    const { ctx, out, now } = graph;
+    const hop = CEREMONY_AUDIO_PROFILES.victory.cheer_hop;
+    const sp = CEREMONY_AUDIO_PROFILES.victory.sparkle;
+
+    // 1. Light joyous celebratory hop lift chirp
+    schedulePitchDropOsc(ctx, out, now + hop.hopChirp.delaySec, {
+      waveform: hop.hopChirp.waveform,
+      startHz: hop.hopChirp.startHz,
+      endHz: hop.hopChirp.endHz,
+      durSec: hop.hopChirp.durSec,
+      gain: hop.hopChirp.gain * scale,
+      attackSec: hop.hopChirp.attackSec,
+    });
+    schedulePitchDropOsc(ctx, out, now + hop.hopHarmonic.delaySec, {
+      waveform: hop.hopHarmonic.waveform,
+      startHz: hop.hopHarmonic.startHz,
+      endHz: hop.hopHarmonic.endHz,
+      durSec: hop.hopHarmonic.durSec,
+      gain: hop.hopHarmonic.gain * scale,
+      attackSec: hop.hopHarmonic.attackSec,
+    });
+
+    // 2. Reverb-kissed warm harmonic sparkle glints + airy twinkle
+    scheduleCeremonyChimeNotes(ctx, out, now, sp.glintNotes, scale);
+    scheduleNoiseBurst(ctx, out, now + 0.04, {
+      startHz: sp.twinkleAir.startHz,
+      endHz: sp.twinkleAir.endHz,
+      q: sp.twinkleAir.q,
+      durSec: sp.twinkleAir.durSec,
+      gain: sp.twinkleAir.gain * scale,
+      attackSec: sp.twinkleAir.attackSec,
+      filterType: "bandpass",
+      offsetSec: 0.79,
+    });
   }
 
   playHeal() {
@@ -5405,8 +6485,14 @@ export class SoundEngine {
   }
 
   playVictory() {
-    this.duckAmbience(1.1, 0.28, 0.75);
-    this.playSample("victory", { group: "sfx", vol: 0.85 });
+    const graph = this.prepareCeremonyGraph();
+    if (!graph) return;
+    const p = CEREMONY_AUDIO_PROFILES.victory.victory_fanfare;
+    this.duckAmbience(p.duck.holdSec, p.duck.duckLevel, p.duck.releaseSec);
+    this.playSample(p.sample, { group: "sfx", vol: p.sampleVol });
+
+    // Subtle triumphant golden chime overtones blooming cleanly through biome reverb
+    scheduleCeremonyChimeNotes(graph.ctx, graph.out, graph.now, p.overtoneNotes, 1.0);
   }
 
   playXpTick(progress = 0.5) {
